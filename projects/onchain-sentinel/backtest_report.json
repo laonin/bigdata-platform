@@ -1,0 +1,81 @@
+{
+  "generatedAt": "2026-12-25T11:49:09.902374+00:00",
+  "samplePools": 12,
+  "sampleOhlcv15mBars": 1425,
+  "sampleSwapTrades": 3579,
+  "cutoffT0": 1798198761000,
+  "factors": [
+    {
+      "factorCode": "F1_LIQ_WEIGHTED_BUY_INFLOW",
+      "category": "ALPHA_POTENTIAL",
+      "sampleBars": 1269,
+      "topSignalCount": 508,
+      "avgFwd1hRetPct": "10.8339",
+      "avgFwd3hRetPct": "33.1573",
+      "crash10PctHitRate": "46.6500",
+      "signalSpreadPct": "2.4464",
+      "selectedForRealtime": true,
+      "realtimeFeatureMapping": "onchain_token_liq_weighted_buy_lifetime_sum (LIFETIME SUM + HBase liq_weight)"
+    },
+    {
+      "factorCode": "F2_VOL_ACCELERATION_SURGE",
+      "category": "ALPHA_POTENTIAL",
+      "sampleBars": 1269,
+      "topSignalCount": 52,
+      "avgFwd1hRetPct": "13.8880",
+      "avgFwd3hRetPct": "43.4162",
+      "crash10PctHitRate": "50.0000",
+      "signalSpreadPct": "12.7052",
+      "selectedForRealtime": true,
+      "realtimeFeatureMapping": "onchain_chain_tier_buy_dod (PERIOD_COMPARE DOD Growth)"
+    },
+    {
+      "factorCode": "F3_SELL_LIQUIDITY_IMPACT_BPS",
+      "category": "ONCHAIN_RISK",
+      "sampleBars": 1269,
+      "topSignalCount": 346,
+      "avgFwd1hRetPct": "19.0276",
+      "avgFwd3hRetPct": "52.0702",
+      "crash10PctHitRate": "52.0200",
+      "signalSpreadPct": "13.8800",
+      "selectedForRealtime": true,
+      "realtimeFeatureMapping": "onchain_pool_sell_impact_bps_24h_sum (ROLLING 24h SUM)"
+    },
+    {
+      "factorCode": "F4_TRADE_DISPERSION_STDDEV",
+      "category": "WASH_VS_WHALE",
+      "sampleBars": 1269,
+      "topSignalCount": 698,
+      "avgFwd1hRetPct": "14.3122",
+      "avgFwd3hRetPct": "39.9040",
+      "crash10PctHitRate": "45.5500",
+      "signalSpreadPct": "9.6670",
+      "selectedForRealtime": true,
+      "realtimeFeatureMapping": "onchain_token_trade_usd_24h_stddev (ROLLING 24h STDDEV)"
+    },
+    {
+      "factorCode": "F5_UNWEIGHTED_THIN_POOL_VOL",
+      "category": "REJECTED_NOISE",
+      "sampleBars": 1269,
+      "topSignalCount": 31,
+      "avgFwd1hRetPct": "2.1349",
+      "avgFwd3hRetPct": "-0.8941",
+      "crash10PctHitRate": "74.1900",
+      "signalSpreadPct": "-31.6051",
+      "selectedForRealtime": false,
+      "realtimeFeatureMapping": "Rejected: raw volume without HBase liquidity weight suffers severe thin-pool rug drawdown"
+    },
+    {
+      "factorCode": "F6_NAIVE_15M_PRICE_CHASE",
+      "category": "REJECTED_MEAN_REV",
+      "sampleBars": 1269,
+      "topSignalCount": 256,
+      "avgFwd1hRetPct": "13.8481",
+      "avgFwd3hRetPct": "45.6194",
+      "crash10PctHitRate": "63.2800",
+      "signalSpreadPct": "14.9085",
+      "selectedForRealtime": false,
+      "realtimeFeatureMapping": "Rejected: chasing vertical 15m green candles without whale/liquidity confirmation mean-reverts"
+    }
+  ]
+}

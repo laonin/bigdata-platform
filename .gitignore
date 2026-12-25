@@ -19,6 +19,7 @@ logs/
 hs_err_pid*.log
 replay_pid*.log
 flink-share/
+projects/onchain-sentinel/seed_manifest.json
 
 # Maven / Java build outputs
 target/

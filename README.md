@@ -44,6 +44,7 @@ An extensible, multi-environment real-time streaming feature engineering, cluste
 | `offline-backfill-runner` | Standalone HTTPS + mTLS Python offline backfill execution worker |
 | `platform-ui` | React 18 + TypeScript + Vite + TailwindCSS console |
 | `deploy` | Docker Compose, Helm chart (`bdp-platform`), Linux systemd packaging, and YARN/CDH deployment guides |
+| `projects/onchain-sentinel` | **Flagship Strategy Showcase**: Real-time Solana & Ethereum DEX On-Chain Risk Sentinel & Early Alpha Radar (historical Doris 6-factor backtest + Kafka live swap crawler + HBase liquidity-risk hot lookup + Flink 2.3 T0 stitched streaming features) — see [`projects/onchain-sentinel/README.md`](projects/onchain-sentinel/README.md) |
 
 ---
 
