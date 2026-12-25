@@ -1,0 +1,160 @@
+{
+  "jobId": 14,
+  "jobCode": "bdp_onchain_sentinel_rt_job",
+  "flinkJobId": "e2f27e3cb4b84175b4e7c95880f5ab12",
+  "cutoffT0": 1798198761000,
+  "onlineFeatures": [
+    {
+      "id": 34,
+      "featureCode": "onchain_token_liq_weighted_buy_lifetime_sum",
+      "featureName": "潛力幣流動性加權累計買入資金 (T0離線+實時拼接)",
+      "lifecycleStage": "ONLINE",
+      "backfillStatus": "READY"
+    },
+    {
+      "id": 35,
+      "featureCode": "onchain_pool_sell_impact_bps_24h_sum",
+      "featureName": "鏈上砸盤與撤池風險指數 (近24h累計賣壓池深衝擊bps)",
+      "lifecycleStage": "ONLINE",
+      "backfillStatus": "NONE"
+    },
+    {
+      "id": 36,
+      "featureCode": "onchain_token_trade_usd_24h_stddev",
+      "featureName": "鏈上單筆成交額標準差 (近24h刷量機器人vs巨鯨異動識別)",
+      "lifecycleStage": "ONLINE",
+      "backfillStatus": "NONE"
+    },
+    {
+      "id": 37,
+      "featureCode": "onchain_chain_tier_buy_dod",
+      "featureName": "跨鏈巨鯨與聰明錢買盤日環比爆發度 (DoD)",
+      "lifecycleStage": "ONLINE",
+      "backfillStatus": "NONE"
+    }
+  ],
+  "reconciliation": [
+    {
+      "featureCode": "onchain_token_liq_weighted_buy_lifetime_sum",
+      "verifyStatus": "PASSED",
+      "sampleCount": 12,
+      "mismatchCount": 0
+    },
+    {
+      "featureCode": "onchain_pool_sell_impact_bps_24h_sum",
+      "verifyStatus": "PASSED",
+      "sampleCount": 12,
+      "mismatchCount": 0
+    },
+    {
+      "featureCode": "onchain_token_trade_usd_24h_stddev",
+      "verifyStatus": "PASSED",
+      "sampleCount": 12,
+      "mismatchCount": 0
+    },
+    {
+      "featureCode": "onchain_chain_tier_buy_dod",
+      "verifyStatus": "PASSED",
+      "sampleCount": 6,
+      "mismatchCount": 0
+    }
+  ],
+  "liveTokenSignals": [
+    {
+      "pool": "JESUS / SOL",
+      "chain": "solana",
+      "tokenKey": "SOL_JESUS_6RNU",
+      "riskTier": "HIGH_RUG_RISK",
+      "reserveUsd": 13612.4556,
+      "liqWeight": 0.15,
+      "compositeKey": "chain=solana#currency=SOL_JESUS_6RNU",
+      "liqWeightedBuyLifetime": {
+        "baseVal": 3.3615,
+        "rtDelta": 736.532085,
+        "totalVal": 739.893585
+      },
+      "sellImpactBps24h": 3726.7066,
+      "buyTradeStddev24h": 20.72901548
+    },
+    {
+      "pool": "KM / SOL",
+      "chain": "solana",
+      "tokenKey": "SOL_KM_C3KR",
+      "riskTier": "MEDIUM_VOL",
+      "reserveUsd": 106520.6403,
+      "liqWeight": 0.75,
+      "compositeKey": "chain=solana#currency=SOL_KM_C3KR",
+      "liqWeightedBuyLifetime": {
+        "baseVal": 4090.93755,
+        "rtDelta": 17085.365025,
+        "totalVal": 21176.302575
+      },
+      "sellImpactBps24h": 2732.8891,
+      "buyTradeStddev24h": 182.33231707
+    },
+    {
+      "pool": "ZECT / ZEC",
+      "chain": "solana",
+      "tokenKey": "SOL_ZECT_BD78",
+      "riskTier": "MEDIUM_VOL",
+      "reserveUsd": 76106.4499,
+      "liqWeight": 0.75,
+      "compositeKey": "chain=solana#currency=SOL_ZECT_BD78",
+      "liqWeightedBuyLifetime": {
+        "baseVal": 4360.5054,
+        "rtDelta": 51374.591325,
+        "totalVal": 55735.096725
+      },
+      "sellImpactBps24h": 9828.4055,
+      "buyTradeStddev24h": 128.59889389
+    },
+    {
+      "pool": "AgenC / SOL",
+      "chain": "solana",
+      "tokenKey": "SOL_AGENC_BUMH",
+      "riskTier": "MEDIUM_VOL",
+      "reserveUsd": 202868.411,
+      "liqWeight": 0.75,
+      "compositeKey": "chain=solana#currency=SOL_AGENC_BUMH",
+      "liqWeightedBuyLifetime": {
+        "baseVal": 5983.817025,
+        "rtDelta": 22462.293825,
+        "totalVal": 28446.11085
+      },
+      "sellImpactBps24h": 510.3333,
+      "buyTradeStddev24h": 88.98976657
+    },
+    {
+      "pool": "BIRB / USDC",
+      "chain": "solana",
+      "tokenKey": "SOL_BIRB_GUWF",
+      "riskTier": "SAFE_DEEP",
+      "reserveUsd": 1751826.5373,
+      "liqWeight": 1.0,
+      "compositeKey": "chain=solana#currency=SOL_BIRB_GUWF",
+      "liqWeightedBuyLifetime": {
+        "baseVal": 0,
+        "rtDelta": 76489.6967,
+        "totalVal": 76489.6967
+      },
+      "sellImpactBps24h": 448.4785,
+      "buyTradeStddev24h": 181.22849516
+    },
+    {
+      "pool": "JELLYT / SOL",
+      "chain": "solana",
+      "tokenKey": "SOL_JELLYT_AGXS",
+      "riskTier": "MEDIUM_VOL",
+      "reserveUsd": 74190.8717,
+      "liqWeight": 0.75,
+      "compositeKey": "chain=solana#currency=SOL_JELLYT_AGXS",
+      "liqWeightedBuyLifetime": {
+        "baseVal": 0,
+        "rtDelta": 55598.642175,
+        "totalVal": 55598.642175
+      },
+      "sellImpactBps24h": 9441.8712,
+      "buyTradeStddev24h": 117.84442295
+    }
+  ]
+}

@@ -61,6 +61,17 @@ Before deploying real-time streaming resources, `backtest_and_seed.py` crawled *
 | `onchain_token_trade_usd_24h_stddev` | `ROLLING 24h` / `STDDEV` (Welford state) | `currency` | None | Distinguishes uniform wash-trading bots from whale entries |
 | `onchain_chain_tier_buy_dod` | `PERIOD_COMPARE` / `DOD` | `chain`, `trader_tier` | None | Cross-chain `WHALE` / `SMART_SIZED` / `RETAIL` momentum |
 
+### Live Online-vs-Offline Reconciliation (`17,430` Mainnet Swaps, `CUTOVER_ACCEPTANCE`)
+
+Verified via `POST /api/v1/features/{id}/verify` (`live_feature_verification.json`, Flink 2.3.1 + HBase 3.0.1 vs Doris 4.2.0 SQL recalculation):
+
+| Feature Code | Lifecycle Stage | Backfill Status | Sample Keys Verified | Mismatches | Verification Result |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `onchain_token_liq_weighted_buy_lifetime_sum` | `ONLINE` | `READY` (mTLS T0) | `12 / 12` | **`0`** (`tolerance=0`) | **`PASSED`** |
+| `onchain_pool_sell_impact_bps_24h_sum` | `ONLINE` | `NONE` | `12 / 12` | **`0`** (`tolerance=0`) | **`PASSED`** |
+| `onchain_token_trade_usd_24h_stddev` | `ONLINE` | `NONE` | `12 / 12` | **`0`** | **`PASSED`** |
+| `onchain_chain_tier_buy_dod` | `ONLINE` | `NONE` | `6 / 6` | **`0`** | **`PASSED`** |
+
 ---
 
 ## 4. Interactive Data Explorer Worksheet Queries

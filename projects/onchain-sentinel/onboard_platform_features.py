@@ -155,7 +155,12 @@ def main() -> int:
             "tableName": HBASE_SINK_TABLE,
             "status": "ACTIVE",
             "verifyConnectivity": True,
-            "connectionConfig": {"tableName": HBASE_SINK_TABLE, "columnFamily": "cf"},
+            "connectionConfig": {
+                "tableName": HBASE_SINK_TABLE,
+                "columnFamily": "cf",
+                "timeoutMs": 30000,
+                "rpcTimeoutMs": 30000,
+            },
             "schemaMetadata": {"tableName": HBASE_SINK_TABLE, "columnFamily": "cf"},
         })
 
@@ -184,6 +189,9 @@ def main() -> int:
                 "columnFamily": "cf",
                 "cacheTtlSeconds": 60,
                 "negativeCacheTtlSeconds": 10,
+                "timeoutMs": 30000,
+                "lookupTimeoutMs": 30000,
+                "rpcTimeoutMs": 30000,
             },
             "storageBinding": {"offlineTable": "dim_token_liq_weight"},
             "schemaMetadata": {
@@ -227,26 +235,72 @@ def main() -> int:
         })
         print(f"  Datasources ACTIVE: sink={sink_id}, doris={doris_id}, lookup={lookup_id}, kafka={kafka_id}")
 
-        # Cancel any older instance of `bdp_onchain_sentinel_rt_job` before clean launch
-        for j in api.api("GET", "/jobs"):
-            if j["jobCode"] == JOB_CODE and j["status"] not in ("CANCELED", "FAILED", "FINISHED"):
-                api.api("POST", f"/jobs/{j['id']}/cancel")
-                wait_until(
-                    "previous onchain job cancel",
-                    lambda jid=j["id"]: api.api("POST", f"/jobs/{jid}/sync")["status"] in ("CANCELED", "FAILED", "FINISHED"),
-                    timeout_sec=90,
-                )
+        def job_payload(with_cutover: bool) -> dict:
+            jcfg = {
+                "checkpointIntervalMs": 3000,
+                "checkpointMinPauseMs": 1000,
+                "pollIntervalMs": 2000,
+                "maxOutOfOrdernessMs": 60000,
+            }
+            if with_cutover:
+                jcfg["cutoverTs"] = cutoff_t0
+            return {
+                "jobCode": JOB_CODE,
+                "jobName": "On-Chain Risk Sentinel & Early Alpha Engine",
+                "flinkClusterId": default_by_type["FLINK"]["id"],
+                "submissionMode": "SESSION_REST",
+                "datasourceIds": [kafka_id],
+                "sinkIds": [sink_id],
+                "parallelism": args.parallelism,
+                "jobConfig": jcfg,
+            }
 
-        print("=== [2/4] Compiling, backfilling (T0 mTLS Worker) & publishing 4 On-Chain features ===")
+        def cancel_active_onchain_jobs() -> None:
+            for j in api.api("GET", "/jobs"):
+                if j["jobCode"] == JOB_CODE and j["status"] not in ("CANCELED", "FAILED", "FINISHED"):
+                    api.api("POST", f"/jobs/{j['id']}/cancel")
+                    wait_until(
+                        "onchain job cancel",
+                        lambda jid=j["id"]: api.api("POST", f"/jobs/{jid}/sync")["status"] in ("CANCELED", "FAILED", "FINISHED"),
+                        timeout_sec=90,
+                    )
+
+        cancel_active_onchain_jobs()
+
+        # Reset HBase sink table cleanly before T0 baseline write & replay so no partial attempt rows remain
+        hbase_home = wsl_home_path(cfg, "BDP_WSL_HBASE_HOME", "bigdata/hbase")
+        wsl_exec(
+            f"{hbase_home}/bin/hbase shell -n <<'HBASE_EOF'\n"
+            f"truncate '{HBASE_SINK_TABLE}'\n"
+            f"exit\n"
+            f"HBASE_EOF",
+            timeout=120,
+        )
+
+        print(f"=== [2/4] Preparing Flink Job `{JOB_CODE}` & compiling/backfilling 4 On-Chain features ===")
+        existing_jobs = {j["jobCode"]: j for j in api.api("GET", "/jobs")}
         existing_features = {f["featureCode"]: f for f in api.api("GET", "/features")}
+        if JOB_CODE in existing_jobs:
+            job_id = int(existing_jobs[JOB_CODE]["id"])
+            print(f"  Reusing existing Flink Job #{job_id} (`{JOB_CODE}`) for rebackfill & T0 replay")
+        else:
+            init_job = api.api("POST", "/jobs", job_payload(with_cutover=False), timeout=180)
+            job_id = int(init_job["id"])
+            wait_until(
+                "initial Flink job RUNNING",
+                lambda: api.api("POST", f"/jobs/{job_id}/sync")["status"] == "RUNNING",
+                timeout_sec=90,
+            )
+            print(f"  Initial Flink Job #{job_id} RUNNING (flinkJobId={init_job.get('flinkJobId')}) for dynamic feature binding")
         feature_ids: list[int] = []
         for spec in WINNING_FEATURES:
             code = spec["featureCode"]
             if code in existing_features:
                 fid = int(existing_features[code]["id"])
-                if spec["windowType"] == "LIFETIME":
+                cur = existing_features[code]
+                if spec["windowType"] == "LIFETIME" or cur.get("status") == 2 or cur.get("lifecycleStage") == "FAILED":
                     rebuilt = api.api("POST", f"/features/{fid}/rebackfill", {"cutoffTs": cutoff_t0}, timeout=180)
-                    print(f"  Re-backfilled existing {code} (#{fid}) -> backfill={rebuilt.get('backfillStatus')}")
+                    print(f"  Re-published existing {code} (#{fid}) -> backfill={rebuilt.get('backfillStatus')} stage={rebuilt.get('lifecycleStage')}")
                 feature_ids.append(fid)
                 continue
 
@@ -256,6 +310,7 @@ def main() -> int:
                 "featureName": spec["featureName"],
                 "datasourceId": kafka_id,
                 "sinkDatasourceId": sink_id,
+                "jobId": job_id,
                 "sourceTable": "onchain_dex_trades",
                 "dimensions": spec["dimensions"],
                 "metricType": spec["metricType"],
@@ -273,37 +328,18 @@ def main() -> int:
             confirmed = api.api(
                 "POST",
                 f"/features/draft/{draft['draftId']}/confirm",
-                {"cutoffTs": cutoff_t0, "dryRunBackfill": False, "confirmedBy": args.username},
+                {"jobId": job_id, "cutoffTs": cutoff_t0, "dryRunBackfill": False, "confirmedBy": args.username},
                 timeout=180,
             )
             fid = int(confirmed["id"])
             feature_ids.append(fid)
             print(f"  Confirmed {code} (#{fid}) -> backfill={confirmed.get('backfillStatus')} stage={confirmed.get('lifecycleStage')}")
 
-        print(f"=== [3/4] Launching Flink 2.3.1 Job `{JOB_CODE}` with T0 cutoverTs={cutoff_t0} ===")
-        job = api.api(
-            "POST",
-            "/jobs",
-            {
-                "jobCode": JOB_CODE,
-                "jobName": "On-Chain Risk Sentinel & Early Alpha Engine",
-                "flinkClusterId": default_by_type["FLINK"]["id"],
-                "submissionMode": "SESSION_REST",
-                "datasourceIds": [kafka_id],
-                "sinkIds": [sink_id],
-                "parallelism": args.parallelism,
-                "jobConfig": {
-                    "cutoverTs": cutoff_t0,
-                    "checkpointIntervalMs": 3000,
-                    "checkpointMinPauseMs": 1000,
-                    "pollIntervalMs": 2000,
-                    "maxOutOfOrdernessMs": 60000,
-                },
-            },
-            timeout=180,
-        )
+        print(f"=== [3/4] Redeploying Flink 2.3.1 Job `{JOB_CODE}` with T0 cutoverTs={cutoff_t0} for baseline replay ===")
+        cancel_active_onchain_jobs()
+        job = api.api("POST", "/jobs", job_payload(with_cutover=True), timeout=180)
         job_id = int(job["id"])
-        print(f"  Submitted Flink Job #{job_id} flinkJobId={job.get('flinkJobId')}")
+        print(f"  Submitted Replay Flink Job #{job_id} flinkJobId={job.get('flinkJobId')} attempt={job.get('activeAttemptId')}")
 
         def all_online():
             synced = api.api("POST", f"/jobs/{job_id}/sync")
