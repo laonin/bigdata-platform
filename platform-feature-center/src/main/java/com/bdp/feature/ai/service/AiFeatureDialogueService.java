@@ -1,0 +1,795 @@
+package com.bdp.feature.ai.service;
+
+import com.bdp.common.exception.BdpException;
+import com.bdp.feature.ai.config.AiProperties;
+import com.bdp.feature.ai.dto.*;
+import com.bdp.feature.ai.provider.FeatureLlmProvider;
+import com.bdp.feature.ai.provider.FeatureLlmProviderRouter;
+import com.bdp.feature.ai.skill.FeatureDevSkillRegistry;
+import com.bdp.feature.dto.CrossSourceMetadataContext;
+import com.bdp.feature.dto.FeatureDraftRequest;
+import com.bdp.feature.dto.FeatureDraftResponse;
+import com.bdp.feature.entity.BdpFeatureAiSessionEntity;
+import com.bdp.feature.entity.BdpFeatureAiTurnEntity;
+import com.bdp.feature.entity.BdpFeatureDraftEntity;
+import com.bdp.feature.knowledge.dto.FeatureKnowledgeItem;
+import com.bdp.feature.knowledge.service.FeatureKnowledgeService;
+import com.bdp.feature.repository.BdpFeatureAiSessionRepository;
+import com.bdp.feature.repository.BdpFeatureAiTurnRepository;
+import com.bdp.feature.repository.BdpFeatureDraftRepository;
+import com.bdp.feature.service.CrossSourceMetadataRetriever;
+import com.bdp.feature.service.FeatureOnboardingService;
+import com.bdp.feature.service.FeatureScriptGeneratorService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Instant;
+import java.util.*;
+
+/**
+ * MySQL-persisted Multi-Turn AI Feature Dialogue orchestrator:
+ * - Persists sessions, full turn history, validated structured intents, and draft snapshots in MySQL.
+ * - Unlimited durable history (no 60min/12-turn deletion); local LLM prompt context stays bounded to recent N turns.
+ * - Server-enforced owner isolation (hashed HttpOnly cookie or opt-in trusted loopback Tailscale header).
+ * - Integrates FeatureKnowledgeService for grounded Q&A about confirmed features (status=KNOWLEDGE_ANSWER, draft=null).
+ * - Non-destructive "new conversation" / reset (archives old session without deleting turn history).
+ * - Never persists or logs secrets, connection strings, raw datasource metadata, or raw transaction rows.
+ */
+@Service
+public class AiFeatureDialogueService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AiFeatureDialogueService.class);
+
+    private final AiProperties properties;
+    private final FeatureDevSkillRegistry skillRegistry;
+    private final FeatureLlmProviderRouter providerRouter;
+    private final CrossSourceMetadataRetriever metadataRetriever;
+    private final StructuredIntentValidator intentValidator;
+    private final FeatureScriptGeneratorService scriptGenerator;
+    private final FeatureOnboardingService onboardingService;
+    private final FeatureKnowledgeService knowledgeService;
+    private final BdpFeatureAiSessionRepository sessionRepository;
+    private final BdpFeatureAiTurnRepository turnRepository;
+    private final BdpFeatureDraftRepository draftRepository;
+    private final TransactionTemplate transactionTemplate;
+    private final ObjectMapper objectMapper;
+
+    private final com.bdp.feature.service.FeatureEnvironmentSupport environment;
+
+    private final com.bdp.feature.service.FeatureSinkResolver sinks;
+
+    private final com.bdp.feature.service.FeatureActorContext actor;
+
+    private final com.bdp.datasource.service.DatasourceService datasources;
+
+    public AiFeatureDialogueService(AiProperties properties,
+                                    FeatureDevSkillRegistry skillRegistry,
+                                    FeatureLlmProviderRouter providerRouter,
+                                    CrossSourceMetadataRetriever metadataRetriever,
+                                    StructuredIntentValidator intentValidator,
+                                    FeatureScriptGeneratorService scriptGenerator,
+                                    FeatureOnboardingService onboardingService,
+                                    FeatureKnowledgeService knowledgeService,
+                                    BdpFeatureAiSessionRepository sessionRepository,
+                                    BdpFeatureAiTurnRepository turnRepository,
+                                    BdpFeatureDraftRepository draftRepository,
+                                    TransactionTemplate transactionTemplate,
+                                    ObjectMapper objectMapper,
+            com.bdp.feature.service.FeatureEnvironmentSupport environment,
+            com.bdp.feature.service.FeatureSinkResolver sinks,
+            com.bdp.feature.service.FeatureActorContext actor,
+            com.bdp.datasource.service.DatasourceService datasources) {
+        this.datasources = datasources;
+        this.actor = actor;
+        this.sinks = sinks;
+        this.environment = environment;
+        this.properties = properties;
+        this.skillRegistry = skillRegistry;
+        this.providerRouter = providerRouter;
+        this.metadataRetriever = metadataRetriever;
+        this.intentValidator = intentValidator;
+        this.scriptGenerator = scriptGenerator;
+        this.onboardingService = onboardingService;
+        this.knowledgeService = knowledgeService;
+        this.sessionRepository = sessionRepository;
+        this.turnRepository = turnRepository;
+        this.draftRepository = draftRepository;
+        this.transactionTemplate = transactionTemplate;
+        this.objectMapper = objectMapper;
+    }
+
+    public AiStatusResponse getStatus() {
+        FeatureDevSkillRegistry.SkillDefinition skill = skillRegistry.getActiveSkill();
+        FeatureLlmProvider provider = providerRouter.activeProvider();
+        FeatureLlmProvider.LlmProviderStatus status = provider.checkStatus();
+
+        AiStatusResponse resp = new AiStatusResponse();
+        resp.setEnabled(status.enabled());
+        resp.setReachable(status.reachable());
+        resp.setModelAvailable(status.modelAvailable());
+        resp.setLocalOnly(status.localOnly());
+        resp.setProviderId(status.providerId());
+        resp.setAvailableProviders(providerRouter.availableProviderIds());
+        resp.setModelName(status.modelName());
+        resp.setEndpointSummary(status.endpointSummary());
+        resp.setSkillId(skill.skillId());
+        resp.setSkillVersion(skill.qualifiedVersion());
+        resp.setSkillChecksum(skill.sha256Checksum());
+        resp.setMaxTurnsPerSession(properties.getSession().getMaxTurns());
+        resp.setMessage(status.message());
+        return resp;
+    }
+
+    @Transactional(readOnly = true)
+    public List<AiSessionSummary> listSessions(String ownerKey) {
+        if (ownerKey == null || ownerKey.isBlank()) {
+            return List.of();
+        }
+        List<BdpFeatureAiSessionEntity> rows = sessionRepository.findByEnvironmentIdAndOwnerKeyOrderByLastMessageAtDesc(environment.id(), ownerKey);
+        List<AiSessionSummary> out = new ArrayList<>(rows.size());
+        for (BdpFeatureAiSessionEntity s : rows) {
+            if (s.getClaimedUserId() != null && !Objects.equals(s.getClaimedUserId(), actor.currentUserId())) continue;
+            AiSessionSummary item = new AiSessionSummary();
+            item.setSessionId(s.getSessionId());
+            item.setTitle(s.getTitle());
+            item.setStatus(s.getStatus());
+            item.setModelName(s.getModelName());
+            item.setSkillVersion(s.getSkillVersion());
+            item.setTurnCount(s.getTurnCount() == null ? 0 : s.getTurnCount());
+            item.setCurrentDraftId(s.getCurrentDraftId());
+            if (s.getCurrentDraftId() != null) {
+                draftRepository.findById(s.getCurrentDraftId())
+                        .filter(d -> Objects.equals(d.getEnvironmentId(), environment.id()))
+                        .ifPresent(d -> item.setCurrentDraftStage(d.getStage()));
+            }
+            item.setLastMessageAt(s.getLastMessageAt());
+            item.setCreatedAt(s.getCreatedAt());
+            item.setUpdatedAt(s.getUpdatedAt());
+            out.add(item);
+        }
+        return out;
+    }
+
+    @Transactional
+    public AiSessionResponse createSession(String ownerKey, AiSessionCreateRequest req) {
+        environment.mutation();
+        if (req != null) {
+            validateReferences(req.getDatasourceId(), req.getJobId(), req.getSinkDatasourceId(), req.getStorageType(), req.getTargetTable());
+            if (req.getSinkDatasourceId() != null || (req.getTargetTable() != null && !req.getTargetTable().isBlank())) {
+                var sink = sinks.resolve(environment.id(), req.getSinkDatasourceId(), req.getStorageType(), req.getTargetTable());
+                req.setSinkDatasourceId(sink.getDatasourceId()); req.setTargetTable(sink.getTableName());
+                req.setStorageType("HBASE_SINK".equals(sink.getDatasourceType()) ? "HBASE" : "DORIS");
+            }
+        }
+        FeatureDevSkillRegistry.SkillDefinition skill = skillRegistry.getActiveSkill();
+        FeatureLlmProvider provider = providerRouter.activeProvider();
+        Instant now = Instant.now();
+        String sessionId = "ai-" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
+        String locale = req != null ? req.getLocale() : "zh-TW";
+
+        BdpFeatureAiSessionEntity entity = new BdpFeatureAiSessionEntity();
+        entity.setEnvironmentId(environment.id());
+        entity.setClaimedUserId(actor.currentUserId());
+        entity.setSessionId(sessionId);
+        entity.setOwnerKey(ownerKey);
+        entity.setTitle(defaultSessionTitle(locale));
+        entity.setStatus("ACTIVE");
+        entity.setProviderId(provider.providerId());
+        entity.setModelName(provider.modelName());
+        entity.setSkillId(skill.skillId());
+        entity.setSkillVersion(skill.qualifiedVersion());
+        if (req != null) {
+            entity.setDefaultSinkDatasourceId(req.getSinkDatasourceId());
+            entity.setDefaultDatasourceId(req.getDatasourceId());
+            entity.setDefaultJobId(req.getJobId());
+            entity.setDefaultStorageType(req.getStorageType());
+            entity.setDefaultTargetTable(req.getTargetTable());
+            entity.setDefaultLocale(req.getLocale());
+        }
+        entity.setTurnCount(0);
+        entity.setLastMessageAt(now);
+        entity = sessionRepository.save(entity);
+        return toSessionResponse(entity, List.of(), ownerKey);
+    }
+
+    @Transactional(readOnly = true)
+    public AiSessionResponse getSession(String ownerKey, String sessionId) {
+        BdpFeatureAiSessionEntity entity = requireOwnedSession(ownerKey, sessionId);
+        List<BdpFeatureAiTurnEntity> turns = turnRepository.findBySessionIdOrderByTurnIndexAsc(sessionId);
+        return toSessionResponse(entity, turns, ownerKey);
+    }
+
+    /**
+     * Non-destructive reset / new conversation:
+     * Preserves ALL previous turns in MySQL (marks previous session ARCHIVED and cleans up its unconfirmed draft),
+     * then creates and returns a fresh ACTIVE session with turnCount = 0.
+     */
+    @Transactional
+    public AiSessionResponse resetSession(String ownerKey, String sessionId) {
+        environment.mutation();
+        BdpFeatureAiSessionEntity oldSession = requireOwnedSessionForUpdate(ownerKey, sessionId);
+        if (oldSession.getCurrentDraftId() != null) {
+            onboardingService.discardUnconfirmedDraft(oldSession.getCurrentDraftId());
+            oldSession.setCurrentDraftId(null);
+        }
+        oldSession.setStatus("ARCHIVED");
+        sessionRepository.save(oldSession);
+
+        AiSessionCreateRequest freshReq = new AiSessionCreateRequest();
+        freshReq.setSinkDatasourceId(oldSession.getDefaultSinkDatasourceId());
+        freshReq.setDatasourceId(oldSession.getDefaultDatasourceId());
+        freshReq.setJobId(oldSession.getDefaultJobId());
+        if (freshReq.getSinkDatasourceId() == null) freshReq.setStorageType(oldSession.getDefaultStorageType());
+        freshReq.setLocale(oldSession.getDefaultLocale());
+        return createSession(ownerKey, freshReq);
+    }
+
+    /**
+     * Executes a single turn:
+     * 1. Reads session & bounded context in read-only tx.
+     * 2. Checks FeatureKnowledgeService for grounded confirmed-feature Q&A (no LLM hallucination, no unwanted draft).
+     * 3. Otherwise calls local Ollama OUTSIDE DB locks so concurrent requests never block MySQL connections.
+     * 4. Acquires pessimistic row lock on session to persist turn, updated intent, and draft atomically.
+     */
+    public AiDialogueTurnResponse sendTurn(String ownerKey, String sessionId, AiDialogueTurnRequest req) {
+        environment.mutation();
+        if (req == null || req.getMessage() == null || req.getMessage().isBlank()) {
+            throw new BdpException("AI_EMPTY_MESSAGE", "Dialogue message must not be empty", 400);
+        }
+        String userMessage = req.getMessage().trim();
+        int maxLen = Math.max(100, properties.getSession().getMaxMessageLength());
+        if (userMessage.length() > maxLen) {
+            throw new BdpException("AI_MESSAGE_TOO_LONG",
+                    "Dialogue message exceeds maximum length of " + maxLen + " characters", 400);
+        }
+
+        // Phase 1: Read owned session snapshot & bounded recent turns
+        record SessionSnapshot(
+                BdpFeatureAiSessionEntity session,
+                StructuredFeatureIntent currentIntent,
+                List<BdpFeatureAiTurnEntity> recentTurns
+        ) {}
+
+        SessionSnapshot snap = transactionTemplate.execute(status -> {
+            BdpFeatureAiSessionEntity s = requireOwnedSession(ownerKey, sessionId);
+            int maxTurnsCfg = properties.getSession().getMaxTurns();
+            if (maxTurnsCfg > 0 && s.getTurnCount() >= maxTurnsCfg) {
+                throw new BdpException("AI_SESSION_TURN_LIMIT",
+                        "Session reached the configured turn limit (" + maxTurnsCfg + "). Please start a new conversation.",
+                        400);
+            }
+            List<BdpFeatureAiTurnEntity> allTurns = turnRepository.findBySessionIdOrderByTurnIndexAsc(sessionId);
+            int ctxLimit = Math.max(2, properties.getSession().getContextWindowTurns());
+            int start = Math.max(0, allTurns.size() - ctxLimit);
+            return new SessionSnapshot(s, readIntent(s.getCurrentIntentJson()), allTurns.subList(start, allTurns.size()));
+        });
+        if (snap == null) {
+            throw new BdpException("AI_SESSION_NOT_FOUND", "AI dialogue session not found: " + sessionId, 404);
+        }
+
+        BdpFeatureAiSessionEntity sessionSnap = snap.session();
+        if (!"ACTIVE".equals(sessionSnap.getStatus())) throw new BdpException("AI_SESSION_ARCHIVED", "Archived sessions are read-only", 409);
+        Long preferredDsId = req.getDatasourceId() != null ? req.getDatasourceId() : sessionSnap.getDefaultDatasourceId();
+        Long preferredJobId = req.getJobId() != null ? req.getJobId() : sessionSnap.getDefaultJobId();
+        Long preferredSink = req.getSinkDatasourceId() != null ? req.getSinkDatasourceId() : sessionSnap.getDefaultSinkDatasourceId();
+        String requestedStorage = req.getStorageType();
+        String requestedTarget = req.getTargetTable();
+        if (preferredDsId != null) com.bdp.feature.service.FeatureBindings.require(datasources, environment.id(), preferredDsId, "KAFKA");
+        environment.job(environment.id(), preferredJobId);
+        var preferredSpec = preferredSink != null || (requestedTarget != null && !requestedTarget.isBlank())
+                ? sinks.resolve(environment.id(), preferredSink, requestedStorage, requestedTarget) : null;
+        String preferredStorage = preferredSpec == null ? requestedStorage : "HBASE_SINK".equals(preferredSpec.getDatasourceType()) ? "HBASE" : "DORIS";
+        String preferredTarget = preferredSpec == null ? requestedTarget : preferredSpec.getTableName();
+        String effectiveLocale = req.getLocale() != null && !req.getLocale().isBlank()
+                ? req.getLocale() : sessionSnap.getDefaultLocale();
+
+        FeatureDevSkillRegistry.SkillDefinition skill = skillRegistry.getActiveSkill();
+        FeatureLlmProvider provider = providerRouter.activeProvider();
+
+        // Phase 2: Check grounded Feature Knowledge Base Q&A BEFORE invoking LLM / creating any draft
+        long startMs = System.currentTimeMillis();
+        Optional<FeatureKnowledgeService.KnowledgeAnswerResult> kbOpt =
+                knowledgeService.tryAnswerKnowledgeQuestion(userMessage, effectiveLocale);
+        if (kbOpt.isPresent()) {
+            long kbLatency = Math.max(1L, System.currentTimeMillis() - startMs);
+            FeatureKnowledgeService.KnowledgeAnswerResult kbAnswer = kbOpt.get();
+            return persistKnowledgeAnswerTurn(
+                    ownerKey, sessionId, userMessage, kbAnswer,
+                    provider.providerId(), provider.modelName(), skill, kbLatency);
+        }
+
+        // Phase 3: Prepare privacy-safe metadata + compact KB catalog + bounded history and call real local LLM
+        CrossSourceMetadataContext metadata = metadataRetriever.retrieve(userMessage, preferredDsId, List.of());
+        List<Map<String, Object>> kbCatalog = knowledgeService.buildCompactPromptCatalog(20);
+        List<FeatureLlmProvider.LlmMessage> messages = buildPromptMessages(
+                skill, metadata, kbCatalog, snap.currentIntent(), snap.recentTurns(), userMessage, effectiveLocale);
+
+        FeatureLlmProvider.LlmChatResult chatResult = provider.chatStructured(messages, skill.responseJsonSchema());
+        LlmDialogueOutput parsedOutput = intentValidator.parseStrictJson(
+                chatResult.rawJsonContent(), chatResult.providerId(), chatResult.modelName());
+
+        StructuredIntentValidator.ValidationOutcome outcome = intentValidator.validate(
+                userMessage, effectiveLocale, parsedOutput, metadata, skill,
+                preferredDsId, preferredStorage, preferredTarget);
+
+        // Phase 4: Atomically persist turn, session state, and compiled draft snapshot in MySQL
+        return transactionTemplate.execute(status -> {
+            BdpFeatureAiSessionEntity locked = requireOwnedSessionForUpdate(ownerKey, sessionId);
+            if (!"ACTIVE".equals(locked.getStatus())) throw new BdpException("AI_SESSION_ARCHIVED", "Archived sessions are read-only", 409);
+            int nextTurnIndex = (locked.getTurnCount() == null ? 0 : locked.getTurnCount()) + 1;
+            Instant now = Instant.now();
+
+            if (nextTurnIndex == 1 || isDefaultTitle(locked.getTitle())) {
+                locked.setTitle(deriveSessionTitle(userMessage));
+            }
+            if (preferredSink != null) locked.setDefaultSinkDatasourceId(preferredSink);
+            if (preferredDsId != null) locked.setDefaultDatasourceId(preferredDsId);
+            if (preferredJobId != null) locked.setDefaultJobId(preferredJobId);
+            if (preferredStorage != null && !preferredStorage.isBlank()) locked.setDefaultStorageType(preferredStorage);
+            if (preferredTarget != null && !preferredTarget.isBlank()) locked.setDefaultTargetTable(preferredTarget);
+            if (effectiveLocale != null && !effectiveLocale.isBlank()) locked.setDefaultLocale(effectiveLocale);
+            locked.setStatus("ACTIVE");
+            locked.setProviderId(chatResult.providerId());
+            locked.setModelName(chatResult.modelName());
+            locked.setSkillId(skill.skillId());
+            locked.setSkillVersion(skill.qualifiedVersion());
+
+            FeatureDraftResponse draft = null;
+            FeatureDraftRequest compiledDraftRequest = null;
+            StructuredFeatureIntent intentForResponse = readIntent(locked.getCurrentIntentJson());
+
+            if ("READY_FOR_DRAFT".equals(outcome.status()) && outcome.validatedIntent() != null) {
+                StructuredFeatureIntent validatedIntent = outcome.validatedIntent();
+                if (preferredSpec == null)
+                    throw new BdpException("SINK_DATASOURCE_REQUIRED", "Select a verified sink before compiling", 400);
+                var sink = preferredSpec;
+                validatedIntent.setSinkDatasourceId(sink.getDatasourceId());
+                validatedIntent.setStorageType("HBASE_SINK".equals(sink.getDatasourceType()) ? "HBASE" : "DORIS");
+                validatedIntent.setTargetTable(sink.getTableName());
+                FeatureScriptGeneratorService.AiTraceabilityMeta trace = new FeatureScriptGeneratorService.AiTraceabilityMeta(
+                        chatResult.providerId(),
+                        chatResult.modelName(),
+                        skill.qualifiedVersion(),
+                        locked.getSessionId(),
+                        nextTurnIndex
+                );
+                FeatureScriptGeneratorService.GeneratedFeatureBundle bundle =
+                        scriptGenerator.compileFromStructuredIntent(
+                                validatedIntent, metadata, outcome.resolvedKafka(), outcome.resolvedLookup(), trace);
+
+                compiledDraftRequest = buildCompiledDraftRequest(
+                        userMessage, validatedIntent, bundle, preferredJobId);
+
+                draft = onboardingService.registerCompiledDraft(
+                        locked.getCurrentDraftId(), ownerKey, locked.getSessionId(), compiledDraftRequest, bundle, metadata);
+
+                locked.setCurrentIntentJson(writeCompactJson(validatedIntent));
+                locked.setCurrentDraftId(draft.getDraftId());
+                intentForResponse = validatedIntent;
+            } else {
+                // Invalidate and discard any stale unconfirmed draft on CLARIFY / REJECT
+                if (locked.getCurrentDraftId() != null) {
+                    onboardingService.discardUnconfirmedDraft(locked.getCurrentDraftId());
+                    locked.setCurrentDraftId(null);
+                }
+            }
+
+            BdpFeatureAiTurnEntity turnEntity = new BdpFeatureAiTurnEntity();
+            turnEntity.setSessionId(locked.getSessionId());
+            turnEntity.setTurnIndex(nextTurnIndex);
+            turnEntity.setUserMessage(userMessage);
+            turnEntity.setStatus(outcome.status());
+            turnEntity.setAssistantReply(outcome.assistantReply());
+            turnEntity.setClarificationQuestionsJson(writeCompactJson(outcome.clarificationQuestions()));
+            turnEntity.setUnsupportedConstraintsJson(writeCompactJson(outcome.unsupportedConstraints()));
+            turnEntity.setValidationIssuesJson(writeCompactJson(outcome.validationIssues()));
+            turnEntity.setStructuredIntentJson(intentForResponse != null ? writeCompactJson(intentForResponse) : null);
+            turnEntity.setDraftId(draft != null ? draft.getDraftId() : null);
+            turnEntity.setModelName(chatResult.modelName());
+            turnEntity.setSkillVersion(skill.qualifiedVersion());
+            turnEntity.setLatencyMs(chatResult.latencyMs());
+            turnEntity.setCreatedAt(now);
+            turnRepository.save(turnEntity);
+
+            locked.setTurnCount(nextTurnIndex);
+            locked.setLastMessageAt(now);
+            sessionRepository.save(locked);
+
+            LOG.info("AI dialogue turn persisted: sessionId={}, turn={}, status={}, provider={}, model={}, skill={}, latencyMs={}",
+                    locked.getSessionId(), nextTurnIndex, outcome.status(), chatResult.providerId(),
+                    chatResult.modelName(), skill.qualifiedVersion(), chatResult.latencyMs());
+
+            AiDialogueTurnResponse resp = new AiDialogueTurnResponse();
+            resp.setSessionId(locked.getSessionId());
+            resp.setTurnIndex(nextTurnIndex);
+            resp.setMaxTurns(properties.getSession().getMaxTurns());
+            resp.setStatus(outcome.status());
+            resp.setAssistantReply(outcome.assistantReply());
+            resp.setClarificationQuestions(new ArrayList<>(outcome.clarificationQuestions()));
+            resp.setUnsupportedConstraints(new ArrayList<>(outcome.unsupportedConstraints()));
+            resp.setValidationIssues(new ArrayList<>(outcome.validationIssues()));
+            resp.setReferencedKnowledge(List.of());
+            resp.setStructuredIntent(intentForResponse);
+            resp.setCompiledDraftRequest(compiledDraftRequest);
+            resp.setDraft(draft);
+            resp.setProviderId(chatResult.providerId());
+            resp.setModelName(chatResult.modelName());
+            resp.setSkillId(skill.skillId());
+            resp.setSkillVersion(skill.qualifiedVersion());
+            resp.setSkillChecksum(skill.sha256Checksum());
+            resp.setLatencyMs(chatResult.latencyMs());
+            resp.setCreatedAt(now);
+            return resp;
+        });
+    }
+
+    private AiDialogueTurnResponse persistKnowledgeAnswerTurn(String ownerKey,
+                                                              String sessionId,
+                                                              String userMessage,
+                                                              FeatureKnowledgeService.KnowledgeAnswerResult kbAnswer,
+                                                              String providerId,
+                                                              String modelName,
+                                                              FeatureDevSkillRegistry.SkillDefinition skill,
+                                                              long latencyMs) {
+        return transactionTemplate.execute(status -> {
+            BdpFeatureAiSessionEntity locked = requireOwnedSessionForUpdate(ownerKey, sessionId);
+            if (!"ACTIVE".equals(locked.getStatus())) throw new BdpException("AI_SESSION_ARCHIVED", "Archived sessions are read-only", 409);
+            int nextTurnIndex = (locked.getTurnCount() == null ? 0 : locked.getTurnCount()) + 1;
+            Instant now = Instant.now();
+
+            if (nextTurnIndex == 1 || isDefaultTitle(locked.getTitle())) {
+                locked.setTitle(deriveSessionTitle(userMessage));
+            }
+            locked.setStatus("ACTIVE");
+
+            // Knowledge query never creates a draft and clears any stale unconfirmed draft in UI response
+            BdpFeatureAiTurnEntity turnEntity = new BdpFeatureAiTurnEntity();
+            turnEntity.setSessionId(locked.getSessionId());
+            turnEntity.setTurnIndex(nextTurnIndex);
+            turnEntity.setUserMessage(userMessage);
+            turnEntity.setStatus("KNOWLEDGE_ANSWER");
+            turnEntity.setAssistantReply(kbAnswer.answerText());
+            turnEntity.setClarificationQuestionsJson("[]");
+            turnEntity.setUnsupportedConstraintsJson("[]");
+            turnEntity.setValidationIssuesJson("[]");
+            turnEntity.setStructuredIntentJson(locked.getCurrentIntentJson());
+            turnEntity.setDraftId(null);
+            turnEntity.setModelName("knowledge-base");
+            turnEntity.setSkillVersion(skill.qualifiedVersion());
+            turnEntity.setLatencyMs(latencyMs);
+            turnEntity.setCreatedAt(now);
+            turnRepository.save(turnEntity);
+
+            locked.setTurnCount(nextTurnIndex);
+            locked.setLastMessageAt(now);
+            sessionRepository.save(locked);
+
+            AiDialogueTurnResponse resp = new AiDialogueTurnResponse();
+            resp.setSessionId(locked.getSessionId());
+            resp.setTurnIndex(nextTurnIndex);
+            resp.setMaxTurns(properties.getSession().getMaxTurns());
+            resp.setStatus("KNOWLEDGE_ANSWER");
+            resp.setAssistantReply(kbAnswer.answerText());
+            resp.setClarificationQuestions(List.of());
+            resp.setUnsupportedConstraints(List.of());
+            resp.setValidationIssues(List.of());
+            resp.setReferencedKnowledge(new ArrayList<>(kbAnswer.matchedItems()));
+            resp.setStructuredIntent(readIntent(locked.getCurrentIntentJson()));
+            resp.setCompiledDraftRequest(null);
+            resp.setDraft(null);
+            resp.setProviderId(providerId);
+            resp.setModelName(modelName);
+            resp.setSkillId(skill.skillId());
+            resp.setSkillVersion(skill.qualifiedVersion());
+            resp.setSkillChecksum(skill.sha256Checksum());
+            resp.setLatencyMs(latencyMs);
+            resp.setCreatedAt(now);
+            return resp;
+        });
+    }
+
+    private List<FeatureLlmProvider.LlmMessage> buildPromptMessages(FeatureDevSkillRegistry.SkillDefinition skill,
+                                                                    CrossSourceMetadataContext metadata,
+                                                                    List<Map<String, Object>> kbCatalog,
+                                                                    StructuredFeatureIntent currentIntent,
+                                                                    List<BdpFeatureAiTurnEntity> recentTurns,
+                                                                    String currentUserMessage,
+                                                                    String locale) {
+        List<FeatureLlmProvider.LlmMessage> messages = new ArrayList<>();
+
+        StringBuilder sys = new StringBuilder();
+        sys.append(skill.systemPrompt()).append("\n\n");
+        sys.append("【核准元數據白名單（僅可使用下列資產與欄位，嚴禁臆造）】\n");
+        sys.append(serializeApprovedMetadata(metadata)).append("\n\n");
+        if (kbCatalog != null && !kbCatalog.isEmpty()) {
+            sys.append("【已確認特徵知識庫摘要（僅供參考既有編碼與名稱，禁止臆造未列出的特徵）】\n");
+            sys.append(writeCompactJson(kbCatalog)).append("\n\n");
+        }
+        if (currentIntent != null) {
+            sys.append("【目前會話已確認意圖（currentIntent，本輪增量修訂請以此為基準保留未變更欄位）】\n");
+            sys.append(writeCompactJson(currentIntent)).append("\n\n");
+        } else {
+            sys.append("【目前會話已確認意圖】：尚無（本輪為首次需求輸入）。\n\n");
+        }
+        if (locale != null && !locale.isBlank()) {
+            sys.append("【介面語系提示】：").append(locale.trim()).append("（assistantReply 請以簡短純文字自然回覆）。\n");
+        }
+        messages.add(new FeatureLlmProvider.LlmMessage("system", sys.toString()));
+
+        for (BdpFeatureAiTurnEntity t : recentTurns) {
+            messages.add(new FeatureLlmProvider.LlmMessage("user", t.getUserMessage()));
+            String conciseAssistant = "[status=" + t.getStatus() + "] " + t.getAssistantReply();
+            messages.add(new FeatureLlmProvider.LlmMessage("assistant", conciseAssistant));
+        }
+
+        messages.add(new FeatureLlmProvider.LlmMessage("user", currentUserMessage));
+        return messages;
+    }
+
+    private String serializeApprovedMetadata(CrossSourceMetadataContext metadata) {
+        Map<String, Object> safeMeta = new LinkedHashMap<>();
+        List<Map<String, Object>> kafkaList = new ArrayList<>();
+        for (CrossSourceMetadataContext.KafkaSourceSchema k : metadata.getKafkaSources()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("datasourceCode", k.getDatasourceCode());
+            item.put("tableName", StructuredIntentValidator.resolveTableName(k));
+            item.put("candidateDimensions", k.getCandidateDimensions());
+            item.put("approvedFields", StructuredIntentValidator.extractApprovedFieldNames(k));
+            kafkaList.add(item);
+        }
+        safeMeta.put("kafkaSources", kafkaList);
+
+        List<Map<String, Object>> lookupList = new ArrayList<>();
+        for (CrossSourceMetadataContext.HBaseLookupSchema h : metadata.getHbaseLookups()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("datasourceCode", h.getDatasourceCode());
+            item.put("tableName", h.getTableName());
+            item.put("rowKeyRule", h.getRowKeyRule());
+            item.put("columnFamily", h.getColumnFamily());
+            item.put("qualifiers", h.getQualifiers());
+            lookupList.add(item);
+        }
+        safeMeta.put("hbaseLookups", lookupList);
+
+        List<Map<String, Object>> dorisList = new ArrayList<>();
+        for (CrossSourceMetadataContext.DorisTableSchema d : metadata.getDorisSources()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("datasourceCode", d.getDatasourceCode());
+            item.put("database", d.getDatabase());
+            item.put("tableName", d.getTableName());
+            dorisList.add(item);
+        }
+        safeMeta.put("dorisSources", dorisList);
+        safeMeta.put("approvedTargetTables", metadata.getApprovedTargetTables());
+        return writeCompactJson(safeMeta);
+    }
+
+    private FeatureDraftRequest buildCompiledDraftRequest(String userMessage,
+                                                          StructuredFeatureIntent intent,
+                                                          FeatureScriptGeneratorService.GeneratedFeatureBundle bundle,
+                                                          Long jobId) {
+        FeatureDraftRequest req = new FeatureDraftRequest();
+        req.setPrompt(userMessage);
+        req.setFeatureCode(bundle.summary().getFeatureCode());
+        req.setFeatureName(bundle.summary().getFeatureName());
+        req.setDatasourceId(bundle.datasourceId());
+        req.setJobId(jobId);
+        req.setSinkDatasourceId(intent.getSinkDatasourceId());
+        req.setSourceTable(intent.getSourceTable());
+        req.setDimensions(new ArrayList<>(intent.getDimensions()));
+        req.setLookupDatasourceIds(new ArrayList<>(bundle.lookupDatasourceIds()));
+        req.setMetricType(intent.getMetricType());
+        req.setWindowType(intent.getWindowType());
+        req.setWindowSizeSeconds(bundle.windowSizeSeconds() > 0 ? bundle.windowSizeSeconds() : null);
+        req.setStorageType(intent.getStorageType());
+        req.setTargetTable(intent.getTargetTable());
+        req.setAmountField(intent.getAmountField());
+        req.setFilterTypeValue(intent.getFilterBizType() == null || intent.getFilterBizType().isBlank()
+                ? null : intent.getFilterBizType());
+        return req;
+    }
+
+    private BdpFeatureAiSessionEntity requireOwnedSession(String ownerKey, String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new BdpException("AI_SESSION_NOT_FOUND", "Session ID is required", 404);
+        }
+        BdpFeatureAiSessionEntity entity = sessionRepository.findById(sessionId)
+                .orElseThrow(() -> new BdpException("AI_SESSION_NOT_FOUND",
+                        "AI dialogue session not found: " + sessionId, 404));
+        environment.check(entity.getEnvironmentId(), "AI_SESSION", sessionId);
+        if (entity.getClaimedUserId() != null && !Objects.equals(entity.getClaimedUserId(), actor.currentUserId()))
+            throw new BdpException("AI_SESSION_FORBIDDEN", "Session belongs to another user", 403);
+        if (ownerKey == null || !entity.getOwnerKey().equals(ownerKey)) {
+            throw new BdpException("AI_SESSION_FORBIDDEN", "You do not have permission to access this AI session", 403);
+        }
+        return entity;
+    }
+
+    private BdpFeatureAiSessionEntity requireOwnedSessionForUpdate(String ownerKey, String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new BdpException("AI_SESSION_NOT_FOUND", "Session ID is required", 404);
+        }
+        BdpFeatureAiSessionEntity entity = sessionRepository.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new BdpException("AI_SESSION_NOT_FOUND",
+                        "AI dialogue session not found: " + sessionId, 404));
+        environment.check(entity.getEnvironmentId(), "AI_SESSION", sessionId);
+        if (entity.getClaimedUserId() != null && !Objects.equals(entity.getClaimedUserId(), actor.currentUserId()))
+            throw new BdpException("AI_SESSION_FORBIDDEN", "Session belongs to another user", 403);
+        if (ownerKey == null || !entity.getOwnerKey().equals(ownerKey)) {
+            throw new BdpException("AI_SESSION_FORBIDDEN", "You do not have permission to access this AI session", 403);
+        }
+        return entity;
+    }
+
+    private AiSessionResponse toSessionResponse(BdpFeatureAiSessionEntity entity,
+                                                List<BdpFeatureAiTurnEntity> turnEntities,
+                                                String ownerKey) {
+        AiSessionResponse resp = new AiSessionResponse();
+        resp.setClaimedUserId(entity.getClaimedUserId());
+        resp.setEnvironmentId(entity.getEnvironmentId());
+        resp.setSinkDatasourceId(entity.getDefaultSinkDatasourceId());
+        resp.setSessionId(entity.getSessionId());
+        resp.setTitle(entity.getTitle());
+        resp.setStatus(entity.getStatus());
+        resp.setProviderId(entity.getProviderId());
+        resp.setModelName(entity.getModelName());
+        resp.setSkillId(entity.getSkillId());
+        resp.setSkillVersion(entity.getSkillVersion());
+        resp.setTurnCount(entity.getTurnCount() == null ? 0 : entity.getTurnCount());
+        resp.setMaxTurns(properties.getSession().getMaxTurns());
+        resp.setDefaultDatasourceId(entity.getDefaultDatasourceId());
+        resp.setDefaultJobId(entity.getDefaultJobId());
+        resp.setDefaultStorageType(entity.getDefaultStorageType());
+        resp.setDefaultTargetTable(entity.getDefaultTargetTable());
+        resp.setCurrentIntent(readIntent(entity.getCurrentIntentJson()));
+        resp.setCurrentDraftId(entity.getCurrentDraftId());
+        if (entity.getCurrentDraftId() != null) {
+            try {
+                FeatureDraftResponse draft = onboardingService.getDraft(entity.getCurrentDraftId(), ownerKey);
+                if (!"DISCARDED".equalsIgnoreCase(draft.getStage())) {
+                    resp.setCurrentDraft(draft);
+                    resp.setTemplateDigest(draft.getTemplateDigest()); resp.setScriptOrigin(draft.getScriptOrigin());
+                    resp.setLifecycleStage(draft.getLifecycleStage()); resp.setLateDroppedEvents(draft.getLateDroppedEvents());
+                }
+            } catch (Exception ignored) {
+                resp.setCurrentDraft(null);
+            }
+        }
+        List<AiDialogueTurnRecord> records = new ArrayList<>(turnEntities.size());
+        for (BdpFeatureAiTurnEntity t : turnEntities) {
+            AiDialogueTurnRecord rec = new AiDialogueTurnRecord();
+            rec.setTurnIndex(t.getTurnIndex());
+            rec.setUserMessage(t.getUserMessage());
+            rec.setStatus(t.getStatus());
+            rec.setAssistantReply(t.getAssistantReply());
+            rec.setClarificationQuestions(readList(t.getClarificationQuestionsJson(), new TypeReference<>() {}));
+            rec.setUnsupportedConstraints(readList(t.getUnsupportedConstraintsJson(), new TypeReference<>() {}));
+            rec.setValidationIssues(readList(t.getValidationIssuesJson(), new TypeReference<>() {}));
+            rec.setDraftId(t.getDraftId());
+            rec.setModelName(t.getModelName());
+            rec.setSkillVersion(t.getSkillVersion());
+            rec.setLatencyMs(t.getLatencyMs() == null ? 0L : t.getLatencyMs());
+            rec.setCreatedAt(t.getCreatedAt());
+            records.add(rec);
+        }
+        resp.setTurns(records);
+        resp.setLastMessageAt(entity.getLastMessageAt());
+        resp.setCreatedAt(entity.getCreatedAt());
+        resp.setUpdatedAt(entity.getUpdatedAt());
+        return resp;
+    }
+
+    private void validateReferences(Long datasourceId, Long jobId, Long sinkId, String storage, String table) {
+        if (datasourceId != null) com.bdp.feature.service.FeatureBindings.require(datasources, environment.id(), datasourceId, "KAFKA");
+        environment.job(environment.id(), jobId);
+        if (sinkId != null || (table != null && !table.isBlank())) sinks.resolve(environment.id(), sinkId, storage, table);
+    }
+
+    @Transactional
+    public AiSessionResponse claimLegacySession(Long envId, String sessionId, String legacyOwnerKey, Long userId) {
+        return environment.inEnvironment(envId, () -> claimSession(envId, sessionId, legacyOwnerKey, userId));
+    }
+    private AiSessionResponse claimSession(Long envId, String sessionId, String legacyOwnerKey, Long userId) {
+        environment.mutation();
+        environment.check(envId, "ENVIRONMENT", envId);
+        if (userId == null || !Objects.equals(userId, actor.currentUserId()))
+            throw new BdpException("AI_SESSION_FORBIDDEN", "Claim requires the authenticated user", 403);
+        var session = sessionRepository.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new BdpException("AI_SESSION_NOT_FOUND", "Session not found", 404));
+        environment.check(envId, session.getEnvironmentId(), "AI_SESSION", sessionId);
+        if (legacyOwnerKey == null || !legacyOwnerKey.equals(session.getOwnerKey())
+                || (session.getClaimedUserId() != null && !session.getClaimedUserId().equals(userId)))
+            throw new BdpException("AI_SESSION_FORBIDDEN", "Legacy ownership proof does not match", 403);
+        session.setClaimedUserId(userId);
+        session.setOwnerKey("user:" + userId);
+        for (var draft : draftRepository.findBySessionIdOrderByUpdatedAtDesc(sessionId)) {
+            environment.check(envId, draft.getEnvironmentId(), "DRAFT", draft.getDraftId());
+            draft.setOwnerKey(session.getOwnerKey()); draftRepository.save(draft);
+        }
+        sessionRepository.save(session);
+        return toSessionResponse(session, turnRepository.findBySessionIdOrderByTurnIndexAsc(sessionId), session.getOwnerKey());
+    }
+
+    @Transactional
+    public int archiveUnclaimedLegacySessions(Long envId) {
+        return environment.inEnvironment(envId, () -> archiveSessions(envId));
+    }
+    private int archiveSessions(Long envId) {
+        environment.mutation(); environment.check(envId, "ENVIRONMENT", envId);
+        if (!actor.isAdmin()) throw new BdpException("FORBIDDEN", "ADMIN role required", 403);
+        int count = 0;
+        for (var row : sessionRepository.findByEnvironmentIdAndClaimedUserIdIsNull(envId)) {
+            var session = sessionRepository.findByIdForUpdate(row.getSessionId()).orElseThrow();
+            if (session.getClaimedUserId() == null && !"ARCHIVED".equals(session.getStatus())) {
+                session.setStatus("ARCHIVED"); sessionRepository.save(session); count++;
+            }
+        }
+        return count;
+    }
+
+    private String defaultSessionTitle(String locale) {
+        String loc = AiLocalizedTextBuilder.resolveLocale(locale, null);
+        return AiLocalizedTextBuilder.msg(loc, "新特徵對話", "新特征对话", "新しい特徴量対話", "New Feature Dialogue");
+    }
+
+    private boolean isDefaultTitle(String title) {
+        return title == null || Set.of("新特徵對話", "新特征对话", "新しい特徴量対話", "New Feature Dialogue").contains(title);
+    }
+
+    private String deriveSessionTitle(String firstMessage) {
+        String clean = AiLocalizedTextBuilder.sanitizePlainText(firstMessage);
+        if (clean.isBlank()) return "新特徵對話";
+        return clean.length() > 60 ? clean.substring(0, 57) + "..." : clean;
+    }
+
+    private StructuredFeatureIntent readIntent(String json) {
+        if (json == null || json.isBlank()) return null;
+        try {
+            return objectMapper.readValue(json, StructuredFeatureIntent.class);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private <T> List<T> readList(String json, TypeReference<List<T>> typeRef) {
+        if (json == null || json.isBlank()) return new ArrayList<>();
+        try {
+            return objectMapper.readValue(json, typeRef);
+        } catch (Exception ex) {
+            return new ArrayList<>();
+        }
+    }
+
+    private String writeCompactJson(Object obj) {
+        try {
+            return objectMapper.writeValueAsString(obj);
+        } catch (Exception ex) {
+            return "{}";
+        }
+    }
+
+    @Transactional
+    public AiSessionResponse createSession(Long environmentId, String owner, AiSessionCreateRequest request) {
+        return environment.inEnvironment(environmentId, () -> createSession(owner, request));
+    }
+    @Transactional(readOnly = true)
+    public List<AiSessionSummary> listSessions(Long environmentId, String owner) {
+        return environment.inEnvironment(environmentId, () -> listSessions(owner));
+    }
+    @Transactional(readOnly = true)
+    public AiSessionResponse getSession(Long environmentId, String owner, String session) {
+        return environment.inEnvironment(environmentId, () -> getSession(owner, session));
+    }
+    @Transactional
+    public AiSessionResponse resetSession(Long environmentId, String owner, String session) {
+        return environment.inEnvironment(environmentId, () -> resetSession(owner, session));
+    }
+    public AiDialogueTurnResponse sendTurn(Long environmentId, String owner, String session, AiDialogueTurnRequest request) {
+        return environment.inEnvironment(environmentId, () -> sendTurn(owner, session, request));
+    }
+}

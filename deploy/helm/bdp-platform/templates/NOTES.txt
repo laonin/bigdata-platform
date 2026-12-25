@@ -1,0 +1,37 @@
+================================================================================
+Big Data Platform (BDP) {{ .Chart.AppVersion }} Deployed (Release: {{ .Release.Name }})
+================================================================================
+
+1. Control-Plane & Isolated Backfill Worker Topology
+   - Control Plane Service : {{ include "bdp-platform.fullname" . }}-server:{{ .Values.server.service.port }}
+   - Isolated Worker (mTLS): https://{{ include "bdp-platform.fullname" . }}-worker:{{ .Values.worker.service.port }}
+   - Security Mode         : devMode={{ .Values.security.devMode }}, backfillMode={{ .Values.security.backfillMode }}
+   - Worker API Token      : automountServiceAccountToken=false
+   - Worker Egress Policy  : NetworkPolicy enabled={{ .Values.worker.networkPolicy.enabled }} (default-deny egress)
+
+2. [EXPERIMENTAL] Feature Readiness Notice
+   - Native Kubernetes Flink Application Mode (`K8S_APPLICATION`, `flinkRbac.enabled={{ .Values.flinkRbac.enabled }}`),
+     YARN Application Mode (`YARN_APPLICATION`), and External KDC/Kerberos/SASL cluster
+     integrations carry the **Experimental** status badge until live target-cluster
+     acceptance tests are completed. `SESSION_REST` is production-ready.
+
+3. MANDATORY 4-Way Network Isolation Verification Checklist (Pre-Go-Live Gate)
+   Verify that your CNI plugin (Calico / Cilium / Antrea) enforces `NetworkPolicy`
+   by executing all 4 connectivity & block tests before routing production workloads:
+
+   [ ] Test 1 (Control-Plane Outbound & mTLS Dispatch):
+       Verify `bdp-server` can initiate outbound connections to external Kafka/Flink/HBase/Doris
+       clusters AND establish HTTPS/mTLS dispatch to `{{ include "bdp-platform.fullname" . }}-worker:8443`.
+
+   [ ] Test 2 (Worker Authorized Offline Storage Read/Write):
+       Verify `bdp-backfill-worker` can connect to whitelisted Doris FE/BE (9030/8030/8040)
+       and HBase/ZooKeeper endpoints listed in `worker.egress.allowedOfflineStorage`.
+
+   [ ] Test 3 (Worker Blocked from Control DB, K8s API, IMDS & Internet):
+       Verify connections from `bdp-backfill-worker` to Control-Plane MySQL (`{{ .Values.server.mysql.host }}:{{ .Values.server.mysql.port }}`),
+       Kubernetes API (`KUBERNETES_SERVICE_HOST:443`), Cloud IMDS (`169.254.169.254:80`),
+       and arbitrary external IPs TIME OUT / ARE DROPPED.
+
+   [ ] Test 4 (Worker Blocked from Unauthorized Node / Host Local Ports):
+       Verify `bdp-backfill-worker` cannot reach unauthorized host/node ports outside
+       `worker.egress.allowedOfflineStorage`.

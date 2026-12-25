@@ -1,0 +1,114 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "bdp-platform.fullname" . }}-worker
+  labels:
+    {{- include "bdp-platform.commonLabels" . | nindent 4 }}
+    {{- include "bdp-platform.workerSelectorLabels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.worker.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "bdp-platform.workerSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "bdp-platform.commonLabels" . | nindent 8 }}
+        {{- include "bdp-platform.workerSelectorLabels" . | nindent 8 }}
+    spec:
+      # Hard block Kubernetes API token mounting inside untrusted script worker pods
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        runAsGroup: 10002
+        fsGroup: 10002
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bdp-backfill-worker
+          image: "{{ .Values.worker.image.repository }}:{{ .Values.worker.image.tag }}"
+          imagePullPolicy: {{ .Values.worker.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          args:
+            - "--require-tls"
+            - "--host"
+            - "0.0.0.0"
+            - "--port"
+            - {{ .Values.worker.service.port | quote }}
+            - "--tls-cert"
+            - "/etc/bdp-worker/tls/tls.crt"
+            - "--tls-key"
+            - "/etc/bdp-worker/tls/tls.key"
+            {{- if .Values.worker.tls.enforceMtls }}
+            - "--tls-client-ca"
+            - "/etc/bdp-worker/tls/ca.crt"
+            {{- end }}
+            - "--default-timeout-seconds"
+            - {{ .Values.worker.timeoutSeconds | quote }}
+          ports:
+            - name: https-worker
+              containerPort: {{ .Values.worker.service.port }}
+              protocol: TCP
+          # Strictly isolated secret boundary: ONLY worker HMAC secret is mounted
+          env:
+            - name: BDP_SECURITY_DEV_MODE
+              value: "false"
+            - name: BDP_WORKER_SHARED_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "bdp-platform.workerSecretName" . }}
+                  key: BDP_WORKER_SHARED_SECRET
+            {{- if .Values.worker.tls.dorisCaCertPath }}
+            - name: BDP_DORIS_CA_CERT
+              value: {{ .Values.worker.tls.dorisCaCertPath | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: worker-tls
+              mountPath: /etc/bdp-worker/tls
+              readOnly: true
+            - name: tmp-dir
+              mountPath: /tmp
+          {{- if not .Values.worker.tls.enforceMtls }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: https-worker
+              scheme: HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: https-worker
+              scheme: HTTPS
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          {{- else }}
+          # When mTLS (ssl.CERT_REQUIRED) is enabled, kubelet probes have no client cert; use TCP socket check
+          readinessProbe:
+            tcpSocket:
+              port: https-worker
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: https-worker
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          {{- end }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+      volumes:
+        - name: worker-tls
+          secret:
+            secretName: {{ .Values.worker.tls.existingSecret }}
+            defaultMode: 0400
+        - name: tmp-dir
+          emptyDir:
+            sizeLimit: 256Mi

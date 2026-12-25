@@ -1,0 +1,41 @@
+# Production Single-Instance MySQL + Local Ollama AI Profile (prod-ai)
+# Inherits existing MySQL/Flink/Doris/HBase env vars from application.yml (never stores credentials here).
+# Usage by Codex after running sql/V2__ai_dialogue_and_feature_knowledge.sql:
+#   java -jar platform-server/target/platform-server-ai-live.jar --spring.profiles.active=prod-ai --server.port=18580
+
+server:
+  address: ${BDP_SERVER_ADDRESS:localhost}
+  port: ${BDP_SERVER_PORT:18580}
+
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+bdp:
+  security:
+    enabled: ${BDP_SECURITY_ENABLED:true}
+    dev-mode: ${BDP_SECURITY_DEV_MODE:false}
+  seed:
+    components:
+      enabled: false
+  knowledge:
+    sync-on-startup: true
+  ai:
+    provider: ${BDP_AI_PROVIDER:ollama}
+    ollama:
+      base-url: ${BDP_AI_OLLAMA_BASE_URL:}
+      allowed-hosts: ${BDP_AI_OLLAMA_ALLOWED_HOSTS:}
+      model: ${BDP_AI_OLLAMA_MODEL:qwen3.5:4b}
+      timeout-seconds: ${BDP_AI_OLLAMA_TIMEOUT_SECONDS:45}
+      num-ctx: ${BDP_AI_OLLAMA_NUM_CTX:8192}
+      think: false
+    session:
+      max-turns: 0
+      context-window-turns: ${BDP_AI_CONTEXT_WINDOW_TURNS:6}
+    owner:
+      cookie-name: BDP_AI_OWNER
+      cookie-max-age-seconds: 31536000
+      trust-tailscale-header: ${BDP_AI_TRUST_TAILSCALE_HEADER:false}
+    skill:
+      resource-path: ${BDP_AI_SKILL_RESOURCE:classpath:skills/bdp-feature-dev-skill-v1.1.json}

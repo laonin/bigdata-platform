@@ -1,0 +1,114 @@
+# ==============================================================================
+# BDP Helm Chart Default Values (deploy/helm/bdp-platform/values.yaml)
+# Security defaults: devMode=false, backfillMode=ISOLATED_WORKER, mTLS required,
+# default-deny worker NetworkPolicy egress.
+# ==============================================================================
+
+nameOverride: ""
+fullnameOverride: ""
+
+security:
+  devMode: false
+  backfillMode: ISOLATED_WORKER
+
+server:
+  replicaCount: 2
+  image:
+    repository: bdp/bdp-server
+    tag: "2.0.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+  publicUrl: "https://bdp.example.internal"
+  allowedOrigins: "https://bdp.example.internal"
+  ollamaAllowedHosts: ""
+  mysql:
+    host: "bdp-mysql.bdp-control.svc.cluster.local"
+    port: 3306
+    database: "bigdata_platform"
+    username: "bdp_app"
+  secret:
+    # Set existingSecret in production instead of passing inline values
+    existingSecret: ""
+    masterKey: ""
+    mysqlPassword: ""
+    adminUsername: "admin"
+    adminPassword: ""
+  workerClientTls:
+    existingSecret: "bdp-server-worker-mtls"
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+
+worker:
+  replicaCount: 2
+  image:
+    repository: bdp/bdp-backfill-worker
+    tag: "2.0.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8443
+  timeoutSeconds: 60
+  secret:
+    # Dedicated worker secret containing ONLY BDP_WORKER_SHARED_SECRET (NO BDP_MASTER_KEY!)
+    existingSecret: ""
+    sharedSecret: ""
+  tls:
+    # Kubernetes TLS secret containing tls.crt, tls.key, and ca.crt (client CA for mTLS)
+    existingSecret: "bdp-backfill-worker-mtls"
+    enforceMtls: true
+    dorisCaCertPath: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1500m
+      memory: 2Gi
+  networkPolicy:
+    enabled: true
+  egress:
+    allowKubeDns: true
+    kubeDnsNamespace: "kube-system"
+    kubeDnsPodLabels:
+      k8s-app: kube-dns
+    # Explicit authorized offline storage CIDR + protocol + port whitelist.
+    # Wildcard 0.0.0.0/0 and cloud IMDS 169.254.169.254/32 are strictly rejected.
+    allowedOfflineStorage:
+      - name: doris-fe-mysql
+        cidr: "10.20.30.10/32"
+        protocol: TCP
+        port: 9030
+      - name: doris-fe-http
+        cidr: "10.20.30.10/32"
+        protocol: TCP
+        port: 8030
+      - name: doris-be-http
+        cidr: "10.20.30.11/32"
+        protocol: TCP
+        port: 8040
+      - name: hbase-zk
+        cidr: "10.20.40.0/24"
+        protocol: TCP
+        port: 2181
+      - name: hbase-regionserver
+        cidr: "10.20.40.0/24"
+        protocol: TCP
+        port: 16020
+
+# Optional RBAC for Native Kubernetes Flink 2.3 Application Mode submission [Experimental]
+flinkRbac:
+  enabled: false
+  targetNamespace: ""
+  serviceAccountName: "bdp-flink-submitter"
+
+# Pre-provisioned RWX claim with .bdp-flink-share marker. JM and TM mount it read-only.
+flinkShare:
+  existingClaim: ""
+  runtimeDir: "/mnt/bdp-attempts"

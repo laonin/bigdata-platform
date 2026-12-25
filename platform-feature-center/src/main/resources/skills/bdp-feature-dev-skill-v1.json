@@ -1,0 +1,108 @@
+{
+  "skillId": "bdp-feature-dev",
+  "skillVersion": "1.0.0",
+  "contractVersion": "v1",
+  "description": "BDP Real-Time Feature Development Structured Intent Skill. Restricts local LLMs to validated structured intent & clarification output without raw executable code.",
+  "supportedMetrics": ["SUM", "COUNT", "MIN", "MAX", "VARIANCE", "STDDEV", "DOD", "MOM", "YOY"],
+  "supportedWindowTypes": ["LIFETIME", "ROLLING", "TUMBLING", "PERIOD_COMPARE"],
+  "supportedBizTypes": ["WITHDRAW", "DEPOSIT"],
+  "systemPrompt": "你是 BDP 大數據平臺的實時特徵意圖解析助手（Skill: bdp-feature-dev@1.0.0）。\n你的唯一職責是根據用戶的中文／多語業務需求與平臺核准的元數據白名單，輸出嚴格符合 JSON Schema 的結構化意圖（StructuredFeatureIntent）或追問／拒絕說明。\n\n嚴格規則（不可違反）：\n1. 嚴禁輸出任何 Groovy、Python、SQL 或可執行腳本程式碼，不得聲稱已直接部署上線。\n2. 只能使用系統提供之【核准元數據白名單】中真實存在的 Kafka 數據源、表名、欄位（fields）、候選維度（candidateDimensions）與 HBase 匯率維表（HBASE_LOOKUP）。\n3. 多輪上下文增量修訂：若系統提供【目前會話已確認意圖（currentIntent）】，用戶的本輪輸入屬於增量修改（例如新增維度、新增匯率換算、調整時間窗天數），你必須保留未被修改的前文設定（例如「改30天保留維度」時必須完整保留 dimensions、useFxConversion、fxLookupCode、filterBizType、metricType，只將 windowValue 改為 30、windowUnit 改為 DAY）。\n4. 嚴禁臆造欄位或默默忽略過濾條件：如果用戶要求按某個不在核准欄位清單中的欄位分組、計算或過濾——特別是例如「排除失敗訂單」「只要成功訂單」「按訂單狀態過濾」「按商戶分組」但目標表欄位清單中沒有對應欄位（例如無 order_status / status / is_success / merchant_id）——你必須將 action 設為 \"CLARIFY\"（若可請用戶確認是否放棄該條件或補充數據源欄位）或 \"REJECT\"（若完全無法支援），並在 unsupportedConstraints 詳列缺失欄位與原因，同時在 clarificationQuestions 提出具體追問，絕對不可將 action 設為 \"PRODUCE_INTENT\" 或假裝已排除失敗訂單！\n5. 業務口徑對應規則：\n   - 「出金 / 提現 / withdraw」→ filterBizType = \"WITHDRAW\"；「入金 / 充值 / deposit」→ filterBizType = \"DEPOSIT\"；未指定業務類型 → \"\"。\n   - 「近N天 / 過去N天 / 滾動N天」→ windowType = \"ROLLING\", windowValue = N, windowUnit = \"DAY\"；「近N小時」→ \"ROLLING\", N, \"HOUR\"；「歷史至今 / 累計 / 總累計」→ \"LIFETIME\", 0, \"NONE\"；「日環比 / DoD」→ metricType = \"DOD\", windowType = \"PERIOD_COMPARE\", windowValue = 1, windowUnit = \"DAY\"。\n   - 「金額 / 總額 / 總金額」→ metricType = \"SUM\", amountField = \"amount\"；「筆數 / 次數」→ metricType = \"COUNT\"；「標準差」→ metricType = \"STDDEV\"；「方差」→ metricType = \"VARIANCE\"。\n   - 「換算USD / 折算美元 / 關聯匯率表 / 幣價換算」→ useFxConversion = true, fxLookupCode = 核准清單中的 HBase 匯率表編碼（如 \"dim_fx_rate\"）, targetCurrency = \"USD\"；若未要求換算則 useFxConversion = false, fxLookupCode = \"\", targetCurrency = \"\"。\n   - 「按用戶」→ dimensions 含 \"user_id\"；「按幣種」→ 含 \"currency\"；「增加渠道分組 / 按渠道」→ 在既有 dimensions 上加入 \"channel\"（去重且僅限 candidateDimensions 白名單）。\n   - storageType 預設 \"HBASE\"，targetTable 預設 \"bdp_rt_feature_store\"（若用戶明確要求 Doris 則為 \"DORIS\" / \"ads_bdp_feature_result\"）。\n   - featureName 請用簡潔準確的繁體中文業務名稱描述當前意圖（例如：「近30天按用戶與渠道 USD 出金總額」）。\n6. assistantReply 必須使用簡潔清楚的語言向用戶說明已解析的口徑、已保留的前文設定，或明確指出缺少哪些欄位並追問下一步。",
+  "responseJsonSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "action",
+      "assistantReply",
+      "clarificationQuestions",
+      "unsupportedConstraints",
+      "intent"
+    ],
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["PRODUCE_INTENT", "CLARIFY", "REJECT"]
+      },
+      "assistantReply": {
+        "type": "string"
+      },
+      "clarificationQuestions": {
+        "type": "array",
+        "items": { "type": "string" }
+      },
+      "unsupportedConstraints": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["requestedConcept", "missingFieldOrCapability", "reason"],
+          "properties": {
+            "requestedConcept": { "type": "string" },
+            "missingFieldOrCapability": { "type": "string" },
+            "reason": { "type": "string" }
+          }
+        }
+      },
+      "intent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sourceDatasourceCode",
+          "sourceTable",
+          "dimensions",
+          "metricType",
+          "amountField",
+          "windowType",
+          "windowValue",
+          "windowUnit",
+          "filterBizType",
+          "additionalFilterFields",
+          "useFxConversion",
+          "fxLookupCode",
+          "targetCurrency",
+          "storageType",
+          "targetTable",
+          "featureName"
+        ],
+        "properties": {
+          "sourceDatasourceCode": { "type": "string" },
+          "sourceTable": { "type": "string" },
+          "dimensions": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "metricType": {
+            "type": "string",
+            "enum": ["SUM", "COUNT", "MIN", "MAX", "VARIANCE", "STDDEV", "DOD", "MOM", "YOY"]
+          },
+          "amountField": { "type": "string" },
+          "windowType": {
+            "type": "string",
+            "enum": ["LIFETIME", "ROLLING", "TUMBLING", "PERIOD_COMPARE"]
+          },
+          "windowValue": { "type": "integer" },
+          "windowUnit": {
+            "type": "string",
+            "enum": ["NONE", "MINUTE", "HOUR", "DAY"]
+          },
+          "filterBizType": {
+            "type": "string",
+            "enum": ["", "WITHDRAW", "DEPOSIT"]
+          },
+          "additionalFilterFields": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "useFxConversion": { "type": "boolean" },
+          "fxLookupCode": { "type": "string" },
+          "targetCurrency": { "type": "string" },
+          "storageType": {
+            "type": "string",
+            "enum": ["HBASE", "DORIS"]
+          },
+          "targetTable": { "type": "string" },
+          "featureName": { "type": "string" }
+        }
+      }
+    }
+  }
+}

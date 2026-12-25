@@ -1,0 +1,52 @@
+{{- if .Values.flinkRbac.enabled }}
+# ==============================================================================
+# [EXPERIMENTAL] Least-Privilege RBAC for Flink 2.3 Native Kubernetes Application Mode
+# Grants bdp-server ONLY namespace-scoped permissions to submit and monitor Flink jobs.
+# ==============================================================================
+{{- $targetNs := required "Set flinkRbac.targetNamespace to a dedicated runtime namespace" .Values.flinkRbac.targetNamespace }}
+{{- if eq $targetNs .Release.Namespace }}{{ fail "Use a separate namespace for Flink workloads" }}{{ end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.flinkRbac.serviceAccountName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "bdp-platform.commonLabels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "bdp-platform.fullname" . }}-flink-submitter
+  namespace: {{ $targetNs }}
+  labels:
+    {{- include "bdp-platform.commonLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "configmaps", "services"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/finalizers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "bdp-platform.fullname" . }}-flink-submitter
+  namespace: {{ $targetNs }}
+  labels:
+    {{- include "bdp-platform.commonLabels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.flinkRbac.serviceAccountName }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "bdp-platform.fullname" . }}-flink-submitter
+{{- end }}

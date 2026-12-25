@@ -1,0 +1,30 @@
+[Unit]
+Description=BDP Control-Plane Server (Spring Boot 3 / JDK 17)
+After=network-online.target bdp-backfill-worker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bdp
+Group=bdp
+WorkingDirectory=/opt/bdp
+EnvironmentFile=/opt/bdp/conf/bdp-platform.env
+ExecStart=/bin/sh -c 'exec ${JAVA_HOME:+$JAVA_HOME/bin/}java ${JAVA_OPTS:--Xms512m -Xmx2048m -Dfile.encoding=UTF-8} -jar /opt/bdp/lib/platform-server-*.jar'
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=-/mnt/bdp-attempts
+ReadWritePaths=/opt/bdp/logs /opt/bdp/work /opt/bdp/run
+
+[Install]
+WantedBy=multi-user.target

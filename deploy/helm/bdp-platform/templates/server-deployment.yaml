@@ -1,0 +1,151 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "bdp-platform.fullname" . }}-server
+  labels:
+    {{- include "bdp-platform.commonLabels" . | nindent 4 }}
+    {{- include "bdp-platform.serverSelectorLabels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.server.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "bdp-platform.serverSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "bdp-platform.commonLabels" . | nindent 8 }}
+        {{- include "bdp-platform.serverSelectorLabels" . | nindent 8 }}
+    spec:
+      {{- if .Values.flinkRbac.enabled }}
+      serviceAccountName: {{ .Values.flinkRbac.serviceAccountName }}
+      automountServiceAccountToken: true
+      {{- else }}
+      automountServiceAccountToken: false
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bdp-server
+          image: "{{ .Values.server.image.repository }}:{{ .Values.server.image.tag }}"
+          imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            {{- if .Values.flinkShare.existingClaim }}
+            - name: BDP_FLINK_SHARED_DIR
+              value: "/mnt/bdp-attempts"
+            - name: BDP_FLINK_RUNTIME_DIR
+              value: {{ .Values.flinkShare.runtimeDir | quote }}
+            {{- end }}
+            - name: BDP_HOME
+              value: "/opt/bdp"
+            - name: BDP_RUNTIME_JAR_PATH
+              value: "/opt/bdp/lib/flink-dynamic-runtime.jar"
+            - name: BDP_SECURITY_DEV_MODE
+              value: {{ .Values.security.devMode | quote }}
+            - name: BDP_BACKFILL_MODE
+              value: {{ .Values.security.backfillMode | quote }}
+            - name: BDP_MYSQL_HOST
+              value: {{ .Values.server.mysql.host | quote }}
+            - name: BDP_MYSQL_PORT
+              value: {{ .Values.server.mysql.port | quote }}
+            - name: BDP_MYSQL_DB
+              value: {{ .Values.server.mysql.database | quote }}
+            - name: BDP_MYSQL_USER
+              value: {{ .Values.server.mysql.username | quote }}
+            - name: BDP_MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "bdp-platform.serverSecretName" . }}
+                  key: BDP_MYSQL_PASSWORD
+            - name: BDP_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "bdp-platform.serverSecretName" . }}
+                  key: BDP_MASTER_KEY
+            - name: BDP_ADMIN_USERNAME
+              value: {{ .Values.server.secret.adminUsername | quote }}
+            - name: BDP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "bdp-platform.serverSecretName" . }}
+                  key: BDP_ADMIN_PASSWORD
+            - name: BDP_PLATFORM_PUBLIC_URL
+              value: {{ .Values.server.publicUrl | quote }}
+            - name: BDP_WEB_ALLOWED_ORIGINS
+              value: {{ .Values.server.allowedOrigins | quote }}
+            - name: BDP_AI_OLLAMA_ALLOWED_HOSTS
+              value: {{ .Values.server.ollamaAllowedHosts | quote }}
+            - name: BDP_BACKFILL_WORKER_URL
+              value: "https://{{ include "bdp-platform.fullname" . }}-worker:{{ .Values.worker.service.port }}"
+            - name: BDP_WORKER_SHARED_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "bdp-platform.workerSecretName" . }}
+                  key: BDP_WORKER_SHARED_SECRET
+            - name: BDP_WORKER_TLS_CA_CERT
+              value: "/etc/bdp/worker-mtls/ca.crt"
+            - name: BDP_WORKER_TLS_CLIENT_CERT
+              value: "/etc/bdp/worker-mtls/tls.crt"
+            - name: BDP_WORKER_TLS_CLIENT_KEY
+              value: "/etc/bdp/worker-mtls/tls.key"
+          volumeMounts:
+            {{- if .Values.flinkShare.existingClaim }}
+            - name: flink-share
+              mountPath: /mnt/bdp-attempts
+            {{- end }}
+            - name: worker-client-mtls
+              mountPath: /etc/bdp/worker-mtls
+              readOnly: true
+            - name: tmp-dir
+              mountPath: /tmp
+            - name: work-dir
+              mountPath: /opt/bdp/work
+            - name: logs-dir
+              mountPath: /opt/bdp/logs
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            initialDelaySeconds: 40
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}
+      volumes:
+        {{- if .Values.flinkShare.existingClaim }}
+        - name: flink-share
+          persistentVolumeClaim:
+            claimName: {{ .Values.flinkShare.existingClaim | quote }}
+        {{- end }}
+        - name: worker-client-mtls
+          secret:
+            secretName: {{ .Values.server.workerClientTls.existingSecret }}
+            defaultMode: 0400
+        - name: tmp-dir
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: work-dir
+          emptyDir:
+            sizeLimit: 512Mi
+        - name: logs-dir
+          emptyDir:
+            sizeLimit: 512Mi

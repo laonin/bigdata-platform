@@ -1,0 +1,25 @@
+package com.bdp.feature.ai.dto;
+
+public class AiSessionCreateRequest extends com.bdp.feature.dto.EnvironmentRequest {
+    private Long sinkDatasourceId;
+
+    private Long datasourceId;
+    private Long jobId;
+    private String storageType;
+    private String targetTable;
+    private String locale;
+
+    public Long getDatasourceId() { return datasourceId; }
+    public void setDatasourceId(Long datasourceId) { this.datasourceId = datasourceId; }
+    public Long getJobId() { return jobId; }
+    public void setJobId(Long jobId) { this.jobId = jobId; }
+    public String getStorageType() { return storageType; }
+    public void setStorageType(String storageType) { this.storageType = storageType; }
+    public String getTargetTable() { return targetTable; }
+    public void setTargetTable(String targetTable) { this.targetTable = targetTable; }
+    public String getLocale() { return locale; }
+    public void setLocale(String locale) { this.locale = locale; }
+
+    public Long getSinkDatasourceId() { return sinkDatasourceId; }
+    public void setSinkDatasourceId(Long value) { this.sinkDatasourceId = value; }
+}

@@ -1,0 +1,51 @@
+# Secrets & environment files (NEVER commit)
+.env
+.env.*
+!.env.example
+.doris5_password
+.doris5_*password*
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.jks
+*.keytab
+
+# Database dumps, runtime logs & local shares
+backups/
+logs/
+*.log
+hs_err_pid*.log
+replay_pid*.log
+flink-share/
+
+# Maven / Java build outputs
+target/
+**/target/
+*.class
+*.jar.original
+
+# Node / Frontend build & dependencies (note: platform-server/src/main/resources/static is tracked for out-of-the-box Spring Boot packaging, or rebuilt via platform-ui)
+node_modules/
+**/node_modules/
+platform-ui/dist/
+platform-ui/dist-*/
+platform-ui/verification-report*/
+**/_edge_profile/
+.npm/
+
+# Python caches & virtualenvs
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# IDE & OS metadata
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

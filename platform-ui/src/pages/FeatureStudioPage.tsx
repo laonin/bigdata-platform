@@ -1,0 +1,2397 @@
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  ShieldCheck,
+  CheckCircle2,
+  AlertTriangle,
+  Rocket,
+  Layers,
+  Search,
+  Scale,
+  Code2,
+  RefreshCw,
+  SlidersHorizontal,
+  Info,
+  RotateCcw,
+  MessageSquare,
+  Send,
+  Cpu,
+  ShieldAlert,
+  ChevronDown,
+  ChevronUp,
+  History,
+  Plus,
+  BookOpen,
+  X,
+  Clock,
+  Sparkles,
+  Radio,
+  Flame,
+  Database,
+  ArrowRight,
+  TrendingUp,
+  Coins,
+  BarChart3,
+  Lock,
+} from 'lucide-react';
+import { bdpApi, ApiError, isAbortError } from '../api/client';
+import type {
+  AiDialogueTurnRecord,
+  AiSessionSummary,
+  AiStatusResponse,
+  ComputeJob,
+  DatasourceAsset,
+  FeatureDraftResponse,
+  FeatureKnowledgeItem,
+  FeatureMeta,
+  RebackfillRequest,
+  ScriptValidationResult,
+  ScriptViolation,
+  UserRole,
+} from '../types/api';
+import {
+  backfillErrorDetail, classifyConfirmationResult, defaultDryRun, hasFeatureFailure, needsBackfillRetry,
+} from '../utils/featureConfirmation';
+import { matchSourceJobs } from '../utils/jobContracts';
+import { CodeViewer } from '../components/CodeViewer';
+import { FeatureBackfillNotice } from '../components/FeatureBackfillNotice';
+import { FeatureInspectDrawer, type InspectTab } from '../components/FeatureInspectDrawer';
+import { useI18n, type TranslationKey } from '../i18n/I18nContext';
+import { useModalBehavior } from '../hooks/useModalBehavior';
+
+interface FeatureStudioPageProps {
+  datasources: DatasourceAsset[];
+  jobs: ComputeJob[];
+  features: FeatureMeta[];
+  userRole?: UserRole;
+  initialized?: boolean;
+  loadError?: string | null;
+  onRefreshFeatures: () => Promise<void>;
+  onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
+}
+
+const TEMPLATE_PRESETS: Array<{
+  id: string;
+  badgeKey: TranslationKey;
+  titleKey: TranslationKey;
+  promptKey: TranslationKey;
+  dimensions: string[];
+  metricType: string;
+  windowType: string;
+  storageType: 'HBASE' | 'DORIS';
+  icon: React.FC<{ className?: string }>;
+  gradient: string;
+}> = [
+  {
+    id: 'usd_lifetime',
+    badgeKey: 'feat.presetUsdBadge',
+    titleKey: 'feat.presetUsdTitle',
+    promptKey: 'feat.presetUsdPrompt',
+    dimensions: ['user_id', 'currency'],
+    metricType: 'SUM',
+    windowType: 'LIFETIME',
+    storageType: 'HBASE',
+    icon: Coins,
+    gradient: 'from-sky-500 to-cyan-500',
+  },
+  {
+    id: 'welford_stddev',
+    badgeKey: 'feat.presetStdBadge',
+    titleKey: 'feat.presetStdTitle',
+    promptKey: 'feat.presetStdPrompt',
+    dimensions: ['user_id'],
+    metricType: 'STDDEV',
+    windowType: 'ROLLING',
+    storageType: 'HBASE',
+    icon: BarChart3,
+    gradient: 'from-indigo-500 to-violet-500',
+  },
+  {
+    id: 'dod_growth',
+    badgeKey: 'feat.presetDodBadge',
+    titleKey: 'feat.presetDodTitle',
+    promptKey: 'feat.presetDodPrompt',
+    dimensions: ['user_id', 'channel'],
+    metricType: 'DOD',
+    windowType: 'PERIOD_COMPARE',
+    storageType: 'HBASE',
+    icon: TrendingUp,
+    gradient: 'from-emerald-500 to-teal-500',
+  },
+];
+
+const AI_QUICK_PROMPTS: TranslationKey[] = [
+  'ai.quickTurn1',
+  'ai.quickTurn2',
+  'ai.quickTurn3',
+  'ai.quickGuard',
+  'ai.quickKbList',
+];
+
+const AI_LAST_SESSION_KEY = 'bdp_ai_last_session_id';
+
+export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
+  datasources,
+  jobs,
+  features,
+  userRole = 'ADMIN',
+  initialized = true,
+  loadError = null,
+  onRefreshFeatures,
+  onNotify,
+}) => {
+  const { t, locale, formatTime, formatNumber } = useI18n();
+  const isViewer = userRole === 'VIEWER';
+  const isAdmin = userRole === 'ADMIN';
+
+  const kafkaSources = datasources.filter(
+    (d) =>
+      d.datasourceType === 'KAFKA' &&
+      d.status !== 'PENDING_VERIFICATION' &&
+      d.status !== 'FENCED_COLLISION' &&
+      d.status !== 'DISABLED',
+  );
+  const hbaseLookups = datasources.filter(
+    (d) =>
+      d.datasourceType === 'HBASE_LOOKUP' &&
+      d.status !== 'PENDING_VERIFICATION' &&
+      d.status !== 'FENCED_COLLISION' &&
+      d.status !== 'DISABLED',
+  );
+  const verifiedSinks = datasources.filter(
+    (d) =>
+      (d.datasourceType === 'HBASE_SINK' || d.datasourceType === 'DORIS_SINK') &&
+      d.status === 'ACTIVE' &&
+      d.physicalVerified !== false,
+  );
+
+  const [subTab, setSubTab] = useState<'registry' | 'ai' | 'knowledge' | 'studio'>('registry');
+
+  // ==================== AI Multi-Turn Dialogue State (MySQL Persisted) ====================
+  const [aiStatus, setAiStatus] = useState<AiStatusResponse | null>(null);
+  const [aiStatusLoading, setAiStatusLoading] = useState(false);
+  const [aiSessions, setAiSessions] = useState<AiSessionSummary[]>([]);
+  const [aiHistoryOpen, setAiHistoryOpen] = useState(false);
+  const aiHistoryRef = useModalBehavior(aiHistoryOpen, () => setAiHistoryOpen(false));
+  const [aiHistoryLoading, setAiHistoryLoading] = useState(false);
+  const [aiSessionId, setAiSessionId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(AI_LAST_SESSION_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [aiTurns, setAiTurns] = useState<AiDialogueTurnRecord[]>([]);
+  const [aiMaxTurns, setAiMaxTurns] = useState(0);
+  const [aiInput, setAiInput] = useState('');
+  const [aiSending, setAiSending] = useState(false);
+  const [aiError, setAiError] = useState<{ code?: string; message: string } | null>(null);
+  const [aiDraft, setAiDraft] = useState<FeatureDraftResponse | null>(null);
+  const [aiCodeTab, setAiCodeTab] = useState<'groovy' | 'python'>('groovy');
+  const [aiEditedGroovy, setAiEditedGroovy] = useState('');
+  const [aiEditedPython, setAiEditedPython] = useState('');
+  const [aiValidation, setAiValidation] = useState<ScriptValidationResult | null>(null);
+  const [aiValidating, setAiValidating] = useState(false);
+  const [aiConfirming, setAiConfirming] = useState(false);
+  const [aiDryRunBackfill, setAiDryRunBackfill] = useState(defaultDryRun);
+  const [aiOptionsOpen, setAiOptionsOpen] = useState(false);
+  const [aiDetailsOpen, setAiDetailsOpen] = useState(false);
+  const [aiExamplesOpen, setAiExamplesOpen] = useState(false);
+
+  // ==================== Feature Knowledge Base State ====================
+  const [kbItems, setKbItems] = useState<FeatureKnowledgeItem[]>([]);
+  const [kbQuery, setKbQuery] = useState('');
+  const [kbStatusFilter, setKbStatusFilter] = useState<string>('ALL');
+  const [kbLoading, setKbLoading] = useState(false);
+  const [kbRebuilding, setKbRebuilding] = useState(false);
+
+  // ==================== Shared / Manual Rule-Template State ====================
+  const [prompt, setPrompt] = useState(() => t(TEMPLATE_PRESETS[0].promptKey));
+  const [promptDirty, setPromptDirty] = useState(false);
+  const [selectedKafkaId, setSelectedKafkaId] = useState<number | undefined>(kafkaSources[0]?.id);
+  const [selectedSinkId, setSelectedSinkId] = useState<number | undefined>(verifiedSinks[0]?.id);
+  const [selectedDims, setSelectedDims] = useState<string[]>(['user_id', 'currency']);
+  const [selectedLookups, setSelectedLookups] = useState<number[]>(hbaseLookups.map((h) => h.id));
+  const [selectedJobId, setSelectedJobId] = useState<number>();
+  const [metricOverride, setMetricOverride] = useState('');
+  const [windowOverride, setWindowOverride] = useState('');
+
+  // Manual Draft & Review state
+  const [generating, setGenerating] = useState(false);
+  const [draft, setDraft] = useState<FeatureDraftResponse | null>(null);
+  const [codeTab, setCodeTab] = useState<'groovy' | 'python'>('groovy');
+  const [editedGroovy, setEditedGroovy] = useState('');
+  const [editedPython, setEditedPython] = useState('');
+  const [validating, setValidating] = useState(false);
+  const [validation, setValidation] = useState<ScriptValidationResult | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [dryRunBackfill, setDryRunBackfill] = useState(defaultDryRun);
+  const [retryingId, setRetryingId] = useState<number | null>(null);
+
+  // Inspection drawer
+  const [inspectState, setInspectState] = useState<{ feature: FeatureMeta; tab: InspectTab } | null>(null);
+
+  useEffect(() => {
+    if (!promptDirty) {
+      setPrompt(t(TEMPLATE_PRESETS[0].promptKey));
+    }
+  }, [t, promptDirty]);
+
+  useEffect(() => {
+    if ((!selectedKafkaId || !kafkaSources.some((k) => k.id === selectedKafkaId)) && kafkaSources.length > 0) {
+      setSelectedKafkaId(kafkaSources[0].id);
+    }
+  }, [kafkaSources, selectedKafkaId]);
+
+  useEffect(() => {
+    if ((!selectedSinkId || !verifiedSinks.some((s) => s.id === selectedSinkId)) && verifiedSinks.length > 0) {
+      setSelectedSinkId(verifiedSinks[0].id);
+    }
+  }, [verifiedSinks, selectedSinkId]);
+
+  useEffect(() => {
+    if (selectedLookups.length === 0 && hbaseLookups.length > 0) {
+      setSelectedLookups([hbaseLookups[0].id]);
+    }
+  }, [hbaseLookups.length]);
+
+  const activeSink = verifiedSinks.find((s) => s.id === selectedSinkId) || verifiedSinks[0];
+  const derivedStorageType: 'HBASE' | 'DORIS' =
+    activeSink?.datasourceType === 'DORIS_SINK' ? 'DORIS' : 'HBASE';
+  const derivedTargetTable = activeSink
+    ? String(
+        activeSink.tableName ||
+          activeSink.schemaMetadata?.tableName ||
+          activeSink.connectionConfig?.tableName ||
+          activeSink.connectionConfig?.table ||
+          '',
+      ).trim()
+    : '';
+
+  const persistLastSessionId = (sid: string | null) => {
+    try {
+      if (sid) localStorage.setItem(AI_LAST_SESSION_KEY, sid);
+      else localStorage.removeItem(AI_LAST_SESSION_KEY);
+    } catch {
+      // Ignore storage quota / private mode restrictions
+    }
+  };
+
+  const applyAiDraftState = (nextDraft: FeatureDraftResponse | null | undefined) => {
+    if (nextDraft && nextDraft.stage !== 'CONFIRMED') {
+      setAiDraft(nextDraft);
+      setAiEditedGroovy(nextDraft.groovyScript);
+      setAiEditedPython(nextDraft.pythonScript);
+      setAiValidation(nextDraft.validationResult);
+    } else {
+      setAiDraft(null);
+      setAiEditedGroovy('');
+      setAiEditedPython('');
+      setAiValidation(null);
+    }
+  };
+
+  const loadAiSessionDetail = async (sid: string, silent = false) => {
+    try {
+      const detail = await bdpApi.getAiSession(sid);
+      setAiSessionId(detail.sessionId);
+      persistLastSessionId(detail.sessionId);
+      setAiTurns(detail.turns || []);
+      setAiMaxTurns(detail.maxTurns ?? 0);
+      setAiError(null);
+      applyAiDraftState(detail.currentDraft);
+      return true;
+    } catch (err) {
+      if (!silent) {
+        onNotify('error', t('ai.toastLoadSessionFail'), err instanceof Error ? err.message : String(err));
+      }
+      return false;
+    }
+  };
+
+  const loadAiSessions = async (autoRestore = false) => {
+    setAiHistoryLoading(true);
+    try {
+      const list = await bdpApi.listAiSessions();
+      setAiSessions(list);
+      if (autoRestore) {
+        const preferred =
+          aiSessionId && list.some((s) => s.sessionId === aiSessionId)
+            ? aiSessionId
+            : list[0]?.sessionId || null;
+        if (preferred) {
+          await loadAiSessionDetail(preferred, true);
+        } else {
+          setAiSessionId(null);
+          persistLastSessionId(null);
+        }
+      }
+    } catch {
+      // Non-fatal
+    } finally {
+      setAiHistoryLoading(false);
+    }
+  };
+
+  const loadKnowledgeBase = async (queryText = kbQuery, statusVal = kbStatusFilter) => {
+    setKbLoading(true);
+    try {
+      const statusNum = statusVal === 'ALL' ? undefined : Number(statusVal);
+      const list = await bdpApi.searchFeatureKnowledge(queryText, statusNum);
+      setKbItems(list);
+    } catch (err) {
+      if (!isAbortError(err)) {
+        onNotify('error', t('kb.toastRebuildFail'), err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      setKbLoading(false);
+    }
+  };
+
+  const handleRebuildKnowledge = async () => {
+    if (isViewer) return;
+    setKbRebuilding(true);
+    try {
+      const res = await bdpApi.rebuildFeatureKnowledge();
+      onNotify(
+        'success',
+        t('kb.toastRebuildOk'),
+        t('kb.toastRebuildDetail', { upserted: res.upsertedCount, removed: res.removedOrphanCount }),
+      );
+      await loadKnowledgeBase(kbQuery, kbStatusFilter);
+    } catch (err) {
+      onNotify('error', t('kb.toastRebuildFail'), err instanceof Error ? err.message : String(err));
+    } finally {
+      setKbRebuilding(false);
+    }
+  };
+
+  const handleAskKbInAi = (item: FeatureKnowledgeItem) => {
+    const promptByLocale: Record<string, string> = {
+      'zh-TW': `請說明 ${item.featureCode} 的計算口徑、維度與公式`,
+      'zh-CN': `请说明 ${item.featureCode} 的计算口径、维度与公式`,
+      ja: `${item.featureCode} の計算定義・ディメンション・式を教えてください`,
+      en: `Explain the definition, dimensions, and formula of ${item.featureCode}`,
+    };
+    setAiInput(promptByLocale[locale] || promptByLocale['zh-TW']);
+    setSubTab('ai');
+  };
+
+  const loadAiStatus = async () => {
+    setAiStatusLoading(true);
+    try {
+      const st = await bdpApi.getAiStatus();
+      setAiStatus(st);
+      setAiMaxTurns(st.maxTurnsPerSession ?? 0);
+    } catch (err) {
+      setAiStatus(null);
+      setAiError({
+        code: err instanceof ApiError ? err.code : 'AI_STATUS_ERROR',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setAiStatusLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (subTab === 'ai') {
+      loadAiStatus();
+      loadAiSessions(aiTurns.length === 0);
+    } else if (subTab === 'knowledge') {
+      loadKnowledgeBase(kbQuery, kbStatusFilter);
+    }
+  }, [subTab]);
+
+  useEffect(() => {
+    if (subTab !== 'knowledge') return;
+    const timer = window.setTimeout(() => {
+      loadKnowledgeBase(kbQuery, kbStatusFilter);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [kbQuery, kbStatusFilter]);
+
+  const activeKafka = kafkaSources.find((k) => k.id === selectedKafkaId) || kafkaSources[0];
+  const candidateDimensions = activeKafka?.candidateDimensions || ['user_id', 'currency', 'channel'];
+  const { matches: matchingJobs, job: targetJob } = matchSourceJobs(jobs, activeKafka, selectedJobId);
+  const jobHint = matchingJobs.length === 0 ? t('feat.formJobNone') : t('feat.formJobChoose');
+
+  const draftJob = (review: FeatureDraftResponse) => {
+    const source = kafkaSources.find(k => k.id === review.datasourceId);
+    const selection = source?.id === activeKafka?.id ? selectedJobId : undefined;
+    const { matches, job } = matchSourceJobs(jobs, source, selection);
+    // A saved binding cannot be changed by editing the form after generating the draft.
+    return review.jobId == null ? job : matches.find(candidate => candidate.id === review.jobId);
+  };
+
+  // ==================== AI Multi-Turn Handlers ====================
+  const ensureAiSession = async (): Promise<string> => {
+    if (aiSessionId) return aiSessionId;
+    const created = await bdpApi.createAiSession({
+      datasourceId: activeKafka?.id,
+      sinkDatasourceId: activeSink?.id,
+      jobId: targetJob?.id,
+      storageType: activeSink ? derivedStorageType : undefined,
+      targetTable: derivedTargetTable || undefined,
+      locale,
+    });
+    setAiSessionId(created.sessionId);
+    persistLastSessionId(created.sessionId);
+    setAiMaxTurns(created.maxTurns ?? 0);
+    loadAiSessions(false);
+    return created.sessionId;
+  };
+
+  const clearAiDraftState = () => {
+    applyAiDraftState(null);
+  };
+
+  const handleSendAiTurn = async () => {
+    if (isViewer) return;
+    const trimmed = aiInput.trim();
+    if (!trimmed) {
+      onNotify('error', t('feat.toastPromptRequired'));
+      return;
+    }
+    setAiSending(true);
+    setAiError(null);
+    try {
+      const sid = await ensureAiSession();
+      const resp = await bdpApi.sendAiTurn(sid, {
+        message: trimmed,
+        datasourceId: activeKafka?.id,
+        sinkDatasourceId: activeSink?.id,
+        jobId: targetJob?.id,
+        storageType: activeSink ? derivedStorageType : undefined,
+        targetTable: derivedTargetTable || undefined,
+        locale,
+      });
+
+      const turnRec: AiDialogueTurnRecord = {
+        turnIndex: resp.turnIndex,
+        userMessage: trimmed,
+        status: resp.status,
+        assistantReply: resp.assistantReply,
+        clarificationQuestions: resp.clarificationQuestions || [],
+        unsupportedConstraints: resp.unsupportedConstraints || [],
+        validationIssues: resp.validationIssues || [],
+        referencedKnowledge: resp.referencedKnowledge || [],
+        draftId: resp.draft?.draftId || null,
+        modelName: resp.modelName,
+        skillVersion: resp.skillVersion,
+        latencyMs: resp.latencyMs,
+        createdAt: resp.createdAt,
+      };
+      setAiTurns((prev) => [...prev, turnRec]);
+      setAiInput('');
+      loadAiSessions(false);
+
+      if (resp.status === 'READY_FOR_DRAFT' && resp.draft) {
+        applyAiDraftState(resp.draft);
+        onNotify('success', t('ai.toastTurnDraftOk', { rev: resp.draft.revision }));
+      } else {
+        clearAiDraftState();
+        if (resp.status === 'NEEDS_CLARIFICATION') {
+          onNotify('info', t('ai.toastTurnClarify'));
+        } else if (resp.status === 'REJECTED') {
+          onNotify('error', t('ai.toastTurnReject'));
+        }
+      }
+    } catch (err) {
+      clearAiDraftState();
+      const code = err instanceof ApiError ? err.code : 'LLM_ERROR';
+      const msg = err instanceof Error ? err.message : String(err);
+      setAiError({ code, message: msg });
+      onNotify('error', t('ai.toastTurnError'), msg);
+    } finally {
+      setAiSending(false);
+    }
+  };
+
+  const handleNewAiSession = async () => {
+    if (isViewer) return;
+    setAiError(null);
+    try {
+      const created = await bdpApi.createAiSession({
+        datasourceId: activeKafka?.id,
+        sinkDatasourceId: activeSink?.id,
+        jobId: targetJob?.id,
+        storageType: activeSink ? derivedStorageType : undefined,
+        targetTable: derivedTargetTable || undefined,
+        locale,
+      });
+      setAiSessionId(created.sessionId);
+      persistLastSessionId(created.sessionId);
+      setAiMaxTurns(created.maxTurns ?? 0);
+      setAiTurns([]);
+      clearAiDraftState();
+      setAiHistoryOpen(false);
+      await loadAiSessions(false);
+      onNotify('info', t('ai.toastNewSession'));
+    } catch (err) {
+      onNotify('error', t('ai.toastTurnError'), err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSelectAiSession = async (sid: string) => {
+    const ok = await loadAiSessionDetail(sid, false);
+    if (ok) {
+      setAiHistoryOpen(false);
+    }
+  };
+
+  const handleValidateAiScripts = async () => {
+    if (isViewer) return;
+    setAiValidating(true);
+    try {
+      const effectivePython = isAdmin ? aiEditedPython : aiDraft?.pythonScript || aiEditedPython;
+      const res = await bdpApi.validateScripts(aiEditedGroovy, effectivePython);
+      setAiValidation(res);
+      if (res.valid && aiDraft) {
+        try {
+          const revised = await bdpApi.reviseDraft(aiDraft.draftId, {
+            editedGroovyScript: aiEditedGroovy,
+            editedPythonScript: isAdmin ? aiEditedPython : undefined,
+          });
+          setAiDraft(revised);
+          onNotify('success', t('feat.toastValidateOk'), t('feat.toastValidateOkDetail', { rev: revised.revision }));
+        } catch (revErr) {
+          onNotify('error', t('ai.toastReviseFail'), revErr instanceof Error ? revErr.message : String(revErr));
+        }
+      } else if (!res.valid) {
+        onNotify('error', t('feat.toastValidateFail', { count: res.violations.length }), res.violations[0]?.message);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.details && typeof err.details === 'object') {
+        const det = err.details as ScriptValidationResult;
+        if (Array.isArray(det.violations)) setAiValidation(det);
+      }
+      onNotify('error', t('feat.toastValidateFail', { count: 1 }), err instanceof Error ? err.message : String(err));
+    } finally {
+      setAiValidating(false);
+    }
+  };
+
+  const notifyBackfillFailure = (feature: FeatureMeta) => {
+    onNotify('error', t('feat.backfillFailed', { code: feature.featureCode }), backfillErrorDetail(feature));
+  };
+
+  const confirmReviewedDraft = async (mode: 'ai' | 'manual') => {
+    const ai = mode === 'ai';
+    const review = ai ? aiDraft : draft;
+    if (!review || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
+    const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
+    const boundJob = draftJob(review);
+    if (!dryRun && !boundJob) {
+      onNotify('error', t('feat.draftJobMismatch'));
+      return;
+    }
+    const setBusy = ai ? setAiConfirming : setConfirming;
+    setBusy(true);
+    try {
+      const groovy = ai ? aiEditedGroovy : editedGroovy;
+      const python = ai ? aiEditedPython : editedPython;
+      const groovyChanged = groovy !== review.groovyScript;
+      const pythonChanged = isAdmin && python !== review.pythonScript;
+      if (groovyChanged || pythonChanged) {
+        await bdpApi.reviseDraft(review.draftId, {
+          editedGroovyScript: groovyChanged ? groovy : undefined,
+          editedPythonScript: pythonChanged ? python : undefined,
+        });
+      }
+      const response = await bdpApi.confirmDraft(review.draftId, {
+        confirmedBy: 'platform-engineer',
+        jobId: dryRun ? undefined : boundJob?.id,
+        cutoffTs: Date.now(),
+        dryRunBackfill: dryRun,
+      });
+      const result = classifyConfirmationResult(response, dryRun);
+      if (result.kind === 'preview') {
+        onNotify('success', t('feat.previewDone'), t('feat.previewRetained'));
+        return;
+      }
+      if (result.kind === 'failed') {
+        onNotify('error', t('feat.toastConfirmFail'), backfillErrorDetail(response) ||
+          (dryRun ? t('feat.previewRetained') : undefined));
+        return;
+      }
+
+      // Both persisted outcomes consume the draft. Retry against the feature ID, never the draft.
+      const created = result.feature;
+      if (result.kind === 'backfill_failed') {
+        notifyBackfillFailure(created);
+      } else {
+        onNotify('success', t('feat.toastConfirmOk', { code: created.featureCode }),
+          t('feat.toastConfirmDetail', { backfill: created.backfillStatus, job: boundJob?.jobCode ?? created.jobId ?? '—' }));
+      }
+      if (ai) clearAiDraftState();
+      else setDraft(null);
+      setSubTab('registry');
+      setInspectState({ feature: created, tab: result.kind === 'backfill_failed' ? 'scripts' : 'query' });
+      await onRefreshFeatures();
+    } catch (err) {
+      if (isAbortError(err)) return;
+      if (err instanceof ApiError && err.details && typeof err.details === 'object') {
+        const det = err.details as ScriptValidationResult;
+        if (Array.isArray(det.violations)) (ai ? setAiValidation : setValidation)(det);
+      }
+      onNotify('error', t('feat.toastConfirmFail'), err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ==================== Manual Rule-Template Handlers ====================
+  const toggleDim = (dim: string) => {
+    setSelectedDims((prev) =>
+      prev.includes(dim) ? (prev.length > 1 ? prev.filter((x) => x !== dim) : prev) : [...prev, dim],
+    );
+  };
+
+  const toggleLookup = (id: number) => {
+    setSelectedLookups((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const applyPreset = (preset: (typeof TEMPLATE_PRESETS)[number]) => {
+    setPrompt(t(preset.promptKey));
+    setPromptDirty(true);
+    const validDims = preset.dimensions.filter((d) => candidateDimensions.includes(d));
+    setSelectedDims(validDims.length > 0 ? validDims : candidateDimensions.slice(0, 1));
+    setMetricOverride(preset.metricType);
+    setWindowOverride(preset.windowType);
+    const preferredSink =
+      verifiedSinks.find((s) =>
+        preset.storageType === 'HBASE' ? s.datasourceType === 'HBASE_SINK' : s.datasourceType === 'DORIS_SINK',
+      ) || verifiedSinks[0];
+    if (preferredSink) {
+      setSelectedSinkId(preferredSink.id);
+    }
+    onNotify('info', t('feat.toastPresetLoaded', { title: t(preset.titleKey) }));
+  };
+
+  const handleGenerateDraft = async () => {
+    if (isViewer) return;
+    if (!prompt.trim()) {
+      onNotify('error', t('feat.toastPromptRequired'));
+      return;
+    }
+    if (!activeSink) {
+      onNotify('error', t('feat.toastDraftFail'), t('feat.formNoVerifiedSinks'));
+      return;
+    }
+    setGenerating(true);
+    try {
+      const res = await bdpApi.createDraft({
+        prompt: prompt.trim(),
+        datasourceId: activeKafka?.id,
+        sinkDatasourceId: activeSink.id,
+        jobId: targetJob?.id,
+        dimensions: selectedDims.filter((d) => candidateDimensions.includes(d)),
+        lookupDatasourceIds: selectedLookups,
+        metricType: metricOverride || undefined,
+        windowType: windowOverride || undefined,
+        storageType: derivedStorageType,
+        targetTable: derivedTargetTable || undefined,
+      });
+      setDraft(res);
+      setEditedGroovy(res.groovyScript);
+      setEditedPython(res.pythonScript);
+      setValidation(res.validationResult);
+      onNotify('success', t('feat.toastDraftOk'), t('feat.toastDraftOkDetail'));
+    } catch (err) {
+      onNotify('error', t('feat.toastDraftFail'), err instanceof Error ? err.message : String(err));
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleValidateScripts = async () => {
+    if (isViewer) return;
+    setValidating(true);
+    try {
+      const effectivePython = isAdmin ? editedPython : draft?.pythonScript || editedPython;
+      const res = await bdpApi.validateScripts(editedGroovy, effectivePython);
+      setValidation(res);
+      if (res.valid && draft) {
+        const revised = await bdpApi.reviseDraft(draft.draftId, {
+          editedGroovyScript: editedGroovy,
+          editedPythonScript: isAdmin ? editedPython : undefined,
+        });
+        setDraft(revised);
+        onNotify('success', t('feat.toastValidateOk'), t('feat.toastValidateOkDetail', { rev: revised.revision }));
+      } else if (!res.valid) {
+        onNotify('error', t('feat.toastValidateFail', { count: res.violations.length }), res.violations[0]?.message);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.details && typeof err.details === 'object') {
+        const det = err.details as ScriptValidationResult;
+        if (Array.isArray(det.violations)) setValidation(det);
+      }
+      onNotify('error', t('feat.toastValidateFail', { count: 1 }), err instanceof Error ? err.message : String(err));
+    } finally {
+      setValidating(false);
+    }
+  };
+
+  const retryBackfill = async (feature: FeatureMeta, request: RebackfillRequest) => {
+    if (isViewer || retryingId !== null || !needsBackfillRetry(feature)) return;
+    setRetryingId(feature.id);
+    try {
+      const updated = await bdpApi.rebackfillFeature(feature.id, request);
+      const result = classifyConfirmationResult(updated);
+      if (updated.id !== feature.id || result.kind === 'preview' || result.kind === 'failed') {
+        onNotify('error', t('feat.backfillFailed', { code: feature.featureCode }), backfillErrorDetail(updated));
+        return;
+      }
+      setInspectState(prev => prev?.feature.id === updated.id ? { ...prev, feature: updated } : prev);
+      if (result.kind === 'backfill_failed') {
+        notifyBackfillFailure(updated);
+      } else if (needsBackfillRetry(updated)) {
+        onNotify('error', t(updated.baselineValid === false ? 'feat.baselineInvalid' : 'feat.baselineMissing'), updated.baselineInvalidReason ?? backfillErrorDetail(updated));
+      } else {
+        onNotify('success', t('feat.retryBackfillDone', { code: updated.featureCode }));
+      }
+      await onRefreshFeatures();
+    } catch (err) {
+      if (!isAbortError(err)) {
+        onNotify('error', t('feat.backfillFailed', { code: feature.featureCode }),
+          err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      setRetryingId(null);
+    }
+  };
+
+  const backfillActions = { jobs, retryingId, onRetry: isViewer ? undefined : retryBackfill };
+
+  const featureStatusMeta = (status: number, lifecycleStage?: string | null) => {
+    if (lifecycleStage === 'REPLAYING') {
+      return {
+        text: t('feat.lifecycleReplaying'),
+        cls: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/35',
+        strip: 'from-indigo-500 via-sky-500 to-cyan-400',
+        pulse: true,
+      };
+    }
+    if (lifecycleStage === 'WARMING_UP') {
+      return {
+        text: t('feat.lifecycleWarmingUp'),
+        cls: 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/40',
+        strip: 'from-amber-400 via-orange-400 to-sky-400',
+        pulse: true,
+      };
+    }
+    if (status === 1 || lifecycleStage === 'ONLINE')
+      return {
+        text: t('feat.statusOnline'),
+        cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35',
+        strip: 'from-emerald-500 via-teal-400 to-cyan-400',
+        pulse: false,
+      };
+    if (status === 2 || lifecycleStage === 'FAILED')
+      return {
+        text: t('feat.statusFailed'),
+        cls: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/35',
+        strip: 'from-rose-500 to-amber-500',
+        pulse: false,
+      };
+    if (status === 3 || lifecycleStage === 'DISABLED')
+      return {
+        text: t('feat.statusDisabled'),
+        cls: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700',
+        strip: 'from-slate-400 to-slate-500',
+        pulse: false,
+      };
+    return {
+      text: t('feat.statusPending'),
+      cls: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35',
+      strip: 'from-amber-400 to-orange-400',
+      pulse: false,
+    };
+  };
+
+  const verifyStatusMeta = (verifyStatus?: string | null) => {
+    if (verifyStatus === 'PASSED') {
+      return {
+        text: t('feat.verifyPassed'),
+        cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30',
+      };
+    }
+    if (verifyStatus === 'FAILED') {
+      return {
+        text: t('feat.verifyFailed'),
+        cls: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/35',
+      };
+    }
+    return {
+      text: t('feat.verifyNone'),
+      cls: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700',
+    };
+  };
+
+  const aiReady = Boolean(aiStatus && aiStatus.enabled && aiStatus.reachable && aiStatus.modelAvailable);
+  const violations: ScriptViolation[] = validation?.violations || [];
+  const aiViolations: ScriptViolation[] = aiValidation?.violations || [];
+  const inputClass =
+    'min-h-[42px] w-full px-3 rounded-xl bg-white dark:bg-slate-950/75 border border-slate-300/80 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500';
+
+  const jobSelector = (
+    <label className="block min-w-0 text-[13px] text-slate-600 dark:text-slate-300">
+      {t('feat.formJob')}
+      <select
+        value={targetJob?.id ?? ''}
+        onChange={e => setSelectedJobId(Number(e.target.value))}
+        disabled={!matchingJobs.length || isViewer}
+        className={`${inputClass} mt-1`}
+        data-testid="feature-job-select"
+      >
+        {!targetJob && <option value="" disabled>{jobHint}</option>}
+        {matchingJobs.map(job => (
+          <option key={job.id} value={job.id}>#{job.id} {job.jobCode}</option>
+        ))}
+      </select>
+      <span className={`block mt-1 text-xs ${targetJob ? '' : 'text-amber-700 dark:text-amber-300'}`}>
+        {targetJob ? t('feat.formJobAuto') : jobHint}
+      </span>
+    </label>
+  );
+
+  const renderDraftReviewPanel = (opts: {
+    activeDraft: FeatureDraftResponse;
+    activeCodeTab: 'groovy' | 'python';
+    setActiveCodeTab: (tab: 'groovy' | 'python') => void;
+    groovyVal: string;
+    pythonVal: string;
+    onGroovyChange: (v: string) => void;
+    onPythonChange: (v: string) => void;
+    activeValidation: ScriptValidationResult | null;
+    activeViolations: ScriptViolation[];
+    isValidating: boolean;
+    onValidate: () => void;
+    isConfirming: boolean;
+    onConfirm: () => void;
+    dryRun: boolean;
+    setDryRun: (v: boolean) => void;
+    onDismiss?: () => void;
+    confirmTestId: string;
+    validateTestId?: string;
+    disabled?: boolean;
+  }) => {
+    const sum = opts.activeDraft.coreLogicSummary;
+    const boundJob = draftJob(opts.activeDraft);
+    const isAiCompiled = sum.generationMode === 'AI_STRUCTURED_COMPILER';
+    const flowNodes = [
+      {
+        num: '01',
+        title: t('feat.reviewStep1'),
+        primary: `${sum.sourceDatasourceCode} · ${sum.sourceTable}`,
+        secondary: sum.filterConditions.join(' && '),
+        icon: Radio,
+        gradient: 'from-sky-500 to-cyan-400',
+        textTone: 'text-sky-700 dark:text-cyan-300',
+      },
+      {
+        num: '02',
+        title: t('feat.reviewStep2'),
+        primary: sum.hbaseLookups.length > 0 ? sum.hbaseLookups.join(', ') : t('feat.reviewNoLookup'),
+        secondary: sum.hbaseLookups.length > 0 ? 'Zero-Restart Lookup' : 'Direct Stream',
+        icon: Flame,
+        gradient: 'from-emerald-500 to-teal-400',
+        textTone: 'text-emerald-700 dark:text-emerald-300',
+      },
+      {
+        num: '03',
+        title: t('feat.reviewStep3'),
+        primary: `[${sum.dimensions.join(', ')}] · ${sum.accumulatorType}`,
+        secondary: sum.formulaDescription,
+        icon: Cpu,
+        gradient: 'from-indigo-500 to-violet-400',
+        textTone: 'text-indigo-700 dark:text-indigo-300',
+      },
+      {
+        num: '04',
+        title: t('feat.reviewStep4'),
+        primary: `${sum.targetStorage} → ${sum.targetTable}`,
+        secondary: sum.cutoffStrategy,
+        icon: Database,
+        gradient: 'from-amber-500 to-orange-400',
+        textTone: 'text-amber-700 dark:text-amber-300',
+      },
+    ];
+
+    return (
+      <div className="space-y-4">
+        <div className="surface-card rounded-2xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-400" />
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35">
+                    {t('feat.reviewDraftBadge', { rev: opts.activeDraft.revision })}
+                  </span>
+                  {isAiCompiled && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/35">
+                      <Sparkles className="w-3 h-3" />
+                      {t('ai.traceCompilerBadge')}
+                    </span>
+                  )}
+                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400 break-all">{sum.featureCode}</span>
+                </div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white mt-1.5 break-words">
+                  {t('feat.reviewHeading')} — {sum.featureName}
+                </h2>
+              </div>
+
+              {opts.onDismiss && (
+                <button
+                  type="button"
+                  onClick={opts.onDismiss}
+                  className="min-h-[38px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{t('feat.backToForm')}</span>
+                </button>
+              )}
+            </div>
+
+            {boundJob ? (
+              <div className="text-xs text-slate-600 dark:text-slate-300 break-all">
+                {t('feat.formJob')} · #{boundJob.id} {boundJob.jobCode}
+              </div>
+            ) : opts.activeDraft.jobId == null && opts.activeDraft.datasourceId === activeKafka?.id ? (
+              <div className="text-sm text-amber-700 dark:text-amber-300">{t('feat.draftJobRequired')}</div>
+            ) : (
+              <div role="alert" className="text-sm text-rose-700 dark:text-rose-300">{t('feat.draftJobMismatch')}</div>
+            )}
+
+            {/* Model & Skill Traceability Strip */}
+            {isAiCompiled && (
+              <div
+                data-testid="ai-draft-traceability"
+                className="rounded-xl bg-sky-50/80 dark:bg-sky-500/10 border border-sky-200/80 dark:border-sky-500/30 px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-700 dark:text-slate-300"
+              >
+                <span>
+                  {t('ai.modelLabel')}:{' '}
+                  <span className="font-mono font-semibold text-sky-700 dark:text-cyan-300">{sum.modelName || '-'}</span>
+                </span>
+                <span>
+                  {t('ai.skillLabel')}:{' '}
+                  <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                    {sum.skillVersion || '-'}
+                  </span>
+                </span>
+                <span>
+                  {t('ai.traceWindowLabel')}:{' '}
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white">{sum.windowDescription}</span>
+                </span>
+              </div>
+            )}
+
+            {/* Sleek 4-Step Visual Pipeline Flow Diagram */}
+            <div className="space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {t('feat.flowTitle')}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[13px]">
+                {flowNodes.map((node, idx) => {
+                  const StepIcon = node.icon;
+                  return (
+                    <div
+                      key={node.num}
+                      className="rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 p-3.5 relative overflow-hidden"
+                    >
+                      <div className={`absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r ${node.gradient}`} />
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-6 h-6 rounded-lg bg-gradient-to-br ${node.gradient} text-white flex items-center justify-center shrink-0`}
+                          >
+                            <StepIcon className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
+                            {node.title}
+                          </span>
+                        </div>
+                        {idx < flowNodes.length - 1 && (
+                          <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        )}
+                      </div>
+                      <div className={`font-mono font-semibold text-xs sm:text-[13px] break-all ${node.textTone}`}>
+                        {node.primary}
+                      </div>
+                      {node.secondary && (
+                        <div className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-1 break-words">
+                          {node.secondary}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Code Review & AST Validation */}
+        <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => opts.setActiveCodeTab('groovy')}
+                className={`min-h-[40px] px-3.5 rounded-xl text-sm font-medium border transition ${
+                  opts.activeCodeTab === 'groovy'
+                    ? 'bg-sky-50 text-sky-700 border-sky-300 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-sky-500/40'
+                    : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'
+                }`}
+              >
+                {t('feat.codeGroovyTab')}
+              </button>
+              <button
+                type="button"
+                onClick={() => opts.setActiveCodeTab('python')}
+                className={`min-h-[40px] px-3.5 rounded-xl text-sm font-medium border transition ${
+                  opts.activeCodeTab === 'python'
+                    ? 'bg-sky-50 text-sky-700 border-sky-300 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-sky-500/40'
+                    : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'
+                }`}
+              >
+                {t('feat.codePythonTab')}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={opts.onValidate}
+              disabled={isViewer || opts.isValidating}
+              data-testid={opts.validateTestId}
+              className="min-h-[40px] px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-sm font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-50"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>{opts.isValidating ? t('feat.validatingBtn') : t('feat.validateBtn')}</span>
+            </button>
+          </div>
+
+          {/* Custom Python ADMIN Gate Banner */}
+          {opts.activeCodeTab === 'python' && !isAdmin && (
+            <div
+              data-testid="python-admin-gate-banner"
+              className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/35 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200"
+            >
+              <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-semibold">{t('rbac.pythonAdminGateTitle')}</div>
+                <div className="opacity-90 leading-snug">{t('rbac.pythonAdminGateDesc')}</div>
+              </div>
+            </div>
+          )}
+
+          {opts.activeValidation && (
+            <div
+              className={`rounded-xl px-4 py-3 border text-sm ${
+                opts.activeValidation.valid
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-500/10 dark:border-emerald-500/35 dark:text-emerald-200'
+                  : 'bg-rose-50 border-rose-200 text-rose-900 dark:bg-rose-500/10 dark:border-rose-500/40 dark:text-rose-200'
+              }`}
+            >
+              <div className="flex items-center gap-2 font-semibold">
+                {opts.activeValidation.valid ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                )}
+                <span>
+                  {opts.activeValidation.valid
+                    ? t('feat.validationPass')
+                    : t('feat.validationFail', { count: opts.activeViolations.length })}
+                </span>
+              </div>
+              {!opts.activeValidation.valid && opts.activeViolations.length > 0 && (
+                <ul className="mt-2 space-y-1 font-mono text-xs">
+                  {opts.activeViolations.map((v, i) => (
+                    <li key={i} className="break-words">
+                      • [{v.language} L{v.lineNumber}] {v.ruleCode}: {v.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <CodeViewer
+            code={opts.activeCodeTab === 'groovy' ? opts.groovyVal : opts.pythonVal}
+            language={opts.activeCodeTab}
+            editable={!isViewer && (opts.activeCodeTab === 'groovy' || isAdmin)}
+            onChange={(val) =>
+              opts.activeCodeTab === 'groovy' ? opts.onGroovyChange(val) : opts.onPythonChange(val)
+            }
+            violations={opts.activeViolations}
+          />
+
+          <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2.5 text-[13px] text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                disabled={isViewer}
+                checked={opts.dryRun}
+                onChange={(e) => opts.setDryRun(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 accent-sky-500"
+              />
+              <span>{t('feat.dryRunLabel')}</span>
+            </label>
+            <button
+              type="button"
+              disabled={
+                isViewer ||
+                (!opts.dryRun && !boundJob) ||
+                opts.disabled ||
+                opts.isConfirming ||
+                (opts.activeValidation !== null && !opts.activeValidation.valid)
+              }
+              onClick={opts.onConfirm}
+              data-testid={opts.confirmTestId}
+              className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-sky-500/20 transition disabled:opacity-50"
+            >
+              <Rocket className="w-4 h-4" />
+              <span>{opts.isConfirming ? t('feat.confirmingBtn') : t('feat.confirmOnboardBtn')}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      {/* Header + Scrollable 4-Way Sub-Tab Switch */}
+      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {t('feat.title')}
+            </h1>
+            {isViewer && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span>{t('rbac.viewerReadOnly')}</span>
+              </span>
+            )}
+          </div>
+          <p className={`text-sm text-slate-500 dark:text-slate-400 mt-0.5 sm:mt-1 ${subTab === 'ai' ? 'hidden sm:block' : ''}`}>
+            {t('feat.subtitle')}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/85 dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-x-auto no-scrollbar max-w-full self-start">
+          {(
+            [
+              { id: 'registry', icon: Layers, label: t('feat.tabRegistry', { count: features.length }), testId: 'features-tab-registry' },
+              { id: 'ai', icon: Sparkles, label: t('feat.tabAi'), testId: 'features-tab-ai' },
+              { id: 'knowledge', icon: BookOpen, label: t('feat.tabKnowledge'), testId: 'features-tab-knowledge' },
+              { id: 'studio', icon: SlidersHorizontal, label: t('feat.tabStudio'), testId: 'features-tab-studio' },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = subTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubTab(tab.id)}
+                data-testid={tab.testId}
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition shrink-0 ${
+                  active
+                    ? 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ==================== SUB-TAB 1: FEATURE REGISTRY ==================== */}
+      {subTab === 'registry' && (
+        <div className="space-y-3.5">
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              onClick={onRefreshFeatures}
+              className="min-h-[38px] px-3 rounded-xl text-xs sm:text-[13px] font-medium text-sky-600 dark:text-cyan-300 hover:bg-sky-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{t('common.refresh')}</span>
+            </button>
+          </div>
+
+          {loadError && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-amber-300/70 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold">{t('common.loadFailed')}</div>
+                  <p className="text-xs opacity-90 mt-0.5">{t('common.loadFailedHint')}</p>
+                  <div className="font-mono text-xs opacity-75 mt-1 break-all">{loadError}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onRefreshFeatures}
+                className="min-h-[38px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-semibold shrink-0 transition"
+              >
+                {t('common.retry')}
+              </button>
+            </div>
+          )}
+
+          {!initialized ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[0, 1, 2].map((idx) => (
+                <div key={idx} className="surface-card rounded-2xl p-5 animate-pulse space-y-3">
+                  <div className="h-4 w-2/5 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-3 w-4/5 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-3 w-1/2 rounded bg-slate-200 dark:bg-slate-800" />
+                </div>
+              ))}
+            </div>
+          ) : features.length === 0 ? (
+            <div className="surface-card rounded-2xl p-8 sm:p-10 text-center space-y-3">
+              <Layers className="w-9 h-9 text-slate-400 mx-auto" />
+              <div className="text-base font-semibold text-slate-900 dark:text-white">{t('feat.emptyTitle')}</div>
+              <p className="text-sm text-slate-500 dark:text-slate-400">{t('feat.emptyHint')}</p>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSubTab('ai')}
+                  className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-white text-sm font-semibold inline-flex items-center gap-2 shadow-md shadow-sky-500/20 transition"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>{t('feat.tabAi')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('studio')}
+                  className="min-h-[42px] px-4 rounded-xl bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-sm font-medium inline-flex items-center gap-2 transition"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                  <span>{t('feat.createFromTemplate')}</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {features.map((f) => {
+                const statusBadge = hasFeatureFailure(f) ? featureStatusMeta(2) : featureStatusMeta(f.status, f.lifecycleStage);
+                const verifyBadge = verifyStatusMeta(f.latestVerifyStatus);
+                return (
+                  <div
+                    key={f.id}
+                    data-testid={`feature-card-${f.id}`}
+                    className="surface-card surface-interactive rounded-2xl overflow-hidden flex flex-col justify-between"
+                  >
+                    <div className={`h-1 bg-gradient-to-r ${statusBadge.strip}`} />
+                    <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${statusBadge.cls}`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full bg-current ${statusBadge.pulse ? 'animate-pulse' : ''}`}
+                              />
+                              {statusBadge.text}
+                            </span>
+                            <span
+                              data-testid={`feature-verify-badge-${f.id}`}
+                              className={`px-2.5 py-0.5 rounded-full text-xs font-medium border ${verifyBadge.cls}`}
+                            >
+                              {verifyBadge.text}
+                            </span>
+                            {(f.lateDroppedEvents ?? 0) > 0 && (
+                              <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-amber-50 text-amber-800 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35">
+                                {t('feat.lateDroppedBadge', { count: formatNumber(f.lateDroppedEvents) })}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            v{f.version}
+                          </span>
+                        </div>
+
+                        <div>
+                          <h3 className="text-base font-bold text-slate-900 dark:text-white leading-snug break-words">
+                            {f.featureName}
+                          </h3>
+                          <div className="text-xs font-mono text-sky-600 dark:text-cyan-400 mt-1 break-all">
+                            {f.featureCode}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-xs pt-1">
+                          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-mono">
+                            {(f.dimensions || []).join(' × ')}
+                          </span>
+                          <span className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-mono font-semibold">
+                            {f.metricType}
+                          </span>
+                          <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 font-mono">
+                            {f.storageType}
+                          </span>
+                        </div>
+                      </div>
+
+                      <FeatureBackfillNotice feature={f} {...backfillActions} />
+                      <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setInspectState({ feature: f, tab: 'query' })}
+                          data-testid={`feature-query-btn-${f.id}`}
+                          className="min-h-[42px] flex-1 sm:flex-none px-4 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition"
+                        >
+                          <Search className="w-4 h-4" />
+                          <span>{t('feat.actionQuery')}</span>
+                        </button>
+                        {!isViewer && (
+                          <button
+                            type="button"
+                            onClick={() => setInspectState({ feature: f, tab: 'verify' })}
+                            data-testid={`feature-verify-btn-${f.id}`}
+                            className="min-h-[42px] px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition"
+                          >
+                            <Scale className="w-4 h-4" />
+                            <span>{t('feat.actionVerify')}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setInspectState({ feature: f, tab: 'scripts' })}
+                          className="min-h-[42px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-slate-700 dark:text-slate-200 text-sm inline-flex items-center justify-center gap-1.5 transition"
+                        >
+                          <Code2 className="w-4 h-4" />
+                          <span>{t('feat.actionDetails')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== SUB-TAB 2: LOCAL MULTI-TURN AI DIALOGUE STUDIO ==================== */}
+      {subTab === 'ai' && (
+        <div className="space-y-3.5">
+          {/* Compact AI Status Bar */}
+          <div
+            data-testid="ai-status-bar"
+            className={`surface-card rounded-2xl px-3.5 py-2.5 space-y-2 border ${
+              aiReady
+                ? 'border-sky-200/90 dark:border-cyan-500/30'
+                : 'border-amber-300/90 dark:border-amber-500/35'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <span
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                    aiReady
+                      ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300'
+                      : 'bg-amber-100 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300'
+                  }`}
+                >
+                  <Cpu className="w-4 h-4" />
+                </span>
+                <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                  {aiStatusLoading
+                    ? t('ai.statusChecking')
+                    : aiReady
+                      ? t('ai.statusReady')
+                      : aiStatus && !aiStatus.enabled
+                        ? t('ai.statusDisabled')
+                        : t('ai.statusUnavailable')}
+                </span>
+                {aiStatus && (
+                  <span className="text-xs font-mono font-semibold text-sky-600 dark:text-cyan-300 truncate">
+                    {aiStatus.modelName}
+                  </span>
+                )}
+                <span className="hidden sm:inline text-xs font-mono text-emerald-600 dark:text-emerald-400">
+                  {aiStatus?.skillVersion}
+                </span>
+                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  {aiMaxTurns > 0
+                    ? t('ai.turnsLabel', { used: aiTurns.length, max: aiMaxTurns })
+                    : t('ai.turnsCount', { used: aiTurns.length })}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    loadAiSessions(false);
+                    setAiHistoryOpen(true);
+                  }}
+                  data-testid="ai-history-btn"
+                  className="min-h-[34px] px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition"
+                >
+                  <History className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{t('ai.historyBtn')}</span>
+                  {aiSessions.length > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-cyan-300 text-[10px] font-mono font-bold">
+                      {aiSessions.length}
+                    </span>
+                  )}
+                </button>
+                {!isViewer && (
+                  <button
+                    type="button"
+                    onClick={handleNewAiSession}
+                    data-testid="ai-new-chat-btn"
+                    className="min-h-[34px] px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{t('ai.newChatBtn')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAiDetailsOpen((v) => !v)}
+                  data-testid="ai-details-toggle"
+                  className="min-h-[34px] px-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition"
+                  aria-label={t('ai.detailsToggle')}
+                >
+                  <span className="hidden sm:inline">{t('ai.detailsToggle')}</span>
+                  {aiDetailsOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+
+            {!aiReady && !aiStatusLoading && aiStatus && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-200 pt-1.5 border-t border-amber-200 dark:border-amber-500/20">
+                <span className="break-words">{aiStatus.message}</span>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('studio')}
+                  data-testid="ai-switch-manual-btn"
+                  className="min-h-[34px] px-2.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-cyan-300 text-xs font-medium inline-flex items-center gap-1"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>{t('ai.switchManualBtn')}</span>
+                </button>
+              </div>
+            )}
+
+            {aiDetailsOpen && (
+              <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2 text-xs text-slate-600 dark:text-slate-400">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {aiStatus?.localOnly && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/30">
+                      {t('ai.localOnlyBadge')}
+                    </span>
+                  )}
+                  {aiStatus && (
+                    <span>
+                      {t('ai.skillLabel')}:{' '}
+                      <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                        {aiStatus.skillVersion}
+                      </span>
+                    </span>
+                  )}
+                </div>
+                <p className="leading-relaxed">{t('ai.guardrailHint')}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={loadAiStatus}
+                    disabled={aiStatusLoading}
+                    className="min-h-[34px] px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${aiStatusLoading ? 'animate-spin' : ''}`} />
+                    <span>{t('common.refresh')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('studio')}
+                    data-testid="ai-switch-manual-btn"
+                    className="min-h-[34px] px-2.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-xs font-medium text-sky-700 dark:text-cyan-300 inline-flex items-center gap-1"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>{t('ai.switchManualBtn')}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className={aiDraft ? 'grid grid-cols-1 xl:grid-cols-12 gap-4 items-start' : 'max-w-3xl space-y-3.5'}>
+            {/* Dialogue Pane */}
+            <div className={aiDraft ? 'xl:col-span-5 space-y-3.5' : 'space-y-3.5'}>
+              {(aiTurns.length > 0 || aiError) && (
+                <div
+                  data-testid="ai-chat-thread"
+                  className="surface-card rounded-2xl p-3.5 sm:p-4 space-y-3.5 max-h-[460px] overflow-y-auto"
+                >
+                  {aiTurns.map((turn) => {
+                    const badge =
+                      turn.status === 'READY_FOR_DRAFT'
+                        ? {
+                            text: t('ai.badgeDraftReady'),
+                            cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35',
+                          }
+                        : turn.status === 'KNOWLEDGE_ANSWER'
+                          ? {
+                              text: t('ai.badgeKnowledge'),
+                              cls: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/35',
+                            }
+                          : turn.status === 'REJECTED'
+                            ? {
+                                text: t('ai.badgeRejected'),
+                                cls: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/35',
+                              }
+                            : {
+                                text: t('ai.badgeClarify'),
+                                cls: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35',
+                              };
+
+                    return (
+                      <div key={turn.turnIndex} className="space-y-2" data-testid={`ai-turn-${turn.turnIndex}`}>
+                        {/* User Bubble */}
+                        <div className="rounded-2xl bg-gradient-to-br from-sky-50 to-indigo-50/80 dark:from-sky-500/15 dark:to-indigo-500/15 border border-sky-200/80 dark:border-sky-500/30 px-3.5 py-2.5">
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-sky-700 dark:text-cyan-300 mb-0.5">
+                            <span>{t('ai.turnUser', { n: turn.turnIndex })}</span>
+                            {turn.createdAt && (
+                              <span className="font-mono text-slate-500 dark:text-slate-400">
+                                {formatTime(turn.createdAt)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-sm text-slate-900 dark:text-slate-100 whitespace-pre-wrap break-words">
+                            {turn.userMessage}
+                          </div>
+                        </div>
+
+                        {/* Assistant Bubble */}
+                        <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 px-3.5 py-2.5 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                                {t('ai.turnAssistant')}
+                              </span>
+                              <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badge.cls}`}>
+                                {badge.text}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                              {turn.modelName} · {turn.latencyMs}ms
+                            </span>
+                          </div>
+
+                          <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+                            {turn.assistantReply}
+                          </p>
+
+                          {turn.referencedKnowledge && turn.referencedKnowledge.length > 0 && (
+                            <div
+                              data-testid={`ai-turn-kb-${turn.turnIndex}`}
+                              className="rounded-xl bg-sky-50/70 dark:bg-sky-950/40 border border-sky-200/80 dark:border-sky-500/30 p-2.5 space-y-2"
+                            >
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-cyan-300">
+                                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                                <span>{t('ai.referencedKbTitle', { count: turn.referencedKnowledge.length })}</span>
+                              </div>
+                              <div className="space-y-1.5">
+                                {turn.referencedKnowledge.map((kb) => (
+                                  <div
+                                    key={kb.featureCode}
+                                    className="rounded-lg bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2 text-xs space-y-0.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-1">
+                                      <span className="font-semibold text-slate-900 dark:text-white break-words">
+                                        {kb.featureName}
+                                      </span>
+                                      <span className="font-mono text-[11px] text-sky-600 dark:text-cyan-300 break-all">
+                                        {kb.featureCode}
+                                      </span>
+                                    </div>
+                                    <div className="text-slate-500 dark:text-slate-400 font-mono break-words">
+                                      [{kb.dimensions.join(', ')}] · {kb.metricType} ·{' '}
+                                      {kb.windowDescription || kb.windowType}
+                                    </div>
+                                    {kb.formulaDescription && (
+                                      <div className="text-slate-700 dark:text-slate-300 break-words">
+                                        {kb.formulaDescription}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {turn.unsupportedConstraints.length > 0 && (
+                            <div
+                              data-testid={`ai-turn-unsupported-${turn.turnIndex}`}
+                              className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/35 p-2.5 space-y-1"
+                            >
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200">
+                                <ShieldAlert className="w-4 h-4 shrink-0" />
+                                <span>{t('ai.unsupportedTitle')}</span>
+                              </div>
+                              <ul className="space-y-1 text-xs text-amber-900/85 dark:text-amber-100/90">
+                                {turn.unsupportedConstraints.map((u, idx) => (
+                                  <li key={idx} className="break-words">
+                                    • <span className="font-semibold">{u.requestedConcept}</span> —{' '}
+                                    {t('ai.missingFieldPrefix')}
+                                    <span className="font-mono text-amber-700 dark:text-amber-200">
+                                      {u.missingFieldOrCapability}
+                                    </span>
+                                    {u.reason ? `（${u.reason}）` : ''}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {turn.clarificationQuestions.length > 0 && (
+                            <div className="rounded-xl bg-indigo-50/70 dark:bg-indigo-500/10 border border-indigo-200/80 dark:border-indigo-500/30 p-2.5 space-y-1">
+                              <div className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                                {t('ai.questionsTitle')}
+                              </div>
+                              <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                                {turn.clarificationQuestions.map((q, idx) => (
+                                  <li key={idx} className="break-words">
+                                    • {q}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {aiError && (
+                    <div
+                      data-testid="ai-error-card"
+                      className="rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/40 p-3 space-y-2"
+                    >
+                      <div className="flex items-center gap-2 text-sm font-semibold text-rose-800 dark:text-rose-200">
+                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                        <span>{t('ai.errorTitle')}</span>
+                      </div>
+                      <div className="text-xs font-mono text-rose-700 dark:text-rose-200/90 break-words">
+                        {aiError.code ? `[${aiError.code}] ` : ''}
+                        {aiError.message}
+                      </div>
+                      <div className="text-xs text-rose-700/80 dark:text-rose-100/80">{t('ai.errorFallbackHint')}</div>
+                      <button
+                        type="button"
+                        onClick={() => setSubTab('studio')}
+                        className="min-h-[36px] px-3 rounded-lg bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-sky-700 dark:text-cyan-300 inline-flex items-center gap-1.5"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span>{t('ai.switchManualBtn')}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* AI Studio Luminous Gradient-Border Prompt Composer */}
+              <div className="ai-composer-shell">
+                <div className="rounded-[1rem] bg-white/95 dark:bg-slate-900/95 p-3.5 sm:p-4 space-y-2.5">
+                  {aiTurns.length === 0 && (
+                    <div className="flex items-start gap-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-snug">
+                      <Sparkles className="w-4 h-4 text-sky-500 dark:text-cyan-400 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold text-slate-900 dark:text-white mr-1.5">{t('ai.emptyTitle')}</span>
+                        <span className="text-slate-500 dark:text-slate-400">{t('ai.emptyDesc')}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <textarea
+                    rows={2}
+                    value={aiInput}
+                    onChange={(e) => setAiInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !aiSending) {
+                        e.preventDefault();
+                        handleSendAiTurn();
+                      }
+                    }}
+                    data-testid="ai-input"
+                    placeholder={t('ai.inputPlaceholder')}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/75 border border-slate-200 dark:border-slate-700/80 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500"
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setAiExamplesOpen((v) => !v)}
+                        data-testid="ai-examples-toggle"
+                        className="min-h-[36px] px-2.5 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 inline-flex items-center gap-1 transition"
+                      >
+                        {aiExamplesOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                        <span>{t('ai.examplesToggle')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiOptionsOpen((v) => !v)}
+                        className="min-h-[36px] px-2.5 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 inline-flex items-center gap-1 transition"
+                      >
+                        {aiOptionsOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                        <span>{t('ai.optionsToggle')}</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleSendAiTurn}
+                      disabled={aiSending || isViewer}
+                      data-testid="ai-send-btn"
+                      className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white font-semibold text-sm inline-flex items-center justify-center gap-1.5 shadow-md shadow-sky-500/20 transition disabled:opacity-60"
+                    >
+                      <Send className="w-4 h-4" />
+                      <span>{aiSending ? t('ai.sendingBtn') : t('ai.sendBtn')}</span>
+                    </button>
+                  </div>
+
+                  {aiExamplesOpen && (
+                    <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap gap-1.5">
+                      {AI_QUICK_PROMPTS.map((key) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setAiInput(t(key))}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-sky-50 hover:text-sky-700 border border-slate-200/80 hover:border-sky-300 dark:bg-slate-800/80 dark:hover:bg-sky-500/15 dark:border-slate-700 dark:text-slate-200 text-xs transition"
+                        >
+                          {t(key)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {!aiOptionsOpen && !targetJob && (
+                    <p className="text-xs text-amber-700 dark:text-amber-300">{jobHint}</p>
+                  )}
+                  {aiOptionsOpen && (
+                    <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                          {t('feat.formKafkaSource')}
+                        </label>
+                        <select
+                          value={activeKafka?.id || ''}
+                          onChange={(e) => {
+                            setSelectedKafkaId(Number(e.target.value));
+                            setSelectedJobId(undefined);
+                          }}
+                          className={`${inputClass} min-h-[38px] text-xs font-mono`}
+                        >
+                          {kafkaSources.map((k) => (
+                            <option key={k.id} value={k.id}>
+                              #{k.id} {k.datasourceCode}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                          {t('feat.formSinkDatasource')}
+                        </label>
+                        {verifiedSinks.length === 0 ? (
+                          <div className="text-xs text-amber-800 dark:text-amber-300">{t('feat.formNoVerifiedSinks')}</div>
+                        ) : (
+                          <select
+                            value={activeSink?.id || ''}
+                            onChange={(e) => setSelectedSinkId(Number(e.target.value))}
+                            data-testid="ai-sink-datasource-select"
+                            className={`${inputClass} min-h-[38px] text-xs font-mono`}
+                          >
+                            {verifiedSinks.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                #{s.id} {s.datasourceCode} ({s.datasourceType} →{' '}
+                                {s.tableName || String(s.connectionConfig?.tableName || s.connectionConfig?.table || '')})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                      <div className="sm:col-span-2">{jobSelector}</div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* AI Compiled Draft Review & Code Gate */}
+            {aiDraft && (
+              <div className="xl:col-span-7" data-testid="ai-draft-review-panel">
+                {renderDraftReviewPanel({
+                  activeDraft: aiDraft,
+                  activeCodeTab: aiCodeTab,
+                  setActiveCodeTab: setAiCodeTab,
+                  groovyVal: aiEditedGroovy,
+                  pythonVal: aiEditedPython,
+                  onGroovyChange: setAiEditedGroovy,
+                  onPythonChange: setAiEditedPython,
+                  activeValidation: aiValidation,
+                  activeViolations: aiViolations,
+                  isValidating: aiValidating,
+                  onValidate: handleValidateAiScripts,
+                  isConfirming: aiConfirming,
+                  onConfirm: () => confirmReviewedDraft('ai'),
+                  dryRun: aiDryRunBackfill,
+                  setDryRun: setAiDryRunBackfill,
+                  confirmTestId: 'ai-confirm-btn',
+                  validateTestId: 'ai-validate-btn',
+                  disabled: aiSending,
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== SUB-TAB 3: CONFIRMED FEATURE KNOWLEDGE BASE ==================== */}
+      {subTab === 'knowledge' && (
+        <div className="space-y-4" data-testid="feature-knowledge-panel">
+          <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">{t('kb.title')}</h2>
+                <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">{t('kb.subtitle')}</p>
+              </div>
+              {!isViewer && (
+                <button
+                  type="button"
+                  onClick={handleRebuildKnowledge}
+                  disabled={kbRebuilding}
+                  data-testid="kb-rebuild-btn"
+                  className="min-h-[40px] px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition shrink-0"
+                >
+                  <RefreshCw className={`w-4 h-4 ${kbRebuilding ? 'animate-spin' : ''}`} />
+                  <span>{kbRebuilding ? t('kb.rebuildingBtn') : t('kb.rebuildBtn')}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  value={kbQuery}
+                  onChange={(e) => setKbQuery(e.target.value)}
+                  data-testid="kb-search-input"
+                  placeholder={t('kb.searchPlaceholder')}
+                  className={`${inputClass} pl-10`}
+                />
+              </div>
+              <select
+                value={kbStatusFilter}
+                onChange={(e) => setKbStatusFilter(e.target.value)}
+                data-testid="kb-status-filter"
+                className={`${inputClass} sm:w-44`}
+              >
+                <option value="ALL">{t('kb.statusAll')}</option>
+                <option value="1">{t('feat.statusOnline')}</option>
+                <option value="0">{t('feat.statusPending')}</option>
+                <option value="2">{t('feat.statusFailed')}</option>
+                <option value="3">{t('feat.statusDisabled')}</option>
+              </select>
+            </div>
+          </div>
+
+          {kbLoading && kbItems.length === 0 ? (
+            <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+              {t('common.loading')}
+            </div>
+          ) : kbItems.length === 0 ? (
+            <div className="surface-card rounded-2xl p-8 text-center space-y-2.5">
+              <BookOpen className="w-9 h-9 text-slate-400 mx-auto" />
+              <div className="text-base font-semibold text-slate-900 dark:text-white">{t('kb.emptyTitle')}</div>
+              <p className="text-sm text-slate-500 dark:text-slate-400">{t('kb.emptyHint')}</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {kbItems.map((item) => {
+                const stBadge = featureStatusMeta(item.featureStatus);
+                return (
+                  <div
+                    key={item.featureCode}
+                    data-testid={`kb-card-${item.featureCode}`}
+                    className="surface-card surface-interactive rounded-2xl overflow-hidden flex flex-col justify-between"
+                  >
+                    <div className={`h-1 bg-gradient-to-r ${stBadge.strip}`} />
+                    <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3.5">
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${stBadge.cls}`}
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                            {stBadge.text}
+                          </span>
+                          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                            v{item.featureVersion} · {item.backfillStatus}
+                          </span>
+                        </div>
+
+                        <div>
+                          <h3 className="text-base font-bold text-slate-900 dark:text-white break-words">
+                            {item.featureName}
+                          </h3>
+                          <div className="text-xs font-mono text-sky-600 dark:text-cyan-400 mt-0.5 break-all">
+                            {item.featureCode}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                          <div className="rounded-xl bg-slate-50 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-800 p-2.5">
+                            <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('kb.colSource')}</div>
+                            <div className="font-mono text-slate-800 dark:text-slate-200 break-all">
+                              {item.sourceDatasourceCode} · {item.sourceTable}
+                            </div>
+                          </div>
+                          <div className="rounded-xl bg-slate-50 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-800 p-2.5">
+                            <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('feat.dimensionsLabel')}</div>
+                            <div className="font-mono font-semibold text-slate-900 dark:text-white break-words">
+                              {(item.dimensions || []).join(', ') || '-'}
+                            </div>
+                          </div>
+                          <div className="rounded-xl bg-slate-50 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-800 p-2.5 sm:col-span-2">
+                            <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('kb.colFormula')}</div>
+                            <div className="font-mono font-semibold text-emerald-700 dark:text-emerald-300 break-words">
+                              {item.metricType}
+                              {item.accumulatorType ? ` (${item.accumulatorType})` : ''}
+                            </div>
+                            {item.formulaDescription && (
+                              <div className="text-slate-700 dark:text-slate-300 mt-0.5 break-words">
+                                {item.formulaDescription}
+                              </div>
+                            )}
+                          </div>
+                          <div className="rounded-xl bg-slate-50 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-800 p-2.5">
+                            <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('kb.colWindow')}</div>
+                            <div className="text-slate-800 dark:text-slate-200 break-words">
+                              {item.windowDescription || item.windowType}
+                            </div>
+                          </div>
+                          <div className="rounded-xl bg-slate-50 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-800 p-2.5">
+                            <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('kb.colStorage')}</div>
+                            <div className="font-mono text-slate-800 dark:text-slate-200 break-all">
+                              {item.storageType} → {item.targetTable}
+                            </div>
+                          </div>
+                          {item.filterConditions && item.filterConditions.length > 0 && (
+                            <div className="rounded-xl bg-slate-50 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-800 p-2.5 sm:col-span-2">
+                              <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('kb.colFilters')}</div>
+                              <div className="font-mono text-slate-800 dark:text-slate-200 break-words">
+                                {item.filterConditions.join(' && ')}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>
+                            {t('kb.colSyncedAt')}: {item.syncedAt ? formatTime(item.syncedAt) : '-'}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleAskKbInAi(item)}
+                          data-testid={`kb-ask-ai-${item.featureCode}`}
+                          className="min-h-[38px] px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>{t('kb.askAiBtn')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== SUB-TAB 4: MANUAL RULE & TEMPLATE STUDIO ==================== */}
+      {subTab === 'studio' && (
+        <div className="space-y-4">
+          <div className="surface-card rounded-2xl px-4 py-3 flex items-start gap-3 border-sky-200/80 dark:border-sky-500/25">
+            <Info className="w-5 h-5 text-sky-600 dark:text-cyan-400 shrink-0 mt-0.5" />
+            <div className="text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
+              <span className="font-bold text-slate-900 dark:text-white mr-1.5">{t('feat.engineDisclosureTitle')}:</span>
+              {t('feat.engineDisclosureBody')}
+            </div>
+          </div>
+
+          <div className={draft ? 'grid grid-cols-1 xl:grid-cols-12 gap-5 items-start' : 'max-w-3xl space-y-4'}>
+            <div className={draft ? 'xl:col-span-5 space-y-4' : 'space-y-4'}>
+              {/* Visually Distinct Interactive Scenario Cards */}
+              <div className="surface-card rounded-2xl p-4 space-y-3">
+                <div className="text-sm font-bold text-slate-900 dark:text-white">{t('feat.presetsHeading')}</div>
+                <div className="space-y-2.5">
+                  {TEMPLATE_PRESETS.map((p) => {
+                    const PresetIcon = p.icon;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => applyPreset(p)}
+                        className="group w-full min-h-[54px] text-left rounded-xl bg-slate-50/90 hover:bg-white dark:bg-slate-900/70 dark:hover:bg-slate-800/80 border border-slate-200/80 hover:border-sky-300 dark:border-slate-800 dark:hover:border-cyan-500/50 px-3.5 py-2.5 flex items-center justify-between gap-3 transition shadow-sm"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`w-9 h-9 rounded-xl bg-gradient-to-br ${p.gradient} text-white flex items-center justify-center shadow-sm shrink-0`}
+                          >
+                            <PresetIcon className="w-4 h-4" />
+                          </span>
+                          <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                            {t(p.titleKey)}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/30 shrink-0">
+                          {t(p.badgeKey)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
+                <div>
+                  <label className="block text-[13px] font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
+                    {t('feat.formRequirement')}
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={prompt}
+                    onChange={(e) => {
+                      setPrompt(e.target.value);
+                      setPromptDirty(true);
+                    }}
+                    placeholder={t('feat.formRequirementPlaceholder')}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950/75 border border-slate-300/80 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500"
+                  />
+                </div>
+
+                <div className="space-y-3.5">
+                  <div>
+                    <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
+                      {t('feat.formKafkaSource')}
+                    </label>
+                    <select
+                      value={activeKafka?.id || ''}
+                      onChange={(e) => {
+                        const nextId = Number(e.target.value);
+                        setSelectedKafkaId(nextId);
+                        setSelectedJobId(undefined);
+                        const nextSrc = kafkaSources.find((k) => k.id === nextId);
+                        if (nextSrc?.candidateDimensions?.length) {
+                          setSelectedDims(nextSrc.candidateDimensions.slice(0, 2));
+                        }
+                      }}
+                      className={`${inputClass} font-mono`}
+                    >
+                      {kafkaSources.map((k) => (
+                        <option key={k.id} value={k.id}>
+                          #{k.id} {k.datasourceCode} ({k.eventFormat})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[13px] text-slate-600 dark:text-slate-300 mb-1.5 gap-2">
+                      <span>{t('feat.formDims')}</span>
+                      <span className="font-mono text-xs font-semibold text-sky-600 dark:text-cyan-300">
+                        {selectedDims.join(' + ')}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {candidateDimensions.map((dim) => {
+                        const active = selectedDims.includes(dim);
+                        return (
+                          <button
+                            key={dim}
+                            type="button"
+                            onClick={() => toggleDim(dim)}
+                            className={`min-h-[40px] px-3 rounded-xl text-xs font-mono font-medium border transition ${
+                              active
+                                ? 'bg-sky-50 text-sky-700 border-sky-400 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-cyan-400'
+                                : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-700'
+                            }`}
+                          >
+                            {dim}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1.5">
+                      {t('feat.formLookups')}
+                    </label>
+                    {hbaseLookups.length === 0 ? (
+                      <div className="text-[13px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5">
+                        {t('feat.formNoLookups')}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {hbaseLookups.map((h) => {
+                          const active = selectedLookups.includes(h.id);
+                          return (
+                            <button
+                              key={h.id}
+                              type="button"
+                              onClick={() => toggleLookup(h.id)}
+                              className={`min-h-[40px] px-3 rounded-xl text-xs font-mono font-medium border transition ${
+                                active
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-400 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/45'
+                                  : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-700'
+                              }`}
+                            >
+                              {h.datasourceCode} (v{h.version})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Authoritative Target Sink Datasource Selector (sinkDatasourceId) + Read-Only Derived Storage/Table */}
+                  <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5">
+                    <label className="block text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+                      {t('feat.formSinkDatasource')}
+                    </label>
+                    {verifiedSinks.length === 0 ? (
+                      <div className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-xl px-3 py-2">
+                        {t('feat.formNoVerifiedSinks')}
+                      </div>
+                    ) : (
+                      <>
+                        <select
+                          value={activeSink?.id || ''}
+                          onChange={(e) => setSelectedSinkId(Number(e.target.value))}
+                          data-testid="studio-sink-datasource-select"
+                          className={`${inputClass} font-mono`}
+                        >
+                          {verifiedSinks.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              #{s.id} {s.datasourceCode} ({s.datasourceType})
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {t('feat.derivedStorageReadonly')}:
+                          </span>
+                          <span
+                            data-testid="studio-derived-target-table"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 font-mono font-semibold"
+                          >
+                            <Lock className="w-3 h-3 shrink-0" />
+                            <span>
+                              {derivedStorageType} → {derivedTargetTable || '—'}
+                            </span>
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
+                        {t('feat.formMetric')}
+                      </label>
+                      <select
+                        value={metricOverride}
+                        onChange={(e) => setMetricOverride(e.target.value)}
+                        className={inputClass}
+                      >
+                        <option value="">{t('feat.formMetricAuto')}</option>
+                        <option value="SUM">SUM</option>
+                        <option value="STDDEV">STDDEV</option>
+                        <option value="VARIANCE">VARIANCE</option>
+                        <option value="DOD">DOD</option>
+                        <option value="MOM">MOM</option>
+                        <option value="YOY">YOY</option>
+                        <option value="COUNT">COUNT</option>
+                      </select>
+                    </div>
+                    {jobSelector}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleGenerateDraft}
+                  disabled={generating || isViewer || verifiedSinks.length === 0}
+                  data-testid="studio-generate-btn"
+                  className="min-h-[46px] w-full px-4 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-sky-500/20 transition disabled:opacity-60"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                  <span>{generating ? t('feat.generatingBtn') : t('feat.generateBtn')}</span>
+                </button>
+              </div>
+            </div>
+
+            {draft && (
+              <div className="xl:col-span-7">
+                {renderDraftReviewPanel({
+                  activeDraft: draft,
+                  activeCodeTab: codeTab,
+                  setActiveCodeTab: setCodeTab,
+                  groovyVal: editedGroovy,
+                  pythonVal: editedPython,
+                  onGroovyChange: setEditedGroovy,
+                  onPythonChange: setEditedPython,
+                  activeValidation: validation,
+                  activeViolations: violations,
+                  isValidating: validating,
+                  onValidate: handleValidateScripts,
+                  isConfirming: confirming,
+                  onConfirm: () => confirmReviewedDraft('manual'),
+                  dryRun: dryRunBackfill,
+                  setDryRun: setDryRunBackfill,
+                  onDismiss: () => setDraft(null),
+                  confirmTestId: 'studio-confirm-btn',
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Portal AI Conversation History Drawer */}
+      {aiHistoryOpen &&
+        createPortal(
+          <div
+            data-testid="ai-history-drawer"
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 !mt-0 z-50 bg-slate-900/50 dark:bg-black/70 backdrop-blur-sm flex justify-end"
+            onClick={() => setAiHistoryOpen(false)}
+          >
+            <div
+              ref={aiHistoryRef}
+              className="w-full max-w-md h-full bg-white dark:bg-slate-950 border-l border-slate-200 dark:border-slate-800 flex flex-col shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <History className="w-4 h-4 text-sky-600 dark:text-cyan-400 shrink-0" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    {t('ai.historyTitle', { count: aiSessions.length })}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleNewAiSession}
+                    data-testid="ai-history-new-btn"
+                    className="min-h-[34px] px-2.5 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-500 text-white text-xs font-semibold inline-flex items-center gap-1 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{t('ai.newChatBtn')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAiHistoryOpen(false)}
+                    className="min-h-[34px] min-w-[34px] rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 inline-flex items-center justify-center"
+                    aria-label={t('common.close')}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                {aiHistoryLoading && aiSessions.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                    {t('common.loading')}
+                  </div>
+                ) : aiSessions.length === 0 ? (
+                  <div className="py-10 px-4 text-center text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    {t('ai.historyEmpty')}
+                  </div>
+                ) : (
+                  aiSessions.map((s) => {
+                    const isCurrent = s.sessionId === aiSessionId;
+                    return (
+                      <button
+                        key={s.sessionId}
+                        type="button"
+                        onClick={() => handleSelectAiSession(s.sessionId)}
+                        data-testid={`ai-history-item-${s.sessionId}`}
+                        className={`w-full text-left rounded-xl p-3 border transition space-y-1.5 ${
+                          isCurrent
+                            ? 'bg-sky-50 border-sky-300 dark:bg-sky-500/15 dark:border-cyan-400/60'
+                            : 'bg-slate-50 hover:bg-slate-100 border-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-800/80 dark:border-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-sm font-semibold text-slate-900 dark:text-white line-clamp-2 break-words">
+                            {s.title}
+                          </span>
+                          {s.currentDraftId && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 shrink-0">
+                              {t('ai.historyDraftTag')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                          <span>{t('ai.historyTurns', { n: s.turnCount })}</span>
+                          <span>{s.lastMessageAt ? formatTime(s.lastMessageAt) : '-'}</span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* Responsive Feature Inspection Drawer */}
+      {inspectState && (
+        <FeatureInspectDrawer
+          feature={features.find(f => f.id === inspectState.feature.id && f.version >= inspectState.feature.version) ?? inspectState.feature}
+          backfillActions={backfillActions}
+          userRole={userRole}
+          initialTab={inspectState.tab}
+          onClose={() => setInspectState(null)}
+          onFeatureUpdated={(updated) => {
+            setInspectState(prev => prev?.feature.id === updated.id ? { ...prev, feature: updated } : prev);
+            onRefreshFeatures();
+          }}
+          onNotify={onNotify}
+        />
+      )}
+    </div>
+  );
+};

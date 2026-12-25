@@ -1,0 +1,15 @@
+schema: spec-driven
+
+context: |
+  本專案頂層定位為統一「大數據平臺（Big Data Platform, BDP）」，採用「平臺公共底座（數據源與元數據中心、計算作業管理、組件運維中心）+ 可插拔業務子系統（首期落地：實時特徵中心）」分層架構，禁止將公共數據源、作業或頂層路由與單一特徵業務強耦合。
+  所有規格、設計與任務文件使用繁體中文撰寫，保留 OpenSpec 規範關鍵字（SHALL、MUST、WHEN、THEN）。
+  AI 生成的離線 Python 與實時 Groovy 腳本必須具備高規範化與高可讀性：遵循統一結構化分段模板、標準頭註解（Docblock）、語義化命名、高精度數值（BigDecimal）與顯式空值防禦，並在入庫上線前向用戶輸出核心邏輯摘要與完整代碼供 Review 確認。
+  全平臺必須具備高擴展性（SPI / 插件化註冊設計）：涵蓋組件運維探針與管控（ComponentOpsProvider，支援 Kafka/Flink/Doris/HBase 運維擴展）、消息格式解析（EventFormatParser）、外部熱查關聯源（DimensionLookupProvider）、動態腳本引擎（ScriptEngineAdapter）、有狀態統計累加器庫（AccumulatorRegistry）以及結果存儲寫入器（FeatureStorageSink）。
+
+operations:
+  apply:
+    guidance:
+      - 生成或實作的所有模板、Groovy 腳本、Python 腳本與平臺代碼必須保持高規範化、結構清晰與高可讀性，禁止黑盒單行拼接邏輯。
+      - 共享資產表統一使用平臺級 `bdp_` 前綴（如 `bdp_datasource`、`bdp_compute_job`、`bdp_component_instance`），特徵子域使用 `bdp_feature_*` 前綴；API 路由按 `/api/v1/datasources`、`/api/v1/jobs`、`/api/v1/ops`、`/api/v1/features` 子域解耦。
+      - 每完成一個子任務並通過驗證後，必須立即在 `tasks.md` 中勾選 `[x]` 落盤保存進度，確保任何中斷或額度重置後均可精確斷點續跑。
+      - 大數據平臺前端控制台（`platform-ui`）必須具備高水準視覺美感與極佳交互體驗：採用現代化專業數據工程設計語言（精緻配色與排版層級、流暢微動效與狀態反饋）、實時組件健康指標看板、互動式候選維度自由組合選擇器、左右分欄的「AI 對話 + 結構化核心邏輯確認單 & 語法高亮 Groovy/Python 代碼 Review/在線微調預檢面板」、可視化上線流水線進度條（Review 確認 → status=0 → Doris 回溯 → Flink 熱加載 status=1）以及直觀的多維查值與對數差異比對視圖。

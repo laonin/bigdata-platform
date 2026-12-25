@@ -1,0 +1,107 @@
+server:
+  port: ${BDP_SERVER_PORT:8080}
+
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+
+spring:
+  flyway:
+    enabled: true
+    baseline-on-migrate: ${BDP_FLYWAY_BASELINE_ON_MIGRATE:false}
+    baseline-version: ${BDP_FLYWAY_BASELINE_VERSION:2}
+    validate-on-migrate: true
+  application:
+    name: bigdata-platform-control-plane
+  datasource:
+    url: jdbc:mysql://${BDP_MYSQL_HOST:mysql}:${BDP_MYSQL_PORT:3306}/${BDP_MYSQL_DB:bigdata_platform}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8
+    username: ${BDP_MYSQL_USER:root}
+    password: ${BDP_MYSQL_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+
+bdp:
+  home: ${BDP_HOME:.}
+  security:
+    enabled: ${BDP_SECURITY_ENABLED:true}
+    dev-mode: ${BDP_SECURITY_DEV_MODE:false}
+    admin:
+      username: ${BDP_ADMIN_USERNAME:admin}
+      password: ${BDP_ADMIN_PASSWORD:}
+  seed:
+    components:
+      enabled: ${BDP_SEED_COMPONENTS_ENABLED:false}
+  platform:
+    public-url: ${BDP_PLATFORM_PUBLIC_URL:}
+  runtime:
+    jar-path: ${BDP_RUNTIME_JAR_PATH:${bdp.home}/lib/flink-dynamic-runtime.jar}
+  python:
+    executable: ${BDP_PYTHON_EXE:python3}
+  web:
+    allowed-origins: ${BDP_WEB_ALLOWED_ORIGINS:}
+  backfill:
+    mode: ${BDP_BACKFILL_MODE:ISOLATED_WORKER}
+    runner-path: ${BDP_BACKFILL_RUNNER:${bdp.home}/offline-backfill-runner/backfill_runner.py}
+    timeout-seconds: ${BDP_BACKFILL_TIMEOUT_SECONDS:35}
+    worker:
+      url: ${BDP_BACKFILL_WORKER_URL:}
+      shared-secret: ${BDP_BACKFILL_WORKER_SHARED_SECRET:${BDP_WORKER_SHARED_SECRET:}}
+      ca-cert-path: ${BDP_BACKFILL_WORKER_CA_CERT_PATH:${BDP_WORKER_TLS_CA_CERT:}}
+      ca-cert-pem: ${BDP_BACKFILL_WORKER_CA_CERT_PEM:}
+      client-cert-path: ${BDP_BACKFILL_WORKER_CLIENT_CERT_PATH:${BDP_WORKER_TLS_CLIENT_CERT:}}
+      client-key-path: ${BDP_BACKFILL_WORKER_CLIENT_KEY_PATH:${BDP_WORKER_TLS_CLIENT_KEY:}}
+  kafka:
+    bootstrap: ${BDP_KAFKA_BOOTSTRAP:}
+  hbase:
+    zk-quorum: ${BDP_HBASE_ZK_QUORUM:}
+    zk-port: ${BDP_HBASE_ZK_PORT:2181}
+    web-ui: ${BDP_HBASE_WEB_UI:}
+  flink:
+    shared-dir: ${BDP_FLINK_SHARED_DIR:}
+    runtime-dir: ${BDP_FLINK_RUNTIME_DIR:}
+    rest-url: ${BDP_FLINK_REST_URL:}
+    checkpoint-interval-ms: ${BDP_CHECKPOINT_INTERVAL_MS:30000}
+    checkpoint-timeout-ms: ${BDP_CHECKPOINT_TIMEOUT_MS:60000}
+    checkpoint-min-pause-ms: ${BDP_CHECKPOINT_MIN_PAUSE_MS:5000}
+    checkpoint-dir: ${BDP_CHECKPOINT_DIR:}
+    checkpoint-mode: ${BDP_CHECKPOINT_MODE:EXACTLY_ONCE}
+    kafka-starting-offsets: ${BDP_KAFKA_STARTING_OFFSETS:committed-or-latest}
+  doris:
+    fe-host: ${BDP_DORIS_FE_HOST:}
+    query-port: ${BDP_DORIS_FE_QUERY_PORT:9030}
+    fe-http-port: ${BDP_DORIS_FE_HTTP_PORT:8030}
+    be-http-port: ${BDP_DORIS_BE_HTTP_PORT:8040}
+    user: ${BDP_DORIS_USER:root}
+    password: ${BDP_DORIS_PASSWORD:}
+  ai:
+    provider: ${BDP_AI_PROVIDER:ollama}
+    ollama:
+      base-url: ${BDP_AI_OLLAMA_BASE_URL:}
+      allowed-hosts: ${BDP_AI_OLLAMA_ALLOWED_HOSTS:}
+      model: ${BDP_AI_OLLAMA_MODEL:qwen3.5:4b}
+      timeout-seconds: ${BDP_AI_OLLAMA_TIMEOUT_SECONDS:45}
+      connect-timeout-seconds: ${BDP_AI_OLLAMA_CONNECT_TIMEOUT_SECONDS:5}
+      num-ctx: ${BDP_AI_OLLAMA_NUM_CTX:8192}
+      temperature: 0.0
+      think: false
+    session:
+      max-turns: ${BDP_AI_MAX_TURNS:0}
+      context-window-turns: ${BDP_AI_CONTEXT_WINDOW_TURNS:6}
+      max-sessions: ${BDP_AI_MAX_SESSIONS:200}
+      ttl-minutes: ${BDP_AI_SESSION_TTL_MINUTES:60}
+    owner:
+      cookie-name: ${BDP_AI_OWNER_COOKIE:BDP_AI_OWNER}
+      cookie-max-age-seconds: ${BDP_AI_OWNER_COOKIE_MAX_AGE:31536000}
+      trust-tailscale-header: ${BDP_AI_TRUST_TAILSCALE_HEADER:false}
+    skill:
+      resource-path: ${BDP_AI_SKILL_RESOURCE:classpath:skills/bdp-feature-dev-skill-v1.1.json}
+  knowledge:
+    sync-on-startup: ${BDP_KNOWLEDGE_SYNC_ON_STARTUP:true}

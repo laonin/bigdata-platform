@@ -1,0 +1,110 @@
+import { useEffect, useRef } from 'react';
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',');
+
+export interface UseModalBehaviorOptions {
+  initialFocusRef?: React.RefObject<HTMLElement | null>;
+  closeOnEscape?: boolean;
+}
+
+/**
+ * Shared accessible modal/drawer behavior:
+ * - locks body scroll while open (restores prior value on cleanup)
+ * - focuses initialFocusRef or first focusable element inside the container
+ * - traps Tab/Shift+Tab focus inside the container
+ * - closes on Escape unless closeOnEscape === false
+ * - restores focus to the previously active element on close
+ */
+export function useModalBehavior(
+  open: boolean,
+  onClose: () => void,
+  opts?: UseModalBehaviorOptions,
+) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const closeOnEscape = opts?.closeOnEscape !== false;
+  const initialFocusRef = opts?.initialFocusRef;
+
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return;
+
+    const prevActive = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusInitial = () => {
+      if (initialFocusRef?.current) {
+        initialFocusRef.current.focus();
+        return;
+      }
+      const container = containerRef.current;
+      if (!container) return;
+      const first = container.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      if (first) {
+        first.focus();
+      } else {
+        container.setAttribute('tabindex', '-1');
+        container.focus();
+      }
+    };
+
+    // Wait a tick so portals are mounted before focusing
+    const rafId = window.requestAnimationFrame(focusInitial);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && closeOnEscape) {
+        e.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        const container = containerRef.current;
+        if (!container) return;
+        const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+          (el) => el.offsetParent !== null || el === document.activeElement,
+        );
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+
+        if (e.shiftKey) {
+          if (!active || !container.contains(active) || active === first) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (!active || !container.contains(active) || active === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = prevOverflow;
+      if (prevActive && typeof prevActive.focus === 'function' && document.contains(prevActive)) {
+        prevActive.focus();
+      }
+    };
+  }, [open, closeOnEscape, initialFocusRef]);
+
+  return containerRef;
+}

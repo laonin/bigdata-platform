@@ -1,0 +1,47 @@
+[
+  {
+    "script": "",
+    "normalized": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "script": "x = 1",
+    "normalized": "x = 1",
+    "sha256": "8ff436def1451285599a1b1ad70800493b8dcafde2912e1a38345633054e4c26"
+  },
+  {
+    "script": "  x = 1\r\n",
+    "normalized": "x = 1",
+    "sha256": "8ff436def1451285599a1b1ad70800493b8dcafde2912e1a38345633054e4c26"
+  },
+  {
+    "script": "\u00a0x = 1\u0085",
+    "normalized": "x = 1",
+    "sha256": "8ff436def1451285599a1b1ad70800493b8dcafde2912e1a38345633054e4c26"
+  },
+  {
+    "script": "\t\u7532\r\u4e59\r\n\ud83d\ude00\u3000",
+    "normalized": "\u7532\n\u4e59\n\ud83d\ude00",
+    "sha256": "646aab12e7643001317d15e8119cbf0de0abc2e68642530d7bc6ad493614fe14"
+  },
+  {
+    "script": "\ufeffx = 1\n",
+    "normalized": "\ufeffx = 1",
+    "sha256": "ff058b3a58d18ef633bf2b5aba0bb11366679af5ff33e37f81bcc9d6c4dbcf97"
+  },
+  {
+    "script": "\u001c \u2028\u2029\u2007\u202f",
+    "normalized": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "script": "\u200bx\u200b",
+    "normalized": "\u200bx\u200b",
+    "sha256": "e878603f3f11488409864b2193cbfb066adb122ed2c86b03f9b3de14e1e0b5b9"
+  },
+  {
+    "script": "e\u0301\n  \u00e9  \n",
+    "normalized": "e\u0301\n  \u00e9",
+    "sha256": "ba9641e6564df0e77f3bbb3e23946ebf88233436906a928e5bbebabdf97df313"
+  }
+]

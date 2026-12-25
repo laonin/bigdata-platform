@@ -1,0 +1,32 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:bigdata_platform;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+
+bdp:
+  python:
+    executable: "${BDP_PYTHON_EXE:python}"
+  security:
+    enabled: false
+    dev-mode: true
+  backfill:
+    mode: LOCAL_DEV_SUBPROCESS
+  runtime:
+    jar-path: ../flink-dynamic-runtime/target/flink-dynamic-runtime-1.0.0-SNAPSHOT.jar
+  kafka:
+    bootstrap: 127.0.0.1:9092
+  hbase:
+    zk-quorum: 127.0.0.1
+    web-ui: http://127.0.0.1:16010
+  flink:
+    rest-url: http://127.0.0.1:8081
+  doris:
+    fe-host: 127.0.0.1

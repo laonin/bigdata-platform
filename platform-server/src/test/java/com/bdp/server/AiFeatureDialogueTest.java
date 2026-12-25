@@ -1,0 +1,484 @@
+package com.bdp.server;
+
+import com.bdp.common.domain.DatasourceType;
+import com.bdp.datasource.dto.DatasourceRequest;
+import com.bdp.datasource.repository.BdpDatasourceRepository;
+import com.bdp.datasource.service.DatasourceService;
+import com.bdp.feature.ai.config.AiProperties;
+import com.bdp.feature.ai.provider.FeatureLlmProvider;
+import com.bdp.feature.ai.provider.LlmInvocationException;
+import com.bdp.feature.ai.provider.OllamaFeatureLlmProvider;
+import com.bdp.feature.repository.BdpFeatureAiSessionRepository;
+import com.bdp.feature.repository.BdpFeatureAiTurnRepository;
+import com.bdp.feature.repository.BdpFeatureDraftRepository;
+import com.bdp.feature.repository.BdpFeatureKnowledgeRepository;
+import com.bdp.feature.repository.BdpFeatureMetaRepository;
+import com.bdp.feature.service.FeatureOnboardingService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Isolated H2 + Mock LLM verification suite for ai-feature-dialogue (Skill v1.1.0):
+ * - Multi-turn revision preserving context (7d user withdraw -> USD FX + channel -> 30d keep dims)
+ * - Universal multi-language guardrails: channel filter, EUR/JPY non-USD FX, "成功的出金总笔数",
+ *   amount > 5000 threshold, BTC-only filter, COUNT+FX, non-numeric field, targetTable whitelist, PERIOD_COMPARE
+ * - Plain-text multilingual summaries (no Markdown asterisks) across zh-TW/zh-CN/ja/en
+ * - Exact Flink TimeBucketWindowView rolling bucket parity, unified FX (USD/USDT=1, missing=0), null-dim exclusion
+ * - Stale draft invalidation on CLARIFY/REJECT and unconfirmed draft cleanup on session reset & capacity eviction
+ */
+@SpringBootTest(properties = {
+        "bdp.ai.provider=mock-llm",
+        "bdp.ai.session.max-turns=6",
+        "bdp.ai.session.max-sessions=3"
+})
+@AutoConfigureMockMvc
+@ActiveProfiles("h2")
+class AiFeatureDialogueTest extends FeatureTestAssets {
+
+    @TestConfiguration
+    static class MockProviderConfig {
+        static final AtomicReference<java.util.function.Function<List<FeatureLlmProvider.LlmMessage>, FeatureLlmProvider.LlmChatResult>> HANDLER =
+                new AtomicReference<>();
+
+        @Bean
+        FeatureLlmProvider mockLlmProvider() {
+            return new FeatureLlmProvider() {
+                @Override
+                public String providerId() { return "mock-llm"; }
+
+                @Override
+                public String modelName() { return "qwen3.5:4b-mock"; }
+
+                @Override
+                public boolean isLocalOnly() { return true; }
+
+                @Override
+                public LlmProviderStatus checkStatus() {
+                    return new LlmProviderStatus(true, true, true, true,
+                            providerId(), modelName(), "http://127.0.0.1:11434", "Mock local LLM ready");
+                }
+
+                @Override
+                public LlmChatResult chatStructured(List<LlmMessage> messages, Map<String, Object> jsonSchema) {
+                    var fn = HANDLER.get();
+                    if (fn == null) {
+                        throw new LlmInvocationException("LLM_UNREACHABLE", "Mock LLM offline", 503);
+                    }
+                    return fn.apply(messages);
+                }
+            };
+        }
+    }
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private DatasourceService datasourceService;
+
+    @Autowired
+    private BdpDatasourceRepository datasourceRepository;
+
+    @Autowired
+    private BdpFeatureMetaRepository featureMetaRepository;
+
+    @Autowired
+    private BdpFeatureAiSessionRepository aiSessionRepository;
+
+    @Autowired
+    private BdpFeatureAiTurnRepository aiTurnRepository;
+
+    @Autowired
+    private BdpFeatureDraftRepository draftRepository;
+
+    @Autowired
+    private BdpFeatureKnowledgeRepository knowledgeRepository;
+
+    @Autowired
+    private FeatureOnboardingService onboardingService;
+
+    @Autowired
+    private AiProperties aiProperties;
+
+    private Cookie ownerCookie;
+
+    @BeforeEach
+    void setupFixtures() {
+        aiProperties.setProvider("mock-llm");
+        ownerCookie = new Cookie("BDP_AI_OWNER", "TestOwnerCookieToken_1234567890abcdef");
+        aiTurnRepository.deleteAll();
+        aiSessionRepository.deleteAll();
+        draftRepository.deleteAll();
+        knowledgeRepository.deleteAll();
+        featureMetaRepository.deleteAll();
+        datasourceRepository.deleteAll();
+
+        DatasourceRequest kafka = new DatasourceRequest();
+        kafka.setDatasourceCode("kafka_fin_ledger_rt");
+        kafka.setDatasourceName("無幣價財務流水 Kafka 實時源");
+        kafka.setDatasourceType(DatasourceType.KAFKA);
+        kafka.setEventFormat("flat-json");
+        kafka.setDiscriminatorField("table_name");
+        kafka.setConnectionConfig(Map.of("bootstrapServers", "127.0.0.1:9092", "topic", "bdp_fin_ledger_rt"));
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("user_id", "STRING");
+        fields.put("currency", "STRING");
+        fields.put("channel", "STRING");
+        fields.put("amount", "DECIMAL");
+        fields.put("biz_type", "STRING");
+        fields.put("event_time", "BIGINT");
+        kafka.setSchemaMetadata(Map.of("tableName", "fin_ledger", "fields", fields));
+        kafka.setCandidateDimensions(List.of("user_id", "currency", "channel"));
+        kafka.setVerifyConnectivity(false);
+        datasourceService.create(kafka);
+
+        DatasourceRequest doris = new DatasourceRequest();
+        doris.setDatasourceCode("doris_demo_fin_ledger");
+        doris.setDatasourceName("Doris 離線財務流水倉");
+        doris.setDatasourceType(DatasourceType.DORIS);
+        doris.setConnectionConfig(Map.of("host", "127.0.0.1", "queryPort", 9030, "database", "bdp_demo", "table", "fin_ledger"));
+        doris.setSchemaMetadata(Map.of("tableName", "fin_ledger"));
+        doris.setVerifyConnectivity(false);
+        offlineId = datasourceService.create(doris).getId();
+
+        DatasourceRequest hbaseSink = new DatasourceRequest();
+        hbaseSink.setDatasourceCode("hbase_rt_feature_store");
+        hbaseSink.setDatasourceName("HBase 實時特徵存儲庫");
+        hbaseSink.setDatasourceType(DatasourceType.HBASE_SINK);
+        hbaseSink.setConnectionConfig(Map.of("zkQuorum", "127.0.0.1", "zkPort", 2181, "tableName", "bdp_rt_feature_store"));
+        hbaseSink.setSchemaMetadata(Map.of("tableName", "bdp_rt_feature_store", "columnFamily", "cf"));
+        hbaseSink.setVerifyConnectivity(false);
+        hbaseSinkId = datasourceService.create(hbaseSink).getId();
+
+        DatasourceRequest fx = new DatasourceRequest();
+        fx.setDatasourceCode("dim_fx_rate");
+        fx.setDatasourceName("HBase 實時幣種匯率維表");
+        fx.setDatasourceType(DatasourceType.HBASE_LOOKUP);
+        fx.setConnectionConfig(Map.of("zkQuorum", "127.0.0.1", "zkPort", 2181, "tableName", "dim_fx_rate", "cacheTtlSeconds", 60));
+        fx.setSchemaMetadata(Map.of("tableName", "dim_fx_rate", "rowKeyRule", "${currency}", "columnFamily", "cf", "qualifiers", List.of("usd_rate")));
+        fx.setVerifyConnectivity(false);
+        datasourceService.create(fx);
+    }
+
+    @Test
+    void multiTurnRevisionCompilesAlignedBucketAndFxSemanticsAndInvalidatesStaleDraftOnClarify() throws Exception {
+        String sessionId = createSession("zh-TW");
+
+        // Turn 1: 近7天按用戶出金金額 (even if model outputs markdown asterisks, backend emits clean plain text!)
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "**已解析**",
+                List.of("user_id"), "SUM", "amount", "ROLLING", 7, "DAY", "WITHDRAW",
+                false, "", "", "HBASE", "bdp_rt_feature_store", "近7天按用戶出金金額")));
+
+        JsonNode t1 = sendTurn(sessionId, "近7天按用戶出金金額", "zh-TW");
+        assertEquals("READY_FOR_DRAFT", t1.path("status").asText());
+        assertFalse(t1.path("assistantReply").asText().contains("**"));
+        assertEquals("bdp-feature-dev@1.1.0", t1.path("draft").path("coreLogicSummary").path("skillVersion").asText());
+        assertEquals(604800L, t1.path("draft").path("coreLogicSummary").path("windowSizeSeconds").asLong());
+        String py1 = t1.path("draft").path("pythonScript").asText();
+        assertTrue(py1.contains("\"bucket_duration_ms\": 86400000"));
+        assertTrue(py1.contains("event_time >= {min_bucket}"));
+        assertTrue(py1.contains("IS NOT NULL AND CAST(t.{d} AS STRING) <> ''"));
+
+        // Verify exact Python rolling bucket lower bound matches Flink TimeBucketWindowView.build:
+        // cutoff_ts = 1766500000000 (mid-day) -> floorDiv(cutoff_ts, 86400000)*86400000 - 6*86400000
+        long cutoffTs = 1766500000000L;
+        long expectedMinBucket7d = Math.floorDiv(cutoffTs, 86_400_000L) * 86_400_000L - 6L * 86_400_000L;
+        String generatedSql = evaluatePythonBaselineSql(py1, cutoffTs);
+        assertTrue(generatedSql.contains("t.event_time >= " + expectedMinBucket7d),
+                "Expected exact Flink bucket lower bound " + expectedMinBucket7d + " in SQL:\n" + generatedSql);
+        assertTrue(generatedSql.contains("t.event_time <= " + cutoffTs));
+        assertTrue(generatedSql.contains("t.user_id IS NOT NULL"));
+
+        // Turn 2: 換算USD關聯既有匯率表、增加渠道分組
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id", "channel"), "SUM", "amount", "ROLLING", 7, "DAY", "WITHDRAW",
+                true, "dim_fx_rate", "USD", "HBASE", "bdp_rt_feature_store", "近7天按用戶與渠道USD出金總額")));
+
+        JsonNode t2 = sendTurn(sessionId, "換算USD關聯既有匯率表、增加渠道分組", "zh-TW");
+        assertEquals("READY_FOR_DRAFT", t2.path("status").asText());
+        String py2 = t2.path("draft").path("pythonScript").asText();
+        // Unified FX rule: USD/USDT = 1.0, non-USD missing FX rate = 0.0 (never 1.0!)
+        assertTrue(py2.contains("UPPER(t.currency) IN ('USD', 'USDT') THEN CAST(1.0 AS DECIMAL(38, 8))"));
+        assertTrue(py2.contains("COALESCE(CAST(fx.usd_rate AS DECIMAL(38, 8)), CAST(0.0 AS DECIMAL(38, 8)))"));
+        assertTrue(t2.path("draft").path("coreLogicSummary").path("formulaDescription").asText().contains("missing non-USD FX rate=0"));
+
+        // Turn 3: 改30天保留維度
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id", "channel"), "SUM", "amount", "ROLLING", 30, "DAY", "WITHDRAW",
+                true, "dim_fx_rate", "USD", "HBASE", "bdp_rt_feature_store", "近30天按用戶與渠道USD出金總額")));
+
+        JsonNode t3 = sendTurn(sessionId, "改30天保留維度", "zh-TW");
+        assertEquals("READY_FOR_DRAFT", t3.path("status").asText());
+        assertEquals(2592000L, t3.path("draft").path("coreLogicSummary").path("windowSizeSeconds").asLong());
+        String draftId3 = t3.path("draft").path("draftId").asText();
+
+        // Turn 4: Missing status column -> MUST invalidate & discard stale draftId3 so it cannot be mistakenly confirmed!
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ignored",
+                List.of("user_id", "channel"), "SUM", "amount", "ROLLING", 30, "DAY", "WITHDRAW",
+                true, "dim_fx_rate", "USD", "HBASE", "bdp_rt_feature_store", "bad")));
+        JsonNode t4 = sendTurn(sessionId, "去掉所有失敗訂單，只要成功的出金", "zh-TW");
+        assertEquals("NEEDS_CLARIFICATION", t4.path("status").asText());
+        assertTrue(t4.path("draft").isNull());
+        // Verify stale draft was discarded from bdp_feature_draft!
+        mockMvc.perform(get("/api/v1/features/draft/" + draftId3).cookie(ownerCookie))
+                .andExpect(status().isNotFound());
+        MvcResult sessState = mockMvc.perform(get("/api/v1/ai/sessions/" + sessionId).cookie(ownerCookie))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(objectMapper.readTree(sessState.getResponse().getContentAsString()).path("data").path("currentDraft").isNull());
+
+        // Turn 5: Confirm fresh draft works and persists windowSizeSeconds = 2592000
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id", "channel"), "SUM", "amount", "ROLLING", 30, "DAY", "WITHDRAW",
+                true, "dim_fx_rate", "USD", "HBASE", "bdp_rt_feature_store", "近30天按用戶與渠道USD出金總額")));
+        JsonNode t5 = sendTurn(sessionId, "那先不區分狀態，維持剛才30天按用戶和渠道USD出金", "zh-TW");
+        String freshDraftId = t5.path("draft").path("draftId").asText();
+        jdbc.update("INSERT INTO bdp_compute_job(environment_id,job_code,job_name,datasource_ids_json) VALUES(1,'ai-window','AI window','[]')");
+        long jobId = jdbc.queryForObject("SELECT id FROM bdp_compute_job WHERE job_code='ai-window'", Long.class);
+        MvcResult confirmRes = mockMvc.perform(post("/api/v1/features/draft/" + freshDraftId + "/confirm").header("X-BDP-Environment", "default")
+                        .cookie(ownerCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("confirmedBy","qa-reviewer","dryRunBackfill",false,"jobId",jobId))))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(2592000L, objectMapper.readTree(confirmRes.getResponse().getContentAsString()).path("data").path("windowSizeSeconds").asLong());
+    }
+
+    @Test
+    void blocksAllCodexReviewEdgeCasesAcrossLanguages() throws Exception {
+        // Every mock below deliberately returns PRODUCE_INTENT to prove server-side universal guardrails block them!
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id", "channel"), "SUM", "amount", "ROLLING", 7, "DAY", "WITHDRAW",
+                false, "", "", "HBASE", "bdp_rt_feature_store", "test")));
+
+        // 1. Channel value filter ("只算 APP 渠道") must NOT turn into channel grouping!
+        String s1 = createSession("zh-TW");
+        JsonNode rChan = sendTurn(s1, "最近7天每個用戶的出金總額，只算 APP 渠道", "zh-TW");
+        assertEquals("NEEDS_CLARIFICATION", rChan.path("status").asText());
+        assertTrue(rChan.path("draft").isNull());
+        assertTrue(rChan.path("unsupportedConstraints").get(0).path("missingFieldOrCapability").asText().contains("channel"));
+
+        // 2. Non-USD currency ("換成歐元 EUR") must NOT compile as USD!
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id"), "SUM", "amount", "ROLLING", 7, "DAY", "WITHDRAW",
+                true, "dim_fx_rate", "EUR", "HBASE", "bdp_rt_feature_store", "EUR出金")));
+        JsonNode rEur = sendTurn(s1, "過去一週按用戶加總出金金額，換成歐元 EUR", "zh-TW");
+        assertEquals("NEEDS_CLARIFICATION", rEur.path("status").asText());
+        assertTrue(rEur.path("draft").isNull());
+        assertTrue(rEur.path("unsupportedConstraints").toString().contains("USD"));
+
+        // 3. Simplified Chinese "近一周按用户统计成功的出金总笔数" without status column must NOT compile COUNT!
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id"), "COUNT", "amount", "ROLLING", 7, "DAY", "WITHDRAW",
+                false, "", "", "HBASE", "bdp_rt_feature_store", "成功出金笔数")));
+        JsonNode rSuccessCount = sendTurn(s1, "近一周按用户统计成功的出金总笔数", "zh-CN");
+        assertEquals("NEEDS_CLARIFICATION", rSuccessCount.path("status").asText());
+        assertTrue(rSuccessCount.path("draft").isNull());
+        assertTrue(rSuccessCount.path("unsupportedConstraints").toString().contains("status"));
+
+        // 4. Numeric threshold "近三天只算單筆金額大於5000的出金，按用戶加總" -> Chinese clarification
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id"), "SUM", "amount", "ROLLING", 3, "DAY", "WITHDRAW",
+                false, "", "", "HBASE", "bdp_rt_feature_store", "大額出金")));
+        JsonNode rThresh = sendTurn(s1, "近三天只算單筆金額大於5000的出金，按用戶加總", "zh-TW");
+        assertEquals("NEEDS_CLARIFICATION", rThresh.path("status").asText());
+        assertTrue(rThresh.path("draft").isNull());
+        assertTrue(rThresh.path("assistantReply").asText().contains("5000"));
+        assertFalse(rThresh.path("assistantReply").asText().contains("**"));
+
+        // 5. Single-coin filter ("只算 BTC")
+        JsonNode rBtc = sendTurn(s1, "近7天按用戶統計只算 BTC 的出金總額", "zh-TW");
+        assertEquals("NEEDS_CLARIFICATION", rBtc.path("status").asText());
+        assertTrue(rBtc.path("draft").isNull());
+
+        // 6. COUNT + FX conversion -> blocked
+        String s2 = createSession("en");
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id"), "COUNT", "amount", "ROLLING", 7, "DAY", "WITHDRAW",
+                true, "dim_fx_rate", "USD", "HBASE", "bdp_rt_feature_store", "count fx")));
+        JsonNode rCountFx = sendTurn(s2, "7 day withdrawal count by user in USD", "en");
+        assertEquals("NEEDS_CLARIFICATION", rCountFx.path("status").asText());
+        assertTrue(rCountFx.path("assistantReply").asText().contains("COUNT"));
+
+        // 7. Non-numeric metric field ("user_id" is STRING) -> blocked
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id"), "SUM", "user_id", "ROLLING", 7, "DAY", "WITHDRAW",
+                false, "", "", "HBASE", "bdp_rt_feature_store", "bad field")));
+        JsonNode rNonNum = sendTurn(s2, "7 day sum of user_id by user", "en");
+        assertEquals("NEEDS_CLARIFICATION", rNonNum.path("status").asText());
+        assertTrue(rNonNum.path("validationIssues").toString().contains("non-numeric"));
+
+        // 8. Unapproved targetTable -> blocked
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id"), "SUM", "amount", "ROLLING", 7, "DAY", "WITHDRAW",
+                false, "", "", "HBASE", "unauthorized_table", "bad table")));
+        JsonNode rBadTable = sendTurn(s2, "7 day withdrawal sum by user", "en");
+        assertEquals("NEEDS_CLARIFICATION", rBadTable.path("status").asText());
+        assertTrue(rBadTable.path("validationIssues").toString().contains("targetTable"));
+
+        // 9. PERIOD_COMPARE (DoD) blocked in AI compiler until offline parity exists
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id"), "DOD", "amount", "PERIOD_COMPARE", 1, "DAY", "WITHDRAW",
+                false, "", "", "HBASE", "bdp_rt_feature_store", "dod")));
+        JsonNode rDod = sendTurn(s2, "day over day withdrawal growth by user", "en");
+        assertEquals("NEEDS_CLARIFICATION", rDod.path("status").asText());
+
+        // 10. Clean English prompt returns concise plain English (no Chinese fallback, no Markdown!)
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "**中文廢話**",
+                List.of("user_id"), "SUM", "amount", "ROLLING", 7, "DAY", "WITHDRAW",
+                false, "", "", "HBASE", "bdp_rt_feature_store", "7d user withdrawal")));
+        JsonNode rEn = sendTurn(s2, "7 day withdrawal sum by user", "en");
+        assertEquals("READY_FOR_DRAFT", rEn.path("status").asText());
+        assertTrue(rEn.path("assistantReply").asText().startsWith("Draft compiled"));
+        assertFalse(rEn.path("assistantReply").asText().contains("**"));
+    }
+
+    @Test
+    void cleansUpUnconfirmedDraftsOnNonDestructiveResetAndHandlesProviderErrors() throws Exception {
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id"), "SUM", "amount", "ROLLING", 7, "DAY", "WITHDRAW",
+                false, "", "", "HBASE", "bdp_rt_feature_store", "7d withdraw")));
+
+        // Reset archives old session (preserving turns in DB), discards unconfirmed draft, returns fresh session
+        String sA = createSession("zh-TW");
+        JsonNode turnA = sendTurn(sA, "近7天按用戶出金金額", "zh-TW");
+        String draftA = turnA.path("draft").path("draftId").asText();
+        mockMvc.perform(get("/api/v1/features/draft/" + draftA).cookie(ownerCookie)).andExpect(status().isOk());
+
+        MvcResult resetRes = mockMvc.perform(post("/api/v1/ai/sessions/" + sA + "/reset").header("X-BDP-Environment", "default").cookie(ownerCookie))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode freshSession = objectMapper.readTree(resetRes.getResponse().getContentAsString()).path("data");
+        assertEquals(0, freshSession.path("turnCount").asInt());
+        assertNotEquals(sA, freshSession.path("sessionId").asText());
+        mockMvc.perform(get("/api/v1/features/draft/" + draftA).cookie(ownerCookie)).andExpect(status().isNotFound());
+        // Old session history MUST still exist and be readable!
+        MvcResult oldHistory = mockMvc.perform(get("/api/v1/ai/sessions/" + sA).cookie(ownerCookie))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, objectMapper.readTree(oldHistory.getResponse().getContentAsString()).path("data").path("turns").size());
+
+        // Provider errors: invalid JSON (502), offline (503), disabled (503), non-loopback check
+        String sErr = createSession("zh-TW");
+        MockProviderConfig.HANDLER.set(msgs -> okResult("not-json"));
+        mockMvc.perform(post("/api/v1/ai/sessions/" + sErr + "/turns").header("X-BDP-Environment", "default")
+                        .cookie(ownerCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"近7天出金\"}"))
+                .andExpect(status().isBadGateway());
+
+        MockProviderConfig.HANDLER.set(null);
+        mockMvc.perform(post("/api/v1/ai/sessions/" + sErr + "/turns").header("X-BDP-Environment", "default")
+                        .cookie(ownerCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"近7天出金\"}"))
+                .andExpect(status().isServiceUnavailable());
+
+        aiProperties.setProvider("disabled");
+        mockMvc.perform(post("/api/v1/ai/sessions/" + sErr + "/turns").header("X-BDP-Environment", "default")
+                        .cookie(ownerCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"近7天出金\"}"))
+                .andExpect(status().isServiceUnavailable());
+
+        assertTrue(OllamaFeatureLlmProvider.isLoopbackUrl("http://127.0.0.1:11434"));
+        assertFalse(OllamaFeatureLlmProvider.isLoopbackUrl("https://api.openai.com/v1"));
+    }
+
+    private String evaluatePythonBaselineSql(String pythonScript, long cutoffTs) throws Exception {
+        String exe = new java.io.File("D:\\service\\python\\python-3.10.10-amd64\\python.exe").exists()
+                ? "D:\\service\\python\\python-3.10.10-amd64\\python.exe" : "python";
+        String runner = pythonScript + "\nprint(build_baseline_sql(" + cutoffTs + "))\n";
+        Process proc = new ProcessBuilder(exe, "-").redirectErrorStream(true).start();
+        try (var os = proc.getOutputStream()) {
+            os.write(runner.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            os.flush();
+        }
+        String out = new String(proc.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0, proc.waitFor(), "Python script execution failed: " + out);
+        return out;
+    }
+
+    private String createSession(String locale) throws Exception {
+        MvcResult res = mockMvc.perform(post("/api/v1/ai/sessions").header("X-BDP-Environment", "default")
+                        .cookie(ownerCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("locale", locale, "sinkDatasourceId", hbaseSinkId))))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(res.getResponse().getContentAsString()).path("data").path("sessionId").asText();
+    }
+
+    private JsonNode sendTurn(String sessionId, String message, String locale) throws Exception {
+        MvcResult res = mockMvc.perform(post("/api/v1/ai/sessions/" + sessionId + "/turns").header("X-BDP-Environment", "default")
+                        .cookie(ownerCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("message", message, "locale", locale))))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(res.getResponse().getContentAsString()).path("data");
+    }
+
+    private FeatureLlmProvider.LlmChatResult okResult(String json) {
+        return new FeatureLlmProvider.LlmChatResult("mock-llm", "qwen3.5:4b-mock", json, 42L, 120, 80);
+    }
+
+    private String intentJson(String action, String reply, List<String> dims, String metric,
+                              String amountField, String windowType, int winVal, String winUnit,
+                              String bizType, boolean useFx, String fxCode, String targetCcy,
+                              String storage, String targetTable, String featureName) {
+        Map<String, Object> intent = new LinkedHashMap<>();
+        intent.put("sourceDatasourceCode", "kafka_fin_ledger_rt");
+        intent.put("sourceTable", "fin_ledger");
+        intent.put("dimensions", dims);
+        intent.put("metricType", metric);
+        intent.put("amountField", amountField);
+        intent.put("windowType", windowType);
+        intent.put("windowValue", winVal);
+        intent.put("windowUnit", winUnit);
+        intent.put("filterBizType", bizType);
+        intent.put("additionalFilterFields", List.of());
+        intent.put("useFxConversion", useFx);
+        intent.put("fxLookupCode", fxCode);
+        intent.put("targetCurrency", targetCcy);
+        intent.put("storageType", storage);
+        intent.put("targetTable", targetTable);
+        intent.put("featureName", featureName);
+
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("action", action);
+        root.put("assistantReply", reply);
+        root.put("clarificationQuestions", List.of());
+        root.put("unsupportedConstraints", List.of());
+        root.put("intent", intent);
+        try {
+            return objectMapper.writeValueAsString(root);
+        } catch (Exception ex) {
+            throw new RuntimeException(ex);
+        }
+    }
+}

@@ -1,0 +1,28 @@
+# persistent-ai-history Specification
+
+## Purpose
+定義基於 MySQL 事務持久化之多輪 AI 對話歷史、草稿快照保存、跨刷新／跨重啟續聊及擁有者隔離規範。
+
+## ADDED Requirements
+
+### Requirement: MySQL 事務持久化會話、各輪對話與草稿快照
+系統 MUST 透過可重入 `CREATE TABLE IF NOT EXISTS` 之 MySQL InnoDB `utf8mb4` 資料表（`bdp_feature_ai_session`、`bdp_feature_ai_turn`、`bdp_feature_draft`）持久化 AI 對話清單、完整各輪訊息與時間戳、追問、約束、已校驗結構化意圖、來源偏好與必要草稿快照。
+
+#### Scenario: 跨重啟與無時間／總輪數上限續聊
+- **WHEN** 用戶進行多輪 AI 對話並產生草稿，隨後刷新頁面、切換分頁或重啟 Spring Boot 服務
+- **THEN** 歷史對話與草稿快照 MUST 完整保留於 MySQL（不受 60 分鐘 TTL 或 12 輪總數上限清除）
+- **AND** 用戶重開原會話時 MUST 可查看完整各輪記錄、繼續對話、開啟原草稿並執行 AST 預檢與審核
+- **AND** 每次呼叫本地 Ollama 模型時，系統 MUST 仍維持有界上下文視窗（僅帶入最近 N 輪與已校驗意圖），且並發寫入 MUST 以樂觀鎖保護。
+
+#### Scenario: 新對話保留舊歷史且不外洩敏感資訊
+- **WHEN** 用戶在介面點擊「新對話」或建立新會話
+- **THEN** 系統 MUST 建立新的活躍會話且不得刪除既有歷史對話記錄
+- **AND** 資料庫與日誌中 MUST NOT 存放連線密鑰、憑證、連線字串或 raw datasource metadata。
+
+### Requirement: 伺服端擁有者隔離與安全信任邊界
+系統 MUST 在伺服端強制執行會話與草稿擁有者隔離，確保不同使用者或瀏覽器無法讀取或續寫他人對話。
+
+#### Scenario: 無登入時以隨機 HttpOnly Cookie 隔離會話
+- **WHEN** 用戶在無登入狀態下存取 `/api/v1/ai/*`
+- **THEN** 伺服端 MUST 核發並驗證隨機 `HttpOnly` Cookie（`BDP_AI_OWNER`），於資料庫僅保存雜湊 `owner_key`
+- **AND** 任何未攜帶相符擁有者憑證之請求存取他人會話 MUST 被拒絕（HTTP `403`），且系統 MUST NOT 信任任意用戶端轉傳標頭。

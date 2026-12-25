@@ -1,0 +1,25 @@
+# 實作任務清單：production-ai-history-knowledge
+
+## 1. 可重入 MySQL V2 DDL 與 JPA 持久化模型
+- [x] 1.1 建立可重入 MySQL V2 DDL（`sql/V2__ai_dialogue_and_feature_knowledge.sql`），僅含 `CREATE TABLE IF NOT EXISTS` InnoDB `utf8mb4` 新表（`bdp_feature_ai_session`、`bdp_feature_ai_turn`、`bdp_feature_draft`、`bdp_feature_knowledge`），不觸動既有 V1 表與資料
+- [x] 1.2 建立對應 JPA Entities（含樂觀鎖 `@Version`）與 Spring Data JPA Repositories，並透過 H2 載入 V1+V2 DDL 執行 `ddl-auto=validate` 驗證零型別偏差
+
+## 2. 擁有者隔離、持久化 AI 會話與草稿服務
+- [x] 2.1 實作 `AiOwnerIdentityResolver`（隨機 `HttpOnly` Cookie `BDP_AI_OWNER` + SHA-256 `owner_key` 伺服端驗證隔離；可選受限於 Loopback 的 Tailscale 標頭開關，預設關閉，絕不信任任意轉傳標頭）及 `preview_ui_server.py` Cookie 雙向轉發
+- [x] 2.2 改造 `FeatureOnboardingService` 將草稿持久化至 `bdp_feature_draft`（不保存 raw metadata 或密鑰），支援服務重啟後續開草稿、編輯、AST 預檢與審核確認，同時保留既有 API 與測試相容
+- [x] 2.3 改造 `AiFeatureDialogueService` 與 `AiFeatureDialogueController` 落實 MySQL 事務持久化歷史列表（`GET /api/v1/ai/sessions`）、完整各輪訊息與時間戳、無 60min/12 輪存儲上限（模型上下文維持有界）、非破壞性新對話與擁有者權限攔截（`403`）
+
+## 3. MySQL 特徵知識庫與 AI 既有特徵檢索
+- [x] 3.1 實作 `FeatureKnowledgeService` 與 `FeatureKnowledgeController`（`GET /api/v1/knowledge/features`、`GET /api/v1/knowledge/features/{featureCode}`、`POST /api/v1/knowledge/features/rebuild`），於啟動、確認上線與 Flink ACK 狀態變更時冪等同步既有與新增已確認特徵（絕不納入草稿、憑證、原始腳本或流水）
+- [x] 3.2 整合 AI 對話知識庫檢索（`status = "KNOWLEDGE_ANSWER"`、`draft = null`），支援詢問既有特徵清單與按編碼查詢口徑，不臆造、不誤生成草稿、不送憑證／原始腳本／流水給模型
+- [x] 3.3 新增正式單一實例設定檔 `platform-server/src/main/resources/application-prod-ai.yml`（`127.0.0.1`、`seed=false`、`ddl-auto=validate`、本機 Ollama `qwen3.5:4b` + `v1.1.0`）與獨立 Maven 打包 profile `ai-live-jar`（輸出 `platform-server-ai-live.jar`）
+
+## 4. 四語響應式歷史清單、知識庫 UI、空清單修補與獨立建置
+- [x] 4.1 修正 `App.tsx` 與 `ClusterOpsPage.tsx` 空組件清單誤顯示 `0/4` 問題，改以四語顯示「未設定／尚無組件資料」
+- [x] 4.2 擴充前端型別、API 客戶端、四語字典與 `FeatureStudioPage.tsx`：新增桌機／手機（含 390px）AI 歷史列表、切換、繼續、新對話（不刪舊史）、刷新／切頁自動恢復、AI 知識庫回答卡片與獨立「特徵知識庫」四語搜尋與詳情分頁
+- [x] 4.3 新增 `npm run build:live` 輸出至 `platform-ui/dist-live`，確認 `platform-ui/dist`、`platform-ui/dist-ai` 完全未改動
+
+## 5. 隔離測試、獨立打包與 OpenSpec 嚴格校驗
+- [x] 5.1 編寫並通過後端隔離 JUnit 測試（V1+V2 DDL `validate` 校驗、跨重啟持久化恢復草稿與預檢、擁有者 Cookie 隔離 `403`、並發更新、知識庫冪等同步／重建與草稿零污染、AI 知識庫問答與既有全部測試回歸）
+- [x] 5.2 以 `-am` 獨立打包 `platform-server/target/platform-server-ai-live.jar` 並完成隔離 `127.0.0.1:18280/18281` 真實 Ollama 知識庫與續聊驗證 + 無頭 Edge 四語與 `390x844` 瀏覽器回歸（純 Mock 確認，零正式寫入）
+- [x] 5.3 勾選全部任務並通過 `openspec validate production-ai-history-knowledge --strict --json`（不歸檔），核對所有既有服務、JAR、`dist`、`dist-ai` 完全未受影響並彙報部署資訊

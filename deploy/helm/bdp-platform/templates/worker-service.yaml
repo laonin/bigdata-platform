@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "bdp-platform.fullname" . }}-worker
+  labels:
+    {{- include "bdp-platform.commonLabels" . | nindent 4 }}
+    {{- include "bdp-platform.workerSelectorLabels" . | nindent 4 }}
+spec:
+  type: {{ .Values.worker.service.type }}
+  ports:
+    - name: https-worker
+      port: {{ .Values.worker.service.port }}
+      targetPort: https-worker
+      protocol: TCP
+  selector:
+    {{- include "bdp-platform.workerSelectorLabels" . | nindent 4 }}

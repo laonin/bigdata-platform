@@ -1,0 +1,15 @@
+apiVersion: v2
+name: bdp-platform
+description: Big Data Platform (BDP) Control Plane & Isolated HTTPS/mTLS Offline Backfill Worker
+type: application
+version: 0.2.0
+appVersion: "2.0.0"
+keywords:
+  - bigdata
+  - flink
+  - doris
+  - hbase
+  - kafka
+  - feature-store
+maintainers:
+  - name: BDP Platform Engineering

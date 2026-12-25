@@ -1,0 +1,63 @@
+{{- if .Values.worker.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "bdp-platform.fullname" . }}-worker-isolation
+  labels:
+    {{- include "bdp-platform.commonLabels" . | nindent 4 }}
+    {{- include "bdp-platform.workerSelectorLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "bdp-platform.workerSelectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  # Ingress: allow ONLY bdp-server pods (app.kubernetes.io/component: server) on HTTPS/mTLS TCP 8443
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "bdp-platform.serverSelectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.worker.service.port }}
+  # Default-deny Egress: blocks Control-Plane MySQL DB, Kubernetes API Server,
+  # cloud IMDS (169.254.169.254/32), and all non-whitelisted internal/external endpoints.
+  egress:
+    {{- if .Values.worker.egress.allowKubeDns }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.worker.egress.kubeDnsNamespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.worker.egress.kubeDnsPodLabels | nindent 14 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- end }}
+    {{- range .Values.worker.egress.allowedOfflineStorage }}
+    {{- if or (eq .cidr "0.0.0.0/0") (eq .cidr "::/0") }}
+    {{- fail "worker.egress.allowedOfflineStorage must not contain wildcard CIDR 0.0.0.0/0 or ::/0" }}
+    {{- end }}
+    {{- if eq .cidr "169.254.169.254/32" }}
+    {{- fail "worker.egress.allowedOfflineStorage must never allow cloud IMDS 169.254.169.254/32" }}
+    {{- end }}
+    - to:
+        - ipBlock:
+            cidr: {{ .cidr | quote }}
+            {{- if .except }}
+            except:
+              {{- toYaml .except | nindent 14 }}
+            {{- else if hasPrefix "169.254." .cidr }}
+            except:
+              - "169.254.169.254/32"
+            {{- end }}
+      ports:
+        - protocol: {{ default "TCP" .protocol | upper }}
+          port: {{ .port }}
+    {{- end }}
+{{- end }}
