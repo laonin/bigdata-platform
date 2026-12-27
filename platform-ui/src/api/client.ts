@@ -1,5 +1,8 @@
 import type {
   AiDialogueTurnResponse,
+  AiDiscoveredModel,
+  AiModelConfigResponse,
+  AiModelConfigUpdateRequest,
   AiSessionResponse,
   AiSessionSummary,
   AiStatusResponse,
@@ -417,8 +420,44 @@ export const bdpApi = {
     }),
   listVerifyLogs: (featureId: number) => request<FeatureVerifyResponse[]>(`/api/v1/features/${featureId}/verify-logs`),
 
-  // 5. Persistent Local Multi-Turn AI Feature Dialogue (/api/v1/ai/*)
-  getAiStatus: () => request<AiStatusResponse>('/api/v1/ai/status'),
+  // 5. Persistent Local Multi-Turn AI Feature Dialogue & Runtime Model Config (/api/v1/ai/*)
+  getAiStatus: (signal?: AbortSignal) => request<AiStatusResponse>('/api/v1/ai/status', { signal }),
+  listAiModels: (provider?: string, signal?: AbortSignal) => {
+    const qs = provider && provider.trim() ? `?provider=${encodeURIComponent(provider.trim())}` : '';
+    return request<AiDiscoveredModel[]>(`/api/v1/ai/models${qs}`, { signal });
+  },
+  getAiConfig: (signal?: AbortSignal) => request<AiModelConfigResponse>('/api/v1/ai/config', { signal }),
+  updateAiConfig: (body: AiModelConfigUpdateRequest, signal?: AbortSignal) =>
+    request<AiModelConfigResponse>('/api/v1/ai/config', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+      signal,
+    }),
+  testAiConfig: (body: AiModelConfigUpdateRequest, signal?: AbortSignal) =>
+    request<AiStatusResponse>('/api/v1/ai/config/test', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+    }),
+  resetAiConfig: (
+    optVersion: number,
+    environmentId?: number | null,
+    environmentCode?: string | null,
+    signal?: AbortSignal,
+  ) => {
+    const params = new URLSearchParams();
+    params.set('optVersion', String(optVersion));
+    if (typeof environmentId === 'number' && Number.isFinite(environmentId)) {
+      params.set('environmentId', String(environmentId));
+    }
+    if (environmentCode && environmentCode.trim()) {
+      params.set('environmentCode', environmentCode.trim());
+    }
+    return request<AiModelConfigResponse>(`/api/v1/ai/config?${params.toString()}`, {
+      method: 'DELETE',
+      signal,
+    });
+  },
   listAiSessions: () => request<AiSessionSummary[]>('/api/v1/ai/sessions'),
   createAiSession: (body?: {
     datasourceId?: number;

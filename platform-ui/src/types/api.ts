@@ -469,7 +469,21 @@ export interface FeatureVerifyResponse {
   items: FeatureVerifyItem[];
 }
 
+export interface AiDiscoveredModel {
+  name: string;
+  providerId: string;
+  family?: string | null;
+  parameterSize?: string | null;
+  quantizationLevel?: string | null;
+  sizeBytes?: number | null;
+  modifiedAt?: string | null;
+  active: boolean;
+}
+
 export interface AiStatusResponse {
+  environmentId?: number | null;
+  environmentCode?: string | null;
+  optVersion?: number | null;
   enabled: boolean;
   reachable: boolean;
   modelAvailable: boolean;
@@ -478,11 +492,70 @@ export interface AiStatusResponse {
   availableProviders: string[];
   modelName: string;
   endpointSummary: string;
+  configSource?: 'SERVER_DEFAULT' | 'RUNTIME_OVERRIDE' | string;
+  installedModels?: AiDiscoveredModel[];
   skillId: string;
   skillVersion: string;
   skillChecksum: string;
   maxTurnsPerSession: number;
   message: string;
+}
+
+export interface AiModelConfigResponse {
+  environmentId?: number | null;
+  environmentCode: string;
+  configSource: 'SERVER_DEFAULT' | 'RUNTIME_OVERRIDE' | string;
+  optVersion: number;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+  provider: 'ollama' | 'openai-compatible' | 'disabled' | string;
+  availableProviders: string[];
+  ollama: {
+    baseUrl: string;
+    model: string;
+    timeoutSeconds: number;
+    numCtx: number;
+    temperature: number;
+    think: boolean;
+    allowedHosts: string[];
+  };
+  openai: {
+    baseUrl: string;
+    model: string;
+    hasApiKey: boolean;
+    apiKeyMasked: string;
+    timeoutSeconds: number;
+    temperature: number;
+    maxTokens: number;
+    structuredOutputMode: 'json_schema' | 'json_object' | string;
+    allowInsecureHttp: boolean;
+    allowedHosts: string[];
+  };
+}
+
+export interface AiModelConfigUpdateRequest {
+  environmentId?: number | null;
+  environmentCode?: string | null;
+  optVersion: number;
+  provider: string;
+  verifyConnectivity?: boolean;
+  ollama?: {
+    baseUrl?: string;
+    model?: string;
+    timeoutSeconds?: number;
+    numCtx?: number;
+    temperature?: number;
+    think?: boolean;
+  };
+  openai?: {
+    baseUrl?: string;
+    model?: string;
+    apiKey?: string | null;
+    timeoutSeconds?: number;
+    temperature?: number;
+    maxTokens?: number;
+    structuredOutputMode?: string;
+  };
 }
 
 export interface UnsupportedConstraint {
@@ -521,7 +594,9 @@ export interface AiDialogueTurnRecord {
   validationIssues: string[];
   referencedKnowledge?: FeatureKnowledgeItem[];
   draftId?: string | null;
+  providerId?: string | null;
   modelName?: string | null;
+  configOptVersion?: number | null;
   skillVersion?: string | null;
   latencyMs: number;
   createdAt?: string;

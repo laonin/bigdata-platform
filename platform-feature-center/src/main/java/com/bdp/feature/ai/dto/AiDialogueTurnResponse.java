@@ -23,6 +23,7 @@ public class AiDialogueTurnResponse {
     private FeatureDraftResponse draft;
     private String providerId;
     private String modelName;
+    private Long configOptVersion;
     private String skillId;
     private String skillVersion;
     private String skillChecksum;
@@ -57,6 +58,8 @@ public class AiDialogueTurnResponse {
     public void setProviderId(String providerId) { this.providerId = providerId; }
     public String getModelName() { return modelName; }
     public void setModelName(String modelName) { this.modelName = modelName; }
+    public Long getConfigOptVersion() { return configOptVersion; }
+    public void setConfigOptVersion(Long configOptVersion) { this.configOptVersion = configOptVersion; }
     public String getSkillId() { return skillId; }
     public void setSkillId(String skillId) { this.skillId = skillId; }
     public String getSkillVersion() { return skillVersion; }

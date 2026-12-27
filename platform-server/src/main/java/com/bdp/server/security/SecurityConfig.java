@@ -90,7 +90,7 @@ public class SecurityConfig {
                                 "/api/v1/clusters/**", "/api/v1/ops/components", "/api/v1/ops/components/*/health",
                                 "/api/v1/ops/providers", "/api/v1/datasources/**", "/api/v1/jobs/**",
                                 "/api/v1/features/**", "/api/v1/knowledge/**", "/api/v1/ai/status",
-                                "/api/v1/ai/sessions/**", "/api/v1/explorer/**").authenticated()
+                                "/api/v1/ai/models", "/api/v1/ai/sessions/**", "/api/v1/explorer/**").authenticated()
                         .requestMatchers(POST, "/api/v1/auth/logout", "/api/v1/explorer/hbase/*/sql",
                                 "/api/v1/explorer/doris/*/sql", "/api/v1/features/*/query-value").authenticated()
                         .requestMatchers(POST, "/api/v1/ops/components/probe", "/api/v1/ops/components/*/probe",

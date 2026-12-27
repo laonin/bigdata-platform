@@ -29,7 +29,7 @@ public class JobOpsTestApplication {
         Path dir=Path.of("../platform-server/src/main/resources/db/migration");
         if(!Files.isDirectory(dir)) dir=Path.of("platform-server/src/main/resources/db/migration");
         var p=new ResourceDatabasePopulator();p.setSqlScriptEncoding("UTF-8");
-        for(String s:new String[]{"V1__init_bdp_schema.sql","V2__ai_dialogue_and_feature_knowledge.sql","V3__environments_clusters_security_rbac.sql"}) p.addScript(new FileSystemResource(dir.resolve(s)));
+        for(String s:new String[]{"V1__init_bdp_schema.sql","V2__ai_dialogue_and_feature_knowledge.sql","V3__environments_clusters_security_rbac.sql","V4__ai_turn_provider_attribution.sql"}) p.addScript(new FileSystemResource(dir.resolve(s)));
         p.execute(ds);return ds;
     }
     @RestControllerAdvice static class Errors {

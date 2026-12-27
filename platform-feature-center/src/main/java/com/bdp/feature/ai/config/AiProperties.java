@@ -3,20 +3,26 @@ package com.bdp.feature.ai.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * Server-side configuration for local-only AI feature dialogue & pluggable LLM providers.
- * Never reads external cloud API keys; loopback endpoint enforcement is applied by providers.
+ * Server-side configuration for AI feature dialogue & pluggable LLM providers.
+ * Supports local loopback Ollama ("ollama"), OpenAI-compatible endpoints ("openai-compatible"),
+ * and explicit disablement ("disabled"), with server-enforced host allowlists.
  */
 @Component
 @ConfigurationProperties(prefix = "bdp.ai")
 public class AiProperties {
 
     /**
-     * Active provider selector: "ollama" (local loopback Ollama) | "disabled".
+     * Active default provider selector: "ollama" | "openai-compatible" | "disabled".
+     * Can be overridden at runtime per environment via ADMIN configuration persisted in bdp_system_state.
      */
     private String provider = "ollama";
 
     private OllamaConfig ollama = new OllamaConfig();
+    private OpenAiConfig openai = new OpenAiConfig();
     private SessionConfig session = new SessionConfig();
     private SkillConfig skill = new SkillConfig();
     private OwnerConfig owner = new OwnerConfig();
@@ -25,6 +31,8 @@ public class AiProperties {
     public void setProvider(String provider) { this.provider = provider; }
     public OllamaConfig getOllama() { return ollama; }
     public void setOllama(OllamaConfig ollama) { this.ollama = ollama; }
+    public OpenAiConfig getOpenai() { return openai; }
+    public void setOpenai(OpenAiConfig openai) { this.openai = openai; }
     public SessionConfig getSession() { return session; }
     public void setSession(SessionConfig session) { this.session = session; }
     public SkillConfig getSkill() { return skill; }
@@ -33,17 +41,19 @@ public class AiProperties {
     public void setOwner(OwnerConfig owner) { this.owner = owner; }
 
     public static class OllamaConfig {
-        private java.util.List<String> allowedHosts = new java.util.ArrayList<>();
-        public java.util.List<String> getAllowedHosts() { return allowedHosts; }
-        public void setAllowedHosts(java.util.List<String> allowedHosts) { this.allowedHosts = allowedHosts; }
+        private List<String> allowedHosts = new ArrayList<>();
         private String baseUrl = "";
-        private String model = "qwen3.5:4b";
-        private int timeoutSeconds = 45;
+        private String model = "qwen3.5:9b";
+        private int timeoutSeconds = 180;
         private int connectTimeoutSeconds = 5;
         private int numCtx = 8192;
         private double temperature = 0.0;
         private boolean think = false;
 
+        public List<String> getAllowedHosts() { return allowedHosts; }
+        public void setAllowedHosts(List<String> allowedHosts) {
+            this.allowedHosts = allowedHosts == null ? new ArrayList<>() : allowedHosts;
+        }
         public String getBaseUrl() { return baseUrl; }
         public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
         public String getModel() { return model; }
@@ -60,9 +70,45 @@ public class AiProperties {
         public void setThink(boolean think) { this.think = think; }
     }
 
+    public static class OpenAiConfig {
+        private List<String> allowedHosts = new ArrayList<>();
+        private boolean allowInsecureHttp = false;
+        private String baseUrl = "";
+        private String apiKey = "";
+        private String model = "";
+        private int timeoutSeconds = 60;
+        private int connectTimeoutSeconds = 5;
+        private double temperature = 0.0;
+        private int maxTokens = 2048;
+        private String structuredOutputMode = "json_schema";
+
+        public List<String> getAllowedHosts() { return allowedHosts; }
+        public void setAllowedHosts(List<String> allowedHosts) {
+            this.allowedHosts = allowedHosts == null ? new ArrayList<>() : allowedHosts;
+        }
+        public boolean isAllowInsecureHttp() { return allowInsecureHttp; }
+        public void setAllowInsecureHttp(boolean allowInsecureHttp) { this.allowInsecureHttp = allowInsecureHttp; }
+        public String getBaseUrl() { return baseUrl; }
+        public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
+        public String getApiKey() { return apiKey; }
+        public void setApiKey(String apiKey) { this.apiKey = apiKey; }
+        public String getModel() { return model; }
+        public void setModel(String model) { this.model = model; }
+        public int getTimeoutSeconds() { return timeoutSeconds; }
+        public void setTimeoutSeconds(int timeoutSeconds) { this.timeoutSeconds = timeoutSeconds; }
+        public int getConnectTimeoutSeconds() { return connectTimeoutSeconds; }
+        public void setConnectTimeoutSeconds(int connectTimeoutSeconds) { this.connectTimeoutSeconds = connectTimeoutSeconds; }
+        public double getTemperature() { return temperature; }
+        public void setTemperature(double temperature) { this.temperature = temperature; }
+        public int getMaxTokens() { return maxTokens; }
+        public void setMaxTokens(int maxTokens) { this.maxTokens = maxTokens; }
+        public String getStructuredOutputMode() { return structuredOutputMode; }
+        public void setStructuredOutputMode(String structuredOutputMode) { this.structuredOutputMode = structuredOutputMode; }
+    }
+
     public static class SessionConfig {
-        private int maxTurns = 0; // 0 = unlimited persisted history; >0 enforces explicit cap if configured
-        private int contextWindowTurns = 6; // Bounded recent turns sent to local LLM prompt context
+        private int maxTurns = 0;
+        private int contextWindowTurns = 6;
         private int maxSessions = 200;
         private int ttlMinutes = 60;
         private int maxMessageLength = 1500;
@@ -81,7 +127,7 @@ public class AiProperties {
 
     public static class OwnerConfig {
         private String cookieName = "BDP_AI_OWNER";
-        private long cookieMaxAgeSeconds = 31536000L; // 365 days
+        private long cookieMaxAgeSeconds = 31536000L;
         private boolean trustTailscaleHeader = false;
 
         public String getCookieName() { return cookieName; }

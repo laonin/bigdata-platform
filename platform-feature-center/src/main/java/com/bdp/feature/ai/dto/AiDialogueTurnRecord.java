@@ -13,7 +13,9 @@ public class AiDialogueTurnRecord {
     private List<UnsupportedConstraint> unsupportedConstraints = new ArrayList<>();
     private List<String> validationIssues = new ArrayList<>();
     private String draftId;
+    private String providerId;
     private String modelName;
+    private Long configOptVersion;
     private String skillVersion;
     private long latencyMs;
     private Instant createdAt;
@@ -34,8 +36,12 @@ public class AiDialogueTurnRecord {
     public void setValidationIssues(List<String> validationIssues) { this.validationIssues = validationIssues; }
     public String getDraftId() { return draftId; }
     public void setDraftId(String draftId) { this.draftId = draftId; }
+    public String getProviderId() { return providerId; }
+    public void setProviderId(String providerId) { this.providerId = providerId; }
     public String getModelName() { return modelName; }
     public void setModelName(String modelName) { this.modelName = modelName; }
+    public Long getConfigOptVersion() { return configOptVersion; }
+    public void setConfigOptVersion(Long configOptVersion) { this.configOptVersion = configOptVersion; }
     public String getSkillVersion() { return skillVersion; }
     public void setSkillVersion(String skillVersion) { this.skillVersion = skillVersion; }
     public long getLatencyMs() { return latencyMs; }

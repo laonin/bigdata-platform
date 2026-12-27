@@ -44,8 +44,14 @@ public class BdpFeatureAiTurnEntity {
     @Column(name = "draft_id", length = 64)
     private String draftId;
 
+    @Column(name = "provider_id", nullable = false, length = 32)
+    private String providerId = "ollama";
+
     @Column(name = "model_name", nullable = false, length = 64)
     private String modelName;
+
+    @Column(name = "config_opt_version")
+    private Long configOptVersion;
 
     @Column(name = "skill_version", nullable = false, length = 64)
     private String skillVersion;
@@ -60,6 +66,7 @@ public class BdpFeatureAiTurnEntity {
     public void prePersist() {
         if (this.createdAt == null) this.createdAt = Instant.now();
         if (this.latencyMs == null) this.latencyMs = 0L;
+        if (this.providerId == null || this.providerId.isBlank()) this.providerId = "ollama";
     }
 
     public Long getId() { return id; }
@@ -84,8 +91,12 @@ public class BdpFeatureAiTurnEntity {
     public void setStructuredIntentJson(String structuredIntentJson) { this.structuredIntentJson = structuredIntentJson; }
     public String getDraftId() { return draftId; }
     public void setDraftId(String draftId) { this.draftId = draftId; }
+    public String getProviderId() { return providerId; }
+    public void setProviderId(String providerId) { this.providerId = providerId; }
     public String getModelName() { return modelName; }
     public void setModelName(String modelName) { this.modelName = modelName; }
+    public Long getConfigOptVersion() { return configOptVersion; }
+    public void setConfigOptVersion(Long configOptVersion) { this.configOptVersion = configOptVersion; }
     public String getSkillVersion() { return skillVersion; }
     public void setSkillVersion(String skillVersion) { this.skillVersion = skillVersion; }
     public Long getLatencyMs() { return latencyMs; }

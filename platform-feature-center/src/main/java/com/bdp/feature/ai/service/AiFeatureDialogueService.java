@@ -46,6 +46,7 @@ public class AiFeatureDialogueService {
     private static final Logger LOG = LoggerFactory.getLogger(AiFeatureDialogueService.class);
 
     private final AiProperties properties;
+    private final AiRuntimeConfigService runtimeConfigService;
     private final FeatureDevSkillRegistry skillRegistry;
     private final FeatureLlmProviderRouter providerRouter;
     private final CrossSourceMetadataRetriever metadataRetriever;
@@ -68,6 +69,7 @@ public class AiFeatureDialogueService {
     private final com.bdp.datasource.service.DatasourceService datasources;
 
     public AiFeatureDialogueService(AiProperties properties,
+                                    AiRuntimeConfigService runtimeConfigService,
                                     FeatureDevSkillRegistry skillRegistry,
                                     FeatureLlmProviderRouter providerRouter,
                                     CrossSourceMetadataRetriever metadataRetriever,
@@ -89,6 +91,7 @@ public class AiFeatureDialogueService {
         this.sinks = sinks;
         this.environment = environment;
         this.properties = properties;
+        this.runtimeConfigService = runtimeConfigService;
         this.skillRegistry = skillRegistry;
         this.providerRouter = providerRouter;
         this.metadataRetriever = metadataRetriever;
@@ -105,10 +108,65 @@ public class AiFeatureDialogueService {
 
     public AiStatusResponse getStatus() {
         FeatureDevSkillRegistry.SkillDefinition skill = skillRegistry.getActiveSkill();
-        FeatureLlmProvider provider = providerRouter.activeProvider();
-        FeatureLlmProvider.LlmProviderStatus status = provider.checkStatus();
+        AiRuntimeConfigService.EffectiveAiConfig effective = runtimeConfigService.resolveEffectiveConfig();
+        FeatureLlmProviderRouter.ProbeOutcome probe = providerRouter.probeStatusAndAllUsableModels(effective);
+        return buildStatusResponse(skill, probe, effective.configSource(), effective);
+    }
 
+    public List<AiDiscoveredModelDto> listDiscoveredModels(String providerId) {
+        AiRuntimeConfigService.EffectiveAiConfig effective = runtimeConfigService.resolveEffectiveConfig();
+        return providerRouter.listModelsForSnapshot(effective, providerId);
+    }
+
+    public AiModelConfigResponse getModelConfig() {
+        return runtimeConfigService.getAdminModelConfig(providerRouter.availableProviderIds());
+    }
+
+    public AiStatusResponse testModelConfig(AiModelConfigUpdateRequest req) {
+        FeatureDevSkillRegistry.SkillDefinition skill = skillRegistry.getActiveSkill();
+        AiRuntimeConfigService.EffectiveAiConfig candidate = runtimeConfigService.buildCandidateConfigForTest(req);
+        FeatureLlmProviderRouter.ProbeOutcome probe = providerRouter.probeCandidate(candidate, true);
+        return buildStatusResponse(skill, probe, "CANDIDATE_TEST", candidate);
+    }
+
+    public AiModelConfigResponse updateModelConfig(AiModelConfigUpdateRequest req) {
+        if (req != null && Boolean.TRUE.equals(req.getVerifyConnectivity())) {
+            AiRuntimeConfigService.EffectiveAiConfig candidate =
+                    runtimeConfigService.buildCandidateConfigForVerifiedUpdate(req);
+            runtimeConfigService.validateEffectiveEndpointPolicy(candidate);
+            if (!"disabled".equals(candidate.provider())) {
+                FeatureLlmProviderRouter.ProbeOutcome probe = providerRouter.probeCandidate(candidate, true);
+                if (!probe.status().reachable() || !probe.status().modelAvailable()) {
+                    throw new BdpException("AI_CONNECTIVITY_CHECK_FAILED", probe.status().message(), 400);
+                }
+            }
+        }
+        AiRuntimeConfigService.EffectiveAiConfig saved = runtimeConfigService.prepareValidatedUpdate(req);
+        return runtimeConfigService.toMaskedResponse(saved, providerRouter.availableProviderIds());
+    }
+
+    public AiModelConfigResponse resetModelConfig(Long expectedOptVersion) {
+        return resetModelConfig(expectedOptVersion, null, null);
+    }
+
+    public AiModelConfigResponse resetModelConfig(Long expectedOptVersion,
+                                                  Long expectedEnvironmentId,
+                                                  String expectedEnvironmentCode) {
+        return runtimeConfigService.resetToServerDefaults(
+                expectedOptVersion, expectedEnvironmentId, expectedEnvironmentCode, providerRouter.availableProviderIds());
+    }
+
+    private AiStatusResponse buildStatusResponse(FeatureDevSkillRegistry.SkillDefinition skill,
+                                                 FeatureLlmProviderRouter.ProbeOutcome probe,
+                                                 String configSource,
+                                                 AiRuntimeConfigService.EffectiveAiConfig cfg) {
+        FeatureLlmProvider.LlmProviderStatus status = probe.status();
         AiStatusResponse resp = new AiStatusResponse();
+        if (cfg != null) {
+            resp.setEnvironmentId(cfg.environmentId());
+            resp.setEnvironmentCode(cfg.environmentCode());
+            resp.setOptVersion(cfg.optVersion());
+        }
         resp.setEnabled(status.enabled());
         resp.setReachable(status.reachable());
         resp.setModelAvailable(status.modelAvailable());
@@ -117,6 +175,8 @@ public class AiFeatureDialogueService {
         resp.setAvailableProviders(providerRouter.availableProviderIds());
         resp.setModelName(status.modelName());
         resp.setEndpointSummary(status.endpointSummary());
+        resp.setConfigSource(configSource);
+        resp.setInstalledModels(probe.discoveredModels());
         resp.setSkillId(skill.skillId());
         resp.setSkillVersion(skill.qualifiedVersion());
         resp.setSkillChecksum(skill.sha256Checksum());
@@ -167,7 +227,18 @@ public class AiFeatureDialogueService {
             }
         }
         FeatureDevSkillRegistry.SkillDefinition skill = skillRegistry.getActiveSkill();
-        FeatureLlmProvider provider = providerRouter.activeProvider();
+        FeatureLlmProviderRouter.BoundProvider boundProvider = providerRouter.bindActiveProvider();
+        String activeModelName = boundProvider.modelName() == null ? "" : boundProvider.modelName().trim();
+        if (!"disabled".equalsIgnoreCase(boundProvider.providerId())
+                && !AiRuntimeConfigService.isValidModelIdentifier(activeModelName)) {
+            throw new BdpException(
+                    "AI_MODEL_INVALID",
+                    "Configured AI model identifier exceeds " + AiRuntimeConfigService.MAX_MODEL_NAME_LENGTH
+                            + " characters or contains invalid characters.",
+                    400
+            );
+        }
+        String persistedSessionModel = activeModelName.isEmpty() ? "disabled" : activeModelName;
         Instant now = Instant.now();
         String sessionId = "ai-" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
         String locale = req != null ? req.getLocale() : "zh-TW";
@@ -179,8 +250,8 @@ public class AiFeatureDialogueService {
         entity.setOwnerKey(ownerKey);
         entity.setTitle(defaultSessionTitle(locale));
         entity.setStatus("ACTIVE");
-        entity.setProviderId(provider.providerId());
-        entity.setModelName(provider.modelName());
+        entity.setProviderId(boundProvider.providerId());
+        entity.setModelName(persistedSessionModel);
         entity.setSkillId(skill.skillId());
         entity.setSkillVersion(skill.qualifiedVersion());
         if (req != null) {
@@ -274,6 +345,8 @@ public class AiFeatureDialogueService {
 
         BdpFeatureAiSessionEntity sessionSnap = snap.session();
         if (!"ACTIVE".equals(sessionSnap.getStatus())) throw new BdpException("AI_SESSION_ARCHIVED", "Archived sessions are read-only", 409);
+        final Long expectedSessionOptVersion = sessionSnap.getOptVersion();
+        final int expectedTurnCount = sessionSnap.getTurnCount() == null ? 0 : sessionSnap.getTurnCount();
         Long preferredDsId = req.getDatasourceId() != null ? req.getDatasourceId() : sessionSnap.getDefaultDatasourceId();
         Long preferredJobId = req.getJobId() != null ? req.getJobId() : sessionSnap.getDefaultJobId();
         Long preferredSink = req.getSinkDatasourceId() != null ? req.getSinkDatasourceId() : sessionSnap.getDefaultSinkDatasourceId();
@@ -289,27 +362,34 @@ public class AiFeatureDialogueService {
                 ? req.getLocale() : sessionSnap.getDefaultLocale();
 
         FeatureDevSkillRegistry.SkillDefinition skill = skillRegistry.getActiveSkill();
-        FeatureLlmProvider provider = providerRouter.activeProvider();
 
         // Phase 2: Check grounded Feature Knowledge Base Q&A BEFORE invoking LLM / creating any draft
         long startMs = System.currentTimeMillis();
         Optional<FeatureKnowledgeService.KnowledgeAnswerResult> kbOpt =
                 knowledgeService.tryAnswerKnowledgeQuestion(userMessage, effectiveLocale);
         if (kbOpt.isPresent()) {
+            AiRuntimeConfigService.EffectiveAiConfig kbConfig = runtimeConfigService.resolveEffectiveConfig();
             long kbLatency = Math.max(1L, System.currentTimeMillis() - startMs);
             FeatureKnowledgeService.KnowledgeAnswerResult kbAnswer = kbOpt.get();
             return persistKnowledgeAnswerTurn(
-                    ownerKey, sessionId, userMessage, kbAnswer,
-                    provider.providerId(), provider.modelName(), skill, kbLatency);
+                    ownerKey, sessionId, expectedSessionOptVersion, expectedTurnCount,
+                    userMessage, kbAnswer,
+                    "knowledge-base", "knowledge-base", kbConfig.optVersion(), skill, kbLatency);
         }
 
-        // Phase 3: Prepare privacy-safe metadata + compact KB catalog + bounded history and call real local LLM
+        // Phase 3: Prepare privacy-safe metadata + compact KB catalog + bounded history,
+        // then bind ONE immutable configuration snapshot right at inference dispatch so routing and
+        // execution settings can never tear across mixed revisions (concurrent switches apply immediately
+        // to any turn that has not yet begun HTTP inference).
         CrossSourceMetadataContext metadata = metadataRetriever.retrieve(userMessage, preferredDsId, List.of());
         List<Map<String, Object>> kbCatalog = knowledgeService.buildCompactPromptCatalog(20);
         List<FeatureLlmProvider.LlmMessage> messages = buildPromptMessages(
                 skill, metadata, kbCatalog, snap.currentIntent(), snap.recentTurns(), userMessage, effectiveLocale);
 
-        FeatureLlmProvider.LlmChatResult chatResult = provider.chatStructured(messages, skill.responseJsonSchema());
+        AiRuntimeConfigService.EffectiveAiConfig inferenceConfig = runtimeConfigService.resolveEffectiveConfig();
+        long inferenceConfigOptVersion = inferenceConfig.optVersion();
+        FeatureLlmProviderRouter.BoundProvider boundProvider = providerRouter.bindSnapshot(inferenceConfig);
+        FeatureLlmProvider.LlmChatResult chatResult = boundProvider.chatStructured(messages, skill.responseJsonSchema());
         LlmDialogueOutput parsedOutput = intentValidator.parseStrictJson(
                 chatResult.rawJsonContent(), chatResult.providerId(), chatResult.modelName());
 
@@ -320,8 +400,8 @@ public class AiFeatureDialogueService {
         // Phase 4: Atomically persist turn, session state, and compiled draft snapshot in MySQL
         return transactionTemplate.execute(status -> {
             BdpFeatureAiSessionEntity locked = requireOwnedSessionForUpdate(ownerKey, sessionId);
-            if (!"ACTIVE".equals(locked.getStatus())) throw new BdpException("AI_SESSION_ARCHIVED", "Archived sessions are read-only", 409);
-            int nextTurnIndex = (locked.getTurnCount() == null ? 0 : locked.getTurnCount()) + 1;
+            assertLockedSessionFreshAndWithinTurnLimit(locked, expectedSessionOptVersion, expectedTurnCount);
+            int nextTurnIndex = expectedTurnCount + 1;
             Instant now = Instant.now();
 
             if (nextTurnIndex == 1 || isDefaultTitle(locked.getTitle())) {
@@ -390,7 +470,9 @@ public class AiFeatureDialogueService {
             turnEntity.setValidationIssuesJson(writeCompactJson(outcome.validationIssues()));
             turnEntity.setStructuredIntentJson(intentForResponse != null ? writeCompactJson(intentForResponse) : null);
             turnEntity.setDraftId(draft != null ? draft.getDraftId() : null);
+            turnEntity.setProviderId(chatResult.providerId());
             turnEntity.setModelName(chatResult.modelName());
+            turnEntity.setConfigOptVersion(inferenceConfigOptVersion);
             turnEntity.setSkillVersion(skill.qualifiedVersion());
             turnEntity.setLatencyMs(chatResult.latencyMs());
             turnEntity.setCreatedAt(now);
@@ -419,6 +501,7 @@ public class AiFeatureDialogueService {
             resp.setDraft(draft);
             resp.setProviderId(chatResult.providerId());
             resp.setModelName(chatResult.modelName());
+            resp.setConfigOptVersion(inferenceConfigOptVersion);
             resp.setSkillId(skill.skillId());
             resp.setSkillVersion(skill.qualifiedVersion());
             resp.setSkillChecksum(skill.sha256Checksum());
@@ -430,16 +513,19 @@ public class AiFeatureDialogueService {
 
     private AiDialogueTurnResponse persistKnowledgeAnswerTurn(String ownerKey,
                                                               String sessionId,
+                                                              Long expectedSessionOptVersion,
+                                                              int expectedTurnCount,
                                                               String userMessage,
                                                               FeatureKnowledgeService.KnowledgeAnswerResult kbAnswer,
                                                               String providerId,
                                                               String modelName,
+                                                              Long configOptVersion,
                                                               FeatureDevSkillRegistry.SkillDefinition skill,
                                                               long latencyMs) {
         return transactionTemplate.execute(status -> {
             BdpFeatureAiSessionEntity locked = requireOwnedSessionForUpdate(ownerKey, sessionId);
-            if (!"ACTIVE".equals(locked.getStatus())) throw new BdpException("AI_SESSION_ARCHIVED", "Archived sessions are read-only", 409);
-            int nextTurnIndex = (locked.getTurnCount() == null ? 0 : locked.getTurnCount()) + 1;
+            assertLockedSessionFreshAndWithinTurnLimit(locked, expectedSessionOptVersion, expectedTurnCount);
+            int nextTurnIndex = expectedTurnCount + 1;
             Instant now = Instant.now();
 
             if (nextTurnIndex == 1 || isDefaultTitle(locked.getTitle())) {
@@ -459,7 +545,9 @@ public class AiFeatureDialogueService {
             turnEntity.setValidationIssuesJson("[]");
             turnEntity.setStructuredIntentJson(locked.getCurrentIntentJson());
             turnEntity.setDraftId(null);
-            turnEntity.setModelName("knowledge-base");
+            turnEntity.setProviderId(providerId);
+            turnEntity.setModelName(modelName);
+            turnEntity.setConfigOptVersion(configOptVersion);
             turnEntity.setSkillVersion(skill.qualifiedVersion());
             turnEntity.setLatencyMs(latencyMs);
             turnEntity.setCreatedAt(now);
@@ -484,6 +572,7 @@ public class AiFeatureDialogueService {
             resp.setDraft(null);
             resp.setProviderId(providerId);
             resp.setModelName(modelName);
+            resp.setConfigOptVersion(configOptVersion);
             resp.setSkillId(skill.skillId());
             resp.setSkillVersion(skill.qualifiedVersion());
             resp.setSkillChecksum(skill.sha256Checksum());
@@ -594,6 +683,31 @@ public class AiFeatureDialogueService {
         return req;
     }
 
+    private void assertLockedSessionFreshAndWithinTurnLimit(BdpFeatureAiSessionEntity locked,
+                                                            Long expectedSessionOptVersion,
+                                                            int expectedTurnCount) {
+        if (!"ACTIVE".equals(locked.getStatus())) {
+            throw new BdpException("AI_SESSION_ARCHIVED", "Archived sessions are read-only", 409);
+        }
+        int lockedTurns = locked.getTurnCount() == null ? 0 : locked.getTurnCount();
+        if (!Objects.equals(locked.getOptVersion(), expectedSessionOptVersion) || lockedTurns != expectedTurnCount) {
+            throw new BdpException(
+                    "AI_SESSION_CONCURRENT_MODIFICATION",
+                    "Dialogue session was modified concurrently while inference was running (expected optVersion="
+                            + expectedSessionOptVersion + ", actual=" + locked.getOptVersion() + "). Please retry.",
+                    409
+            );
+        }
+        int maxTurnsCfg = properties.getSession().getMaxTurns();
+        if (maxTurnsCfg > 0 && lockedTurns >= maxTurnsCfg) {
+            throw new BdpException(
+                    "AI_SESSION_TURN_LIMIT",
+                    "Session reached the configured turn limit (" + maxTurnsCfg + "). Please start a new conversation.",
+                    400
+            );
+        }
+    }
+
     private BdpFeatureAiSessionEntity requireOwnedSession(String ownerKey, String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             throw new BdpException("AI_SESSION_NOT_FOUND", "Session ID is required", 404);
@@ -671,7 +785,9 @@ public class AiFeatureDialogueService {
             rec.setUnsupportedConstraints(readList(t.getUnsupportedConstraintsJson(), new TypeReference<>() {}));
             rec.setValidationIssues(readList(t.getValidationIssuesJson(), new TypeReference<>() {}));
             rec.setDraftId(t.getDraftId());
+            rec.setProviderId(t.getProviderId());
             rec.setModelName(t.getModelName());
+            rec.setConfigOptVersion(t.getConfigOptVersion());
             rec.setSkillVersion(t.getSkillVersion());
             rec.setLatencyMs(t.getLatencyMs() == null ? 0L : t.getLatencyMs());
             rec.setCreatedAt(t.getCreatedAt());

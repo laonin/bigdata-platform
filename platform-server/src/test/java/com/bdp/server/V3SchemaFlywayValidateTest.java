@@ -110,7 +110,7 @@ class V3SchemaFlywayValidateTest {
                 }
             }
 
-            // Step 1: One-time Flyway baseline at version=2 and migrate to V3
+            // Step 1: One-time Flyway baseline at version=2 and migrate through V3 + V4
             Flyway baselineFlyway = Flyway.configure()
                     .dataSource(url, user, password)
                     .locations("classpath:db/migration")
@@ -119,8 +119,8 @@ class V3SchemaFlywayValidateTest {
                     .validateOnMigrate(true)
                     .load();
             MigrateResult result = baselineFlyway.migrate();
-            assertEquals(1, result.migrationsExecuted, "Expected exactly V3 to execute after baseline=2");
-            assertEquals("3", baselineFlyway.info().current().getVersion().getVersion());
+            assertEquals(2, result.migrationsExecuted, "Expected V3 and V4 to execute after baseline=2");
+            assertEquals("4", baselineFlyway.info().current().getVersion().getVersion());
 
             // Step 2: Steady-state Flyway config with baselineOnMigrate=false validates cleanly
             Flyway steadyStateFlyway = Flyway.configure()
@@ -284,9 +284,9 @@ class V3SchemaFlywayValidateTest {
                     .load();
 
             MigrateResult migrateResult = flyway.migrate();
-            assertEquals(3, migrateResult.migrationsExecuted);
+            assertEquals(4, migrateResult.migrationsExecuted);
             assertNotNull(flyway.info().current());
-            assertEquals("3", flyway.info().current().getVersion().getVersion());
+            assertEquals("4", flyway.info().current().getVersion().getVersion());
 
             Set<String> tables = new HashSet<>();
             try (Statement st = conn.createStatement();

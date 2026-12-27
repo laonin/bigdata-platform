@@ -52,6 +52,7 @@ public class FeatureTestApplication {
         populator.addScript(new FileSystemResource(migrationDir.resolve("V1__init_bdp_schema.sql")));
         populator.addScript(new FileSystemResource(migrationDir.resolve("V2__ai_dialogue_and_feature_knowledge.sql")));
         populator.addScript(new FileSystemResource(migrationDir.resolve("V3__environments_clusters_security_rbac.sql")));
+        populator.addScript(new FileSystemResource(migrationDir.resolve("V4__ai_turn_provider_attribution.sql")));
         populator.execute(ds);
         return ds;
     }

@@ -1,29 +1,27 @@
 package com.bdp.feature.ai.provider;
 
 import com.bdp.feature.ai.config.AiProperties;
+import com.bdp.feature.ai.dto.AiDiscoveredModelDto;
+import com.bdp.feature.ai.service.AiRuntimeConfigService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
- * Local loopback Ollama native /api/chat provider.
- *
- * Security & Privacy Guarantees:
- * - Requires an explicitly configured host allowlist.
- * - Uses native POST /api/chat with stream=false, think=false, structured JSON schema format, bounded num_ctx & timeout.
- * - Never reads external API keys, never calls /api/pull to download models, never logs raw business data or secrets.
- * - Never falls back silently to rule templates on error.
+ * Local loopback / allowlisted Ollama native /api/chat & /api/tags provider.
  */
 @Component
 public class OllamaFeatureLlmProvider implements FeatureLlmProvider {
@@ -31,16 +29,23 @@ public class OllamaFeatureLlmProvider implements FeatureLlmProvider {
     private static final Logger LOG = LoggerFactory.getLogger(OllamaFeatureLlmProvider.class);
 
     private final AiProperties properties;
+    private final AiRuntimeConfigService runtimeConfigService;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
 
     public OllamaFeatureLlmProvider(AiProperties properties, ObjectMapper objectMapper) {
+        this(properties, null, objectMapper);
+    }
+
+    @Autowired
+    public OllamaFeatureLlmProvider(AiProperties properties,
+                                    @Autowired(required = false) AiRuntimeConfigService runtimeConfigService,
+                                    ObjectMapper objectMapper) {
         this.properties = properties;
+        this.runtimeConfigService = runtimeConfigService;
         this.objectMapper = objectMapper;
         int connectSec = Math.max(2, properties.getOllama().getConnectTimeoutSeconds());
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(connectSec))
-                .build();
+        this.httpClient = AiEndpointSecurityPolicy.buildNoRedirectClient(connectSec);
     }
 
     @Override
@@ -50,87 +55,179 @@ public class OllamaFeatureLlmProvider implements FeatureLlmProvider {
 
     @Override
     public String modelName() {
-        return properties.getOllama().getModel();
+        return currentSettings().model();
     }
 
     @Override
     public boolean isLocalOnly() {
-        return isLoopbackUrl(properties.getOllama().getBaseUrl());
+        return isLoopbackUrl(currentSettings().baseUrl());
     }
 
     @Override
     public LlmProviderStatus checkStatus() {
-        String baseUrl = properties.getOllama().getBaseUrl();
-        String model = properties.getOllama().getModel();
-        if (!isAllowedUrl(baseUrl)) {
-            return new LlmProviderStatus(
-                    true,
-                    false,
-                    false,
-                    false,
-                    providerId(),
-                    model,
-                    sanitizeEndpoint(baseUrl),
-                    "Ollama endpoint host is not in bdp.ai.ollama.allowed-hosts."
+        return probeSettings(currentSettings()).status();
+    }
+
+    @Override
+    public List<AiDiscoveredModelDto> listModels() {
+        return probeSettings(currentSettings()).discoveredModels();
+    }
+
+    public FeatureLlmProviderRouter.ProbeOutcome probeSettings(AiRuntimeConfigService.OllamaSettings cfg) {
+        long deadline = AiEndpointSecurityPolicy.computeDeadlineNanos(Math.max(4, cfg.connectTimeoutSeconds()));
+        return probeSettings(cfg, deadline);
+    }
+
+    public FeatureLlmProviderRouter.ProbeOutcome probeSettings(AiRuntimeConfigService.OllamaSettings cfg,
+                                                               long deadlineNanoTime) {
+        String baseUrl = cfg.baseUrl();
+        String model = cfg.model() == null ? "" : cfg.model().trim();
+        var check = AiEndpointSecurityPolicy.validate(
+                baseUrl, cfg.allowedHosts(), false, "bdp.ai.ollama.allowed-hosts");
+        if (!check.allowed()) {
+            return new FeatureLlmProviderRouter.ProbeOutcome(
+                    new LlmProviderStatus(
+                            true, false, false, false, providerId(), model,
+                            AiEndpointSecurityPolicy.sanitizeEndpoint(baseUrl),
+                            check.reason()
+                    ),
+                    List.of()
             );
         }
 
         try {
-            URI tagsUri = URI.create(stripTrailingSlash(baseUrl) + "/api/tags");
-            HttpRequest req = HttpRequest.newBuilder(tagsUri)
-                    .GET()
-                    .timeout(Duration.ofSeconds(Math.max(3, properties.getOllama().getConnectTimeoutSeconds())))
-                    .build();
-            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            URI tagsUri = URI.create(AiEndpointSecurityPolicy.stripTrailingSlash(baseUrl) + "/api/tags");
+            HttpRequest.Builder reqBuilder = HttpRequest.newBuilder(tagsUri).GET();
+            var resp = AiEndpointSecurityPolicy.sendBoundedString(httpClient, reqBuilder, deadlineNanoTime);
             if (resp.statusCode() != 200) {
-                return new LlmProviderStatus(
-                        true, false, false, isLocalOnly(), providerId(), model, sanitizeEndpoint(baseUrl),
-                        "Local Ollama /api/tags returned HTTP " + resp.statusCode()
+                return new FeatureLlmProviderRouter.ProbeOutcome(
+                        new LlmProviderStatus(
+                                true, false, false, check.loopback(), providerId(), model,
+                                AiEndpointSecurityPolicy.sanitizeEndpoint(baseUrl),
+                                "Ollama /api/tags returned HTTP " + resp.statusCode()
+                        ),
+                        List.of()
                 );
             }
 
             JsonNode root = objectMapper.readTree(resp.body());
+            JsonNode modelsNode = root.get("models");
+            if (modelsNode == null || !modelsNode.isArray()) {
+                return new FeatureLlmProviderRouter.ProbeOutcome(
+                        new LlmProviderStatus(
+                                true, true, false, check.loopback(), providerId(), model,
+                                AiEndpointSecurityPolicy.sanitizeEndpoint(baseUrl),
+                                "Ollama /api/tags returned malformed catalog response."
+                        ),
+                        List.of()
+                );
+            }
+
+            boolean modelValid = AiRuntimeConfigService.isValidModelIdentifier(model);
             boolean modelFound = false;
-            JsonNode modelsNode = root.path("models");
-            if (modelsNode.isArray()) {
-                for (JsonNode item : modelsNode) {
-                    String name = item.path("name").asText("");
-                    String modelTag = item.path("model").asText("");
-                    if (model.equalsIgnoreCase(name) || model.equalsIgnoreCase(modelTag)) {
-                        modelFound = true;
-                        break;
-                    }
+            List<AiDiscoveredModelDto> discovered = new ArrayList<>();
+            for (JsonNode item : modelsNode) {
+                if (item == null || !item.isObject()) {
+                    continue;
                 }
+                String name = strictTextOrEmpty(item, "name");
+                String modelTag = strictTextOrEmpty(item, "model");
+                String display = !name.isEmpty() ? name : modelTag;
+                if (!AiRuntimeConfigService.isValidModelIdentifier(display)) {
+                    continue;
+                }
+                boolean matches = modelValid
+                        && (model.equals(name) || model.equals(modelTag));
+                if (matches) {
+                    modelFound = true;
+                }
+                JsonNode details = item.path("details");
+                Long sizeBytes = item.hasNonNull("size") ? item.path("size").asLong() : null;
+                discovered.add(new AiDiscoveredModelDto(
+                        display,
+                        providerId(),
+                        textOrNull(details, "family"),
+                        textOrNull(details, "parameter_size"),
+                        textOrNull(details, "quantization_level"),
+                        sizeBytes,
+                        textOrNull(item, "modified_at"),
+                        matches
+                ));
+            }
+
+            if (!modelValid) {
+                String reason = model.isEmpty()
+                        ? "Ollama is reachable (" + discovered.size() + " usable models discovered); select a model to activate."
+                        : "Configured Ollama model identifier contains control characters or exceeds "
+                                + AiRuntimeConfigService.MAX_MODEL_NAME_LENGTH + " characters.";
+                return new FeatureLlmProviderRouter.ProbeOutcome(
+                        new LlmProviderStatus(
+                                true, true, false, check.loopback(), providerId(), model,
+                                AiEndpointSecurityPolicy.sanitizeEndpoint(baseUrl),
+                                reason
+                        ),
+                        discovered
+                );
             }
 
             if (!modelFound) {
-                return new LlmProviderStatus(
-                        true, true, false, isLocalOnly(), providerId(), model, sanitizeEndpoint(baseUrl),
-                        "Local Ollama is reachable, but configured model '" + model + "' is not installed locally (auto-download is disabled)."
+                return new FeatureLlmProviderRouter.ProbeOutcome(
+                        new LlmProviderStatus(
+                                true, true, false, check.loopback(), providerId(), model,
+                                AiEndpointSecurityPolicy.sanitizeEndpoint(baseUrl),
+                                "Ollama is reachable, but configured model '" + model
+                                        + "' is not installed locally (discovered " + discovered.size() + " models)."
+                        ),
+                        discovered
                 );
             }
-            return new LlmProviderStatus(
-                    true, true, true, isLocalOnly(), providerId(), model, sanitizeEndpoint(baseUrl),
-                    "Local Ollama ready (" + model + ")"
+            return new FeatureLlmProviderRouter.ProbeOutcome(
+                    new LlmProviderStatus(
+                            true, true, true, check.loopback(), providerId(), model,
+                            AiEndpointSecurityPolicy.sanitizeEndpoint(baseUrl),
+                            "Ollama ready (" + model + ")"
+                    ),
+                    discovered
             );
         } catch (Exception ex) {
-            return new LlmProviderStatus(
-                    true, false, false, isLocalOnly(), providerId(), model, sanitizeEndpoint(baseUrl),
-                    "Local Ollama unreachable at " + sanitizeEndpoint(baseUrl) + ": " + ex.getClass().getSimpleName()
+            return new FeatureLlmProviderRouter.ProbeOutcome(
+                    new LlmProviderStatus(
+                            true, false, false, check.loopback(), providerId(), model,
+                            AiEndpointSecurityPolicy.sanitizeEndpoint(baseUrl),
+                            "Ollama unreachable at " + AiEndpointSecurityPolicy.sanitizeEndpoint(baseUrl)
+                                    + ": " + ex.getClass().getSimpleName()
+                    ),
+                    List.of()
             );
         }
     }
 
     @Override
     public LlmChatResult chatStructured(List<LlmMessage> messages, Map<String, Object> jsonSchema) {
-        AiProperties.OllamaConfig cfg = properties.getOllama();
-        String baseUrl = cfg.getBaseUrl();
-        String model = cfg.getModel();
+        return chatStructuredWithSettings(currentSettings(), messages, jsonSchema);
+    }
 
-        if (!isAllowedUrl(baseUrl)) {
+    public LlmChatResult chatStructuredWithSettings(AiRuntimeConfigService.OllamaSettings cfg,
+                                                    List<LlmMessage> messages,
+                                                    Map<String, Object> jsonSchema) {
+        String baseUrl = cfg.baseUrl();
+        String model = cfg.model() == null ? "" : cfg.model().trim();
+
+        var check = AiEndpointSecurityPolicy.validate(
+                baseUrl, cfg.allowedHosts(), false, "bdp.ai.ollama.allowed-hosts");
+        if (!check.allowed()) {
             throw new LlmInvocationException(
                     "OLLAMA_HOST_NOT_ALLOWED",
-                    "Configured Ollama endpoint host is not in the allowed hosts list.",
+                    check.reason(),
+                    400,
+                    Map.of("providerId", providerId(), "modelName", model)
+            );
+        }
+        if (!AiRuntimeConfigService.isValidModelIdentifier(model)) {
+            throw new LlmInvocationException(
+                    "AI_MODEL_INVALID",
+                    "Configured Ollama model identifier must be 1.."
+                            + AiRuntimeConfigService.MAX_MODEL_NAME_LENGTH + " printable characters.",
                     400,
                     Map.of("providerId", providerId(), "modelName", model)
             );
@@ -139,7 +236,7 @@ public class OllamaFeatureLlmProvider implements FeatureLlmProvider {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", model);
         payload.put("stream", false);
-        payload.put("think", cfg.isThink());
+        payload.put("think", cfg.think());
         payload.put("format", jsonSchema);
 
         List<Map<String, String>> wireMessages = new ArrayList<>();
@@ -149,30 +246,29 @@ public class OllamaFeatureLlmProvider implements FeatureLlmProvider {
         payload.put("messages", wireMessages);
 
         Map<String, Object> options = new LinkedHashMap<>();
-        options.put("temperature", cfg.getTemperature());
-        options.put("num_ctx", Math.max(2048, cfg.getNumCtx()));
+        options.put("temperature", cfg.temperature());
+        options.put("num_ctx", Math.max(2048, cfg.numCtx()));
         payload.put("options", options);
 
+        int timeoutSec = Math.max(1, cfg.timeoutSeconds());
+        long deadlineNanos = AiEndpointSecurityPolicy.computeDeadlineNanos(timeoutSec);
         long startMs = System.currentTimeMillis();
         try {
             String requestBody = objectMapper.writeValueAsString(payload);
-            URI chatUri = URI.create(stripTrailingSlash(baseUrl) + "/api/chat");
-            HttpRequest httpRequest = HttpRequest.newBuilder(chatUri)
+            URI chatUri = URI.create(AiEndpointSecurityPolicy.stripTrailingSlash(baseUrl) + "/api/chat");
+            HttpRequest.Builder reqBuilder = HttpRequest.newBuilder(chatUri)
                     .POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8))
                     .header("Content-Type", "application/json; charset=utf-8")
-                    .header("Accept", "application/json")
-                    .timeout(Duration.ofSeconds(Math.max(5, cfg.getTimeoutSeconds())))
-                    .build();
+                    .header("Accept", "application/json");
 
-            HttpResponse<String> response = httpClient.send(
-                    httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            var response = AiEndpointSecurityPolicy.sendBoundedString(httpClient, reqBuilder, deadlineNanos);
             long latencyMs = System.currentTimeMillis() - startMs;
 
             int status = response.statusCode();
             if (status == 404) {
                 throw new LlmInvocationException(
                         "LLM_MODEL_NOT_FOUND",
-                        "Configured local Ollama model '" + model + "' was not found. Ensure local weights exist (auto-download is disabled).",
+                        "Configured local Ollama model '" + model + "' was not found. Ensure local weights exist.",
                         503,
                         Map.of("providerId", providerId(), "modelName", model, "httpStatus", status)
                 );
@@ -196,20 +292,7 @@ public class OllamaFeatureLlmProvider implements FeatureLlmProvider {
                         Map.of("providerId", providerId(), "modelName", model)
                 );
             }
-            // Validate JSON parseability right at provider boundary
-            try {
-                JsonNode parsedContent = objectMapper.readTree(content);
-                if (!parsedContent.isObject()) {
-                    throw new IllegalArgumentException("Expected JSON object");
-                }
-            } catch (Exception parseEx) {
-                throw new LlmInvocationException(
-                        "LLM_INVALID_OUTPUT",
-                        "Local model returned invalid non-JSON structured output.",
-                        502,
-                        Map.of("providerId", providerId(), "modelName", model)
-                );
-            }
+            validateJsonObjectContent(content, model);
 
             Integer promptTokens = root.has("prompt_eval_count") ? root.path("prompt_eval_count").asInt() : null;
             Integer completionTokens = root.has("eval_count") ? root.path("eval_count").asInt() : null;
@@ -221,8 +304,16 @@ public class OllamaFeatureLlmProvider implements FeatureLlmProvider {
         } catch (HttpTimeoutException ex) {
             throw new LlmInvocationException(
                     "LLM_TIMEOUT",
-                    "Local Ollama timed out after " + cfg.getTimeoutSeconds() + "s while running model '" + model + "'.",
+                    "Local Ollama timed out after " + timeoutSec + "s while running model '" + model + "'.",
                     504,
+                    Map.of("providerId", providerId(), "modelName", model)
+            );
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            throw new LlmInvocationException(
+                    "LLM_INTERRUPTED",
+                    "Interrupted while awaiting Ollama response",
+                    503,
                     Map.of("providerId", providerId(), "modelName", model)
             );
         } catch (Exception ex) {
@@ -235,52 +326,56 @@ public class OllamaFeatureLlmProvider implements FeatureLlmProvider {
         }
     }
 
-    private boolean isAllowedUrl(String rawUrl) {
-        try {
-            URI uri = URI.create(rawUrl);
-            return Set.of("http", "https").contains(uri.getScheme()) && uri.getUserInfo() == null
-                    && uri.getHost() != null && properties.getOllama().getAllowedHosts().stream()
-                    .anyMatch(h -> h.trim().equalsIgnoreCase(uri.getHost()));
-        } catch (Exception ex) { return false; }
-    }
-
     public static boolean isLoopbackUrl(String rawUrl) {
-        if (rawUrl == null || rawUrl.isBlank()) {
-            return false;
+        return AiEndpointSecurityPolicy.isLoopbackUrl(rawUrl);
+    }
+
+    private AiRuntimeConfigService.OllamaSettings currentSettings() {
+        if (runtimeConfigService != null) {
+            return runtimeConfigService.resolveEffectiveConfig().ollama();
         }
+        AiProperties.OllamaConfig ol = properties.getOllama();
+        return new AiRuntimeConfigService.OllamaSettings(
+                ol.getBaseUrl() == null ? "" : ol.getBaseUrl().trim(),
+                ol.getModel() == null ? "" : ol.getModel().trim(),
+                Math.max(1, ol.getTimeoutSeconds()),
+                Math.max(2, ol.getConnectTimeoutSeconds()),
+                Math.max(2048, ol.getNumCtx()),
+                ol.getTemperature(),
+                ol.isThink(),
+                ol.getAllowedHosts() == null ? List.of() : List.copyOf(ol.getAllowedHosts())
+        );
+    }
+
+    private void validateJsonObjectContent(String content, String model) {
         try {
-            URI uri = URI.create(rawUrl.trim());
-            String scheme = uri.getScheme();
-            String host = uri.getHost();
-            if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
-                return false;
+            JsonNode parsed = objectMapper.readTree(content);
+            if (!parsed.isObject()) {
+                throw new IllegalArgumentException("Expected JSON object");
             }
-            if (host == null) {
-                return false;
-            }
-            return "localhost".equalsIgnoreCase(host) || (host.matches("[0-9.]+") || host.startsWith("["))
-                    && java.net.InetAddress.getByName(host).isLoopbackAddress();
-        } catch (Exception ex) {
-            return false;
+        } catch (Exception parseEx) {
+            throw new LlmInvocationException(
+                    "LLM_INVALID_OUTPUT",
+                    "Model returned invalid non-JSON structured output.",
+                    502,
+                    Map.of("providerId", providerId(), "modelName", model)
+            );
         }
     }
 
-    private String sanitizeEndpoint(String rawUrl) {
-        try {
-            URI uri = URI.create(rawUrl.trim());
-            int port = uri.getPort();
-            return uri.getScheme() + "://" + uri.getHost() + (port > 0 ? ":" + port : "");
-        } catch (Exception ex) {
-            return "invalid-url";
+    private static String strictTextOrEmpty(JsonNode parent, String field) {
+        if (parent == null || !parent.isObject()) {
+            return "";
         }
+        JsonNode child = parent.get(field);
+        return (child != null && child.isTextual()) ? child.asText().trim() : "";
     }
 
-    private String stripTrailingSlash(String url) {
-        String trimmed = url.trim();
-        while (trimmed.endsWith("/")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 1);
+    private static String textOrNull(JsonNode parent, String field) {
+        if (parent == null || !parent.hasNonNull(field)) {
+            return null;
         }
-        return trimmed;
+        String v = parent.path(field).asText("").trim();
+        return v.isEmpty() ? null : v;
     }
-
 }

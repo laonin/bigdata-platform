@@ -86,12 +86,23 @@ bdp:
     ollama:
       base-url: ${BDP_AI_OLLAMA_BASE_URL:}
       allowed-hosts: ${BDP_AI_OLLAMA_ALLOWED_HOSTS:}
-      model: ${BDP_AI_OLLAMA_MODEL:qwen3.5:4b}
-      timeout-seconds: ${BDP_AI_OLLAMA_TIMEOUT_SECONDS:45}
+      model: ${BDP_AI_OLLAMA_MODEL:qwen3.5:9b}
+      timeout-seconds: ${BDP_AI_OLLAMA_TIMEOUT_SECONDS:180}
       connect-timeout-seconds: ${BDP_AI_OLLAMA_CONNECT_TIMEOUT_SECONDS:5}
       num-ctx: ${BDP_AI_OLLAMA_NUM_CTX:8192}
-      temperature: 0.0
-      think: false
+      temperature: ${BDP_AI_OLLAMA_TEMPERATURE:0.0}
+      think: ${BDP_AI_OLLAMA_THINK:false}
+    openai:
+      base-url: ${BDP_AI_OPENAI_BASE_URL:}
+      allowed-hosts: ${BDP_AI_OPENAI_ALLOWED_HOSTS:}
+      allow-insecure-http: ${BDP_AI_OPENAI_ALLOW_INSECURE_HTTP:false}
+      api-key: ${BDP_AI_OPENAI_API_KEY:}
+      model: ${BDP_AI_OPENAI_MODEL:}
+      timeout-seconds: ${BDP_AI_OPENAI_TIMEOUT_SECONDS:60}
+      connect-timeout-seconds: ${BDP_AI_OPENAI_CONNECT_TIMEOUT_SECONDS:5}
+      temperature: ${BDP_AI_OPENAI_TEMPERATURE:0.0}
+      max-tokens: ${BDP_AI_OPENAI_MAX_TOKENS:2048}
+      structured-output-mode: ${BDP_AI_OPENAI_STRUCTURED_MODE:json_schema}
     session:
       max-turns: ${BDP_AI_MAX_TURNS:0}
       context-window-turns: ${BDP_AI_CONTEXT_WINDOW_TURNS:6}

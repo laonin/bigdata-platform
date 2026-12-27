@@ -715,3 +715,829 @@ test('DorisSqlExplorer ignores stale out-of-order SQL/table responses, resets on
   assert.match(els['doris-sql-grid'].textContent, /row_from_q2/);
   assert.match(els['doris-executed-sql-banner'].textContent, /SELECT 2 AS v/);
 });
+
+test('AiModelConfigModal supports 3-model Ollama discovery, OpenAI host-change secret guard, and runtime hot-switch', async (t) => {
+  class MiniNode {
+    constructor(tag) {
+      this.nodeType = tag === '#text' ? 3 : 1;
+      this.tagName = tag.toUpperCase();
+      this.nodeName = this.tagName;
+      this.namespaceURI = 'http://www.w3.org/1999/xhtml';
+      this.children = [];
+      this.childNodes = this.children;
+      this.parentNode = null;
+      this.style = {};
+      this.dataset = {};
+      this.attributes = {};
+      this.listeners = {};
+      this.ownerDocument = doc;
+      this.value = '';
+      this.checked = false;
+      this.disabled = false;
+    }
+    get firstChild() { return this.children[0] ?? null; }
+    get options() { return this.children.filter(c => c.tagName === 'OPTION'); }
+    set textContent(v) { this._text = String(v ?? ''); this.children.length = 0; }
+    get textContent() {
+      if (this.nodeType === 3) return this._text ?? '';
+      return (this._text ?? '') + this.children.map(c => c.textContent).join('');
+    }
+    appendChild(child) {
+      if (child.parentNode) child.parentNode.removeChild(child);
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) this.children.splice(idx, 1);
+      child.parentNode = null;
+      return child;
+    }
+    insertBefore(child, refNode) {
+      if (!refNode) return this.appendChild(child);
+      if (child.parentNode) child.parentNode.removeChild(child);
+      const idx = this.children.indexOf(refNode);
+      child.parentNode = this;
+      if (idx >= 0) this.children.splice(idx, 0, child);
+      else this.children.push(child);
+      return child;
+    }
+    setAttribute(k, v) { this.attributes[k] = String(v); }
+    removeAttribute(k) { delete this.attributes[k]; }
+    addEventListener(ev, fn) { (this.listeners[ev] ??= []).push(fn); }
+    removeEventListener(ev, fn) { this.listeners[ev] = (this.listeners[ev] ?? []).filter(f => f !== fn); }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+    focus() {}
+  }
+
+  const doc = {
+    nodeType: 9,
+    documentElement: null,
+    body: null,
+    activeElement: null,
+    createElement: tag => new MiniNode(tag),
+    createElementNS: (_ns, tag) => new MiniNode(tag),
+    createTextNode: txt => { const n = new MiniNode('#text'); n._text = String(txt); return n; },
+    contains: () => false,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  doc.documentElement = new MiniNode('html');
+  doc.body = new MiniNode('body');
+  doc.documentElement.appendChild(doc.body);
+
+  const prevGlobals = {
+    window: globalThis.window,
+    document: globalThis.document,
+    HTMLIFrameElement: globalThis.HTMLIFrameElement,
+    IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  };
+  class FakeIFrame {}
+  const win = {
+    document: doc,
+    HTMLIFrameElement: FakeIFrame,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: cb => { cb(); return 1; },
+    cancelAnimationFrame() {},
+    setTimeout,
+    clearTimeout,
+    navigator: { language: 'zh-TW' },
+  };
+  doc.defaultView = win;
+  globalThis.window = win;
+  globalThis.document = doc;
+  globalThis.HTMLIFrameElement = FakeIFrame;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier.startsWith('.')) {
+        for (const suffix of ['.ts', '.tsx']) {
+          const file = new URL(specifier + suffix, context.parentURL);
+          if (existsSync(file)) return next(file.href, context);
+        }
+      }
+      return next(specifier, context);
+    },
+    load(url, context, next) {
+      if (!url.endsWith('.tsx')) return next(url, context);
+      const { outputText } = ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+        compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+      });
+      return { format: 'module', source: outputText, shortCircuit: true };
+    },
+  });
+
+  const origGetCfg = bdpApi.getAiConfig;
+  const origListModels = bdpApi.listAiModels;
+  const origUpdateCfg = bdpApi.updateAiConfig;
+
+  let currentConfig = {
+    environmentId: 1,
+    environmentCode: 'default',
+    configSource: 'SERVER_DEFAULT',
+    optVersion: 0,
+    provider: 'ollama',
+    availableProviders: ['disabled', 'ollama', 'openai-compatible'],
+    ollama: {
+      baseUrl: 'http://127.0.0.1:11434',
+      model: 'qwen3.5:9b',
+      timeoutSeconds: 60,
+      numCtx: 8192,
+      temperature: 0,
+      think: false,
+      allowedHosts: ['127.0.0.1', 'localhost'],
+    },
+    openai: {
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4.1-mini',
+      hasApiKey: true,
+      apiKeyMasked: '******',
+      timeoutSeconds: 60,
+      temperature: 0,
+      maxTokens: 2048,
+      structuredOutputMode: 'json_schema',
+      allowInsecureHttp: false,
+      allowedHosts: ['127.0.0.1', 'localhost', 'api.openai.com', 'api.deepseek.com'],
+    },
+  };
+
+  const discoveredThreeModels = [
+    { name: 'qwen3.5:9b', providerId: 'ollama', parameterSize: '9B', quantizationLevel: 'Q4_K_M', sizeBytes: 6500000000, active: true },
+    { name: 'qwen3.5:4b', providerId: 'ollama', parameterSize: '4B', quantizationLevel: 'Q4_K_M', sizeBytes: 2700000000, active: false },
+    { name: 'gemma4:12b', providerId: 'ollama', parameterSize: '12B', quantizationLevel: 'Q4_K_M', sizeBytes: 7800000000, active: false },
+  ];
+
+  let lastUpdatePayload = null;
+  bdpApi.getAiConfig = async () => structuredClone(currentConfig);
+  bdpApi.listAiModels = async () => structuredClone(discoveredThreeModels);
+  bdpApi.updateAiConfig = async (body) => {
+    lastUpdatePayload = body;
+    currentConfig = {
+      ...currentConfig,
+      configSource: 'RUNTIME_OVERRIDE',
+      optVersion: currentConfig.optVersion + 1,
+      provider: body.provider,
+      ollama: { ...currentConfig.ollama, ...(body.ollama || {}) },
+    };
+    return structuredClone(currentConfig);
+  };
+
+  const container = doc.createElement('div');
+  doc.body.appendChild(container);
+  let root;
+
+  t.after(async () => {
+    if (root) await act(async () => root.unmount());
+    bdpApi.getAiConfig = origGetCfg;
+    bdpApi.listAiModels = origListModels;
+    bdpApi.updateAiConfig = origUpdateCfg;
+    hooks.deregister();
+    globalThis.window = prevGlobals.window;
+    globalThis.document = prevGlobals.document;
+    globalThis.HTMLIFrameElement = prevGlobals.HTMLIFrameElement;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = prevGlobals.IS_REACT_ACT_ENVIRONMENT;
+  });
+
+  const { createElement, act } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { I18nProvider } = await import('../src/i18n/I18nContext.tsx');
+  const { AiModelConfigModal } = await import('../src/components/AiModelConfigModal.tsx');
+
+  const findProps = node => {
+    const key = Object.keys(node).find(k => k.startsWith('__reactProps$'));
+    return key ? node[key] : {};
+  };
+  const collectByTestId = (node, out = {}) => {
+    if (node.attributes?.['data-testid']) out[node.attributes['data-testid']] = node;
+    for (const ch of node.children ?? []) collectByTestId(ch, out);
+    return out;
+  };
+
+  let savedCount = 0;
+  let closedCount = 0;
+  root = createRoot(container);
+
+  await act(async () => {
+    root.render(
+      createElement(
+        I18nProvider,
+        null,
+        createElement(AiModelConfigModal, {
+          open: true,
+          onClose: () => { closedCount++; },
+          onSaved: () => { savedCount++; },
+          onNotify: () => {},
+        }),
+      ),
+    );
+  });
+
+  // Portal renders into doc.body
+  let els = collectByTestId(doc.body);
+  assert.equal(Boolean(els['ai-model-config-modal']), true);
+  assert.equal(Boolean(els['ai-model-chip-qwen3.5:9b']), true);
+  assert.equal(Boolean(els['ai-model-chip-qwen3.5:4b']), true);
+  assert.equal(Boolean(els['ai-model-chip-gemma4:12b']), true);
+
+  // Switch provider to openai-compatible and change host while keeping stored ****** key -> save/test disabled!
+  await act(async () => findProps(els['ai-provider-card-openai-compatible']).onClick());
+  els = collectByTestId(doc.body);
+  await act(async () => findProps(els['ai-openai-baseurl-input']).onChange({ target: { value: 'https://api.deepseek.com/v1' } }));
+  els = collectByTestId(doc.body);
+  assert.equal(Boolean(findProps(els['ai-config-save-btn']).disabled), true);
+
+  // Switch back to ollama -> inactive OpenAI edit is reconciled, Save is genuinely ENABLED, select via dropdown AND chip, and save!
+  await act(async () => findProps(els['ai-provider-card-ollama']).onClick());
+  els = collectByTestId(doc.body);
+  assert.equal(Boolean(findProps(els['ai-config-save-btn']).disabled), false, 'Inactive OpenAI host edit must not disable Ollama save');
+  assert.equal(Boolean(els['ai-ollama-model-select']), true, 'Modal must render usable model dropdown selector');
+  await act(async () => findProps(els['ai-ollama-model-select']).onChange({ target: { value: 'qwen3.5:4b' } }));
+  els = collectByTestId(doc.body);
+  assert.equal(findProps(els['ai-ollama-model-input']).value, 'qwen3.5:4b');
+  await act(async () => findProps(els['ai-model-chip-gemma4:12b']).onClick());
+  els = collectByTestId(doc.body);
+  assert.equal(findProps(els['ai-ollama-model-input']).value, 'gemma4:12b');
+  assert.equal(Boolean(findProps(els['ai-config-save-btn']).disabled), false);
+
+  await act(async () => findProps(els['ai-config-save-btn']).onClick());
+  assert.equal(lastUpdatePayload.provider, 'ollama');
+  assert.equal(lastUpdatePayload.ollama.model, 'gemma4:12b');
+  assert.equal(lastUpdatePayload.openai, undefined, 'Inactive OpenAI profile must not be submitted during Ollama save');
+  assert.equal(lastUpdatePayload.environmentId, 1);
+  assert.equal(lastUpdatePayload.environmentCode, 'default');
+  assert.equal(lastUpdatePayload.optVersion, 0);
+  assert.equal(savedCount, 1);
+  assert.equal(closedCount, 1);
+});
+
+test('AiModelConfigModal & FeatureStudioPage guard failed config GET, close/reopen races, quick-switch provider drift, and out-of-order status responses', async (t) => {
+  class MiniNode {
+    constructor(tag) {
+      this.nodeType = tag === '#text' ? 3 : 1;
+      this.tagName = tag.toUpperCase();
+      this.nodeName = this.tagName;
+      this.namespaceURI = 'http://www.w3.org/1999/xhtml';
+      this.children = [];
+      this.childNodes = this.children;
+      this.parentNode = null;
+      this.style = {};
+      this.dataset = {};
+      this.attributes = {};
+      this.listeners = {};
+      this.ownerDocument = doc;
+      this.value = '';
+      this.checked = false;
+      this.disabled = false;
+    }
+    get firstChild() { return this.children[0] ?? null; }
+    get options() { return this.children.filter(c => c.tagName === 'OPTION'); }
+    set textContent(v) { this._text = String(v ?? ''); this.children.length = 0; }
+    get textContent() {
+      if (this.nodeType === 3) return this._text ?? '';
+      return (this._text ?? '') + this.children.map(c => c.textContent).join('');
+    }
+    appendChild(child) {
+      if (child.parentNode) child.parentNode.removeChild(child);
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) this.children.splice(idx, 1);
+      child.parentNode = null;
+      return child;
+    }
+    insertBefore(child, refNode) {
+      if (!refNode) return this.appendChild(child);
+      if (child.parentNode) child.parentNode.removeChild(child);
+      const idx = this.children.indexOf(refNode);
+      child.parentNode = this;
+      if (idx >= 0) this.children.splice(idx, 0, child);
+      else this.children.push(child);
+      return child;
+    }
+    setAttribute(k, v) { this.attributes[k] = String(v); }
+    removeAttribute(k) { delete this.attributes[k]; }
+    addEventListener(ev, fn) { (this.listeners[ev] ??= []).push(fn); }
+    removeEventListener(ev, fn) { this.listeners[ev] = (this.listeners[ev] ?? []).filter(f => f !== fn); }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+    focus() {}
+    scrollIntoView() {}
+  }
+
+  const doc = {
+    nodeType: 9,
+    documentElement: null,
+    body: null,
+    activeElement: null,
+    createElement: tag => new MiniNode(tag),
+    createElementNS: (_ns, tag) => new MiniNode(tag),
+    createTextNode: txt => { const n = new MiniNode('#text'); n._text = String(txt); return n; },
+    contains: () => false,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  doc.documentElement = new MiniNode('html');
+  doc.body = new MiniNode('body');
+  doc.documentElement.appendChild(doc.body);
+
+  const prevGlobals = {
+    window: globalThis.window,
+    document: globalThis.document,
+    HTMLIFrameElement: globalThis.HTMLIFrameElement,
+    IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  };
+  class FakeIFrame {}
+  const win = {
+    document: doc,
+    HTMLIFrameElement: FakeIFrame,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: cb => { cb(); return 1; },
+    cancelAnimationFrame() {},
+    setTimeout,
+    clearTimeout,
+    navigator: { language: 'zh-TW' },
+  };
+  doc.defaultView = win;
+  globalThis.window = win;
+  globalThis.document = doc;
+  globalThis.HTMLIFrameElement = FakeIFrame;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier.startsWith('.')) {
+        for (const suffix of ['.ts', '.tsx']) {
+          const file = new URL(specifier + suffix, context.parentURL);
+          if (existsSync(file)) return next(file.href, context);
+        }
+      }
+      return next(specifier, context);
+    },
+    load(url, context, next) {
+      if (!url.endsWith('.tsx')) return next(url, context);
+      const { outputText } = ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+        compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+      });
+      return { format: 'module', source: outputText, shortCircuit: true };
+    },
+  });
+
+  const makeDeferred = () => {
+    let resolve, reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  };
+
+  const origApis = {
+    getAiConfig: bdpApi.getAiConfig,
+    listAiModels: bdpApi.listAiModels,
+    testAiConfig: bdpApi.testAiConfig,
+    updateAiConfig: bdpApi.updateAiConfig,
+    resetAiConfig: bdpApi.resetAiConfig,
+    getAiStatus: bdpApi.getAiStatus,
+    listAiSessions: bdpApi.listAiSessions,
+  };
+
+  const baseCfg = {
+    environmentId: 1,
+    environmentCode: 'default',
+    configSource: 'RUNTIME_OVERRIDE',
+    optVersion: 3,
+    provider: 'ollama',
+    availableProviders: ['disabled', 'ollama', 'openai-compatible'],
+    ollama: {
+      baseUrl: 'http://127.0.0.1:11434',
+      model: 'qwen3.5:9b',
+      timeoutSeconds: 60,
+      numCtx: 8192,
+      temperature: 0,
+      think: false,
+      allowedHosts: ['127.0.0.1', 'localhost'],
+    },
+    openai: {
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4.1-mini',
+      hasApiKey: false,
+      apiKeyMasked: '',
+      timeoutSeconds: 60,
+      temperature: 0,
+      maxTokens: 2048,
+      structuredOutputMode: 'json_schema',
+      allowInsecureHttp: false,
+      allowedHosts: ['127.0.0.1', 'api.openai.com'],
+    },
+  };
+
+  const modelsCatalog = [
+    { name: 'qwen3.5:9b', providerId: 'ollama', parameterSize: '9B', quantizationLevel: 'Q4_K_M', active: true },
+    { name: 'gemma4:12b', providerId: 'ollama', parameterSize: '12B', quantizationLevel: 'Q4_K_M', active: false },
+  ];
+
+  const modalContainer = doc.createElement('div');
+  const studioContainer = doc.createElement('div');
+  doc.body.appendChild(modalContainer);
+  doc.body.appendChild(studioContainer);
+  let modalRoot;
+  let studioRoot;
+
+  t.after(async () => {
+    if (modalRoot) await act(async () => modalRoot.unmount());
+    if (studioRoot) await act(async () => studioRoot.unmount());
+    Object.assign(bdpApi, origApis);
+    hooks.deregister();
+    globalThis.window = prevGlobals.window;
+    globalThis.document = prevGlobals.document;
+    globalThis.HTMLIFrameElement = prevGlobals.HTMLIFrameElement;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = prevGlobals.IS_REACT_ACT_ENVIRONMENT;
+  });
+
+  const { createElement, StrictMode, act } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { I18nProvider } = await import('../src/i18n/I18nContext.tsx');
+  const { AiModelConfigModal } = await import('../src/components/AiModelConfigModal.tsx');
+  const { FeatureStudioPage } = await import('../src/pages/FeatureStudioPage.tsx');
+
+  const findProps = node => {
+    const key = Object.keys(node).find(k => k.startsWith('__reactProps$'));
+    return key ? node[key] : {};
+  };
+  const collectByTestId = (node, out = {}) => {
+    if (node.attributes?.['data-testid']) out[node.attributes['data-testid']] = node;
+    for (const ch of node.children ?? []) collectByTestId(ch, out);
+    return out;
+  };
+
+  modalRoot = createRoot(modalContainer);
+  let closeCalls = 0;
+  let onSavedImpl = async () => {};
+  const renderModal = async (open) => {
+    await act(async () => {
+      modalRoot.render(
+        createElement(
+          StrictMode,
+          null,
+          createElement(
+            I18nProvider,
+            null,
+            createElement(AiModelConfigModal, {
+              open,
+              onClose: () => { closeCalls++; },
+              onSaved: () => onSavedImpl(),
+              onNotify: () => {},
+            }),
+          ),
+        ),
+      );
+    });
+  };
+
+  // Scenario 1 (P1-03): Failed getAiConfig leaves Save, Test, and Reset disabled so unversioned overwrite is impossible
+  let updateCalls = 0;
+  bdpApi.getAiConfig = async () => { throw new Error('Backend 503'); };
+  bdpApi.listAiModels = async () => structuredClone(modelsCatalog);
+  bdpApi.updateAiConfig = async () => { updateCalls++; return structuredClone(baseCfg); };
+  await renderModal(true);
+  let els = collectByTestId(doc.body);
+  assert.equal(Boolean(findProps(els['ai-config-save-btn']).disabled), true);
+  assert.equal(Boolean(findProps(els['ai-config-test-btn']).disabled), true);
+  assert.equal(Boolean(findProps(els['ai-config-reset-btn']).disabled), true);
+  await act(async () => findProps(els['ai-config-save-btn']).onClick());
+  assert.equal(updateCalls, 0);
+  await renderModal(false);
+
+  // Scenario 2 (P2-06): Test pending -> close -> reopen -> old test settles -> reopened Save & Test stay enabled
+  bdpApi.getAiConfig = async () => structuredClone(baseCfg);
+  const deferredTest = makeDeferred();
+  bdpApi.testAiConfig = () => deferredTest.promise;
+  await renderModal(true);
+  els = collectByTestId(doc.body);
+  assert.equal(Boolean(findProps(els['ai-config-test-btn']).disabled), false);
+  await act(async () => { findProps(els['ai-config-test-btn']).onClick(); });
+  els = collectByTestId(doc.body);
+  assert.equal(Boolean(findProps(els['ai-config-save-btn']).disabled), true);
+
+  await renderModal(false);
+  await renderModal(true);
+  await act(async () => deferredTest.resolve({
+    enabled: true, reachable: true, modelAvailable: true, localOnly: true,
+    providerId: 'ollama', availableProviders: ['ollama'], modelName: 'qwen3.5:9b',
+    installedModels: modelsCatalog, skillId: 's', skillVersion: '1', skillChecksum: 'c', maxTurnsPerSession: 12, message: 'ok',
+  }));
+  els = collectByTestId(doc.body);
+  assert.equal(Boolean(findProps(els['ai-config-save-btn']).disabled), false);
+  assert.equal(Boolean(findProps(els['ai-config-test-btn']).disabled), false);
+
+  // Scenario 3 (P2-06): Save succeeds -> onSaved refresh pending -> close -> reopen -> old onSaved resolves -> reopened modal NOT closed
+  const deferredOnSaved = makeDeferred();
+  onSavedImpl = () => deferredOnSaved.promise;
+  bdpApi.updateAiConfig = async () => ({ ...structuredClone(baseCfg), optVersion: 4 });
+  closeCalls = 0;
+  await act(async () => { findProps(els['ai-config-save-btn']).onClick(); });
+  // While onSaved is still pending, user closes and reopens the modal
+  await renderModal(false);
+  await renderModal(true);
+  assert.equal(closeCalls, 0);
+  await act(async () => deferredOnSaved.resolve());
+  assert.equal(closeCalls, 0, 'Stale save completion must not close the newly reopened modal');
+  await renderModal(false);
+
+  // Scenario 3b (R2-P2-06): Reset commits -> modal closed while optional listAiModels is still pending -> parent onSaved STILL executes!
+  let resetParentRefreshCount = 0;
+  let capturedResetArgs = null;
+  onSavedImpl = async () => { resetParentRefreshCount++; };
+  const deferredResetCatalog = makeDeferred();
+  bdpApi.resetAiConfig = async (...args) => {
+    capturedResetArgs = args;
+    return { ...structuredClone(baseCfg), configSource: 'SERVER_DEFAULT', optVersion: 5 };
+  };
+  bdpApi.listAiModels = (() => {
+    let callIdx = 0;
+    return async () => {
+      callIdx++;
+      // 1st call is modal open discovery; 2nd call is post-reset catalog discovery
+      if (callIdx === 1) return structuredClone(modelsCatalog);
+      return deferredResetCatalog.promise;
+    };
+  })();
+  await renderModal(true);
+  els = collectByTestId(doc.body);
+  assert.equal(Boolean(findProps(els['ai-config-reset-btn']).disabled), false);
+  let resetClickPromise;
+  await act(async () => {
+    resetClickPromise = findProps(els['ai-config-reset-btn']).onClick();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  // Close modal BEFORE deferredResetCatalog settles
+  await renderModal(false);
+  assert.equal(resetParentRefreshCount, 1, 'Parent status must refresh immediately upon confirmed reset commit');
+  assert.equal(capturedResetArgs[0], 3);
+  assert.equal(capturedResetArgs[1], 1);
+  assert.equal(capturedResetArgs[2], 'default');
+  await act(async () => {
+    deferredResetCatalog.resolve(structuredClone(modelsCatalog));
+    await resetClickPromise;
+  });
+
+  // Scenario 3c (R3-P2-06 & R3-P2-07): 65-model OpenAI catalog renders all 65 options without truncation,
+  // and testing OpenAI preserves Ollama's discovered catalog when switching back to Ollama!
+  const largeOpenAiModels = Array.from({ length: 65 }, (_, i) => ({
+    name: `openai-model-${i + 1}`,
+    providerId: 'openai-compatible',
+    active: i === 64,
+  }));
+  bdpApi.getAiConfig = async () => ({
+    ...structuredClone(baseCfg),
+    provider: 'openai-compatible',
+    openai: { ...structuredClone(baseCfg.openai), model: 'openai-model-65' },
+  });
+  bdpApi.listAiModels = async () => [...structuredClone(modelsCatalog), ...structuredClone(largeOpenAiModels)];
+  bdpApi.testAiConfig = async () => ({
+    enabled: true, reachable: true, modelAvailable: true, localOnly: false,
+    providerId: 'openai-compatible', availableProviders: ['ollama', 'openai-compatible'],
+    modelName: 'openai-model-65', installedModels: structuredClone(largeOpenAiModels),
+    skillId: 's', skillVersion: '1', skillChecksum: 'c', maxTurnsPerSession: 12, message: 'ok',
+  });
+  await renderModal(true);
+  els = collectByTestId(doc.body);
+  // 65 models + 1 '__custom__' option = 66 options, and selected value is model #65!
+  assert.equal(els['ai-openai-model-select'].options.length, 66);
+  assert.equal(findProps(els['ai-openai-model-select']).value, 'openai-model-65');
+  await act(async () => { await findProps(els['ai-config-test-btn']).onClick(); });
+  // Switch back to Ollama -> Ollama's catalog MUST still be intact!
+  await act(async () => { findProps(els['ai-provider-card-ollama']).onClick(); });
+  els = collectByTestId(doc.body);
+  assert.equal(Boolean(els['ai-ollama-model-select']), true, 'Testing OpenAI must not erase Ollama catalog');
+  assert.equal(Boolean(els['ai-model-chip-qwen3.5:9b']), true);
+
+  // R6-P2-02: Editing Ollama endpoint URL immediately hides previous endpoint's catalog, and Rescan probes the NEW candidate URL!
+  let lastTestedCandidateUrl = null;
+  bdpApi.testAiConfig = async (payload) => {
+    lastTestedCandidateUrl = payload.ollama?.baseUrl;
+    return {
+      enabled: true, reachable: true, modelAvailable: false, localOnly: true,
+      providerId: 'ollama', availableProviders: ['ollama', 'openai-compatible'],
+      modelName: payload.ollama?.model || '',
+      installedModels: [{ name: 'new-endpoint-model:7b', providerId: 'ollama', active: false }],
+      skillId: 's', skillVersion: '1', skillChecksum: 'c', maxTurnsPerSession: 12, message: 'ok',
+    };
+  };
+  await act(async () => {
+    findProps(els['ai-ollama-baseurl-input']).onChange({ target: { value: 'http://127.0.0.1:22434' } });
+  });
+  els = collectByTestId(doc.body);
+  assert.equal(Boolean(els['ai-ollama-model-select']), false, 'Editing endpoint URL must hide previous endpoint catalog until rescanned');
+  assert.equal(Boolean(els['ai-model-chip-qwen3.5:9b']), false);
+
+  await act(async () => { await findProps(els['ai-rescan-models-btn']).onClick(); });
+  els = collectByTestId(doc.body);
+  assert.equal(lastTestedCandidateUrl, 'http://127.0.0.1:22434', 'Rescan Models must probe the newly edited endpoint URL');
+  assert.equal(Boolean(els['ai-model-chip-new-endpoint-model:7b']), true);
+  assert.equal(Boolean(els['ai-model-chip-qwen3.5:9b']), false);
+  await renderModal(false);
+
+  // Scenario 4 & 5 (P2-04, R2-P1-02 & P2-05): FeatureStudioPage quick-switch provider/revision drift & out-of-order status responses
+  const statusQueue = [];
+  bdpApi.getAiStatus = () => {
+    const d = makeDeferred();
+    statusQueue.push(d);
+    return d.promise;
+  };
+  bdpApi.listAiSessions = async () => [];
+  const notifications = [];
+  studioRoot = createRoot(studioContainer);
+  await act(async () => {
+    studioRoot.render(
+      createElement(
+        I18nProvider,
+        null,
+        createElement(FeatureStudioPage, {
+          datasources: [],
+          jobs: [],
+          features: [],
+          userRole: 'ADMIN',
+          initialized: true,
+          loadError: null,
+          onRefreshFeatures: () => {},
+          onNotify: (type, msg) => notifications.push({ type, msg }),
+        }),
+      ),
+    );
+  });
+
+  // Open AI sub-tab -> triggers statusQueue[0]
+  els = collectByTestId(studioContainer);
+  await act(async () => findProps(els['features-tab-ai']).onClick());
+  assert.equal(statusQueue.length, 1);
+  const makeStatus = (providerId, modelName, enabled = true, optVersion = 8, environmentId = 1, environmentCode = 'default') => ({
+    environmentId,
+    environmentCode,
+    optVersion,
+    enabled,
+    reachable: enabled,
+    modelAvailable: enabled,
+    localOnly: true,
+    providerId,
+    availableProviders: ['disabled', 'ollama', 'openai-compatible'],
+    modelName,
+    installedModels: enabled ? modelsCatalog : [],
+    skillId: 'bdp',
+    skillVersion: '1.0',
+    skillChecksum: 'abc',
+    maxTurnsPerSession: 12,
+    message: 'ok',
+  });
+  await act(async () => statusQueue[0].resolve(makeStatus('ollama', 'qwen3.5:9b', true, 8)));
+
+  // P2-04: Displayed catalog is Ollama (v8), but backend config concurrently switched to 'disabled' (v9) -> quick-switch aborts
+  let quickSwitchUpdateCount = 0;
+  let lastQuickSwitchBody = null;
+  bdpApi.getAiConfig = async () => ({ ...structuredClone(baseCfg), provider: 'disabled', optVersion: 9 });
+  bdpApi.updateAiConfig = async (body) => { quickSwitchUpdateCount++; lastQuickSwitchBody = body; return structuredClone(baseCfg); };
+  els = collectByTestId(studioContainer);
+  let quickSwitchPromise;
+  await act(async () => {
+    quickSwitchPromise = findProps(els['ai-quick-model-select']).onChange({ target: { value: 'ollama::gemma4:12b' } });
+    await Promise.resolve();
+  });
+  assert.equal(quickSwitchUpdateCount, 0, 'Quick switch must not apply Ollama model onto disabled provider');
+  await act(async () => {
+    statusQueue.at(-1).resolve(makeStatus('ollama', 'qwen3.5:9b', true, 8));
+    await quickSwitchPromise;
+  });
+  assert.equal(notifications.some(n => n.type === 'error'), true);
+
+  // R2-P1-02: Same-provider revision drift (displayed status is Ollama v8, but Admin B updated Ollama to v9) -> quick-switch MUST reject & refresh!
+  notifications.length = 0;
+  bdpApi.getAiConfig = async () => ({ ...structuredClone(baseCfg), provider: 'ollama', optVersion: 9 });
+  els = collectByTestId(studioContainer);
+  let sameProviderDriftPromise;
+  await act(async () => {
+    sameProviderDriftPromise = findProps(els['ai-quick-model-select']).onChange({ target: { value: 'ollama::gemma4:12b' } });
+    await Promise.resolve();
+  });
+  assert.equal(quickSwitchUpdateCount, 0, 'Quick switch must not silently adopt newer revision 9 when catalog came from revision 8');
+  await act(async () => {
+    statusQueue.at(-1).resolve(makeStatus('ollama', 'qwen3.5:9b', true, 9));
+    await sameProviderDriftPromise;
+  });
+  assert.equal(notifications.some(n => n.type === 'error'), true);
+
+  // Matching revision v9 -> quick-switch submits displayed optVersion=9 and environment identity (1 / 'default')
+  bdpApi.getAiConfig = async () => ({ ...structuredClone(baseCfg), provider: 'ollama', optVersion: 9 });
+  els = collectByTestId(studioContainer);
+  let validQuickSwitch;
+  await act(async () => {
+    validQuickSwitch = findProps(els['ai-quick-model-select']).onChange({ target: { value: 'ollama::gemma4:12b' } });
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  assert.equal(quickSwitchUpdateCount, 1);
+  assert.equal(lastQuickSwitchBody.optVersion, 9);
+  assert.equal(lastQuickSwitchBody.environmentId, 1);
+  assert.equal(lastQuickSwitchBody.environmentCode, 'default');
+  await act(async () => {
+    statusQueue.at(-1).resolve(makeStatus('ollama', 'gemma4:12b', true, 10));
+    await validQuickSwitch;
+  });
+
+  // Cross-provider usable model selection & R3-P2-08 collision-free encoding ('ollama::gemma4:12b' vs 'openai-compatible::ollama::gemma4:12b')
+  await act(async () => {
+    els = collectByTestId(studioContainer);
+    findProps(els['ai-refresh-models-btn']).onClick();
+  });
+  await act(async () => {
+    statusQueue.at(-1).resolve({
+      ...makeStatus('disabled', '', false, 10),
+      installedModels: [
+        ...modelsCatalog,
+        { name: 'ollama::gemma4:12b', providerId: 'openai-compatible', active: false },
+      ],
+    });
+  });
+  bdpApi.getAiConfig = async () => ({ ...structuredClone(baseCfg), provider: 'disabled', optVersion: 10 });
+  els = collectByTestId(studioContainer);
+  assert.equal(Boolean(els['ai-quick-model-select']), true, 'Usable model selector remains available even when AI is disabled');
+  let enableFromPageSelect;
+  await act(async () => {
+    enableFromPageSelect = findProps(els['ai-quick-model-select']).onChange({
+      target: { value: 'openai-compatible::ollama::gemma4:12b' },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  assert.equal(quickSwitchUpdateCount, 2);
+  assert.equal(lastQuickSwitchBody.provider, 'openai-compatible');
+  assert.equal(lastQuickSwitchBody.openai.model, 'ollama::gemma4:12b');
+  assert.equal(lastQuickSwitchBody.optVersion, 10);
+  await act(async () => {
+    statusQueue.at(-1).resolve(makeStatus('openai-compatible', 'ollama::gemma4:12b', true, 11));
+    await enableFromPageSelect;
+  });
+
+  // P2-05: Overlapping loadAiStatus requests completing out-of-order -> newer status wins
+  // Trigger a refresh via quick-switch success while an older status refresh is also compared:
+  // Click back to registry then ai twice so two getAiStatus calls overlap, resolving newer BEFORE older
+  const idxBefore = statusQueue.length;
+  els = collectByTestId(studioContainer);
+  await act(async () => findProps(els['features-tab-registry']).onClick());
+  els = collectByTestId(studioContainer);
+  await act(async () => findProps(els['features-tab-ai']).onClick());
+  const olderStatusReq = statusQueue[idxBefore];
+  // Also open and save config modal or trigger onSaved equivalent? Better: click registry -> ai again immediately to issue newerStatusReq!
+  els = collectByTestId(studioContainer);
+  await act(async () => findProps(els['features-tab-registry']).onClick());
+  els = collectByTestId(studioContainer);
+  await act(async () => findProps(els['features-tab-ai']).onClick());
+  const newerStatusReq = statusQueue[idxBefore + 1];
+
+  await act(async () => newerStatusReq.resolve(makeStatus('ollama', 'gemma4:12b', true)));
+  await act(async () => olderStatusReq.resolve(makeStatus('ollama', 'qwen3.5:9b', true)));
+  els = collectByTestId(studioContainer);
+  assert.equal(findProps(els['ai-quick-model-select']).value, 'ollama::gemma4:12b');
+
+  // R4-P2-04: Active provider with blank modelName ("") and 1 sole discovered model keeps controlled value '__unselected__'
+  // so selecting that sole model fires onChange and activates it!
+  await act(async () => {
+    els = collectByTestId(studioContainer);
+    findProps(els['ai-refresh-models-btn']).onClick();
+  });
+  await act(async () => {
+    statusQueue.at(-1).resolve({
+      ...makeStatus('openai-compatible', '', false, 12),
+      installedModels: [{ name: 'sole-discovered-model', providerId: 'openai-compatible', active: false }],
+    });
+  });
+  els = collectByTestId(studioContainer);
+  assert.equal(
+    findProps(els['ai-quick-model-select']).value,
+    '__unselected__',
+    'Blank active model must bind controlled select to __unselected__ placeholder option',
+  );
+  bdpApi.getAiConfig = async () => ({ ...structuredClone(baseCfg), provider: 'openai-compatible', optVersion: 12 });
+  let selectSoleModelPromise;
+  await act(async () => {
+    selectSoleModelPromise = findProps(els['ai-quick-model-select']).onChange({
+      target: { value: 'openai-compatible::sole-discovered-model' },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  assert.equal(quickSwitchUpdateCount, 3);
+  assert.equal(lastQuickSwitchBody.provider, 'openai-compatible');
+  assert.equal(lastQuickSwitchBody.openai.model, 'sole-discovered-model');
+  await act(async () => {
+    statusQueue.at(-1).resolve(makeStatus('openai-compatible', 'sole-discovered-model', true, 13));
+    await selectSoleModelPromise;
+  });
+});

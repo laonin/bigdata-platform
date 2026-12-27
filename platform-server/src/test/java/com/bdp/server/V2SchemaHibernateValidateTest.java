@@ -53,6 +53,8 @@ class V2SchemaHibernateValidateTest {
                 ScriptUtils.executeSqlScript(conn, v2);
                 ScriptUtils.executeSqlScript(conn, new ClassPathResource(
                         "db/migration/V3__environments_clusters_security_rbac.sql"));
+                ScriptUtils.executeSqlScript(conn, new ClassPathResource(
+                        "db/migration/V4__ai_turn_provider_attribution.sql"));
             } catch (Exception e) {
                 throw new RuntimeException("Failed to initialize H2 schema from V1 through V3 SQL", e);
             }

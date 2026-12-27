@@ -77,8 +77,8 @@ def main() -> int:
     manifest = json.loads(SEED_MANIFEST.read_text(encoding="utf-8"))
     pools = manifest["pools"]
 
-    # Load existing tx_ids from Doris so we only emit genuinely new mainnet swaps
-    existing = sql_rows(cfg, f"SELECT tx_id FROM {ONCHAIN_DB}.onchain_dex_trades LIMIT 50000;")
+    # Load recent tx_ids from Doris so we only emit genuinely new mainnet swaps
+    existing = sql_rows(cfg, f"SELECT tx_id FROM {ONCHAIN_DB}.onchain_dex_trades ORDER BY event_time DESC LIMIT 200000;", timeout=90)
     seen_tx = {r[0] for r in existing if r}
     for t in manifest.get("realtimeTradesAfterT0", []):
         seen_tx.add(t["tx_id"])
@@ -144,10 +144,17 @@ def main() -> int:
 
         fresh_events.sort(key=lambda r: (r["event_time"], r["tx_id"]))
         if fresh_events:
-            produce_kafka_batch(cfg, fresh_events)
-            if args.sync_doris:
-                sync_doris_trades(cfg, fresh_events)
-        print(f"[Cycle #{cycle}] Emitted {len(fresh_events)} new live on-chain swaps to Kafka `{KAFKA_TOPIC}`", flush=True)
+            try:
+                produce_kafka_batch(cfg, fresh_events)
+                if args.sync_doris:
+                    sync_doris_trades(cfg, fresh_events)
+                print(f"[Cycle #{cycle}] Emitted {len(fresh_events)} new live on-chain swaps to Kafka `{KAFKA_TOPIC}`", flush=True)
+            except Exception as err:
+                for ev in fresh_events:
+                    seen_tx.discard(ev["tx_id"])
+                print(f"[Cycle #{cycle}] [WARN] Transient sink write error (will retry next cycle): {err}", flush=True)
+        else:
+            print(f"[Cycle #{cycle}] Emitted 0 new live on-chain swaps to Kafka `{KAFKA_TOPIC}`", flush=True)
 
         if args.max_cycles > 0 and cycle >= args.max_cycles:
             break

@@ -1,8 +1,12 @@
 package com.bdp.feature.ai.dto;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class AiStatusResponse {
+    private Long environmentId;
+    private String environmentCode;
+    private Long optVersion;
     private boolean enabled;
     private boolean reachable;
     private boolean modelAvailable;
@@ -11,12 +15,20 @@ public class AiStatusResponse {
     private List<String> availableProviders;
     private String modelName;
     private String endpointSummary;
+    private String configSource;
+    private List<AiDiscoveredModelDto> installedModels = new ArrayList<>();
     private String skillId;
     private String skillVersion;
     private String skillChecksum;
     private int maxTurnsPerSession;
     private String message;
 
+    public Long getEnvironmentId() { return environmentId; }
+    public void setEnvironmentId(Long environmentId) { this.environmentId = environmentId; }
+    public String getEnvironmentCode() { return environmentCode; }
+    public void setEnvironmentCode(String environmentCode) { this.environmentCode = environmentCode; }
+    public Long getOptVersion() { return optVersion; }
+    public void setOptVersion(Long optVersion) { this.optVersion = optVersion; }
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public boolean isReachable() { return reachable; }
@@ -33,6 +45,12 @@ public class AiStatusResponse {
     public void setModelName(String modelName) { this.modelName = modelName; }
     public String getEndpointSummary() { return endpointSummary; }
     public void setEndpointSummary(String endpointSummary) { this.endpointSummary = endpointSummary; }
+    public String getConfigSource() { return configSource; }
+    public void setConfigSource(String configSource) { this.configSource = configSource; }
+    public List<AiDiscoveredModelDto> getInstalledModels() { return installedModels; }
+    public void setInstalledModels(List<AiDiscoveredModelDto> installedModels) {
+        this.installedModels = installedModels == null ? new ArrayList<>() : installedModels;
+    }
     public String getSkillId() { return skillId; }
     public void setSkillId(String skillId) { this.skillId = skillId; }
     public String getSkillVersion() { return skillVersion; }

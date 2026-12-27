@@ -100,7 +100,7 @@ public class AuditFilter extends OncePerRequestFilter {
             case "datasources" -> "DATASOURCE";
             case "jobs" -> "COMPUTE_JOB";
             case "features" -> "FEATURE";
-            case "ai" -> "AI_SESSION";
+            case "ai" -> parts.length > 4 && "config".equals(parts[4]) ? "AI_CONFIG" : "AI_SESSION";
             case "users" -> "USER";
             case "audit-logs" -> "AUDIT_LOG";
             case "internal" -> "FLINK_ATTEMPT";
@@ -114,7 +114,7 @@ public class AuditFilter extends OncePerRequestFilter {
         row.action = switch (last) {
             case "login", "logout", "probe", "sync", "cancel", "reconcile", "confirm", "rebackfill",
                     "verify", "test-connection", "claim", "archive-unclaimed", "rebuild", "acks", "turns",
-                    "reset", "validate" -> last.toUpperCase(Locale.ROOT).replace('-', '_');
+                    "reset", "validate", "test" -> last.toUpperCase(Locale.ROOT).replace('-', '_');
             case "topics" -> "CREATE_TOPIC";
             case "messages" -> "PRODUCE_MESSAGE";
             case "jobs" -> "POST".equals(req.getMethod()) ? "LAUNCH" : req.getMethod();

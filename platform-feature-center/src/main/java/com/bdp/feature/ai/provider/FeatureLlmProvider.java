@@ -1,11 +1,13 @@
 package com.bdp.feature.ai.provider;
 
+import com.bdp.feature.ai.dto.AiDiscoveredModelDto;
+
 import java.util.List;
 import java.util.Map;
 
 /**
- * Pluggable SPI for local LLM providers powering BDP multi-turn feature dialogue.
- * Implementations MUST enforce local-only privacy guarantees and NEVER fake AI output with templates.
+ * Pluggable SPI for LLM providers powering BDP multi-turn feature dialogue.
+ * Implementations MUST enforce host allowlist & credential safety guarantees and NEVER fake AI output with templates.
  */
 public interface FeatureLlmProvider {
 
@@ -16,6 +18,10 @@ public interface FeatureLlmProvider {
     boolean isLocalOnly();
 
     LlmProviderStatus checkStatus();
+
+    default List<AiDiscoveredModelDto> listModels() {
+        return List.of();
+    }
 
     LlmChatResult chatStructured(List<LlmMessage> messages, Map<String, Object> jsonSchema);
 

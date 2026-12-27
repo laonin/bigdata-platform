@@ -555,4 +555,40 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
         assertEquals("Internal server error (requestId=safe-error-id)", result.path("message").asText());
         assertFalse(result.toString().contains("marker"));
     }
+
+    @Test
+    void aiModelConfigEnforcesAdminRbacAndRedactsApiKeyFromAuditLogs() throws Exception {
+        var viewer = account("VIEWER");
+        var operator = account("OPERATOR");
+
+        // Authenticated users can read /ai/status and /ai/models, but ONLY ADMIN can access /ai/config*
+        call(viewer, get(API + "ai/models"), null, 200);
+        for (var nonAdmin : List.of(viewer, operator)) {
+            call(nonAdmin, get(API + "ai/config"), null, 403);
+            call(nonAdmin, put(API + "ai/config"), Map.of("provider", "disabled"), 403);
+            call(nonAdmin, post(API + "ai/config/test"), Map.of("provider", "disabled"), 403);
+            call(nonAdmin, delete(API + "ai/config"), null, 403);
+        }
+
+        String secretMarker = "sk-rbac-audit-never-log-me-777";
+        var saved = call(admin, put(API + "ai/config").header("X-Request-Id", "ai-cfg-audit-1"),
+                Map.of(
+                        "optVersion", 0,
+                        "provider", "disabled",
+                        "verifyConnectivity", false,
+                        "openai", Map.of("apiKey", secretMarker, "model", "deepseek-chat")
+                ), 200);
+        assertEquals("RUNTIME_OVERRIDE", saved.path("data").path("configSource").asText());
+        assertFalse(saved.toString().contains(secretMarker));
+        assertEquals("[\"openai\",\"optVersion\",\"provider\",\"verifyConnectivity\"]", jdbc.queryForObject("""
+                SELECT changed_fields_json FROM bdp_audit_log
+                WHERE request_id='ai-cfg-audit-1' AND resource_type='AI_CONFIG' AND action='UPDATE' AND outcome='SUCCESS'
+                """, String.class));
+        assertFalse(auditRows().contains(secretMarker));
+        assertEquals("AI_OPT_VERSION_REQUIRED",
+                call(admin, put(API + "ai/config"), Map.of("provider", "disabled"), 400).path("code").asText());
+        assertEquals("AI_OPT_VERSION_REQUIRED",
+                call(admin, delete(API + "ai/config"), null, 400).path("code").asText());
+        call(admin, delete(API + "ai/config").param("optVersion", "1"), null, 200);
+    }
 }

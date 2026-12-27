@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ShieldCheck,
@@ -56,6 +56,7 @@ import { matchSourceJobs } from '../utils/jobContracts';
 import { CodeViewer } from '../components/CodeViewer';
 import { FeatureBackfillNotice } from '../components/FeatureBackfillNotice';
 import { FeatureInspectDrawer, type InspectTab } from '../components/FeatureInspectDrawer';
+import { AiModelConfigModal } from '../components/AiModelConfigModal';
 import { useI18n, type TranslationKey } from '../i18n/I18nContext';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
@@ -170,6 +171,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   // ==================== AI Multi-Turn Dialogue State (MySQL Persisted) ====================
   const [aiStatus, setAiStatus] = useState<AiStatusResponse | null>(null);
   const [aiStatusLoading, setAiStatusLoading] = useState(false);
+  const [aiModelConfigOpen, setAiModelConfigOpen] = useState(false);
+  const [aiModelSwitching, setAiModelSwitching] = useState(false);
+  const aiStatusSeqRef = useRef(0);
+  const aiStatusAbortRef = useRef<AbortController | null>(null);
   const [aiSessions, setAiSessions] = useState<AiSessionSummary[]>([]);
   const [aiHistoryOpen, setAiHistoryOpen] = useState(false);
   const aiHistoryRef = useModalBehavior(aiHistoryOpen, () => setAiHistoryOpen(false));
@@ -378,19 +383,135 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const loadAiStatus = async () => {
+    const seq = ++aiStatusSeqRef.current;
+    aiStatusAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    aiStatusAbortRef.current = ctrl;
     setAiStatusLoading(true);
     try {
-      const st = await bdpApi.getAiStatus();
+      const st = await bdpApi.getAiStatus(ctrl.signal);
+      if (aiStatusSeqRef.current !== seq) return;
       setAiStatus(st);
       setAiMaxTurns(st.maxTurnsPerSession ?? 0);
     } catch (err) {
+      if (isAbortError(err) || aiStatusSeqRef.current !== seq) return;
       setAiStatus(null);
       setAiError({
         code: err instanceof ApiError ? err.code : 'AI_STATUS_ERROR',
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
-      setAiStatusLoading(false);
+      if (aiStatusSeqRef.current === seq) {
+        setAiStatusLoading(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      aiStatusSeqRef.current++;
+      aiStatusAbortRef.current?.abort();
+    };
+  }, []);
+
+  const formatUsableModelOptionLabel = (m: {
+    name: string;
+    parameterSize?: string | null;
+    quantizationLevel?: string | null;
+    sizeBytes?: number | null;
+  }) => {
+    const sizeGb =
+      m.sizeBytes && m.sizeBytes > 0 ? `${(m.sizeBytes / (1024 * 1024 * 1024)).toFixed(1)} GB` : null;
+    const parts = [m.parameterSize, m.quantizationLevel, sizeGb].filter(Boolean);
+    return parts.length > 0 ? `${m.name} (${parts.join(' · ')})` : m.name;
+  };
+
+  const encodeProviderModelOption = (providerId: string, modelName: string) => `${providerId}::${modelName}`;
+
+  const parseProviderModelOption = (
+    rawSelection: string,
+    fallbackProvider: string,
+  ): { provider: string; model: string } | null => {
+    const rawTrimmed = (rawSelection || '').trim();
+    if (!rawTrimmed || rawTrimmed === '__disabled__' || rawTrimmed === '__unselected__') return null;
+    for (const knownPrefix of ['ollama::', 'openai-compatible::'] as const) {
+      if (rawTrimmed.startsWith(knownPrefix)) {
+        const provider = knownPrefix.slice(0, -2);
+        const model = rawTrimmed.slice(knownPrefix.length).trim();
+        return model ? { provider, model } : null;
+      }
+    }
+    return { provider: fallbackProvider, model: rawTrimmed };
+  };
+
+  const handleQuickModelSwitch = async (rawSelection: string) => {
+    if (!aiStatus || aiModelSwitching) {
+      return;
+    }
+    const displayedProvider = aiStatus.providerId;
+    const parsed = parseProviderModelOption(rawSelection, displayedProvider);
+    if (!parsed) {
+      return;
+    }
+    const targetProvider = parsed.provider;
+    const trimmed = parsed.model;
+    if (
+      !trimmed ||
+      (targetProvider !== 'ollama' && targetProvider !== 'openai-compatible') ||
+      (targetProvider === displayedProvider && trimmed === aiStatus.modelName)
+    ) {
+      return;
+    }
+    const displayedOptVersion = aiStatus.optVersion;
+    const displayedEnvId = aiStatus.environmentId;
+    const displayedEnvCode = aiStatus.environmentCode;
+    setAiModelSwitching(true);
+    try {
+      if (typeof displayedOptVersion !== 'number') {
+        await loadAiStatus();
+        onNotify('error', 'AI model status revision is outdated; refreshed model catalog.');
+        return;
+      }
+      const currentCfg = await bdpApi.getAiConfig();
+      const envIdDrifted =
+        displayedEnvId != null &&
+        currentCfg.environmentId != null &&
+        currentCfg.environmentId !== displayedEnvId;
+      const envCodeDrifted =
+        Boolean(displayedEnvCode) &&
+        Boolean(currentCfg.environmentCode) &&
+        currentCfg.environmentCode !== displayedEnvCode;
+      if (
+        currentCfg.provider !== displayedProvider ||
+        currentCfg.optVersion !== displayedOptVersion ||
+        envIdDrifted ||
+        envCodeDrifted
+      ) {
+        await loadAiStatus();
+        onNotify(
+          'error',
+          `AI configuration changed concurrently (expected v${displayedOptVersion}/${displayedProvider}, actual v${currentCfg.optVersion}/${currentCfg.provider}); refreshed catalog.`,
+        );
+        return;
+      }
+      await bdpApi.updateAiConfig({
+        environmentId: displayedEnvId ?? currentCfg.environmentId ?? undefined,
+        environmentCode: displayedEnvCode || currentCfg.environmentCode || undefined,
+        optVersion: displayedOptVersion,
+        provider: targetProvider,
+        verifyConnectivity: true,
+        ollama: targetProvider === 'ollama' ? { model: trimmed } : undefined,
+        openai: targetProvider === 'openai-compatible' ? { model: trimmed } : undefined,
+      });
+      await loadAiStatus();
+      onNotify('success', t('ai.cfgQuickSwitchedToast', { model: trimmed }));
+    } catch (err) {
+      if (!isAbortError(err)) {
+        onNotify('error', err instanceof Error ? err.message : String(err));
+      }
+      await loadAiStatus();
+    } finally {
+      setAiModelSwitching(false);
     }
   };
 
@@ -1420,11 +1541,95 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                         ? t('ai.statusDisabled')
                         : t('ai.statusUnavailable')}
                 </span>
-                {aiStatus && (
-                  <span className="text-xs font-mono font-semibold text-sky-600 dark:text-cyan-300 truncate">
-                    {aiStatus.modelName}
-                  </span>
-                )}
+                {aiStatus &&
+                  (userRole === 'ADMIN' && (aiStatus.installedModels?.length ?? 0) > 0 ? (
+                    <div className="inline-flex items-center gap-1">
+                      {(() => {
+                        const activeTrimmedModel = (aiStatus.modelName || '').trim();
+                        const hasActiveProviderAndModel =
+                          (aiStatus.providerId === 'ollama' || aiStatus.providerId === 'openai-compatible') &&
+                          Boolean(activeTrimmedModel);
+                        const controlledSelectValue = hasActiveProviderAndModel
+                          ? encodeProviderModelOption(aiStatus.providerId, activeTrimmedModel)
+                          : '__unselected__';
+                        return (
+                          <select
+                            value={controlledSelectValue}
+                            onChange={(e) => handleQuickModelSwitch(e.target.value)}
+                            disabled={aiModelSwitching || aiStatusLoading}
+                            aria-label={t('ai.cfgQuickSwitchAria')}
+                            data-testid="ai-quick-model-select"
+                            className="max-w-[260px] px-2.5 py-1 rounded-lg bg-sky-50/90 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-xs font-mono font-semibold text-sky-700 dark:text-cyan-300 cursor-pointer transition"
+                          >
+                            {!hasActiveProviderAndModel && (
+                              <option value="__unselected__">{t('ai.cfgSelectToEnable')}</option>
+                            )}
+                            {hasActiveProviderAndModel &&
+                              !aiStatus.installedModels!.some(
+                                (m) => m.providerId === aiStatus.providerId && m.name === activeTrimmedModel,
+                              ) && (
+                                <option value={encodeProviderModelOption(aiStatus.providerId, activeTrimmedModel)}>
+                                  {activeTrimmedModel}
+                                </option>
+                              )}
+                            {(() => {
+                              const all = aiStatus.installedModels!;
+                              const ollamaGroup = all.filter((m) => m.providerId === 'ollama');
+                              const openaiGroup = all.filter((m) => m.providerId === 'openai-compatible');
+                              const useGroups =
+                                (ollamaGroup.length > 0 && openaiGroup.length > 0) || !hasActiveProviderAndModel;
+                              const optionVal = (m: { providerId: string; name: string }) =>
+                                encodeProviderModelOption(m.providerId, m.name);
+                              if (!useGroups) {
+                                return all.map((m) => (
+                                  <option key={`${m.providerId}::${m.name}`} value={optionVal(m)}>
+                                    {formatUsableModelOptionLabel(m)}
+                                  </option>
+                                ));
+                              }
+                              return (
+                                <>
+                                  {ollamaGroup.length > 0 && (
+                                    <optgroup label={t('ai.cfgGroupOllama')}>
+                                      {ollamaGroup.map((m) => (
+                                        <option key={`ollama::${m.name}`} value={optionVal(m)}>
+                                          {formatUsableModelOptionLabel(m)}
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  )}
+                                  {openaiGroup.length > 0 && (
+                                    <optgroup label={t('ai.cfgGroupOpenai')}>
+                                      {openaiGroup.map((m) => (
+                                        <option key={`openai-compatible::${m.name}`} value={optionVal(m)}>
+                                          {formatUsableModelOptionLabel(m)}
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  )}
+                                </>
+                              );
+                            })()}
+                          </select>
+                        );
+                      })()}
+                      <button
+                        type="button"
+                        onClick={() => loadAiStatus()}
+                        disabled={aiStatusLoading || aiModelSwitching}
+                        title={t('ai.cfgRescanModels')}
+                        aria-label={t('ai.cfgRescanModels')}
+                        data-testid="ai-refresh-models-btn"
+                        className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 transition disabled:opacity-45"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${aiStatusLoading ? 'animate-spin' : ''}`} />
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-xs font-mono font-semibold text-sky-600 dark:text-cyan-300 truncate">
+                      {aiStatus.modelName}
+                    </span>
+                  ))}
                 <span className="hidden sm:inline text-xs font-mono text-emerald-600 dark:text-emerald-400">
                   {aiStatus?.skillVersion}
                 </span>
@@ -1436,6 +1641,17 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                {userRole === 'ADMIN' && (
+                  <button
+                    type="button"
+                    onClick={() => setAiModelConfigOpen(true)}
+                    data-testid="ai-model-config-btn"
+                    className="min-h-[34px] px-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-xs font-medium text-sky-700 dark:text-cyan-300 inline-flex items-center gap-1 transition"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{t('ai.cfgBtn')}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1480,15 +1696,28 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             {!aiReady && !aiStatusLoading && aiStatus && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-200 pt-1.5 border-t border-amber-200 dark:border-amber-500/20">
                 <span className="break-words">{aiStatus.message}</span>
-                <button
-                  type="button"
-                  onClick={() => setSubTab('studio')}
-                  data-testid="ai-switch-manual-btn"
-                  className="min-h-[34px] px-2.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-cyan-300 text-xs font-medium inline-flex items-center gap-1"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>{t('ai.switchManualBtn')}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {userRole === 'ADMIN' && (
+                    <button
+                      type="button"
+                      onClick={() => setAiModelConfigOpen(true)}
+                      data-testid="ai-banner-model-config-btn"
+                      className="min-h-[34px] px-2.5 rounded-lg bg-amber-100/80 hover:bg-amber-200/80 border border-amber-300 text-amber-900 dark:bg-amber-500/20 dark:border-amber-400/40 dark:text-amber-100 text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <Cpu className="w-3.5 h-3.5" />
+                      <span>{t('ai.cfgBtn')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('studio')}
+                    data-testid="ai-switch-manual-btn"
+                    className="min-h-[34px] px-2.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-cyan-300 text-xs font-medium inline-flex items-center gap-1"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>{t('ai.switchManualBtn')}</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -2376,6 +2605,16 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           </div>,
           document.body,
         )}
+
+      {/* AI Feature Model & Provider Runtime Configuration Modal */}
+      {userRole === 'ADMIN' && (
+        <AiModelConfigModal
+          open={aiModelConfigOpen}
+          onClose={() => setAiModelConfigOpen(false)}
+          onSaved={loadAiStatus}
+          onNotify={onNotify}
+        />
+      )}
 
       {/* Responsive Feature Inspection Drawer */}
       {inspectState && (
