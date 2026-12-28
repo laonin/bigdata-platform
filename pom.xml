@@ -11,6 +11,14 @@
     <name>Big Data Platform (BDP)</name>
     <description>Unified Big Data Platform with extensible SPI foundation and AI Real-Time Feature Center</description>
 
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/licenses/MIT</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
     <modules>
         <module>platform-common</module>
         <module>platform-cluster</module>

@@ -1,5 +1,7 @@
 # Big Data & AI Real-Time Feature Platform (BDP)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 An extensible, multi-environment real-time streaming feature engineering, cluster operations, and data exploration control plane built on **Apache Flink 2.3**, **Apache Kafka 4.4 (KRaft)**, **Apache HBase 3.0**, **Apache Doris (4.2 & 5.0)**, **Spring Boot 3.3 (Java 17)**, and **React 18 + TypeScript + TailwindCSS**.
 
 ---
@@ -67,3 +69,9 @@ An extensible, multi-environment real-time streaming feature engineering, cluste
    java -jar platform-server/target/platform-server-1.0.0-SNAPSHOT.jar --server.port=18080
    ```
    Open `http://localhost:18080` in your browser.
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
