@@ -110,6 +110,24 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
         call(viewer,post(API+"jobs"),Map.of(),403);
     }
 
+    @Test
+    void profileEditorCannotGrantRolesOrResetAdministrator() throws Exception {
+        var viewer = account("VIEWER");
+        String role = API+"rbac/roles/PROFILE_EDITOR";
+        call(admin,put(role),Map.of("revision",revision(),"enabled",true,
+                "permissions",List.of("admin:user:manage")),200);
+        try {
+            call(admin,put(API+"rbac/users/"+viewer.user().path("id").asText()),
+                    Map.of("revision",revision(),"bindings",List.of(
+                    Map.of("envScope","ALL","roleCode","PROFILE_EDITOR"))),200);
+            call(viewer,put(API+"users/"+admin.user().path("id").asText()),Map.of("password",PASSWORD),403);
+            call(viewer,post(API+"users"),Map.of("username","another","displayName","Another",
+                    "password",PASSWORD,"role","ADMIN"),403);
+        } finally {
+            call(admin,delete(role+"?revision="+revision()),null,200);
+        }
+    }
+
     private long revision() {
         return jdbc.queryForObject("select revision from bdp_rbac_meta", Long.class);
     }

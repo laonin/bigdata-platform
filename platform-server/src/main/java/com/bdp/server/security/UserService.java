@@ -52,7 +52,7 @@ public class UserService implements SmartInitializingSingleton {
             if (!enabled || users.count() != 0) return;
             if (initialPassword.isBlank() && !devMode)
                 throw new IllegalStateException("BDP_ADMIN_PASSWORD is required to initialize the first administrator");
-            create(new UserCreateRequest(initialUsername, "Administrator",
+            insert(new UserCreateRequest(initialUsername, "Administrator",
                     initialPassword.isBlank() ? "admin" : initialPassword, "ADMIN", "ACTIVE"));
         } finally {
             initialPassword = null;
@@ -86,8 +86,15 @@ public class UserService implements SmartInitializingSingleton {
         return users.findAll(org.springframework.data.domain.Sort.by("id")).stream().map(UserService::item).toList();
     }
 
+    /** 舊介面建帳會附帶全域角色，因此與直接指派角色使用相同治理權限。 */
     @Transactional
     public UserItem create(UserCreateRequest body) {
+        policy.lock();
+        if (!policy.manages()) throw new BdpException("FORBIDDEN","建立角色繫結需要管理權限",403);
+        return insert(body);
+    }
+
+    private UserItem insert(UserCreateRequest body) {
         policy.lock();
         var u = new BdpUserEntity();
         u.username = body.username() == null ? "" : body.username().trim();
@@ -104,6 +111,7 @@ public class UserService implements SmartInitializingSingleton {
         return item(u);
     }
 
+    /** 變更身份、密碼或有效狀態時同步失效會話，僅允許一般帳戶管理員修改顯示名稱。 */
     @Transactional
     public UserUpdateResult update(Long id, UserUpdateRequest body) {
         // 先鎖政策再鎖帳戶。與角色分配採相同順序，避免併發降級繞過最後管理員保護。
@@ -117,9 +125,8 @@ public class UserService implements SmartInitializingSingleton {
         if (body.role() != null) u.role = body.role();
         if (body.status() != null) u.status = body.status();
         validateFields(u);
-        if ("ADMIN".equals(role) && "ACTIVE".equals(status) && locked.stream()
-                .noneMatch(row -> "ADMIN".equals(row.role) && "ACTIVE".equals(row.status)))
-            throw new BdpException("LAST_ACTIVE_ADMIN", "One active administrator is required", 409);
+        if (!managed && (!role.equals(u.role) || !status.equals(u.status) || body.password() != null))
+            throw new BdpException("FORBIDDEN","敏感帳戶變更需要管理權限",403);
         if (body.password() != null) u.passwordHash = hash(body.password());
         if (!role.equals(u.role) || !status.equals(u.status) || body.password() != null) u.sessionEpoch++;
         u.updatedAt = Instant.now();
