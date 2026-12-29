@@ -125,7 +125,7 @@ test('lineage review requires explicit candidate choice and preserves historical
   const suggested={upstreamId:2,cycleOffset:0,decision:'AUTO_SUGGESTED'};
   const analysis={inputs:[],outputs:[],internal:[],confidence:'LEXER_FALLBACK',warnings:['Review carefully'],
     unresolved:['missing'],multiple:{source:[2,3]},added:[suggested],removed:[],edges:[historical,suggested]};
-  const root=await render(t,LineageReview,{tasks,analysis,apply,close(){}});
+  const root=await render(t,LineageReview,{tasks,analysis,current:tasks[0],sources:[],apply,close(){}});
   assert.ok(buttons(root).find(b=>content(b).includes('reviewed')).props.disabled);
   await click(root,'Pin');
   await click(root,'reviewed');

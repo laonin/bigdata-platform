@@ -52,3 +52,14 @@ Edge 1366×768 單次操作，點拓撲至首個節點可見再兩幀 / Enter �
 [r5-before](../../../docs/ux-review/r5/r5-before.png) · [r5-after](../../../docs/ux-review/r5/r5-after.png) · [r5-overview-before](../../../docs/ux-review/r5/r5-overview-before.png) · [r5-overview-after](../../../docs/ux-review/r5/r5-overview-after.png) · [r5-trend](../../../docs/ux-review/r5/r5-trend.png) · [r5-500](../../../docs/ux-review/r5/r5-500.png)
 
 18080 2026-12-29 23:06:37 +08:00 R5 95824 -> 124572 assets/index-D3jtzAOS.js assets/index-_ELROtr5.css gapMs=1458 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 6 輪
+
+血緣以 Warehouse 和自動確認取代預設 UUID 與列舉，詳情保留識別碼。呈現候選衝突和跨週期消費影響。權限樹、矩陣、有效權限提供業務路徑及原代碼，固定首欄，支援敏感篩選、增撤警示、稽核搜尋。未改後端鑑權。
+隔離瀏覽器對照同一任務及矩陣，搜尋「發佈」加敏感操作篩選由 144 至 1 項，環境授權與變更紀錄可開啟。1366 依次載入系統概覽、數據源、計算作業、實時特徵、數據瀏覽、平臺管理，頁面水平溢出皆 0，未對外部服務執行寫入。血緣元件測試補齊當前任務與來源參數後 42/42，建置通過。
+評估 13/9/13/13/9/9/4/4/4/9 = 87。部分非調度資源保留英文，行動矩陣仍需捲動。下一輪處理失敗實例至修正與補算。
+
+[r6-lineage-before](../../../docs/ux-review/r6/r6-lineage-before.png) · [r6-lineage-after](../../../docs/ux-review/r6/r6-lineage-after.png) · [r6-matrix-before](../../../docs/ux-review/r6/r6-matrix-before.png) · [r6-matrix-after](../../../docs/ux-review/r6/r6-matrix-after.png) · [r6-risk](../../../docs/ux-review/r6/r6-risk.png) · [r6-bind](../../../docs/ux-review/r6/r6-bind.png)
+
+18080 2026-12-29 23:09:22 +08:00 R6 124572 -> 107160 assets/index-DzlKjSP_.js assets/index-QeDFmhwQ.css gapMs=1022 /ops JS CSS hashes health csrf auth rbac jobs OK

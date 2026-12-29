@@ -1,3 +1,4 @@
+import { sensitive, useResourceLabel } from './labels';
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, ShieldAlert } from 'lucide-react';
 import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
@@ -7,9 +8,10 @@ import { descendants, diff, toggleGrant, type Policy, type Role } from './model'
 /** 顯示操作前後的精確權限差集，新增 API 一律警示，避免漏標新能力。 */
 export function Changes({added, removed}: ReturnType<typeof diff>) {
   const { t } = useI18n();
-  const sensitive = added.some(code => !/^(button|menu|tab):/.test(code) && !code.endsWith(':view'));
+  const risky = [...added,...removed].filter(sensitive);
+  const label=useResourceLabel();
   return <div className="space-y-1 text-xs">
-    {sensitive && <div role="alert" className="bd-row text-amber-700 dark:text-amber-300"><ShieldAlert size={16}/>{t('perm.warn')}</div>}
+    {risky.length>0 && <div role="alert" className="bd-row text-amber-700 dark:text-amber-300"><ShieldAlert size={16}/>{t('perm.warn')} · {risky.map(label).join(' · ')}</div>}
     <div className="text-emerald-700 dark:text-emerald-300">+ {t('perm.grant')} ({added.length}) {added.join(' · ')}</div>
     <div className="text-rose-700 dark:text-rose-300">− {t('perm.revoke')} ({removed.length}) {removed.join(' · ')}</div>
   </div>;
@@ -23,6 +25,7 @@ export function RoleDrawer({policy, initial, close, save, editable, busy, error}
   const [role, setRole] = useState(initial);
   const [filter, setFilter] = useState('');
   const [open, setOpen] = useState<string[]>([]);
+  const label=useResourceLabel();
   const tree = policy.permissions;
   const working = role.permissions;
   const original = policy.roles.find(r => r.code === initial.code);
@@ -40,14 +43,14 @@ export function RoleDrawer({policy, initial, close, save, editable, busy, error}
     return tree.filter(item => item.parentCode === parent).map(item => {
       const code = item.code;
       const children = descendants(tree, code);
-      if (!children.some(p => p.code.toLowerCase().includes(query))) return null;
+      if (!children.some(p => (p.code+" "+label(p.code)).toLowerCase().includes(query))) return null;
       const ui = children.filter(child => child.kind !== 'API' || child.code === code);
       const selected = ui.filter(child => working.includes(child.code)).length;
       const expanded = !!query || open.includes(code);
       const api = children.filter(p => p.kind === 'API' && working.includes(p.code)).length;
       return <div key={code} className={depth ? 'pl-2 sm:pl-5 border-l border-slate-200 dark:border-slate-800' : ''}>
         <div className="flex items-center gap-2 py-1 hover:bg-slate-100 dark:hover:bg-slate-900 rounded">
-          {children.length > 1 && <button className="p-1" aria-expanded={expanded} aria-label={code}
+          {children.length > 1 && <button className="p-1" disabled={!!query} aria-expanded={expanded} aria-label={code}
             onClick={() => setOpen(expanded ? open.filter(o => o !== code) : [...open, code])}>
             {expanded ? <ChevronDown size={16}/> : <ChevronRight size={16}/>}
           </button>}
@@ -56,7 +59,7 @@ export function RoleDrawer({policy, initial, close, save, editable, busy, error}
               ref={ref => { if (ref) ref.indeterminate = selected > 0 && selected < ui.length; }}
               checked={selected === ui.length} onChange={event => update(code, event.target.checked)}/>
             <span className={'bd-badge ' + (item.kind === 'API' ? 'active' : '')}>{item.kind}</span>
-            <code className="text-xs">{code}</code>
+            <span>{label(code)}<code className="block bd-muted">{code}</code></span>
           </label>
           {!!api && item.kind !== 'API' && <span className="ml-auto bd-muted">{api} API</span>}
         </div>

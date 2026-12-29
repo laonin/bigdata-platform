@@ -1,3 +1,4 @@
+import { sensitive, useResourceLabel } from './labels';
 import { Check, Copy, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { accessApi } from '../../api/access';
@@ -17,6 +18,7 @@ function Assignments({policy, users, environments, editable, save}: {
   policy: Policy; users: UserItem[]; environments: EnvironmentItem[]; editable: boolean; save: (id:number, items:Binding[]) => void;
 }) {
   const { t } = useI18n();
+  const label=useResourceLabel();
   const [user, setUser] = useState(users[0]?.id);
   const granted = policy.bindings.filter(x => x.userId === user);
   const [selected, setSelected] = useState(granted);
@@ -54,7 +56,7 @@ function Assignments({policy, users, environments, editable, save}: {
     </div>
     {error ? <p role="alert" className="bd-error">{error}</p> : <details>
       <summary className="cursor-pointer">{t('perm.actual')} · {actual ? actual.length : t('common.loading')}</summary>
-      <pre>{actual?.join('\n')}</pre>
+      <pre>{actual?.map(code=>label(code)+' · '+code).join('\n')}</pre>
     </details>}
     <div className="bd-scroll"><table>
       <thead><tr><th>{t('perm.scope')}</th>{policy.roles.map(r => <th key={r.code}>{r.code}</th>)}</tr></thead>
@@ -96,6 +98,9 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
   const [view, setView] = useState<View>('role');
   const [policy, setPolicy] = useState<Policy>();
   const [users, setUsers] = useState<UserItem[]>([]);
+  const label=useResourceLabel();
+  const [risk,setRisk]=useState(false);
+  const [historyQuery,searchHistory]=useState('');
   const [audit, setAudit] = useState<Audit[]>([]);
   const [busy, setBusy] = useState(false);
   const [role, setRole] = useState<Role>();
@@ -140,6 +145,9 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
       if (!isAbortError(e)) setError(String(e) + ' · ' + t('perm.lock'));
     } finally { setBusy(false); setConfirm(undefined); }
   }
+  const visible=policy?.permissions.filter(p=>(!risk || sensitive(p.code)) &&
+    (p.code+' '+label(p.code)).toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+  const records=audit.filter(x=>[x.actor,x.action,x.outcome,x.detail].join(' ').toLowerCase().includes(historyQuery.trim().toLowerCase()));
   const views: View[] = ['role','matrix'];
   if (has('admin:user:view')) views.push('bind');
   if (has('admin:audit:view')) views.push('audit');
@@ -173,11 +181,13 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
       </tr>)}</tbody>
     </table></div>}
     {policy && !busy && view === 'matrix' && <>
-      <input type="search" value={query} placeholder={t('perm.search')} onChange={e => setQuery(e.target.value)}/>
-      <div className="bd-scroll"><table>
+      <p className="bd-muted">{t('ux.meaning')}</p>
+      <div className="bd-row"><label className="flex-1"><input type="search" value={query} placeholder={t('perm.search')} onChange={e => setQuery(e.target.value)}/></label>
+      <button className="bd-btn" aria-pressed={risk} onClick={()=>setRisk(!risk)}>{t("ux.sensitive")}</button><span>{visible.length}</span></div>
+      <div className="bd-scroll bd-matrix"><table>
         <thead><tr><th>{t('perm.tree')}</th><th>{t('perm.active')} · ALL</th>{policy.roles.map(r => <th key={r.code}>{r.code}</th>)}</tr></thead>
-        <tbody>{policy.permissions.filter(p => p.code.includes(query.trim().toLowerCase())).map(p => <tr key={p.code}>
-          <td className="whitespace-nowrap"><span className="bd-badge">{p.kind}</span> {p.code}</td>
+        <tbody>{visible.map(p => <tr key={p.code}>
+          <td className="min-w-44"><span className={'bd-badge '+(sensitive(p.code)?'fail':'')}>{p.kind}</span> {label(p.code)}<code className="block bd-muted">{p.code}</code></td>
           <td><input type="checkbox" checked={p.enabled} aria-label={p.code + ' · ALL'}
             disabled={!editable || p.protectedResource} onChange={() => setConfirm({
               description: p.code + ' · ALL · ' + t(p.enabled ? 'perm.inactive' : 'perm.active') + ' · ' +
@@ -187,15 +197,15 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
           {policy.roles.map(r => <td key={r.code}>{r.enabled && p.enabled && r.permissions.includes(p.code)
             ? <Check size={16} aria-label={t('perm.active')} className="text-emerald-600"/> : '—'}</td>)}
         </tr>)}</tbody>
-      </table></div>
+      </table>{!visible.length && <p className="p-3">{t("common.none")}</p>}</div>
     </>}
     {policy && !busy && view === 'bind' && <Assignments policy={policy} editable={editable} users={users} environments={environments}
       save={(id,items) => setConfirm({description: t('perm.user') + ' #' + id + ' · ' + items.map(b => b.roleCode+' @ '+b.envScope).join(', '),
         change: () => accessApi.assign(id, items, policy.revision)})}/>}
-    {view === 'audit' && !busy && <div className="bd-scroll"><table>
+    {view === 'audit' && !busy && <><input type="search" placeholder={t('perm.actor')+' / '+t('perm.action')+' / '+t('perm.outcome')} value={historyQuery} onChange={e=>searchHistory(e.target.value)}/><div className="bd-scroll"><table>
       <thead><tr><th>{t('perm.time')}</th><th>{t('perm.actor')}</th><th>{t('perm.action')}</th><th>{t('perm.outcome')}</th><th>{t('common.details')}</th></tr></thead>
-      <tbody>{audit.map((entry,i) => <tr key={i}><td>{formatDateTime(entry.createdAt)}</td><td>{entry.actor}</td><td>{entry.action}</td><td>{entry.outcome}</td><td>{entry.detail}</td></tr>)}</tbody>
-    </table>{!audit.length && <p className="p-4">{t('common.none')}</p>}</div>}
+      <tbody>{records.map((entry,i) => <tr key={i}><td>{formatDateTime(entry.createdAt)}</td><td>{entry.actor}</td><td>{entry.action}</td><td>{entry.outcome}</td><td>{entry.detail}</td></tr>)}</tbody>
+    </table>{!records.length && <p className="p-4">{t('common.none')}</p>}</div></>}
     {policy && role && <RoleDrawer initial={role} policy={policy} editable={editable && role.code !== 'SUPER_ADMIN'}
       busy={busy} close={() => setRole(undefined)} error={error}
       save={next => setConfirm({description:next.code + ' · ' + next.permissions.length + ' · ' + t(next.enabled ? 'perm.active' : 'perm.inactive'),

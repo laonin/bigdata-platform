@@ -274,7 +274,7 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
       })}>{t('common.save')}</button>
     </WorkbenchDrawer>}
     {task && review?.key === selected && (review.kind === 'lineage'
-      ? <LineageReview tasks={data.tasks} analysis={review.result} close={dismiss}
+      ? <LineageReview current={task} sources={data.sources} tasks={data.tasks} analysis={review.result} close={dismiss}
         apply={editable && act('scheduler:lineage:manage') ? edges => {patch({edges,confirmed:true});dismiss();} : undefined}/>
       : <WorkbenchDrawer title={t(review.kind === 'versions'?'off.versions':'off.preview')} close={dismiss} wide>
         {review.kind === 'preview' ? <>
