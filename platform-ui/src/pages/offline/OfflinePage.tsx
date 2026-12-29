@@ -30,7 +30,15 @@ export default function OfflinePage({user,env,datasources}: {user: AuthUser; env
         <RefreshCw size={14} className={data.loading || data.busy ? 'animate-spin' : ''}/>{t('common.refresh')}
       </button>
     </header>
-    {data.error ? <div className="bd-row bd-error" role="alert"><span className="flex-1">{data.error}</span>
+    {data.error ? <div className="bd-row bd-error" role="alert"><div className="flex-1">
+        {data.error}
+        {!!data.cycle.length && <ol className="bd-row mt-1">
+          {data.cycle.map(({id,name},index) => <li key={index} className="bd-row">
+            {index>0 && <span aria-hidden="true" className="font-bold text-rose-600">→</span>}
+            <span className="rounded border border-rose-400 px-2 font-mono">{name} · #{id}</span>
+          </li>)}
+        </ol>}
+      </div>
       <button aria-label={t('common.close')} onClick={() => data.setError('')}><X size={15}/></button></div>
       : data.message && <p role="status" className="bd-badge ok">{data.message}</p>}
     <Suspense fallback={<p role="status">{t('common.loading')}</p>}>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { offlineApi as api } from '../../api/offline';
 import { isAbortError, ApiError } from '../../api/client';
 import { usePermission } from '../../security/PermissionGate';
-import { type Catalog, type Activity, errorText } from './model';
+import { type Catalog, type Activity, cyclePath, errorText } from './model';
 import { useI18n } from '../../i18n/I18nContext';
 
 /** 目錄與執行狀態分開讀取，週期輪詢不覆蓋開發中的草稿。 */
@@ -13,14 +13,17 @@ export function useOffline() {
   const [activity,setActivity] = useState<Activity>({runs:[],workers:[],batches:[]});
   const [busy,setBusy] = useState(false);
   const [loading,setLoading] = useState(true);
-  const [error,setError] = useState('');
+  const [error,changeError] = useState('');
+  const [cycle,setCycle] = useState<ReturnType<typeof cyclePath>>([]);
+  const setError = useCallback((message:string) => { changeError(message); setCycle([]); }, []);
   const [message,setMessage] = useState('');
   const [auto,setAuto] = useState(true);
   const reads = useRef({catalog:0,activity:0});
   const live = useRef(true);
   const report = useCallback((e:unknown) => {
-    if (!isAbortError(e) && live.current) setError(e instanceof ApiError
-      ? [e.code,e.message, e.code === 'DAG_CYCLE_DETECTED' ? JSON.stringify(e.details) : ''].join(' ') : errorText(e));
+    if (isAbortError(e) || !live.current) return;
+    changeError(e instanceof ApiError ? [e.code,e.message].join(' ') : errorText(e));
+    setCycle(e instanceof ApiError && e.code === 'DAG_CYCLE_DETECTED' ? cyclePath(e.details) : []);
   },[]);
   const refreshActivity = useCallback(async () => {
     const seq = ++reads.current.activity;
@@ -70,6 +73,6 @@ export function useOffline() {
     } catch (e) { report(e); }
     finally { if (live.current) setBusy(false); }
   }
-  return {...catalog,...activity,auto,setAuto,refresh,execute,loading,busy,message,error,setError,report};
+  return {...catalog,...activity,auto,setAuto,refresh,execute,loading,busy,message,error,cycle,setError,report};
 }
 export type Workspace = ReturnType<typeof useOffline>;

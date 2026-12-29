@@ -96,15 +96,19 @@ export default function Studio({data,actor,storageKey,datasources}:{
   handler.current = save;
   useEffect(() => {
     const warn = (e:BeforeUnloadEvent) => { if (dirty) { e.preventDefault();e.returnValue=''; } };
+    const guard = (e:Event) => {
+      if (dirty && !window.confirm(t('off.unsaved'))) e.preventDefault();
+    };
     const key = (e:KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !document.querySelector('[role="dialog"]')) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !document.querySelector('.bd-studio')?.closest('[hidden]') && !document.querySelector('[role="dialog"]')) {
         e.preventDefault();handler.current();
       }
     };
     window.addEventListener('beforeunload',warn);
+    window.addEventListener('bdp-before-leave',guard);
     window.addEventListener('keydown',key);
-    return () => { window.removeEventListener('beforeunload',warn); window.removeEventListener('keydown',key); };
-  },[dirty]);
+    return () => { window.removeEventListener('bdp-before-leave',guard); window.removeEventListener('beforeunload',warn); window.removeEventListener('keydown',key); };
+  },[dirty,t]);
 
   function action(task:Task, type:'publish'|'pause'|'resume'|'testrun') {
     const ok = async () => {
@@ -174,6 +178,7 @@ export default function Studio({data,actor,storageKey,datasources}:{
             {act('scheduler:task:schedule') && !!task.publishedNo && <button className="bd-btn" disabled={!persisted || data.busy}
               onClick={() => action(task,task.state === 'PAUSED' ? 'resume':'pause')}>{t(task.state==='PAUSED'?'off.resume':'off.pause')}</button>}
           </div>
+          {current?.dirty && <p className="bd-muted px-3 py-1">{t('off.saveHint')}</p>}
           <ScriptEditor key={selected} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
             readOnly={!editable || data.busy} schema={schema} report={data.report}/>
           <div className="bd-row p-2">
@@ -195,7 +200,7 @@ export default function Studio({data,actor,storageKey,datasources}:{
       </section>
       <Divider side="right" set={settings => setSizes({...sizes,settings})}/>
       <aside className="bd-side bd-panel" data-active={section==='basic'}>
-        {task ? <Properties key={selected} task={task} catalog={data} editable={editable && !data.busy}
+        {task ? <Properties cycle={data.cycle.map(x => x.id)} key={selected} task={task} catalog={data} editable={editable && !data.busy}
           update={patch} code={code => change({...task,code})}/> : <p className="bd-muted p-4">{t('off.choose')}</p>}
       </aside>
     </div>

@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { offlineApi } from '../../api/offline';
 import { isAbortError } from '../../api/client';
 import { useI18n } from '../../i18n/I18nContext';
-import { ended, errorText, type Run } from './model';
+import { ended, errorText, failed, type Run } from './model';
 
 /** 畫面與一次嘗試綁定，重試時從序號零重新追趕。每輪只在上一輪結束後排程。 */
 export function RunLogs({run}:{run:Run}) {
   const { t } = useI18n();
+  const [choice,setChoice] = useState<{run:number;attempt:number}>();
+  const attempt = choice?.run === run.id ? choice.attempt : 0;
   const [chunks,setChunks] = useState<{seq:number;message:string}[]>([]);
   const [error,setError] = useState('');
   useEffect(() => {
@@ -16,7 +18,7 @@ export function RunLogs({run}:{run:Run}) {
     setChunks([]);
     async function poll() {
       try {
-        const records = await offlineApi.logs(run.id,cursor);
+        const records = await offlineApi.logs(run.id,cursor,attempt);
         if (stale) return;
         setError('');
         const page = records.filter(x => x.seq > cursor);
@@ -24,17 +26,21 @@ export function RunLogs({run}:{run:Run}) {
           cursor = page[page.length-1].seq;
           setChunks(prev => [...prev,...page].slice(-500));
         }
-        if (!ended(run.state) || page.length) timer = window.setTimeout(poll,page.length ? 250 : 2000);
+        if ((!attempt && !ended(run.state)) || page.length) timer = window.setTimeout(poll,page.length ? 250 : 2000);
       } catch (e) {
         if (!stale && !isAbortError(e)) setError(errorText(e));
       }
     }
     void poll();
     return () => { stale=true;window.clearTimeout(timer); };
-  },[run.id,run.attemptNo,run.state]);
+  },[run.id,run.attemptNo,run.state,attempt]);
   return <div className="space-y-2">
     <div className="bd-muted">#{run.id} · v{run.versionNo} · {run.state} · {t('off.logsLimit')}</div>
-    {run.reason && <p className="bd-error">{run.reason}</p>}
+    {run.attemptNo>1 && <select value={attempt} aria-label={t('off.history')} onChange={e => setChoice({run:run.id,attempt:Number(e.target.value)})}>
+      <option value={0}>{t('off.logs')} · #{run.attemptNo}</option>
+      {Array.from({length:run.attemptNo-1},(_,i) => <option key={i} value={i+1}>#{i+1}</option>)}
+    </select>}
+    {run.reason && <p className={failed(run.state) ? 'bd-error' : 'bd-muted'}>{run.reason}</p>}
     {error && <p role="alert" className="bd-error">{error}</p>}
     <pre className="max-h-80 overflow-auto">{chunks.map(c => c.message).join('\n') || t('off.empty')}</pre>
   </div>;

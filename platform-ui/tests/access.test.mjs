@@ -135,3 +135,47 @@ test('role copy, revision and assignment contracts are explicit; audit is read-o
     ['/api/v1/rbac/users/8?scope=1','GET',undefined],['/api/v1/rbac/audit','GET',undefined],
   ]);
 });
+
+test('App rejects a deep link before rendering, then keeps only the authorized menu in mobile navigation',async t => {
+  const dom = { documentElement: {classList:{remove(){},add(){}},style:{}},querySelector(){return null;},
+    addEventListener(){}, removeEventListener(){}, visibilityState:'visible', hidden:false };
+  const envs = [{id:1,envCode:'dev',envName:'Development',status:'ACTIVE',defaultEnv:true},
+    {id:2,envCode:'prod',envName:'Production',status:'ACTIVE'}];
+  const dev = ['menu:scheduler','tab:scheduler:task','scheduler:task:view'];
+  const prod = ['menu:jobs','tab:jobs:job','jobs:job:view'];
+  const user = {id:44,displayName:'Team',username:'team',role:'ADMIN',authEnabled:true};
+  const fakeWindow = Object.assign(new EventTarget(),{setInterval,clearInterval,setTimeout,clearTimeout,
+    location:{pathname:'/admin',hostname:'localhost'},history:{pushState(){},replaceState(){}},
+    localStorage:{getItem:()=>null,setItem(){},removeItem(){}}});
+  globalThis.window=fakeWindow;
+  globalThis.document=dom;
+  switchEnvironmentContext('dev');
+  t.mock.method(bdpApi,'session',async()=>user);
+  t.mock.method(bdpApi,'listEnvironments',async()=>envs);
+  t.mock.method(bdpApi,'listJobs',async()=>[]);
+  let env='dev';
+  t.mock.method(bdpApi,'getMe',async()=>({...user,permissions:env==='dev'?dev:prod}));
+  const { default: App }=await import('../src/App.tsx');
+  const { I18nProvider }=await import('../src/i18n/I18nContext.tsx');
+  const { ThemeProvider }=await import('../src/theme/ThemeContext.tsx');
+  let root;
+  t.after(() => {
+    act(() => root?.unmount());
+    delete globalThis.window;
+    delete globalThis.document;
+  });
+  await act(async()=>{
+    root=create(createElement(I18nProvider,null,createElement(ThemeProvider,null,createElement(App))));
+  });
+  const ids = key => root.root.findAllByProps({'data-testid':key});
+  assert.equal(ids('admin-page').length,0);
+  assert.ok(root.root.findAllByType('h1').some(x=>x.children.join('').includes('403')));
+  assert.equal(ids('mobile-nav-scheduler').length,1);
+  assert.equal(ids('mobile-nav-jobs').length,0);
+  const control=root.root.findAllByType('select').find(el => el.props.value==='dev');
+  assert.ok(control);
+  env='prod';
+  await act(async()=>control.props.onChange({target:{value:env}}));
+  assert.equal(ids('mobile-nav-scheduler').length,0);
+  assert.equal(ids('mobile-nav-jobs').length,1);
+});

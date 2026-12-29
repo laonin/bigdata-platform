@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { basicSetup } from 'codemirror';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { MergeView } from '@codemirror/merge';
 import { sql, MySQL } from '@codemirror/lang-sql';
 import { python } from '@codemirror/lang-python';
 import { StreamLanguage } from '@codemirror/language';
@@ -74,9 +73,16 @@ export function ScriptDiff({before,after}:{before:string;after:string}) {
   const {isDark} = useTheme();
   useEffect(() => {
     const extensions = [EditorState.readOnly.of(true),EditorView.lineWrapping,isDark ? oneDark : []];
-    const merged = new MergeView({parent:root.current!,a:{doc:before,extensions},b:{doc:after,extensions},
-      collapseUnchanged:{margin:3,minSize:7}});
-    return () => merged.destroy();
+    let disposed = false;
+    let merged: import('@codemirror/merge').MergeView | undefined;
+    void import('@codemirror/merge').then(({MergeView}) => {
+      if (!disposed && root.current) merged = new MergeView({parent:root.current,a:{doc:before,extensions},b:{doc:after,extensions},
+        collapseUnchanged:{margin:3,minSize:7}});
+    }).catch(() => {
+      // 差異元件載入失敗時仍保留可讀文字，禁止直接插入腳本 HTML。
+      if (!disposed && root.current) root.current.textContent = before + '\n────────\n' + after;
+    });
+    return () => { disposed = true; merged?.destroy(); };
   },[before,after,isDark]);
   return <div className="bd-editor" ref={root}/>;
 }

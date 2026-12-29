@@ -4,8 +4,8 @@ import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
 import { engines, putEdge, taskLabel, type Catalog, type Task, type Draft } from './model';
 
-type Props = {task:Task; catalog:Catalog; editable:boolean; update:(patch:Partial<Draft>)=>void; code:(value:string)=>void};
-export function Properties({task,catalog,editable,update,code}: Props) {
+type Props = {cycle:number[];task:Task; catalog:Catalog; editable:boolean; update:(patch:Partial<Draft>)=>void; code:(value:string)=>void};
+export function Properties({cycle,task,catalog,editable,update,code}: Props) {
   const { t } = useI18n();
   const { act } = usePermission();
   const draft = task.draft;
@@ -66,7 +66,8 @@ export function Properties({task,catalog,editable,update,code}: Props) {
       <label className="bd-label">{t('off.description')}<textarea value={draft.description ?? ''} onChange={e => update({description:e.target.value})}/></label>
     </fieldset>
     <details open><summary className="bd-caption cursor-pointer py-1">{t('off.upstream')}</summary>
-      {draft.edges.map(edge => <div className="bd-row mb-2" key={edge.upstreamId + '/' + edge.cycleOffset}>
+      {draft.edges.map(edge => <div className={'bd-row mb-2 ' + (edge.cycleOffset===0 && cycle?.some((id,index) =>
+        id===task.id && cycle[index+1]===edge.upstreamId) ? 'bd-error' : '')} key={edge.upstreamId + '/' + edge.cycleOffset}>
         <span>{taskLabel(catalog.tasks,edge.upstreamId)} ({edge.cycleOffset})</span>
         <small className="bd-badge">{edge.decision}</small>
         {editable && act('scheduler:lineage:manage') && <button aria-label={t('common.delete')} onClick={() =>

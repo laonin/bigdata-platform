@@ -5,6 +5,7 @@ import { usePermission } from '../../security/PermissionGate';
 import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { BackfillWizard, type WizardTarget } from './BackfillWizard';
+import { Readiness } from './Readiness';
 import { RunLogs } from './RunLogs';
 import { Overview, WorkerList } from './Overview';
 import { ended, failed, taskLabel, tone, type Batch, type Task, type Run, type Version } from './model';
@@ -125,6 +126,7 @@ export default function Operations({data}: {data:Workspace}) {
           }}>{t('off.batch')}</button>}
         </div>
         {latestVersion && <pre>{latestVersion.snapshot.script}</pre>}
+        {!!current.publishedNo && has('scheduler:lineage:view') && <Readiness key={current.id} id={current.id} version={current.publishedNo}/>}
       </>}
       {run && <>
         <h3 className="bd-caption">#{run.id} · {run.state} · {formatDateTime(run.bizTime)}</h3>

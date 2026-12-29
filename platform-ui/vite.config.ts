@@ -19,5 +19,15 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // 編輯器核心只在開啟工作台時下載，與業務程式分開快取以減少版本更新流量。
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/@codemirror/') && !id.includes('/@codemirror/merge/')) {
+            return 'editor-core';
+          }
+        },
+      },
+    },
   },
 });

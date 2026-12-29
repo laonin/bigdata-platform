@@ -17,7 +17,12 @@ export interface Task {
 export interface Version {versionNo:number; snapshot:Draft; digest:string; publisher:string; publishedAt:number}
 export interface Folder {id:number; parentId:number; name:string}
 export interface Source {id:number; name:string; type:Engine; database:string; physicalClusterId:string}
-interface Table {env:string; cluster:string; database:string; table:string}
+export interface Table {env:string; cluster:string; database:string; table:string}
+export interface FeatureLink {
+  output:Table; datasourceId:number; relation:'BASELINE_TARGET'|'HBASE_DIMENSION';
+  featureId:number; featureCode:string; jobId:number|null; consumers:number[];
+}
+export interface Watermark {fqnHash:string; fqn:string; enabled:boolean; readyThrough:number|null}
 export interface Lineage {
   inputs:Table[]; outputs:Table[]; internal:Table[]; confidence:string; warnings:string[]; edges:Dependency[];
   added:Dependency[]; removed:Dependency[]; multiple:Record<string,number[]>; unresolved:string[];
@@ -66,6 +71,15 @@ export function isActive(edge:Dependency) {
 export const ended = (state:string) => ['SUCCESS','FAILED','KILLED','TIMEOUT','SKIPPED','LOST'].includes(state);
 export const failed = (state:string) => ['FAILED','TIMEOUT','LOST'].includes(state);
 export const tone = (state:string) => failed(state) ? 'fail' : state === 'SUCCESS' ? 'ok' : ended(state) ? '' : 'active';
+
+/** 後端回傳的是有向閉環，尾端重複起點。拒絕不完整路徑，避免錯誤標示無關任務。 */
+export function cyclePath(details:unknown): {id:number;name:string}[] {
+  if (!details || typeof details !== 'object' || !('path' in details)) return [];
+  const { path } = details;
+  if (!Array.isArray(path) || path.length<2 || !path.every(Number.isSafeInteger) || path[0]!==path[path.length-1]) return [];
+  const names = 'names' in details && Array.isArray(details.names) ? details.names : [];
+  return path.map((id:number,index) => ({id,name:typeof names[index]==='string' ? names[index] : '#' + id}));
+}
 
 export const taskLabel = (tasks:Task[], id:number) => tasks.find(task => task.id === id)?.draft.name ?? '#' + id;
 export const utcInput = (time:number) => new Date(time).toISOString().slice(0,16);

@@ -48,11 +48,11 @@ import { ThemeToggle } from './components/ThemeToggle';
 import { CommandPalette } from './components/CommandPalette';
 import { useModalBehavior } from './hooks/useModalBehavior';
 import { ClusterOpsPage } from './pages/ClusterOpsPage';
-import { DatasourcesPage } from './pages/DatasourcesPage';
-import { ComputeJobsPage } from './pages/ComputeJobsPage';
-import { FeatureStudioPage } from './pages/FeatureStudioPage';
-import { DataExplorerPage } from './pages/explorer/DataExplorerPage';
-import { AdminPage } from './pages/AdminPage';
+const DatasourcesPage = React.lazy(() => import('./pages/DatasourcesPage').then(mod => ({default: mod.DatasourcesPage})));
+const ComputeJobsPage = React.lazy(() => import('./pages/ComputeJobsPage').then(mod => ({default: mod.ComputeJobsPage})));
+const FeatureStudioPage = React.lazy(() => import('./pages/FeatureStudioPage').then(mod => ({default: mod.FeatureStudioPage})));
+const DataExplorerPage = React.lazy(() => import('./pages/explorer/DataExplorerPage').then(mod => ({default: mod.DataExplorerPage})));
+const AdminPage = React.lazy(() => import('./pages/AdminPage').then(mod => ({default: mod.AdminPage})));
 import { LoginPage } from './pages/LoginPage';
 import { LOCALE_OPTIONS, useI18n, type Locale, type TranslationKey } from './i18n/I18nContext';
 import { isLocalBrowserHost } from './utils/network';
@@ -172,6 +172,8 @@ export default function App() {
   }, []);
 
   const navigate = useCallback((id: NavModule) => {
+    // 只有使用者主動導航才可取消。撤權及會話失效不能被未儲存提示攔截。
+    if (id !== activeNav && !window.dispatchEvent(new Event('bdp-before-leave',{cancelable:true}))) return;
     setActiveNav(id);
     setIsLoginRoute(false);
     const targetPath = navPath(id);
@@ -179,7 +181,7 @@ export default function App() {
     if (window.location.pathname !== targetPath) {
       window.history.pushState({ nav: id }, '', targetPath);
     }
-  }, []);
+  }, [activeNav]);
 
   const transitionToLogin = useCallback((expired = false) => {
     const curPath = window.location.pathname;
@@ -380,7 +382,7 @@ export default function App() {
     (nextEnvCode: string) => {
       if (!nextEnvCode || nextEnvCode === activeEnvCode) return;
       const envMeta = environments.find((e) => e.envCode === nextEnvCode && e.status === 'ACTIVE');
-      if (!envMeta) return;
+      if (!envMeta || !window.dispatchEvent(new Event('bdp-before-leave',{cancelable:true}))) return;
       applyEnvironment(nextEnvCode, envMeta.id);
       notify(
         'info',
@@ -582,6 +584,7 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    if (!window.dispatchEvent(new Event('bdp-before-leave',{cancelable:true}))) return;
     setUserMenuOpen(false);
     setMobileDrawerOpen(false);
     try {
@@ -1045,7 +1048,7 @@ export default function App() {
             </section>
           ) : !envReady && activeNav !== 'admin' ? (
             <button className="p-4" onClick={refreshEnvironments}>{t('env.none')} · {t('common.refresh')}</button>
-          ) : <>
+          ) : <React.Suspense fallback={<p role="status">{t('common.loading')}</p>}>
           {activeNav === 'scheduler' && (
             <React.Suspense fallback={<p>{t('common.loading')}</p>}>
               <OfflinePage user={currentUser} env={activeEnvCode} datasources={datasources} />
@@ -1142,7 +1145,7 @@ export default function App() {
               onNotify={notify}
             />
           )}
-          </>}
+          </React.Suspense>}
         </main>
       </div>
 

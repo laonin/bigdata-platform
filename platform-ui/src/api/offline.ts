@@ -1,5 +1,5 @@
 import { request } from './client';
-import type { Task, Draft, Version, Source, Folder, Lineage, Run, Batch, Worker, Plan, Impact } from '../pages/offline/model';
+import type { Task, Draft, Version, FeatureLink, Watermark, Source, Folder, Lineage, Run, Batch, Worker, Plan, Impact } from '../pages/offline/model';
 
 const base = '/api/v1/offline-tasks';
 const get = <T>(path:string) => request<T>(base + path,{cache:'no-store'});
@@ -20,8 +20,12 @@ export const offlineApi = {
   versions: (id:number) => get<Version[]>('/' + id + '/versions'),
   preview: (draft:Draft,bizTime:number) => post<{script:string; fires:number[]}>('/preview',{draft,bizTime}),
   lineage: ({id,draft}:Task) => post<Lineage>('/lineage',{id,draft}),
+  features: (id:number) => get<FeatureLink[]>('/' + id + '/features'),
+  readiness: (id:number, versionNo:number) => get<Watermark[]>('/' + id + '/readiness?versionNo=' + versionNo),
+  signal: (id:number, versionNo:number, {fqnHash,enabled,readyThrough}:Watermark) =>
+    request(base + '/' + id + '/readiness', {method:'PUT',body:JSON.stringify({versionNo,fqnHash,enabled,readyThrough})}),
   runs: (before?:number) => get<Run[]>('/instances' + (before ? '?before=' + before : '')),
-  logs: (id:number,after:number) => get<{seq:number;message:string}[]>('/instances/' + id + '/logs?after=' + after),
+  logs: (id:number,after:number,attempt=0) => get<{seq:number;message:string}[]>('/instances/' + id + '/logs?after=' + after + '&attempt=' + attempt),
   kill: (id:number) => post('/instances/' + id + '/kill'),
   workers: () => get<Worker[]>('/workers'),
   batches: () => get<Batch[]>('/batches'),
