@@ -1,0 +1,7 @@
+# 只在隔離 Worker 安裝 HS2 客戶端，不引入控制面依賴。
+-r requirements.txt
+PyHive==0.7.0
+thrift==0.22.0
+thrift-sasl==0.4.3
+pure-sasl==0.6.2
+sqlparse==0.5.5

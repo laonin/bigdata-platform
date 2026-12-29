@@ -1,0 +1,253 @@
+"""受信任 SQL 子進程。只透過匿名管線接收單一資料源，禁止將結果列或驅動訊息寫入日誌。"""
+
+from __future__ import annotations
+
+import json
+import re
+import ssl
+import sys
+import threading
+import time
+import uuid
+from contextlib import closing
+from pathlib import Path
+from typing import Any, Callable
+
+MYSQL = "MYSQL_SQL"
+HIVE = "HIVE_SQL"
+ANALYTIC_PREFIX = {"DORIS_SQL": "doris-cluster-", "STARROCKS_SQL": "starrocks-cluster-"}
+FORBIDDEN = "CONTROL_PLANE_DB_FORBIDDEN"
+SERVER_ERROR = "SQL_EXECUTION_FAILED"
+ERROR_CODES = frozenset({
+    FORBIDDEN, SERVER_ERROR, "QUERY_CANCELLED", "CLUSTER_MISMATCH", "UNSAFE_SQL",
+    "TLS_REQUIRED", "SQL_DRIVER_UNAVAILABLE", "SQL_CANCEL_UNCONFIRMED",
+})
+
+
+class SqlRejected(Exception):
+    """僅使用預定義代碼描述拒絕，例外鏈及原始 SQL 不跨進程傳輸。"""
+
+
+def validate_scope(source: dict, metadata: dict) -> None:
+    """管理設定與實際連線缺一不可。拒絕同實體上的其他庫及控制面帳號。"""
+    try:
+        remote = uuid.UUID(source["physicalClusterId"])
+        control = uuid.UUID(metadata["uuid"])
+        invalid = (not remote.int or not control.int or remote == control
+                   or not metadata["user"].strip() or not metadata["database"].strip()
+                   or source["database"].casefold() == metadata["database"].casefold()
+                   or source["user"].casefold() in ("root", metadata["user"].casefold()))
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise SqlRejected(FORBIDDEN) from exc
+    if invalid:
+        raise SqlRejected(FORBIDDEN)
+
+
+def _verify_mysql(cursor: Any, source: dict, metadata: dict) -> None:
+    validate_scope(source, metadata)
+    cursor.execute("SELECT @@server_uuid, DATABASE(), CURRENT_USER(), CURRENT_ROLE()")
+    server_id, database, account, roles = cursor.fetchone()
+    if (str(server_id).casefold() != source["physicalClusterId"].casefold()
+            or database != source["database"]
+            or str(account).split("@", 1)[0] != source["user"] or roles != "NONE"):
+        raise SqlRejected(FORBIDDEN)
+    # SHOW GRANTS 無法證明角色繼承及萬用字元的精確範圍。只准許單一庫的直接 DML。
+    cursor.execute("SHOW GRANTS FOR CURRENT_USER")
+    expected = database.replace("_", "\\_")
+    local = False
+    for (grant,) in cursor.fetchall():
+        match = re.fullmatch(r"GRANT (.+?) ON (\*\.\*|" + r"\x60([^\x60]+)\x60\.\*) "
+                             r"TO \x60[^\x60]+\x60@\x60[^\x60]+\x60", grant)
+        if not match:
+            raise SqlRejected(FORBIDDEN)
+        if match[1] == "USAGE" and match[2] == "*.*":
+            continue
+        privileges = {p.strip() for p in match[1].split(",")}
+        if match[3] != expected or not privileges <= {"SELECT", "INSERT", "UPDATE", "DELETE"}:
+            raise SqlRejected(FORBIDDEN)
+        local = True
+    if not local:
+        raise SqlRejected(FORBIDDEN)
+
+
+def verify_connection(cursor: Any, source: dict, metadata: dict) -> None:
+    """在即將執行任務的同一條連線複驗目標，防止預檢後 DNS 或連線目標漂移。"""
+    kind = source["type"]
+    if kind == MYSQL:
+        _verify_mysql(cursor, source, metadata)
+    elif kind == HIVE:
+        # HS2 無可攜式叢集 UUID，使用受信任來源對映、TLS 服務名稱及目前庫共同驗證。
+        cursor.execute("SELECT current_database()")
+        if cursor.fetchone()[0] != source["database"]:
+            raise SqlRejected("CLUSTER_MISMATCH")
+    else:
+        cursor.execute("SHOW FRONTENDS")
+        fields = [item[0].lower() for item in cursor.description]
+        if "clusterid" not in fields:
+            raise SqlRejected("CLUSTER_MISMATCH")
+        ids = {ANALYTIC_PREFIX[kind] + str(row[fields.index("clusterid")]) for row in cursor.fetchall()}
+        if ids != {source["physicalClusterId"]}:
+            raise SqlRejected("CLUSTER_MISMATCH")
+
+
+def statements(script: str, source: dict, metadata: dict) -> list[str]:
+    """在子進程分割語句，DB 驅動不開啟任意多語句協定。MySQL 採受限 DML 子集。"""
+    import sqlparse
+    from sqlparse import tokens as tokens
+
+    queries = sqlparse.split(script, strip_semicolon=True)
+    if not queries or len(queries) > 256:
+        raise SqlRejected("UNSAFE_SQL")
+    if source["type"] != MYSQL:
+        return queries
+
+    validate_scope(source, metadata)
+    forbidden_names = {metadata["database"].casefold(), "mysql", "sys",
+                       "performance_schema", "information_schema"}
+    for query in queries:
+        # 版本註解可能在伺服器端變成 SQL；拒絕此類隱式執行及會變更連線範圍的指令。
+        if "/*!" in query or "/*M!" in query or "\x00" in query:
+            raise SqlRejected("UNSAFE_SQL")
+        parsed = sqlparse.parse(query)
+        if len(parsed) != 1 or parsed[0].get_type() not in {"SELECT", "INSERT", "UPDATE", "DELETE"}:
+            raise SqlRejected("UNSAFE_SQL")
+        for token in parsed[0].flatten():
+            if token.ttype in tokens.Comment or token.ttype in tokens.Literal.String.Single:
+                continue
+            name = token.value.strip(chr(96) + '"').casefold()
+            if name in forbidden_names:
+                raise SqlRejected(FORBIDDEN)
+            if name in {"load_file", "outfile", "dumpfile", "procedure"}:
+                raise SqlRejected("UNSAFE_SQL")
+    return queries
+
+
+def connect(source: dict, timeout: int) -> Any:
+    """校驗服務端 CA 與主機名稱。Hive 使用 Thrift TLS 加 SASL，認證不降級。"""
+    tls = ssl.create_default_context(cafile=source["caFile"])
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    if source["type"] == HIVE:
+        from pyhive import hive
+        from thrift.transport.TSSLSocket import TSSLSocket
+        from thrift_sasl import TSaslClientTransport
+
+        transport = TSSLSocket(source["host"], source["port"], ssl_context=tls,
+                               server_hostname=source["host"])
+        transport.setTimeout(timeout * 1000)
+        auth = source["auth"]
+        mechanism = "GSSAPI" if auth == "KERBEROS" else "PLAIN"
+        sasl = TSaslClientTransport(
+            lambda: hive.get_installed_sasl(
+                source["host"], mechanism, source.get("service", "hive"),
+                source["user"], source.get("password")),
+            mechanism, transport)
+        return hive.Connection(username=source["user"], database=source["database"],
+                               thrift_transport=sasl)
+
+    import pymysql
+    from pymysql.constants import CLIENT
+
+    class TlsConnection(pymysql.connections.Connection):
+        """PyMySQL 在服務端未宣告 SSL 時可回退明文，必須在傳送認證之前拒絕。"""
+
+        def _request_authentication(self) -> None:
+            if not self.ssl or not self.server_capabilities & CLIENT.SSL:
+                raise SqlRejected("TLS_REQUIRED")
+            super()._request_authentication()
+
+    return TlsConnection(host=source["host"], port=source["port"], user=source["user"],
+                         password=source["password"], database=source["database"],
+                         ssl=tls, connect_timeout=min(timeout, 10), read_timeout=timeout,
+                         write_timeout=timeout, local_infile=False, autocommit=False,
+                         cursorclass=pymysql.cursors.SSCursor)
+
+
+def _hive_query(cursor: Any, sql: str, cancelled: Callable[[], bool]) -> int:
+    from TCLIService.ttypes import TOperationState as State
+
+    cursor.execute(sql, async_=True)
+    while True:
+        if cancelled():
+            cursor.cancel()
+            raise SqlRejected("QUERY_CANCELLED")
+        state = cursor.poll().operationState
+        if state == State.FINISHED_STATE:
+            return max(cursor.rowcount or 0, 0)
+        if state not in (State.INITIALIZED_STATE, State.RUNNING_STATE, State.PENDING_STATE):
+            raise SqlRejected(SERVER_ERROR)
+        time.sleep(0.1)
+
+
+def _cancel_query(stopped: threading.Event, cancelled: Callable[[], bool], source: dict,
+                  connection_id: int, metadata: dict) -> None:
+    """僅取消同一帳號、同一實體上的本次查詢。若無法確認，外層仍會清理本地進程。"""
+    while not stopped.wait(0.05):
+        if cancelled():
+            try:
+                with closing(connect(source, 2)) as connection, closing(connection.cursor()) as cursor:
+                    verify_connection(cursor, source, metadata)
+                    if not stopped.is_set():
+                        cursor.execute("KILL QUERY %s", (connection_id,))
+            except Exception:
+                # 此執行緒不得將含連線資訊的 traceback 寫至 stderr。
+                print("SQL_CANCEL_UNCONFIRMED", flush=True)
+            return
+
+
+def execute(payload: dict, cancelled: Callable[[], bool]) -> int:
+    """先查核來源再執行。僅在每個語句成功後提交，失敗關閉連線，不假設 DDL 可回滾。"""
+    source, metadata = payload["source"], payload["metadata"]
+    queries = [] if payload["probe"] else statements(payload["script"], source, metadata)
+    hive = source["type"] == HIVE
+    affected = 0
+    with closing(connect(source, payload["timeout"])) as connection, closing(connection.cursor()) as cursor:
+        verify_connection(cursor, source, metadata)
+        if not queries:
+            return 0
+        stopped = threading.Event()
+        if not hive:
+            threading.Thread(target=_cancel_query, daemon=True, args=(
+                stopped, cancelled, source, connection.thread_id(), metadata)).start()
+        try:
+            for index, sql in enumerate(queries, start=1):
+                if cancelled():
+                    raise SqlRejected("QUERY_CANCELLED")
+                if hive:
+                    affected += _hive_query(cursor, sql, cancelled)
+                else:
+                    count = cursor.execute(sql)
+                    # SSCursor 逐批排空讀取結果，不在 Worker 累積整張表。
+                    if cursor.description:
+                        while cursor.fetchmany(512):
+                            if cancelled():
+                                raise SqlRejected("QUERY_CANCELLED")
+                    else:
+                        affected += max(count or 0, 0)
+                print("statement", index, "affected", affected, flush=True)
+            if cancelled():
+                raise SqlRejected("QUERY_CANCELLED")
+            if not hive:
+                connection.commit()
+            return affected
+        finally:
+            stopped.set()
+
+
+def main() -> int:
+    """子進程訊息採固定格式。驅動錯誤一律轉為分類，不輸出底層訊息或 SQL。"""
+    try:
+        payload = json.load(sys.stdin)
+        rows = execute(payload, Path("cancel").exists)
+        print("rows", rows)
+        return 0
+    except SqlRejected as exc:
+        print(str(exc))
+    except ImportError:
+        print("SQL_DRIVER_UNAVAILABLE")
+    except Exception:
+        print(SERVER_ERROR)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
