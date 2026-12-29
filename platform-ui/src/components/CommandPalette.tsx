@@ -24,11 +24,12 @@ import { useModalBehavior } from '../hooks/useModalBehavior';
 import { LOCALE_OPTIONS, useI18n, type Locale } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
 import type { EnvironmentItem, FeatureMeta } from '../types/api';
+import { offlineApi } from '../api/offline';
 import type { NavModule } from '../App';
 
 interface CommandItem {
   id: string;
-  group: 'nav' | 'actions' | 'features';
+  group: 'nav' | 'actions' | 'features' | 'tasks';
   label: string;
   hint?: string;
   keywords: string;
@@ -44,6 +45,7 @@ interface CommandPaletteProps {
   activeEnvCode?: string;
   features: FeatureMeta[];
   autoRefresh: boolean;
+  onTask?: (id:number) => void;
   onNavigate: (target: NavModule) => void;
   onSwitchEnvironment?: (envCode: string) => void;
   onRefreshAll: () => void;
@@ -59,6 +61,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   features,
   autoRefresh,
   onNavigate,
+  onTask,
   onSwitchEnvironment,
   onRefreshAll,
   onToggleAutoRefresh,
@@ -79,6 +82,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     }
   }, [open]);
 
+  // 搜尋只保留識別碼和名稱。對話框關閉、撤權或環境切換時丟棄延遲的清單。
+  const [tasks,setTasks]=useState<{id:number;name:string;code:string}[]>([]);
+  const canSearch=mayOpen(grants,'scheduler') && grants.has('scheduler:task:view') && grants.has('tab:scheduler:task');
+  useEffect(()=>{
+    let live=true;
+    setTasks([]);
+    if(open && canSearch && activeEnvCode) void offlineApi.tasks().then(list=>{
+      if(live) setTasks(list.map(({id,code,draft})=>({id,code,name:draft.name})));
+    }).catch(()=>{ if(live) setTasks([]); });
+    return ()=>{live=false;};
+  },[open,canSearch,activeEnvCode]);
   const allItems = useMemo<CommandItem[]>(() => {
     const items: CommandItem[] = [
       {
@@ -190,6 +204,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: Globe,
         action: () => setLocale(opt.code as Locale),
       })),
+      ...(canSearch ? tasks.map(({id,code,name})=>({
+        id:'task-'+id,group:'tasks' as const,label:name,hint:code,keywords:code+' '+name,icon:Layers,
+        action:()=>onTask?.(id),
+      })):[]),
       ...features.map((f) => ({
         id: `feat-${f.id}`,
         group: 'features' as const,
@@ -204,7 +222,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       ? mayOpen(grants, item.id.slice(4))
       : item.group !== 'features' || mayOpen(grants, 'features'));
   }, [
-    grants,
+    grants,tasks,canSearch,onTask,
     t,
     isAdmin,
     environments,
@@ -259,10 +277,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const groupLabels: Record<CommandItem['group'], string> = {
     nav: t('cmd.groupNav'),
     actions: t('cmd.groupActions'),
+    tasks: t('off.studio'),
     features: t('cmd.groupFeatures'),
   };
 
-  const groups: CommandItem['group'][] = ['nav', 'actions', 'features'];
+  const groups: CommandItem['group'][] = ['nav', 'actions', 'tasks', 'features'];
   let runningIdx = -1;
 
   return createPortal(

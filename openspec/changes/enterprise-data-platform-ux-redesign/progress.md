@@ -21,3 +21,12 @@
 [r2-before](../../../docs/ux-review/r2/r2-before.png) · [r2-after](../../../docs/ux-review/r2/r2-after.png) · [r2-jobs-before](../../../docs/ux-review/r2/r2-jobs-before.png) · [r2-jobs-after](../../../docs/ux-review/r2/r2-jobs-after.png)
 
 18080 2026-12-29 22:55:18 +08:00 R2 126176 -> 125228 assets/index-BPrXHB9I.js assets/index-Db2j9n65.css gapMs=1209 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 3 輪
+
+Ctrl+K 以編碼尋找 daily_events，Enter 直達。鍵入未存文字後切至作業再返回，斷言原文保留。窄桌面預設圖示導覽，編輯寬度 788。隱藏期間停止定時刷新，環境世代替換清除緩衝。42/42、建置通過。12/9/12/12/9/8/4/3/4/9 = 82。手機低頻按鈕被裁，下一輪改選單。
+
+[r3-before](../../../docs/ux-review/r3/r3-before.png) · [r3-after](../../../docs/ux-review/r3/r3-after.png) · [r3-return](../../../docs/ux-review/r3/r3-return.png)
+
+18080 2026-12-29 22:57:31 +08:00 R3 125228 -> 121788 assets/index-CViHc7rg.js assets/index-_S9hHLVz.css gapMs=819 /ops JS CSS hashes health csrf auth rbac jobs OK

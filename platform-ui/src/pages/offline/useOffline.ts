@@ -56,7 +56,7 @@ export function useOffline() {
   }, [refresh]);
   useEffect(() => {
     if (!auto) return;
-    const timer = window.setInterval(() => { if (!document.hidden && !busy) void refreshActivity(); },5000);
+    const timer = window.setInterval(() => { if (!document.hidden && !busy && !document.querySelector('[data-testid=offline-page]')?.closest('[hidden]')) void refreshActivity(); },5000);
     return () => window.clearInterval(timer);
   },[auto,busy,refreshActivity]);
 

@@ -37,7 +37,8 @@ function Divider({side,set}:{side:'left'|'right';set:(value:number)=>void}) {
 }
 
 /** 每個頁籤保有原修訂號。編輯期間不能以輪詢結果覆寫未保存腳本，寫入一律由後端檢查修訂號。 */
-export default function Studio({data,actor,storageKey,datasources}:{
+export default function Studio({data,actor,storageKey,datasources,target}:{
+  target?:{id:number};
   data:Workspace; actor:string; storageKey:string; datasources:DatasourceAsset[];
 }) {
   const { t,formatDateTime } = useI18n();
@@ -65,6 +66,12 @@ export default function Studio({data,actor,storageKey,datasources}:{
     if (!buffers.some(b => b.key === key)) setBuffers(prev => [...prev,{key,task,dirty:create}]);
     select(key);setSection(create ? 'basic' : 'script');setRunId(0);
   }
+  const opened=useRef<typeof target>();
+  useEffect(()=>{
+    if(!target || target===opened.current) return;
+    const item=data.tasks.find(x=>x.id===target.id);
+    if(item){opened.current=target;open(item);}
+  },[target,data.tasks]);
   function change(next:Task) {
     setBuffers(prev => prev.map(b => b.key === selected ? {...b,task:next,dirty:true} : b));
   }

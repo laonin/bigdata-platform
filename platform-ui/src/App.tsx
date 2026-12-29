@@ -142,11 +142,16 @@ export default function App() {
   const [activeNav, setActiveNav] = useState<NavModule>(() => resolveNavFromPathname(window.location.pathname));
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
+      const previous=window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+      return previous===null ? window.innerWidth < 1500 : previous==='1';
     } catch {
       return false;
     }
   });
+  // 工作區只在同一環境世代保留。登出、撤權及環境切換都會卸載內容。
+  const [target,setTarget]=useState<{id:number;generation:number}>();
+  const [visited,setVisited]=useState<number>();
+  useEffect(()=>{if(activeNav==='scheduler')setVisited(envGeneration);},[activeNav,envGeneration]);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
 
@@ -173,7 +178,7 @@ export default function App() {
 
   const navigate = useCallback((id: NavModule) => {
     // 只有使用者主動導航才可取消。撤權及會話失效不能被未儲存提示攔截。
-    if (id !== activeNav && !window.dispatchEvent(new Event('bdp-before-leave',{cancelable:true}))) return;
+    if (id !== activeNav && activeNav!=='scheduler' && !window.dispatchEvent(new Event('bdp-before-leave',{cancelable:true}))) return;
     setActiveNav(id);
     setIsLoginRoute(false);
     const targetPath = navPath(id);
@@ -701,7 +706,7 @@ export default function App() {
       {/* Tablet & Desktop Frosted Glass Sidebar (hidden on mobile < 768px) */}
       <aside
         className={`hidden md:flex shrink-0 flex-col justify-between border-r border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[#0a101e]/85 backdrop-blur-xl transition-all duration-200 sticky top-0 h-screen overflow-y-auto z-30 ${
-          sidebarCollapsed ? 'w-[76px]' : 'w-[268px]'
+          sidebarCollapsed ? 'w-[64px]' : 'w-[216px]'
         }`}
       >
         <div>
@@ -1049,10 +1054,13 @@ export default function App() {
           ) : !envReady && activeNav !== 'admin' ? (
             <button className="p-4" onClick={refreshEnvironments}>{t('env.none')} · {t('common.refresh')}</button>
           ) : <React.Suspense fallback={<p role="status">{t('common.loading')}</p>}>
-          {activeNav === 'scheduler' && (
-            <React.Suspense fallback={<p>{t('common.loading')}</p>}>
-              <OfflinePage user={currentUser} env={activeEnvCode} datasources={datasources} />
-            </React.Suspense>
+          {(activeNav === 'scheduler' || visited===envGeneration) && mayOpen(grants,'scheduler') && (
+            <div hidden={activeNav!=='scheduler'}>
+              <React.Suspense fallback={<p>{t('common.loading')}</p>}>
+                <OfflinePage user={currentUser} env={activeEnvCode} datasources={datasources}
+                  target={target?.generation===envGeneration?target:undefined} />
+              </React.Suspense>
+            </div>
           )}
           {activeNav === 'ops' && (
             <ClusterOpsPage
@@ -1367,6 +1375,7 @@ export default function App() {
       <CommandPalette
         key={envGeneration}
         open={commandOpen}
+        onTask={id=>{setTarget({id,generation:envGeneration});navigate('scheduler');}}
         onClose={() => setCommandOpen(false)}
         isAdmin={isAdmin}
         environments={environments}
