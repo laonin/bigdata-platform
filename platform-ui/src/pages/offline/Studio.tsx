@@ -164,7 +164,7 @@ export default function Studio({data,actor,storageKey,datasources}:{
           </div>)}
         </div>
         {task ? <>
-          <div className="bd-row p-2 border-b dark:border-slate-800">
+          <div className="bd-actions bd-row p-2 border-b dark:border-slate-800">
             {editable && <button className="bd-btn" title="Ctrl+S" disabled={data.busy || !current?.dirty} onClick={save}>
               <Save size={14}/>{t('common.save')}</button>}
             {act('scheduler:task:testrun') && <button className="bd-btn" title={!persisted ? t('off.saveFirst') : ''}
@@ -181,12 +181,12 @@ export default function Studio({data,actor,storageKey,datasources}:{
           {current?.dirty && <p className="bd-muted px-3 py-1">{t('off.saveHint')}</p>}
           <ScriptEditor key={selected} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
             readOnly={!editable || data.busy} schema={schema} report={data.report}/>
-          <div className="bd-row p-2">
+          <div className="bd-run-options bd-row p-2">
             <label className="bd-label flex-1">{t('off.biz')} · UTC<input type="datetime-local" value={business}
               onChange={e => setBusiness(e.target.value)}/></label>
             <button className="bd-btn self-end" disabled={data.busy || !business} onClick={() => inspect(task,'preview')}>{t('off.preview')}</button>
           </div>
-          {has('scheduler:instance:view') && <div className="p-3 space-y-2">
+          {has('scheduler:instance:view') && <div className="bd-results p-3 space-y-2">
             <label className="bd-label">{t('off.history')}
               <select disabled={!run} value={run?.id ?? 0} onChange={e => setRunId(Number(e.target.value))}>
                 {!run && <option value={0}>{t('off.empty')}</option>}

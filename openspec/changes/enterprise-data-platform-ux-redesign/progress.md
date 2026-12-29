@@ -3,3 +3,12 @@
 基準 c3674b5，原交付保留。八輪依序記錄前後截圖、實測和限制。評分依序為視覺 15、架構 10、交互 15、效率 15、功能 10、一致性 10、響應式 5、效能 5、異常 5、工程 10。分數是設計檢視意見，不能取代實測。
 
 每輪建置後核對 http://localhost:18080/ops 的擁有者、資產與 API。相容且無作業影響才重啟當輪版，核對新進程及實載 JS/CSS，異常回退。若須高風險遷移則保留原服務及記錄阻塞。此規則同樣適用追加輪次。
+
+
+## 第 1 輪
+
+七個模組審計見[檢視表](../../../docs/ux-review/README.md)。收斂操作列，手機底欄另占一列。1366 的編輯區 560×330 → 584×314，執行選單上移至 y=616，日誌進入首屏。390 的結果上緣 y=646。42/42、建置通過。初次切換因另一服務有閒置連線而回退 26868 → 123280，核對無寫入及心跳增量後復驗。舊庫保留。評分 10/7/10/10/9/6/4/3/3/9 = 71。抽屜焦點與多層裝飾未解，下輪處理。
+
+[r1-before](../../../docs/ux-review/r1/r1-before.png) · [r1-after](../../../docs/ux-review/r1/r1-after.png) · [r1-mobile-before](../../../docs/ux-review/r1/r1-mobile-before.png) · [r1-mobile-after](../../../docs/ux-review/r1/r1-mobile-after.png) · [base-ops](../../../docs/ux-review/r1/base-ops.png) · [base-datasources](../../../docs/ux-review/r1/base-datasources.png) · [base-jobs](../../../docs/ux-review/r1/base-jobs.png) · [base-features](../../../docs/ux-review/r1/base-features.png) · [base-explorer](../../../docs/ux-review/r1/base-explorer.png) · [base-admin](../../../docs/ux-review/r1/base-admin.png)
+
+18080 2026-12-29 22:51:56 +08:00 R1 123280 -> 126176 assets/index-DtWupfJN.js assets/index-DH6h1kVe.css gapMs=444 /ops JS CSS hashes health csrf auth rbac jobs OK
