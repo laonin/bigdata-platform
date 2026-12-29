@@ -27,6 +27,7 @@ import os
 import re
 import signal
 import ssl
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,8 @@ WORKER_DIR = Path(__file__).resolve().parent
 if str(WORKER_DIR) not in sys.path:
     sys.path.insert(0, str(WORKER_DIR))
 
+from offline_dispatch import OfflineDispatcher  # noqa: E402
+from offline_executor import TaskExecutionException  # noqa: E402
 from backfill_runner import redact_secret, verify_script_safety  # noqa: E402
 
 
@@ -365,11 +368,26 @@ class BackfillWorkerHTTPServer(ThreadingHTTPServer):
         config: WorkerConfig,
         ssl_context: Optional[ssl.SSLContext] = None,
     ) -> None:
+        self.offline: Optional[OfflineDispatcher] = None
         self.worker_config = config
         self.replay_guard = NonceReplayGuard()
         super().__init__(server_address, BackfillWorkerRequestHandler)
         if ssl_context is not None:
             self.socket = ssl_context.wrap_socket(self.socket, server_side=True)
+
+    def enable_offline(self, dispatcher: OfflineDispatcher) -> None:
+        """只能掛載到要求用戶端憑證的實際 TLS socket，開發 HTTP 不接受腳本。"""
+        if not isinstance(self.socket, ssl.SSLSocket) or self.socket.context.verify_mode != ssl.CERT_REQUIRED:
+            raise ValueError("Offline dispatch requires mutual TLS")
+        if self.offline is not None:
+            raise ValueError("Offline dispatcher already installed")
+        self.offline = dispatcher
+
+    def server_close(self) -> None:
+        """停止接受新連線後，回收所有離線任務。"""
+        super().server_close()
+        if self.offline is not None:
+            self.offline.close()
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         exc = sys.exc_info()[1]
@@ -436,7 +454,7 @@ class BackfillWorkerRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = self.path.split("?", 1)[0]
-        if path != "/api/v1/worker/backfill":
+        if path not in ("/api/v1/worker/backfill", "/api/v1/worker/offline"):
             self._send_json(HTTPStatus.NOT_FOUND, {"status": "FAILED", "errorCode": "NOT_FOUND", "error": "Not found"})
             return
 
@@ -480,6 +498,27 @@ class BackfillWorkerRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        # 既有簽章綁定原始 body。隔離兩種訊息形狀，禁止重用簽章變換操作。
+        if path == "/api/v1/worker/offline":
+            service = self.worker_server.offline
+            if service is None:
+                self._send_json(503, {"status": "FAILED", "errorCode": "OFFLINE_DISABLED"})
+                return
+            try:
+                if "taskId" in body or "pythonScript" in body:
+                    raise TaskExecutionException("INVALID_OFFLINE_PAYLOAD")
+                result = service.handle(body)
+            except TaskExecutionException as exc:
+                self._send_json(exc.http, {"status": "FAILED", "errorCode": exc.code})
+                return
+            except sqlite3.Error:
+                self._send_json(503, {"status": "FAILED", "errorCode": "STATE_UNAVAILABLE"})
+                return
+            self._send_json(HTTPStatus.OK, result)
+            return
+        if "action" in body:
+            self._send_json(400, {"status": "FAILED", "errorCode": "INVALID_BACKFILL_PAYLOAD"})
+            return
         self._handle_backfill_dispatch(body)
 
     def _authenticate_request(self, raw_body: bytes) -> bool:
@@ -908,6 +947,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
 
     server = BackfillWorkerHTTPServer((args.host, args.port), config=config, ssl_context=ssl_context)
+    # 未設定專屬持久目錄時沿用既有同步回補服務，不載入 SQL 方言依賴。
+    if os.environ.get("BDP_OFFLINE_STATE_DIR"):
+        from offline_process import build_registry
+        try:
+            if not mtls_enabled:
+                raise ValueError("Offline dispatch requires mutual TLS")
+            server.enable_offline(OfflineDispatcher(
+                Path(os.environ["BDP_OFFLINE_STATE_DIR"]), os.getenv("BDP_OFFLINE_WORKER_ID", ""),
+                int(os.getenv("BDP_OFFLINE_CAPACITY", "2")),
+                build_registry(config.python_executable, WindowsJob, terminate_process_tree),
+                shared_secret))
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            LOGGER.error("Offline startup refused: %s", type(exc).__name__)
+            server.server_close()
+            return 2
     scheme = "https+mtls" if mtls_enabled else ("https" if tls_enabled else "http-insecure-dev")
     LOGGER.info("BDP Backfill Worker listening on %s://%s:%d", scheme, args.host, server.server_port)
 
