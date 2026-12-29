@@ -9,6 +9,8 @@ export interface ApiResponse<T> {
 export type UserRole = 'ADMIN' | 'OPERATOR' | 'VIEWER';
 
 export interface AuthUser {
+  permissions?: string[];
+  permissionVersion?: number;
   id: number;
   username: string;
   displayName: string;

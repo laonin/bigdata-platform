@@ -47,7 +47,10 @@ import { useModalBehavior } from '../hooks/useModalBehavior';
 import { useI18n } from '../i18n/I18nContext';
 import type { NavModule } from '../App';
 
-type AdminTab = 'environments' | 'clusters' | 'users' | 'audit';
+import { usePermission } from '../security/PermissionGate';
+import { AccessPanel } from './access/AccessPanel';
+
+type AdminTab = 'rbac' | 'environments' | 'clusters' | 'users' | 'audit';
 
 const EXPERIMENTAL_MODES = new Set(['YARN_APPLICATION', 'KUBERNETES_APPLICATION']);
 const auditResourceTypes = ['AI_SESSION', 'API', 'AUDIT_LOG', 'AUTH', 'CLUSTER', 'COMPONENT', 'COMPUTE_JOB',
@@ -79,9 +82,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onNotify,
 }) => {
   const { t, formatDateTime, formatNumber } = useI18n();
-  const isAdmin = currentUser?.role === 'ADMIN';
-
-  const [tab, setTab] = useState<AdminTab>(activeEnvCode ? 'clusters' : 'environments');
+  const { has, act } = usePermission();
+  const tabs: Record<AdminTab, string> = {
+    clusters: 'cluster', environments: 'environment', users: 'user', rbac: 'rbac', audit: 'audit',
+  };
+  const visible = (id: AdminTab) => has('tab:admin:' + tabs[id]) && has('admin:' + tabs[id] + ':view');
+  const isAdmin = has('menu:admin') && (Object.keys(tabs) as AdminTab[]).some(visible);
+  const [tab, setTab] = useState<AdminTab | undefined>(() =>
+    !activeEnvCode && visible('environments') ? 'environments' : (Object.keys(tabs) as AdminTab[]).find(visible));
 
   // ==================== 1. Environments Tab State ====================
   const [envModalOpen, setEnvModalOpen] = useState(false);
@@ -210,9 +218,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     auditLimit, auditRefresh, onNotify, t]);
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isAdmin || tab !== 'clusters') return;
     loadPlugins();
-  }, [isAdmin, loadPlugins]);
+  }, [isAdmin, loadPlugins, tab]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -613,6 +621,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     { id: 'environments', label: t('admin.tabEnvironments'), icon: Globe2, count: environments.length },
     { id: 'clusters', label: t('admin.tabClusters'), icon: Server, count: clusters.length },
     { id: 'users', label: t('admin.tabUsers'), icon: Users, count: users.length || undefined },
+    { id: 'rbac', label: t('perm.title'), icon: KeyRound },
     { id: 'audit', label: t('admin.tabAudit'), icon: FileSearch },
   ];
 
@@ -627,14 +636,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </h1>
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/35">
               <Shield className="w-3.5 h-3.5" />
-              ADMIN
+              {currentUser?.role}
             </span>
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t('admin.subtitle')}</p>
         </div>
 
         <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/85 dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-x-auto no-scrollbar max-w-full self-start">
-          {adminTabs.map((item) => {
+          {adminTabs.filter(item => visible(item.id)).map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
             return (
@@ -669,6 +678,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       </div>
 
       {/* ==================== TAB 1: ENVIRONMENTS ==================== */}
+      {tab === 'rbac' && <AccessPanel environments={environments} />}
       {tab === 'environments' && (
         <div className="space-y-4" data-testid="admin-environments-panel">
           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -680,7 +690,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <RefreshCw className="w-3.5 h-3.5" />
               <span>{t('common.refresh')}</span>
             </button>
-            <button
+            {act('admin:environment:manage') && (<button
               type="button"
               onClick={openCreateEnvModal}
               data-testid="admin-env-create-btn"
@@ -688,7 +698,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             >
               <Plus className="w-4 h-4" />
               <span>{t('admin.envCreateBtn')}</span>
-            </button>
+            </button>)}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -756,24 +766,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         )}
                       </div>
                       <div className="flex items-center gap-2">
-                        <button
+                        {act('admin:environment:manage') && (<button
                           type="button"
                           onClick={() => openEditEnvModal(env)}
                           className="min-h-[36px] px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/35 text-xs font-semibold inline-flex items-center gap-1"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                           <span>{t('common.edit')}</span>
-                        </button>
-                        {!env.defaultEnv && (
-                          <button
+                        </button>)}
+                        {!env.defaultEnv && act('admin:environment:manage') && (<button
                             type="button"
                             onClick={() => setDeleteEnvTarget(env)}
                             aria-label={t('common.delete')}
                             className="min-h-[36px] px-2.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 text-xs inline-flex items-center"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                          </button>)}
                       </div>
                     </div>
                   </div>
@@ -815,7 +823,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <RefreshCw className={`w-3.5 h-3.5 ${pluginsLoading ? 'animate-spin' : ''}`} />
                 <span>{t('common.refresh')}</span>
               </button>
-              <button
+              {act('admin:cluster:manage') && (<button
                 type="button"
                 onClick={() => openCreateClusterModal()}
                 data-testid="admin-cluster-create-btn"
@@ -823,14 +831,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               >
                 <Plus className="w-4 h-4" />
                 <span>{t('admin.clusterCreateBtn')}</span>
-              </button>
+              </button>)}
             </div>
           </div>
 
           {/* Registered Plugin Quick Chips */}
           {plugins.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              {plugins.map((p) => (
+              {act('admin:cluster:manage') && plugins.map((p) => (
                 <button
                   key={p.typeCode}
                   type="button"
@@ -973,7 +981,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                       {/* Actions */}
                       <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                        <button
+                        {act('admin:cluster:test') && (<button
                           type="button"
                           disabled={isVerifying}
                           onClick={() => handleVerifyPersistedCluster(c)}
@@ -992,25 +1000,25 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 ? t('admin.clusterProbeHealthBtn')
                                 : t('admin.clusterVerifyActivateBtn')}
                           </span>
-                        </button>
+                        </button>)}
 
                         <div className="flex items-center gap-2">
-                          <button
+                          {act('admin:cluster:manage') && (<button
                             type="button"
                             onClick={() => openEditClusterModal(c)}
                             className="min-h-[38px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700 text-xs font-semibold inline-flex items-center gap-1"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                             <span>{t('common.edit')}</span>
-                          </button>
-                          <button
+                          </button>)}
+                          {act('admin:cluster:manage') && (<button
                             type="button"
                             onClick={() => setDeleteClusterTarget(c)}
                             aria-label={t('common.delete')}
                             className="min-h-[38px] px-2.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 text-xs inline-flex items-center"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </button>)}
                         </div>
                       </div>
                     </div>
@@ -1036,7 +1044,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <span>{t('common.refresh')}</span>
             </button>
 
-            <button
+            {act('admin:user:manage') && (<button
               type="button"
               onClick={openCreateUserModal}
               data-testid="admin-user-create-btn"
@@ -1044,7 +1052,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             >
               <Plus className="w-4 h-4" />
               <span>{t('admin.userCreateBtn')}</span>
-            </button>
+            </button>)}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -1076,7 +1084,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </div>
                 </div>
 
-                <button
+                {act('admin:user:manage') && (<button
                   type="button"
                   onClick={() => openEditUserModal(u)}
                   data-testid={`admin-user-edit-${u.username}`}
@@ -1084,7 +1092,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>{t('common.edit')}</span>
-                </button>
+                </button>)}
               </div>
             ))}
           </div>
@@ -1629,7 +1637,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 )}
 
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 safe-bottom">
-                  <button
+                  {act('admin:cluster:test') && (<button
                     type="button"
                     disabled={clusterTesting}
                     onClick={handleTestClusterInModal}
@@ -1638,7 +1646,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   >
                     <PlugZap className="w-4 h-4" />
                     <span>{clusterTesting ? t('admin.clusterTestingBtn') : t('admin.clusterTestBtn')}</span>
-                  </button>
+                  </button>)}
                   <div className="flex flex-col-reverse sm:flex-row gap-2.5">
                     <button
                       type="button"

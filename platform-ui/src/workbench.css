@@ -1,0 +1,33 @@
+
+  .bd-work { @apply min-w-0 text-[13px] text-slate-800 dark:text-slate-100; overflow-wrap: anywhere; }
+  .bd-work :is(button, input, select, textarea):focus-visible { @apply outline outline-2 outline-offset-1 outline-sky-500; }
+  .bd-work :is(input, select, textarea):not([type=checkbox]):not([type=radio]):not([type=range]):not(.cm-textfield) {
+    @apply min-w-0 max-w-full w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 text-xs;
+  }
+  .bd-work :is(input[type=checkbox],input[type=radio]) { @apply accent-sky-600 w-4 h-4 shrink-0; }
+  .bd-work fieldset:disabled, .bd-work :disabled { @apply cursor-not-allowed opacity-60; }
+  .bd-work pre { @apply font-mono text-xs whitespace-pre-wrap p-3 rounded-xl bg-slate-100 dark:bg-slate-900; }
+  .bd-btn {
+    @apply inline-flex items-center justify-center gap-1.5 px-3 min-h-9 py-1.5 text-xs font-semibold rounded-lg border
+      transition-colors border-slate-200 bg-white text-slate-700 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200
+      hover:border-sky-400 hover:text-sky-700 dark:hover:border-sky-600 dark:hover:text-sky-300;
+  }
+  .bd-btn[aria-pressed=true] { @apply text-sky-800 bg-sky-50 border-sky-300 dark:text-sky-200 dark:bg-sky-950 dark:border-sky-700; }
+  .bd-btn.primary { @apply text-white bg-sky-700 border-sky-700 hover:bg-sky-800 dark:text-sky-950 dark:bg-sky-400 dark:hover:bg-sky-300; }
+  .bd-btn.danger, .bd-error { @apply text-rose-700 bg-rose-50 dark:text-rose-300 dark:bg-rose-950/50; }
+  .bd-error { @apply p-3 rounded-lg; }
+  .bd-muted { @apply text-xs text-slate-500 dark:text-slate-400; }
+  .bd-row { @apply flex flex-wrap items-center gap-2; }
+  .bd-panel { @apply min-w-0 rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/70 shadow-sm; }
+  .bd-grid { @apply grid gap-3 sm:grid-cols-2; }
+  .bd-label { @apply flex flex-col gap-1 min-w-0 font-medium text-xs text-slate-700 dark:text-slate-300; }
+  .bd-scroll { @apply overflow-auto max-h-[57vh] rounded-xl border border-slate-200 dark:border-slate-800; }
+  .bd-scroll table { @apply w-full text-xs text-left; }
+  .bd-scroll td { @apply px-3 py-2 border-b border-slate-100 dark:border-slate-800; }
+  .bd-scroll th { @apply sticky top-0 z-10 whitespace-nowrap px-3 py-3 font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800; }
+  .bd-scroll tbody tr:hover { @apply bg-sky-50 dark:bg-sky-900/20; }
+  .bd-badge { @apply inline-block rounded-lg text-[11px] px-2 py-1 bg-slate-100 dark:bg-slate-800 font-mono; }
+  .bd-badge.ok { @apply text-emerald-800 bg-emerald-50 dark:text-emerald-200 dark:bg-emerald-950; }
+  .bd-badge.fail { @apply text-rose-800 bg-rose-50 dark:text-rose-200 dark:bg-rose-950; }
+  .bd-badge.active { @apply text-sky-800 bg-sky-50 dark:text-sky-200 dark:bg-sky-950; }
+  .bd-caption { @apply font-semibold text-sm; }

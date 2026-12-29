@@ -157,7 +157,7 @@ export function readCookie(name: string): string | null {
 function isGlobalEnvExemptUrl(url: string): boolean {
   return (
     url === '/api/v1/auth' ||
-    url.startsWith('/api/v1/auth/') ||
+    (url.startsWith('/api/v1/auth/') && url !== '/api/v1/auth/me') ||
     url.startsWith('/api/v1/auth?') ||
     url.startsWith('/api/v1/environments') ||
     url.startsWith('/api/v1/cluster-plugins')
@@ -190,7 +190,7 @@ export function reconcileEnvironment(envs: EnvironmentItem[], preferred: string 
     ?? available[0])?.envCode ?? '';
 }
 
-async function request<T>(url: string, options?: RequestInit, onHeaders?: (headers: Headers) => void): Promise<T> {
+export async function request<T>(url: string, options?: RequestInit, onHeaders?: (headers: Headers) => void): Promise<T> {
   const method = (options?.method || 'GET').toUpperCase();
   const mergedHeaders = new Headers(options?.headers || {});
 
@@ -237,11 +237,14 @@ async function request<T>(url: string, options?: RequestInit, onHeaders?: (heade
     throw new ApiError(`HTTP ${res.status}: ${text || res.statusText}`, 'HTTP_ERROR', undefined, res.status);
   }
 
+  if (res.status === 403 && url !== '/api/v1/auth/me' && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('bdp-policy-changed'));
+  }
   if (!res.ok || (parsed && parsed.success === false)) {
     throw new ApiError(
       parsed?.message || `HTTP ${res.status} ${res.statusText}`,
       parsed?.code,
-      parsed?.details,
+      parsed?.details ?? parsed?.data,
       res.status,
     );
   }
@@ -252,7 +255,9 @@ async function request<T>(url: string, options?: RequestInit, onHeaders?: (heade
 export const bdpApi = {
   // 0. Authentication & CSRF (/api/v1/auth/*)
   refreshCsrf: refreshCsrfCookie,
-  getMe: () => request<AuthUser>('/api/v1/auth/me'),
+  // 首次只取身份，避免已被停用的本地環境妨礙登入後重新選擇。
+  session: () => request<AuthUser>('/api/v1/auth/me?identity', { cache: 'no-store' }),
+  getMe: () => request<AuthUser>('/api/v1/auth/me', { cache: 'no-store' }),
   login: async (body: LoginRequest): Promise<AuthUser> => {
     if (!readCookie('XSRF-TOKEN')) {
       await refreshCsrfCookie();
