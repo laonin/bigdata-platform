@@ -55,7 +55,7 @@ public class BatchService {
     private record Lane(long taskId, int version, int priority, String cron, String zone,
                         long next, long end, List<Long> retryTimes) {}
     private record Plan(List<Lane> lanes, int total, boolean serial, Long openDay,
-                        int reviewedFailures, Long retryBatch) {}
+                        int reviewedFailures, Long retryBatch, Long sourceBatch) {}
     private record Batch(long id, long env, Plan plan, String state, int cursor, int parallel) {}
     private record SourceRun(int version, long bizTime) {}
 
@@ -157,7 +157,7 @@ public class BatchService {
             }
             lanes.add(new Lane(id, version, draft.priority(), draft.cron(), draft.zone(), first, end, List.of()));
         }
-        return new Plan(lanes, count, request.serial, null, 0, null);
+        return new Plan(lanes, count, request.serial, null, 0, null, null);
     }
 
     private void checkShell(Draft draft) {
@@ -233,6 +233,35 @@ public class BatchService {
         return active < limits.get(0);
     }
 
+    /**
+     * 選擇唯一依賴槽位。批次計畫有該週期但尚未物化時，必須等待，不能以正式排程的成功代替。
+     * 失敗重試只重建失敗列，因此其餘已成功的上游由來源批次繼承。
+     */
+    String resolveSlot(long env, long batchId, long upstream, long bizTime) {
+        long candidate = batchId;
+        while (true) {
+            String key = "B" + candidate;
+            if (!db.queryForList("""
+                    SELECT id FROM bdp_offline_task_instance WHERE task_id=? AND slot=? AND biz_time=?
+                    """, Long.class, upstream, key, bizTime).isEmpty()) return key;
+            Plan plan = store.decode(db.queryForObject("""
+                    SELECT plan FROM bdp_offline_backfill_batch WHERE id=? AND environment_id=?
+                    """, String.class, candidate, env), Plan.class);
+            for (Lane lane : plan.lanes) {
+                if (lane.taskId != upstream || bizTime < lane.next || bizTime >= lane.end) continue;
+                if (lane.next == bizTime) return key;
+                boolean planned = lane.retryTimes.isEmpty()
+                        ? following(expression(lane.cron), ZoneId.of(lane.zone), bizTime - 1) == bizTime
+                        : Collections.binarySearch(lane.retryTimes, bizTime) >= 0;
+                if (planned) return key;
+            }
+            if (plan.sourceBatch == null) return "CRON";
+            // 來源必須為更早建立的批次，防止異常資料造成無限遞迴。
+            check(plan.sourceBatch < candidate, "INVALID_BATCH_CHAIN");
+            candidate = plan.sourceBatch;
+        }
+    }
+
     private record Progress(int success, int failed, int pending) {}
 
     private Progress progress(long id) {
@@ -285,7 +314,7 @@ public class BatchService {
                     state,attempt_no,ready_at,created_at,updated_at) VALUES(?,?,?,?,?,?,'WAITING_DEPENDENCY',0,?,?,?)
                 """, rows);
         var progressed = new Plan(List.copyOf(lanes.values()), plan.total, plan.serial, openDay,
-                plan.reviewedFailures, plan.retryBatch);
+                plan.reviewedFailures, plan.retryBatch, plan.sourceBatch);
         changed(db.update("UPDATE bdp_offline_backfill_batch SET cursor_no=?,plan=? WHERE id=? AND cursor_no=?",
                 batch.cursor + rows.size(), store.json(progressed), batch.id, batch.cursor));
     }
@@ -348,7 +377,7 @@ public class BatchService {
         Batch batch = lock(access.environment(), id);
         check("PAUSED".equals(batch.state), "BATCH_NOT_PAUSED");
         Plan plan = batch.plan;
-        var updated = new Plan(plan.lanes, plan.total, plan.serial, plan.openDay, progress(id).failed, plan.retryBatch);
+        var updated = new Plan(plan.lanes, plan.total, plan.serial, plan.openDay, progress(id).failed, plan.retryBatch, plan.sourceBatch);
         changed(db.update("UPDATE bdp_offline_backfill_batch SET plan=?,state='ACTIVE' WHERE id=?", store.json(updated), id));
     }
 
@@ -402,8 +431,8 @@ public class BatchService {
                     times.get(0), lane.end, times));
             total += times.size();
         }
-        long retry = insertPlan(env, new Plan(lanes, total, plan.serial, null, 0, null), batch.parallel);
-        Plan updated = new Plan(plan.lanes, plan.total, plan.serial, plan.openDay, plan.reviewedFailures, retry);
+        long retry = insertPlan(env, new Plan(lanes, total, plan.serial, null, 0, null, id), batch.parallel);
+        Plan updated = new Plan(plan.lanes, plan.total, plan.serial, plan.openDay, plan.reviewedFailures, retry, plan.sourceBatch);
         changed(db.update("UPDATE bdp_offline_backfill_batch SET plan=? WHERE id=?", store.json(updated), id));
         return retry;
     }

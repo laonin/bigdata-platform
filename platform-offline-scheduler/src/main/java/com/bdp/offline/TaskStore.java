@@ -43,12 +43,22 @@ public class TaskStore {
 
     private Task map(java.sql.ResultSet r,int index) throws java.sql.SQLException {
         return new Task(r.getLong("id"),r.getString("code"),r.getLong("revision"),r.getInt("published_no"),
-                r.getString("state"),r.getObject("next_fire",Long.class),decode(r.getString("draft"),Draft.class));
+                r.getString("state"),r.getObject("next_fire",Long.class),decode(r.getString("draft"),Draft.class),List.of());
     }
 
     List<Task> list(long env) {
+        // 一次讀取全部現行邊，避免以草稿渲染線上拓撲，亦避免逐任務查詢。
+        Map<Long,List<Dag.Edge>> live=new HashMap<>();
+        db.query("""
+                select d.* from bdp_offline_task_dependency d join bdp_offline_task t on t.id=d.task_id
+                where t.environment_id=? and t.published_no=d.version_no and d.version_no>0 and t.state<>'DELETED'
+                """,r->{
+            live.computeIfAbsent(r.getLong("task_id"),key->new ArrayList<>()).add(
+                    new Dag.Edge(r.getLong("upstream_id"),r.getInt("cycle_offset"),r.getString("decision")));
+        },env);
         return db.query("select * from bdp_offline_task where environment_id=? and state<>'DELETED' order by id",
-                this::map,env);
+                this::map,env).stream().map(t->new Task(t.id(),t.code(),t.revision(),t.publishedNo(),t.state(),
+                        t.nextFire(),t.draft(),live.getOrDefault(t.id(),List.of()))).toList();
     }
 
     Task task(long env,long id) {

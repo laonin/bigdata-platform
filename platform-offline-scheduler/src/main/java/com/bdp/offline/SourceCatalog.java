@@ -35,7 +35,7 @@ public class SourceCatalog {
                 check(env>0 && item.id()>0 && ids.add(item.id()) && item.name()!=null &&
                         item.physicalClusterId()!=null && !item.physicalClusterId().isBlank() &&
                         item.database()!=null && item.database().matches("[A-Za-z0-9_]+") &&
-                        Set.of("MYSQL_SQL","STARROCKS_SQL","DORIS_SQL","HIVE_SQL").contains(item.type()),
+                        Set.of("MYSQL_SQL","STARROCKS_SQL","DORIS_SQL","HIVE_SQL","PYTHON").contains(item.type()),
                         "INVALID_SOURCE");
                 fence(item);
             }
@@ -66,7 +66,7 @@ public class SourceCatalog {
         if (draft.datasourceId()==null && Set.of("PYTHON","SHELL").contains(draft.type()))
             return new Source(0,"script",draft.type(),"default","script");
         Source source=list(env).stream().filter(s -> Objects.equals(s.id(),draft.datasourceId()) &&
-                (s.type().equals(draft.type()) || "PYTHON".equals(draft.type()))).findFirst()
+                s.type().equals(draft.type())).findFirst()
                 .orElseThrow(()->new BdpException("INVALID_SOURCE","資料源不存在或不屬於此環境",403));
         fence(source);
         return source;
@@ -74,7 +74,7 @@ public class SourceCatalog {
 
     void probe(long env,Draft draft) {
         var source=resolve(env,draft);
-        if (source.id()==0) return;
+        if (source.id()==0 || "PYTHON".equals(source.type())) return;
         var result=gateway.getObject().call(Map.of("action","probe","type",source.type(),
                 "datasource",source.reference(env)));
         check("SUCCESS".equals(result.path("status").asText()),"SOURCE_NOT_VERIFIED");

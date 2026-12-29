@@ -26,7 +26,7 @@ public final class Tasks {
         @Override public String toString() { return "Draft[redacted]"; }
     }
     public record Edit(String code,long revision,Draft draft) {}
-    public record Task(long id,String code,long revision,int publishedNo,String state,Long nextFire,Draft draft) {}
+    public record Task(long id,String code,long revision,int publishedNo,String state,Long nextFire,Draft draft,List<Dag.Edge> publishedEdges) {}
     public record Version(int versionNo,Draft snapshot,String digest,String publisher,long publishedAt) {}
     public record Folder(long id,long parentId,String name) {}
     public record Analysis(long id,Draft draft) {}
