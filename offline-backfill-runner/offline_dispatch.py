@@ -36,7 +36,7 @@ RETENTION_SECONDS = 7 * 86400
 _MAX_CURSOR = 2 ** 63 - 1
 _SENSITIVE = re.compile(
     r"(?i)(password|passwd|pwd|secret|token|authorization|credential|api[-_]?key|"
-    r"private key|://\S+@|bearer\s+)"
+    r"private key|://\S+@|bearer\s+|eyJ[\w-]{8,}\.[\w-]{8,}\.)"
 )
 
 
@@ -72,6 +72,7 @@ class OfflineDispatcher:
         self._active: dict[str, tuple[threading.Event, TaskTypeExecutor]] = {}
         self._pool = ThreadPoolExecutor(capacity, thread_name_prefix="offline")
         self._closed = False
+        self._unhealthy = False
         self._file = (root / "worker.lock").open("a+b")
         try:
             _exclusive_lock(self._file)
@@ -88,15 +89,19 @@ class OfflineDispatcher:
                     finished=? WHERE status IN ('RUNNING','CANCEL_REQUESTED')""", (int(time.time()),))
                 self._expire()
         except (OSError, sqlite3.Error):
+            if hasattr(self, "_db"):
+                self._db.close()
             self._file.close()
             raise
 
     def _expire(self) -> None:
         """每輪只回收小批日誌，保留原摘要供重播校驗。finished 為 UTC 秒。"""
-        self._db.execute("""DELETE FROM log WHERE id IN (
-            SELECT id FROM attempt WHERE finished < ? AND EXISTS (
-                SELECT 1 FROM log WHERE log.id=attempt.id) LIMIT 32)""",
-                         (int(time.time()) - RETENTION_SECONDS,))
+        # 已到期的紀錄將清理時間歸零，避免每次從最舊的派發碼開始全表掃描。
+        expired = self._db.execute(
+            "SELECT id FROM attempt WHERE finished>0 AND finished<? ORDER BY finished LIMIT 32",
+            (int(time.time()) - RETENTION_SECONDS,)).fetchall()
+        self._db.executemany("DELETE FROM log WHERE id=?", expired)
+        self._db.executemany("UPDATE attempt SET finished=0 WHERE id=?", expired)
 
     def close(self) -> None:
         """關閉派發入口，先通知所有嘗試停止，再等待執行緒回收各自的進程樹。"""
@@ -133,6 +138,8 @@ class OfflineDispatcher:
         with self._lock:
             if self._closed:
                 raise TaskExecutionException("WORKER_STOPPING", 503)
+            if self._unhealthy and action != "cancel":
+                raise TaskExecutionException("STATE_UNAVAILABLE", 503)
             snapshot = dict(workerId=self.worker_id, capacity=self.capacity,
                             heartbeat=time.time_ns() // 1_000_000)
             if action == "heartbeat":
@@ -160,6 +167,8 @@ class OfflineDispatcher:
     def _reserve(self) -> None:
         if self._closed:
             raise TaskExecutionException("WORKER_STOPPING", 503)
+        if self._unhealthy:
+            raise TaskExecutionException("STATE_UNAVAILABLE", 503)
         if not self._slots.acquire(blocking=False):
             raise TaskExecutionException("WORKER_BUSY", 429)
 
@@ -191,15 +200,19 @@ class OfflineDispatcher:
     def _run(self, request: TaskExecutionRequest, executor: TaskTypeExecutor,
              event: threading.Event) -> TaskExecutionResult:
         seq = 0
+        inside_key = False
 
         def append(message: str) -> None:
-            nonlocal seq
+            nonlocal seq, inside_key
             if request.probe or seq >= LOG_PIECES:
                 return
             seq += 1
             # 完整行先遮罩再切片。超長及敏感行直接捨棄內容，避免分段洩漏。
             if seq == LOG_PIECES:
                 message = "[LOG_LIMIT]"
+            elif inside_key or "-----BEGIN " in message:
+                inside_key = "-----END " not in message
+                message = "[REDACTED]"
             elif len(message) > LOG_CHARS or _SENSITIVE.search(message):
                 message = "[REDACTED]"
             else:
@@ -238,5 +251,8 @@ class OfflineDispatcher:
                                              (result.status.value, result.affected_rows,
                                               result.error_code, int(time.time()), request.dispatch_id))
                     except sqlite3.Error as exc:
+                        # 若外部動作已結束而終態未持久化，禁止以舊 RUNNING 回覆心跳。
+                        # 讓 Master 明確標示失聯，修復資料庫並重啟後再查核。
+                        self._unhealthy = True
                         LOGGER.error("Worker state unavailable: %s", type(exc).__name__)
         return result

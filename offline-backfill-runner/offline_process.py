@@ -11,7 +11,7 @@ import uuid
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, BinaryIO, Callable
+from typing import Any, BinaryIO, Callable, Protocol
 
 import offline_sql
 from offline_executor import (
@@ -42,6 +42,47 @@ def child_env(directory: Path) -> dict[str, str]:
     env = {k: os.environ[k] for k in ("SYSTEMROOT", "PATH", "LANG") if k in os.environ}
     env.update({k: str(directory) for k in ("TEMP", "TMP", "TMPDIR", "HOME")})
     return env
+
+
+class WindowsJobHandle(Protocol):
+    """既有 Worker 進程管理器提供的原生 Job 句柄。"""
+
+    api: Any
+    handle: Any
+
+
+def _limit_windows_job(job: WindowsJobHandle, timeout_seconds: int) -> None:
+    """在輸入閘門前綁定整棵進程樹的限制。Worker 異常退出時關閉最後句柄即可終止後代。"""
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [
+            ("per_process_time", ctypes.c_int64), ("job_time", ctypes.c_int64),
+            ("flags", wintypes.DWORD), ("min_ws", ctypes.c_size_t),
+            ("max_ws", ctypes.c_size_t), ("processes", wintypes.DWORD),
+            ("affinity", ctypes.c_size_t), ("priority", wintypes.DWORD),
+            ("scheduling", wintypes.DWORD),
+        ]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [
+            ("limits", Basic), ("io", ctypes.c_uint64 * 6),
+            ("process_memory", ctypes.c_size_t), ("job_memory", ctypes.c_size_t),
+            ("peak_process_memory", ctypes.c_size_t), ("peak_job_memory", ctypes.c_size_t),
+        ]
+
+    # Windows SDK JOBOBJECT_EXTENDED_LIMIT_INFORMATION 的時間單位為 100ns。
+    job_time, active_limit, job_memory, kill_on_close = 0x4, 0x8, 0x200, 0x2000
+    info = Extended()
+    info.limits.flags = job_time | active_limit | job_memory | kill_on_close
+    info.limits.job_time = (timeout_seconds + CANCEL_GRACE_SECONDS) * 10_000_000
+    info.limits.processes = 32
+    info.job_memory = 512 * 1024 * 1024
+    extended_limit_class = 9
+    if not job.api.SetInformationJobObject(job.handle, extended_limit_class,
+                                           ctypes.byref(info), ctypes.sizeof(info)):
+        raise ctypes.WinError(ctypes.get_last_error())
 
 
 def _trusted_source(request: TaskExecutionRequest) -> dict:
@@ -122,7 +163,10 @@ class ProcessExecutor:
         if os.name == "nt":
             try:
                 job = self.runtime.windows_job(proc)
+                _limit_windows_job(job, context.request.timeout_seconds)
             except OSError:
+                if job is not None:
+                    job.close()
                 proc.kill()
                 proc.wait()
                 proc.stdin.close()
@@ -220,7 +264,7 @@ class SqlExecutor(ProcessExecutor):
             ticket.write_bytes(Path(self._source.pop("cache")).read_bytes())
             ticket.chmod(0o600)
             self._env["KRB5CCNAME"] = "FILE:" + str(ticket)
-        self._input = json.dumps(dict(source=self._source, metadata=self._metadata,
+        self._input = json.dumps(dict(source=self._source, metadata=self._metadata, parent=os.getpid(),
                                       timeout=request.timeout_seconds, script=request.script,
                                       probe=request.probe)).encode("utf-8")
 

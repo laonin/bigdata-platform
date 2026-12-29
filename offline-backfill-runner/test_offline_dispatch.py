@@ -45,6 +45,24 @@ class DispatchTest(unittest.TestCase):
             time.sleep(0.02)
         self.fail("executor did not finish")
 
+    def test_nonce_cache_never_evicts_a_live_signature(self) -> None:
+        guard = worker_server.NonceReplayGuard(ttl_seconds=5, max_entries=1)
+        self.assertTrue(guard.check_and_record("old", 1))
+        self.assertFalse(guard.check_and_record("new", 2))
+        self.assertFalse(guard.check_and_record("old", 3))
+        self.assertTrue(guard.check_and_record("new", 7))
+
+    def test_log_expiry_keeps_dispatch_fingerprint(self) -> None:
+        job = dict(self.job, script="synthetic")
+        self.worker.handle(job)
+        self.assertEqual("SUCCESS", self.wait()["status"])
+        with self.worker._lock, self.worker._db:
+            self.worker._db.execute("UPDATE attempt SET finished=1")
+            self.worker._expire()
+        replay = self.worker.handle(job)
+        self.assertEqual("SUCCESS", replay["status"])
+        self.assertEqual([], replay["logs"])
+
     def test_concurrent_replay_busy_cancel_and_restart(self) -> None:
         with ThreadPoolExecutor(2) as pool:
             for row in pool.map(self.worker.handle, [self.job] * 6):
@@ -79,6 +97,9 @@ class DispatchTest(unittest.TestCase):
             def execute(self, context):
                 context.log("value=" + context.request.script)
                 context.log("Authorization: example")
+                context.log("-----BEGIN SYNTHETIC-----")
+                context.log("must-hide")
+                context.log("-----END SYNTHETIC-----")
                 for index in range(200):
                     context.log(str(index))
                 return super().execute(context)
@@ -89,6 +110,7 @@ class DispatchTest(unittest.TestCase):
         self.assertTrue(page["hasMore"])
         self.assertNotIn(self.secret, json.dumps(page))
         self.assertNotIn("example", json.dumps(page))
+        self.assertNotIn("must-hide", json.dumps(page))
         rows = page["logs"]
         while page["hasMore"]:
             page = self.worker.handle(dict(action="status", dispatchId="id", after=rows[-1]["seq"]))
@@ -127,8 +149,9 @@ class DispatchTest(unittest.TestCase):
                 connection.close()
 
         self.assertEqual("synthetic", post({"action": "heartbeat"}, "first")[1]["workerId"])
-        self.assertEqual((200, "RUNNING"), (lambda code, data: (code, data["status"]))(
-            *post(self.job, "second")))
+        code, result = post(self.job, "second")
+        self.assertEqual(200, code)
+        self.assertEqual("RUNNING", result["status"])
         self.assertEqual("REPLAY_DETECTED", post(self.job, "second")[1]["errorCode"])
         self.assertEqual("CANCEL_REQUESTED", post(dict(action="cancel", dispatchId="id"),
                                                   "third")[1]["status"])

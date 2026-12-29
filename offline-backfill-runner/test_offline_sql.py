@@ -12,6 +12,9 @@ from offline_process import SQL_TYPES
 
 class SqlContractTest(unittest.TestCase):
     def setUp(self) -> None:
+        self._reset_source()
+
+    def _reset_source(self) -> None:
         self.source = dict(type="MYSQL_SQL", physicalClusterId=str(uuid.uuid4()),
                            database="warehouse", user="reader")
         self.metadata = dict(uuid=str(uuid.uuid4()), database="management", user="app")
@@ -19,7 +22,7 @@ class SqlContractTest(unittest.TestCase):
         self.cursor = MagicMock()
         self.cursor.fetchone.return_value = self.server
         self.cursor.fetchall.return_value = [
-            ("GRANT USAGE ON *.* TO " + chr(96) + "reader" + chr(96) + "@" + chr(96) + "%" + chr(96),),
+            ("GRANT USAGE ON *.* TO #reader#@#%#".replace("#", chr(96)),),
             ("GRANT SELECT ON #warehouse#.* TO #reader#@#%#".replace("#", chr(96)),),
         ]
 
@@ -54,6 +57,7 @@ class SqlContractTest(unittest.TestCase):
         script = "INSERT INTO events VALUES (';'); INSERT INTO events VALUES ('ok');"
         for kind in SQL_TYPES:
             with self.subTest(kind=kind), patch.object(sql, "connect") as connect:
+                self._reset_source()
                 conn = connect.return_value
                 conn.cursor.return_value = self.cursor
                 self.cursor.reset_mock()
@@ -70,12 +74,6 @@ class SqlContractTest(unittest.TestCase):
                         return 2
 
                     self.cursor.execute.side_effect = statement
-                else:
-                    self.setUp()
-                    conn.cursor.return_value = self.cursor
-                    source = dict(self.source, type=kind)
-                    self.cursor.description = None
-                    self.cursor.execute.return_value = 2
                 if kind == sql.HIVE:
                     self.cursor.fetchone.return_value = ["warehouse"]
                     self.cursor.poll.return_value.operationState = 2
@@ -101,7 +99,8 @@ class SqlContractTest(unittest.TestCase):
 
         payload = dict(source=self.source, metadata=self.metadata, timeout=1,
                        probe=False, script="SELECT 1")
-        with patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+        with patch.object(sql, "_limit_linux_child"), \
+                patch("sys.stdin", io.StringIO(json.dumps(dict(payload, parent=1)))), \
                 patch.object(sql, "connect", side_effect=RuntimeError("never disclose")), \
                 patch("builtins.print") as out:
             self.assertEqual(1, sql.main())

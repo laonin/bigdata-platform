@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import ssl
 import sys
@@ -233,10 +234,28 @@ def execute(payload: dict, cancelled: Callable[[], bool]) -> int:
             stopped.set()
 
 
+def _limit_linux_child(parent: int, timeout: int) -> None:
+    """在載入資料庫驅動前設定硬限制。父進程已退出或限制設定失敗時禁止連線。"""
+    import ctypes
+    import resource
+    import signal
+
+    # 避免在多執行緒 Worker 的 fork 與 exec 之間執行 preexec_fn。
+    parent_death_signal = 1
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(parent_death_signal, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
+        raise SqlRejected("SQL_EXECUTION_FAILED")
+    memory = 512 * 1024 * 1024
+    resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
+    resource.setrlimit(resource.RLIMIT_CPU, (timeout + 3, timeout + 3))
+
+
 def main() -> int:
     """子進程訊息採固定格式。驅動錯誤一律轉為分類，不輸出底層訊息或 SQL。"""
     try:
         payload = json.load(sys.stdin)
+        if sys.platform.startswith("linux"):
+            _limit_linux_child(payload["parent"], payload["timeout"])
         rows = execute(payload, Path("cancel").exists)
         print("rows", rows)
         return 0

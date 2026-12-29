@@ -124,6 +124,18 @@ class DedicatedMySQLTest(unittest.TestCase):
             self.assertEqual("SUCCESS", response["status"], response)
             self.assertEqual(1, response["affectedRows"])
             self.assertEqual("SUCCESS", worker.handle(job)["status"])
+            # 只在此例建立的迴環測試服務執行 SLEEP，確認手動取消與逾時路徑有別。
+            for key, expected in (("stop", "KILLED"), ("slow", "TIMEOUT")):
+                worker.handle(dict(job, dispatchId=key, timeoutSeconds=2, script="SELECT SLEEP(10)"))
+                if key == "stop":
+                    time.sleep(0.6)
+                    worker.handle(dict(action="cancel", dispatchId=key))
+                for _ in range(90):
+                    state = worker.handle(dict(action="status", dispatchId=key))
+                    if state["status"] not in ("RUNNING", "CANCEL_REQUESTED"):
+                        break
+                    time.sleep(0.1)
+                self.assertEqual(expected, state["status"], state)
             with patch.dict(os.environ, BDP_OFFLINE_METADATA_UUID=reference["physicalClusterId"]):
                 with self.assertRaisesRegex(TaskExecutionException, "CONTROL_PLANE_DB_FORBIDDEN"):
                     worker.handle(probe)

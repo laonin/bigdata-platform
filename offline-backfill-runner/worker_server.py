@@ -113,8 +113,8 @@ class NonceReplayGuard:
                 return False
 
             if len(self._seen) >= self._max_entries:
-                oldest_key = min(self._seen, key=self._seen.get)  # type: ignore[arg-type]
-                del self._seen[oldest_key]
+                # 未過期的 nonce 不可被新請求擠掉，否則舊簽章仍在時效內即可重播。
+                return False
 
             self._seen[nonce] = now + self._ttl_seconds
             return True
@@ -491,10 +491,10 @@ class BackfillWorkerRequestHandler(BaseHTTPRequestHandler):
             body = json.loads(raw_body.decode("utf-8"))
             if not isinstance(body, dict):
                 raise ValueError("JSON body must be an object")
-        except Exception as exc:
+        except (ValueError, RecursionError):
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
-                {"status": "FAILED", "errorCode": "INVALID_JSON", "error": f"Malformed JSON request: {exc}"},
+                {"status": "FAILED", "errorCode": "INVALID_JSON", "error": "Malformed JSON request"},
             )
             return
 
@@ -546,6 +546,8 @@ class BackfillWorkerRequestHandler(BaseHTTPRequestHandler):
             return False
 
         try:
+            if not re.fullmatch(r"[0-9]{1,15}", ts_header):
+                raise ValueError("Invalid timestamp")
             ts_val = int(ts_header)
         except ValueError:
             self._send_json(
@@ -569,7 +571,8 @@ class BackfillWorkerRequestHandler(BaseHTTPRequestHandler):
 
         candidate_sig = sig_header[7:] if sig_header.lower().startswith("sha256=") else sig_header
         expected_sig = compute_worker_hmac(cfg.shared_secret, ts_header, nonce_header, raw_body)
-        if not hmac.compare_digest(candidate_sig.lower(), expected_sig.lower()):
+        if not re.fullmatch(r"[a-fA-F0-9]{64}", candidate_sig) or not hmac.compare_digest(
+                candidate_sig.lower(), expected_sig.lower()):
             self._send_json(
                 HTTPStatus.UNAUTHORIZED,
                 {"status": "FAILED", "errorCode": "INVALID_SIGNATURE", "error": "Worker HMAC signature mismatch"},
