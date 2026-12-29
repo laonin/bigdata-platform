@@ -6,7 +6,7 @@ import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
 import { errorText,taskLabel,type Impact,type Plan,type Run,type Task } from './model';
 import { isAbortError } from '../../api/client';
 
-export interface WizardTarget {taskId:number; run?:Run; cascade?:boolean}
+export interface WizardTarget {taskId:number; businessTime?:number; run?:Run; cascade?:boolean}
 const steps = ['scope','range','strategy','impact','submit'] as const;
 
 /** 所有日期均為業務日期字串。正式重跑交由伺服器依原實例重建版本和時間。 */
@@ -15,7 +15,8 @@ export function BackfillWizard({target,tasks,close,done}: {
 }) {
   const { t,formatDateTime } = useI18n();
   const { act } = usePermission();
-  const today = new Date().toISOString().slice(0,10);
+  const zone=tasks.find(task=>task.id===target.taskId)?.draft.zone;
+  const today = new Intl.DateTimeFormat('sv-SE',{timeZone:zone || undefined,year:'numeric',month:'2-digit',day:'2-digit'}).format(target.businessTime ?? Date.now());
   const [plan,setPlan] = useState<Plan>({
     taskId:target.taskId,from:today,to:today,cascade:!!target.cascade,selected:[],
     parallel:1,serial:true,rerunId:target.run?.id ?? null,
@@ -66,7 +67,7 @@ export function BackfillWizard({target,tasks,close,done}: {
     <fieldset disabled={busy} className="space-y-3">
       {step===0 && <>
         <label className="bd-label">{t('off.task')}
-          <select disabled={!!target.run} value={plan.taskId} onChange={e => edit({taskId:Number(e.target.value),selected:[]})}>
+          <select disabled={!!target.run || target.businessTime!==undefined} value={plan.taskId} onChange={e => edit({taskId:Number(e.target.value),selected:[]})}>
             <option value={0}>{t('off.select')}</option>
             {tasks.filter(x => x.publishedNo).map(x => <option key={x.id} value={x.id}>{x.code} · {x.draft.name}</option>)}
           </select>
@@ -102,6 +103,7 @@ export function BackfillWizard({target,tasks,close,done}: {
         {step===4 && <p className="bd-error">{t('perm.warn')}</p>}
       </div>}
     </fieldset>
+    {target.businessTime!==undefined && <p className="bd-muted">{t('ux.latest')} · {today} · {zone} · {t('ux.checkDate')}</p>}
     {error && <p role="alert" className="bd-error">{error}</p>}
     <div className="bd-row">
       <button className="bd-btn" disabled={busy || !step} onClick={() => setStep(step-1)}>{t('off.back')}</button>

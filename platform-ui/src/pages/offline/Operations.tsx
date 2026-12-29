@@ -16,7 +16,7 @@ type View = 'overview'|'tasks'|'instances'|'dag'|'batch'|'workers'|'failed';
 const batchOperations = {pause:'off.pause',resume:'off.resume',retry:'off.retryFailed',cancel:'common.cancel'} as const;
 
 /** 集中管理運維分頁、歷史分頁游標與批次操作，使用目前環境授權控制操作入口。 */
-export default function Operations({data}: {data:Workspace}) {
+export default function Operations({data,edit}: {data:Workspace;edit?:(id:number)=>void}) {
   const { t, formatDateTime } = useI18n();
   const { act,has } = usePermission();
   const [view,setView] = useState<View>('overview');
@@ -38,12 +38,16 @@ export default function Operations({data}: {data:Workspace}) {
   const views: View[] = ['overview','tasks','instances','dag','batch','workers','failed'];
   const matches = (text:string) => text.toLowerCase().includes(query.trim().toLowerCase());
   const selected = (scope?.items ?? all).filter(run => (!batchId || run.batchId===batchId) &&
-    (!filter || filter===run.state) && (view!=='failed' || failed(run.state)) && matches(label(run.taskId)+' '+run.id+' '+(run.reason??'')));
+    (!filter || filter===run.state) && (view!=='failed' || failed(run.state) || (!!batchId && ['KILLED','SKIPPED'].includes(run.state))) && matches(label(run.taskId)+' '+run.id+' '+(run.reason??'')));
   const latestVersion = versions?.find(x => x.versionNo===(run?.versionNo ?? current?.publishedNo));
   function open(task:Task) { setVersions(undefined);setDetail({taskId:task.id}); }
+  function retryCount(batch:Batch) {
+    const runs=all.filter(r=>r.batchId===batch.id);
+    return runs.length===batch.total ? runs.filter(r=>['FAILED','TIMEOUT'].includes(r.state)).length : undefined;
+  }
   function batchChange(batch:Batch,op:keyof typeof batchOperations) {
-    confirm({title:t(batchOperations[op]),description:'#'+batch.id+' · '+t('off.instances')+' '+batch.total+
-      ' · '+t('off.failed')+' '+batch.failed+' · '+t('off.waiting')+' '+batch.waiting,
+    confirm({title:t(batchOperations[op]),description:(op==='retry'?t('ux.original')+' · '+t('ux.retriable')+' '+(retryCount(batch)??'—')+' · ':'')+'#'+batch.id+' · '+t('off.instances')+' '+batch.total+
+      ' · '+t('ux.unsuccessful')+' '+batch.failed+' · '+t('off.waiting')+' '+batch.waiting,
       apply:() => api.batch(batch.id,op)});
   }
   function switchView(next:View) {
@@ -98,7 +102,7 @@ export default function Operations({data}: {data:Workspace}) {
       },false)}>{t('off.next')}</button>}
     </>}
     {view==='batch' && <div className="bd-scroll"><table>
-      <thead><tr>{(['batchId','created','status','progress','success','failed','waiting'] as const).map(k => <th key={k}>{t(`off.${k}`)}</th>)}
+      <thead><tr>{(['batchId','created','status','progress','success','failed','waiting'] as const).map(k => <th key={k}>{k==='failed'?t('ux.unsuccessful'):t(`off.${k}`)}</th>)}
         <th>{t('perm.action')}</th></tr></thead>
       <tbody>{data.batches.map(batch => <tr key={batch.id}>
         <td><button className="bd-btn" onClick={() => {switchView('instances');setBatchId(batch.id);}}>#{batch.id}</button></td>
@@ -109,8 +113,8 @@ export default function Operations({data}: {data:Workspace}) {
           {batch.state==='PAUSED' && canBackfill && <button className="bd-btn" onClick={() => batchChange(batch,'resume')}>{t('off.resume')}</button>}
           {['ACTIVE','PAUSED'].includes(batch.state) && act('scheduler:backfill:cancel') &&
             <button className="bd-btn danger" onClick={() => batchChange(batch,'cancel')}>{t('common.cancel')}</button>}
-          {!!batch.failed && ['DONE','PAUSED'].includes(batch.state) && canBackfill && act('scheduler:instance:rerun') &&
-            <button className="bd-btn" onClick={() => batchChange(batch,'retry')}>{t('off.retryFailed')}</button>}
+          {!!batch.failed && retryCount(batch)!==0 && ['DONE','PAUSED'].includes(batch.state) && canBackfill && act('scheduler:instance:rerun') &&
+            <button className="bd-btn" onClick={() => batchChange(batch,'retry')}>{t('off.retryFailed')} {retryCount(batch)??''}</button>}
         </div></td>
       </tr>)}</tbody>
     </table>{!data.batches.length && empty}</div>}
@@ -123,6 +127,7 @@ export default function Operations({data}: {data:Workspace}) {
           .map(x => x.draft.name).join(', ') || '—'}</p>
         <details><summary className="cursor-pointer">{t('off.draft')} · {t('off.script')}</summary><pre>{current.draft.script}</pre></details>
         <div className="bd-row">
+          {edit && act('scheduler:task:edit') && <button className="bd-btn primary" onClick={()=>{setDetail(undefined);edit(current.id)}}>{t('ux.fix')}</button>}
           {!!(run?.versionNo ?? current.publishedNo) && <button className="bd-btn" onClick={() => data.execute(async () =>
             setVersions(await api.versions(current.id)),false)}>{t('off.version')} · v{run?.versionNo ?? current.publishedNo}</button>}
           {canBackfill && !!current.publishedNo && <button className="bd-btn" onClick={() => {
@@ -130,11 +135,16 @@ export default function Operations({data}: {data:Workspace}) {
           }}>{t('off.batch')}</button>}
         </div>
         {latestVersion && <pre>{latestVersion.snapshot.script}</pre>}
-        {!!current.publishedNo && has('scheduler:lineage:view') && <Readiness key={current.id} id={current.id} version={current.publishedNo}/>}
+        {!!current.publishedNo && has('scheduler:lineage:view') && <details><summary className="cursor-pointer">{t("off.watermark")} · {t("off.features")}</summary><Readiness key={current.id} id={current.id} version={current.publishedNo}/></details>}
       </>}
       {run && <>
         <h3 className="bd-caption">#{run.id} · {run.state} · {formatDateTime(run.bizTime)}</h3>
+        {failed(run.state) && !!run.versionNo && canBackfill && <div className="bd-muted">{t('ux.original')} · v{run.versionNo}</div>}
         <div className="bd-row">
+          {current && !!current.publishedNo && canBackfill && failed(run.state) && !!run.versionNo && current.publishedNo!==run.versionNo &&
+            <button className="bd-btn primary" onClick={()=>{
+              setDetail(undefined);setWizard({taskId:run.taskId,businessTime:run.bizTime});
+            }}>{t('ux.latest')} · v{current.publishedNo}</button>}
           {canBackfill && !!run.versionNo && ended(run.state) && act('scheduler:instance:rerun') &&
             [false,true].filter(cascade => !cascade || act('scheduler:instance:cascade')).map(cascade =>
               <button key={String(cascade)} className="bd-btn" onClick={() => {
@@ -146,7 +156,7 @@ export default function Operations({data}: {data:Workspace}) {
               confirm({title:t('off.kill'),description:'#'+run.id+' · '+label(run.taskId)+' · '+formatDateTime(run.bizTime),apply:() => api.kill(run.id)});
             }}>{t('off.kill')}</button>}
         </div>
-        {act('scheduler:instance:log') && <RunLogs run={run}/>}
+        {act('scheduler:instance:log') && <RunLogs key={run.id} run={run}/>}
       </>}
     </WorkbenchDrawer>}
     {wizard && <BackfillWizard target={wizard} tasks={data.tasks} close={() => setWizard(undefined)}

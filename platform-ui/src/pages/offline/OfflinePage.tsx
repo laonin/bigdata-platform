@@ -17,9 +17,10 @@ export default function OfflinePage({user,env,datasources,target}: {target?:{id:
   const ops = has('tab:scheduler:instance') && has('scheduler:instance:view');
   const [editing,setEditing] = useState(studio);
   const data = useOffline();
+  const [selection,select]=useState(target);
   const [visited,setVisited]=useState(!editing);
   useEffect(()=>{if(!editing)setVisited(true);},[editing]);
-  useEffect(()=>{if(target && studio)setEditing(true);},[target,studio]);
+  useEffect(()=>{if(target && studio){select(target);setEditing(true);}},[target,studio]);
   return <section className="bd-work space-y-3" data-testid="offline-page">
     <header className="bd-row">
       {studio && <button className="bd-btn" aria-pressed={editing} onClick={() => setEditing(true)}>
@@ -47,9 +48,9 @@ export default function OfflinePage({user,env,datasources,target}: {target?:{id:
       <button aria-label={t('common.close')} onClick={() => data.setError('')}><X size={15}/></button></div>
       : data.message && <p role="status" className="bd-badge ok">{data.message}</p>}
     <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
-      {studio && <div hidden={!editing}><Studio target={target} data={data} actor={user.username}
+      {studio && <div hidden={!editing}><Studio target={selection} data={data} actor={user.username}
         storageKey={env + '/' + user.id} datasources={datasources}/></div>}
-      {ops && (visited || !editing) && <div hidden={editing}><Operations data={data}/></div>}
+      {ops && (visited || !editing) && <div hidden={editing}><Operations data={data} edit={studio ? id=>{select({id});setEditing(true)} : undefined}/></div>}
     </Suspense>
   </section>;
 }

@@ -63,3 +63,18 @@ Edge 1366×768 單次操作，點拓撲至首個節點可見再兩幀 / Enter �
 [r6-lineage-before](../../../docs/ux-review/r6/r6-lineage-before.png) · [r6-lineage-after](../../../docs/ux-review/r6/r6-lineage-after.png) · [r6-matrix-before](../../../docs/ux-review/r6/r6-matrix-before.png) · [r6-matrix-after](../../../docs/ux-review/r6/r6-matrix-after.png) · [r6-risk](../../../docs/ux-review/r6/r6-risk.png) · [r6-bind](../../../docs/ux-review/r6/r6-bind.png)
 
 18080 2026-12-29 23:09:22 +08:00 R6 124572 -> 107160 assets/index-DzlKjSP_.js assets/index-QeDFmhwQ.css gapMs=1022 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 7 輪
+
+隔離臨時 MySQL、mTLS Worker、Java API 及 Edge。日誌前置，從實例開草稿，保留頁籤。新增新版按日補算入口，依草稿時區預填、明示核對日期，保留逐步預覽和後端指紋。發現跳過也納入舊失敗數，改標未成功，另算可重跑數，載入不全不臆測。
+1. 介面新增事件量監測、填四欄及 SQL、儲存試跑、成功、審核血緣、儲存及確認發佈 v1，14 項輸入/操作約 7.91 秒（含腳本等待）。
+2. 瀏覽器 API 建立缺欄上游與下游，預覽並提交兩項。介面開 #3 日誌到可見編輯器，舊 Esc、工作台、找任務 3 步 148ms，新版 1 步 187ms。操作數下降，單筆自動化耗時無改善。改 SQL、核對、發佈 v2，返回仍為失敗列表。預填原業務日 12/20，勾下游預覽 2 筆，確認後 #5、#6 都 SUCCESS，舊紀錄保留。
+3. 批次 #1 原始 1 FAILED、1 SKIPPED。介面重跑並確認 2 步 4.81 秒，批次 #3 僅產生 1 個原版 v1 嘗試 #8，正確重現缺欄失敗，未誤重跑跳過者。日誌僅有脫敏 SQL_EXECUTION_FAILED，沒有虛構行號。
+4. 開生產任務、識別、展開影響，回到消費任務反查，6 步 2.59 秒。warehouse.events 影響每日彙總及事件量監測，反向可見清洗入庫。
+5. 瀏覽器經隔離管理 API 建測試角色與綁定。先驗證缺少全域環境讀取會無可選環境，另賦 QA_NAV 環境檢視，限定 default 的 QA_STUDIO。核對兩個 scope 生效清單，再以獨立測試帳戶登入，切換 1 次至 qa_isolated 後任務 API 200→403，舊任務消失。含後端檢查、登入和切換約 7.05 秒。
+42 前端、建置、Java Scheduler 4、Worker Bridge 2、Security RBAC 24 通過。評估 13/9/14/14/10/9/4/4/4/9 = 90。僅排障入口有前後同動作計時，其他流程為本次端到端觀測。下一輪修平板頂欄及空白導引。
+
+[r7-before](../../../docs/ux-review/r7/r7-before.png) · [r7-after](../../../docs/ux-review/r7/r7-after.png) · [r7-options](../../../docs/ux-review/r7/r7-options.png) · [r7-preview](../../../docs/ux-review/r7/r7-preview.png) · [r7-resolved](../../../docs/ux-review/r7/r7-resolved.png) · [r7-retry](../../../docs/ux-review/r7/r7-retry.png) · [r7-impact](../../../docs/ux-review/r7/r7-impact.png) · [r7-create](../../../docs/ux-review/r7/r7-create.png) · [r7-scope](../../../docs/ux-review/r7/r7-scope.png) · [r7-granted](../../../docs/ux-review/r7/r7-granted.png) · [r7-denied](../../../docs/ux-review/r7/r7-denied.png)
+
+18080 2026-12-29 23:13:29 +08:00 R7 107160 -> 120592 assets/index-cnBGoQQV.js assets/index-QeDFmhwQ.css gapMs=1067 /ops JS CSS hashes health csrf auth rbac jobs OK
