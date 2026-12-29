@@ -149,6 +149,7 @@ export default function App() {
     }
   });
   // 工作區只在同一環境世代保留。登出、撤權及環境切換都會卸載內容。
+  const [assetTarget,setAssetTarget]=useState<{code:string;generation:number}>();
   const [target,setTarget]=useState<{id:number;generation:number}>();
   const [visited,setVisited]=useState<number>();
   useEffect(()=>{if(activeNav==='scheduler')setVisited(envGeneration);},[activeNav,envGeneration]);
@@ -178,7 +179,8 @@ export default function App() {
 
   const navigate = useCallback((id: NavModule) => {
     // 只有使用者主動導航才可取消。撤權及會話失效不能被未儲存提示攔截。
-    if (id !== activeNav && activeNav!=='scheduler' && !window.dispatchEvent(new Event('bdp-before-leave',{cancelable:true}))) return;
+    // 同環境切頁會保留 Studio。登出與切換環境仍由各自的離開檢查保護。
+    if(id!=='datasources') setAssetTarget(undefined);
     setActiveNav(id);
     setIsLoginRoute(false);
     const targetPath = navPath(id);
@@ -1057,7 +1059,7 @@ export default function App() {
           {(activeNav === 'scheduler' || visited===envGeneration) && mayOpen(grants,'scheduler') && (
             <div hidden={activeNav!=='scheduler'}>
               <React.Suspense fallback={<p>{t('common.loading')}</p>}>
-                <OfflinePage find={()=>setCommandOpen(true)} user={currentUser} env={activeEnvCode} datasources={datasources}
+                <OfflinePage integrate={mayOpen(grants,'jobs')?()=>navigate('jobs'):undefined} find={()=>setCommandOpen(true)} user={currentUser} env={activeEnvCode} datasources={datasources}
                   target={target?.generation===envGeneration?target:undefined} />
               </React.Suspense>
             </div>
@@ -1091,6 +1093,7 @@ export default function App() {
 
           {activeNav === 'datasources' && (
             <DatasourcesPage
+              target={assetTarget?.generation===envGeneration?assetTarget:undefined}
               key={`ds-${activeEnvCode}`}
               datasources={datasources}
               clusters={clusters}
@@ -1102,6 +1105,9 @@ export default function App() {
             />
           )}
 
+          {activeNav === 'jobs' && mayOpen(grants,'scheduler') && <div className="flex gap-3 items-center flex-wrap mb-3">
+            <button className="bd-btn" onClick={()=>navigate('scheduler')}>← {t('nav.schedulerFull')}</button>
+            <strong className="text-sm">{t('ux.integrate')} · Kafka → Flink</strong></div>}
           {activeNav === 'jobs' && (
             <ComputeJobsPage
               key={`jobs-${activeEnvCode}`}
@@ -1375,6 +1381,7 @@ export default function App() {
       <CommandPalette
         key={envGeneration}
         open={commandOpen}
+        assets={datasources} onAsset={code=>{setAssetTarget({code,generation:envGeneration});navigate('datasources');}}
         onTask={id=>{setTarget({id,generation:envGeneration});navigate('scheduler');}}
         onClose={() => setCommandOpen(false)}
         isAdmin={isAdmin}

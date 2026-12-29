@@ -2,8 +2,8 @@ import type { TranslationKey } from './zhTW';
 
 export const en: Record<TranslationKey, string> = {
   // Brand & Shell
-  'nav.scheduler': "Offline",
-  'nav.schedulerFull': "Offline tasks",
+  'nav.scheduler': "Develop",
+  'nav.schedulerFull': "Data development",
   'perm.denied': "You cannot access this page in this environment. Switch environments or contact an administrator.",
   'perm.title': "Roles & permissions",
   'perm.add': "New role",
@@ -153,6 +153,15 @@ export const en: Record<TranslationKey, string> = {
   'ux.manual': "No verified write target. Name the task manually.",
   'ux.useTarget': "Use target",
   'ux.nameFrom': "Name from write target",
+  'ux.batchDev': "Batch",
+  'ux.integrate': "Streaming integration",
+  'ux.health': "Health",
+  'ux.kafkaUse': "Select the event source and topic",
+  'ux.dorisUse': "For batch development. Execution needs a Worker mapping.",
+  'ux.sinkUse': "Receives job results. Check the destination table.",
+  'ux.sinks': "Select target sinks",
+  'ux.identity': "Code and name",
+  'ux.missing': "Still needed",
   'off.history': "Run history",
   'off.logs': "Logs",
   'off.duration': "Duration",

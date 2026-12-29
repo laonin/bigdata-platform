@@ -2,8 +2,8 @@ import type { TranslationKey } from './zhTW';
 
 export const zhCN: Record<TranslationKey, string> = {
   // Brand & Shell
-  'nav.scheduler': "离线",
-  'nav.schedulerFull': "离线任务",
+  'nav.scheduler': "数据开发",
+  'nav.schedulerFull': "数据开发",
   'perm.denied': "此环境未授予此页面的使用权限。请切换环境或联系管理员。",
   'perm.title': "角色与权限",
   'perm.add': "创建角色",
@@ -153,6 +153,15 @@ export const zhCN: Record<TranslationKey, string> = {
   'ux.manual': "无可靠写入表，请手动命名",
   'ux.useTarget': "采用目标",
   'ux.nameFrom': "用写入表命名",
+  'ux.batchDev': "批量开发",
+  'ux.integrate': "实时集成",
+  'ux.health': "连接",
+  'ux.kafkaUse': "选择事件来源和 Topic",
+  'ux.dorisUse': "用于批量开发，执行另需 Worker 映射",
+  'ux.sinkUse': "用于接收作业结果，请核对目标表",
+  'ux.sinks': "选择结果库",
+  'ux.identity': "编码和名称",
+  'ux.missing': "还需设置",
   'off.history': "执行历史",
   'off.logs': "执行日志",
   'off.duration': "耗时",

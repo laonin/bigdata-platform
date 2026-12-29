@@ -87,3 +87,9 @@ main:has(> div:not([hidden]) > [data-testid=offline-page]) { padding: 10px 12px 
 .bd-matrix :is(td,th):first-child { position:sticky; left:0; z-index:1; max-width:min(42vw,26rem); overflow-wrap:anywhere; background:#f8fafc }
 .dark .bd-matrix :is(td,th):first-child { background:#111827 }
 .bd-matrix th:first-child { z-index:3 }
+
+@media (max-width: 767px) {
+  [data-testid=offline-page] > header.bd-row { overflow:visible; flex-wrap:wrap; gap:6px; }
+  [data-testid=offline-page] > header.bd-row button { min-height:36px; white-space:normal; }
+  [data-testid=offline-page] > header.bd-row button:not(:last-child) svg { display:none; }
+}

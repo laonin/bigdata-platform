@@ -10,7 +10,7 @@ const Studio = lazy(() => import('./Studio'));
 const Operations = lazy(() => import('./Operations'));
 
 /** 環境變更由 App 重新掛載，站內頁籤保留已開啟且未儲存的編輯緩衝。 */
-export default function OfflinePage({user,env,datasources,target,find}: {find?:()=>void;target?:{id:number};user: AuthUser; env: string; datasources: DatasourceAsset[]}) {
+export default function OfflinePage({user,env,datasources,target,find,integrate}: {integrate?:()=>void;find?:()=>void;target?:{id:number};user: AuthUser; env: string; datasources: DatasourceAsset[]}) {
   const { t } = useI18n();
   const { has } = usePermission();
   const studio = has('tab:scheduler:task') && has('scheduler:task:view');
@@ -24,7 +24,8 @@ export default function OfflinePage({user,env,datasources,target,find}: {find?:(
   return <section className="bd-work space-y-3" data-testid="offline-page">
     <header className="bd-row">
       {studio && <button className="bd-btn" aria-pressed={editing} onClick={() => setEditing(true)}>
-        <Braces size={16}/>{t('off.studio')}</button>}
+        <Braces size={16}/>{t('ux.batchDev')}</button>}
+      {integrate && <button className="bd-btn" onClick={integrate}>{t('ux.integrate')}</button>}
       {ops && <button className="bd-btn" aria-pressed={!editing} onClick={() => setEditing(false)}>
         <CircuitBoard size={16}/>{t('off.ops')}</button>}
       <div className="flex-1"/>

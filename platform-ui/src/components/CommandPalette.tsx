@@ -23,7 +23,7 @@ import {
 import { useModalBehavior } from '../hooks/useModalBehavior';
 import { LOCALE_OPTIONS, useI18n, type Locale } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
-import type { EnvironmentItem, FeatureMeta } from '../types/api';
+import type { EnvironmentItem, DatasourceAsset, FeatureMeta } from '../types/api';
 import { offlineApi } from '../api/offline';
 import type { NavModule } from '../App';
 
@@ -45,6 +45,8 @@ interface CommandPaletteProps {
   activeEnvCode?: string;
   features: FeatureMeta[];
   autoRefresh: boolean;
+  assets?:DatasourceAsset[];
+  onAsset?:(code:string)=>void;
   onTask?: (id:number) => void;
   onNavigate: (target: NavModule) => void;
   onSwitchEnvironment?: (envCode: string) => void;
@@ -61,7 +63,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   features,
   autoRefresh,
   onNavigate,
-  onTask,
+  onTask,assets=[],onAsset,
   onSwitchEnvironment,
   onRefreshAll,
   onToggleAutoRefresh,
@@ -118,7 +120,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'nav',
         label: t('nav.jobsFull'),
         hint: '/jobs',
-        keywords: `jobs compute flink 作業 任務`,
+        keywords: `jobs compute flink kafka 作業 任務 實時集成 实时集成 實時數據集成 实时数据集成 streaming integration リアルタイム連携`,
         icon: Activity,
         action: () => onNavigate('jobs'),
       },
@@ -142,7 +144,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       },
       {
         id: 'nav-scheduler', group: 'nav', label: t('nav.schedulerFull'),
-        hint: '/offline-tasks', keywords: 'DataStudio SQL DAG', icon: Layers,
+        hint: '/offline-tasks', keywords: 'DataStudio SQL DAG 離線任務 离线任务 Offline tasks バッチ処理 数據開發 數據開發 数据开发 Data development データ開発', icon: Layers,
         action: () => onNavigate('scheduler'),
       },
       ...(isAdmin
@@ -208,6 +210,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id:'task-'+id,group:'tasks' as const,label:name,hint:code,keywords:code+' '+name,icon:Layers,
         action:()=>onTask?.(id),
       })):[]),
+      ...(mayOpen(grants,'datasources') && onAsset ? assets.map(d=>({
+        id:'asset-'+d.id, group:'actions' as const, label:d.datasourceName, hint:d.datasourceCode,
+        keywords:[d.datasourceCode,d.datasourceName,d.tableName,d.datasourceType].join(' '), icon:Database,
+        action:()=>onAsset(d.datasourceCode),
+      })):[]),
       ...features.map((f) => ({
         id: `feat-${f.id}`,
         group: 'features' as const,
@@ -222,7 +229,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       ? mayOpen(grants, item.id.slice(4))
       : item.group !== 'features' || mayOpen(grants, 'features'));
   }, [
-    grants,tasks,canSearch,onTask,
+    grants,tasks,canSearch,onTask,assets,onAsset,
     t,
     isAdmin,
     environments,

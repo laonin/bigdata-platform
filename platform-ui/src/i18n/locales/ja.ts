@@ -2,8 +2,8 @@ import type { TranslationKey } from './zhTW';
 
 export const ja: Record<TranslationKey, string> = {
   // Brand & Shell
-  'nav.scheduler': "バッチ",
-  'nav.schedulerFull': "バッチ処理",
+  'nav.scheduler': "データ開発",
+  'nav.schedulerFull': "データ開発",
   'perm.denied': "この環境では閲覧できません。環境を切り替えるか管理者に連絡してください。",
   'perm.title': "ロールと権限",
   'perm.add': "ロールを作成",
@@ -153,6 +153,15 @@ export const ja: Record<TranslationKey, string> = {
   'ux.manual': "出力表を特定できません。手動で入力してください",
   'ux.useTarget': "出力表を使用",
   'ux.nameFrom': "出力表から命名",
+  'ux.batchDev': "バッチ開発",
+  'ux.integrate': "リアルタイム連携",
+  'ux.health': "接続",
+  'ux.kafkaUse': "イベントソースとトピックを選択",
+  'ux.dorisUse': "バッチ開発用。実行には Worker の設定が必要です",
+  'ux.sinkUse': "ジョブの出力先テーブルを確認してください",
+  'ux.sinks': "出力先を選択",
+  'ux.identity': "コードと名前",
+  'ux.missing': "未設定",
   'off.history': "実行履歴",
   'off.logs': "実行ログ",
   'off.duration': "所要時間",

@@ -166,17 +166,9 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
     if (!launch) return;
     setJobCode(`bdp_rt_engine_${Math.floor(Date.now() / 1000) % 10000}`);
     setJobName(t('jobs.formDefaultJobName'));
-    const defaultFlink =
-      flinkClusters.find((c) => c.defaultCluster && c.status === 'ACTIVE') ||
-      flinkClusters.find((c) => c.status === 'ACTIVE') ||
-      null;
-    setSelectedFlinkClusterId(defaultFlink ? defaultFlink.id : null);
-
-    const firstValidKafka = kafkaSources.find(
-      (k) => k.status !== 'PENDING_VERIFICATION' && k.status !== 'FENCED_COLLISION' && k.status !== 'DISABLED',
-    );
-    setSelectedSources(firstValidKafka ? [firstValidKafka.id] : []);
-    setSelectedSinkIds(verifiedSinkSources.map((s) => s.id));
+    setSelectedFlinkClusterId(null);
+    setSelectedSources([]);
+    setSelectedSinkIds([]);
     setParallelism(2);
     setCreateDrawerOpen(true);
   };
@@ -203,13 +195,17 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
     setSelectedSinkIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
+  const readySource=(d:DatasourceAsset)=>d.status==='ACTIVE' && d.physicalVerified!==false;
+  const missing=[
+    (!selectedFlinkCluster || selectedFlinkCluster.status!=='ACTIVE' || selectedFlinkCluster.healthStatus==='DOWN') && t('jobs.formSelectFlinkCluster'),
+    (!selectedSources.length || selectedSources.some(id=>!kafkaSources.some(d=>d.id===id && readySource(d)))) && t('jobs.formKafkaSources'),
+    (!selectedSinkIds.length || selectedSinkIds.some(id=>!verifiedSinkSources.some(d=>d.id===id))) && t('ux.sinks'),
+    (!jobCode.trim() || !jobName.trim()) && t('ux.identity')
+  ].filter(Boolean);
+  const chosen=(ids:number[])=>datasources.filter(d=>ids.includes(d.id)).map(d=>d.datasourceCode).join(', ') || '—';
   const handleLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!launch) return;
-    if (selectedSources.length === 0) {
-      onNotify('error', t('jobs.toastNeedKafka'), t('jobs.toastNeedKafkaDetail'));
-      return;
-    }
+    if (!launch || missing.length || launching) return;
     setLaunching(true);
     try {
       const created = await bdpApi.launchJob(launchRequest({
@@ -783,7 +779,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                         </span>
                       ) : (
                         <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35">
-                          {selectedFlinkMode} · {t('jobs.productionReadyBadge')}
+                          {selectedFlinkMode} · {selectedFlinkCluster.healthStatus || '—'}
                         </span>
                       ))}
                   </div>
@@ -797,14 +793,15 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                       data-testid="jobs-flink-cluster-select"
                       className={`${inputClass} font-mono`}
                     >
+                      <option value="">{t('jobs.formSelectFlinkCluster')}</option>
                       {flinkClusters.map((fc) => {
                         const fcMode =
                           fc.deploymentMode || String(fc.connectionConfig?.deploymentMode || 'SESSION_REST');
                         const isExp = EXPERIMENTAL_FLINK_MODES.has(fcMode);
-                        const isActiveCluster = fc.status === 'ACTIVE';
+                        const isActiveCluster = fc.status === 'ACTIVE' && fc.healthStatus!=='DOWN';
                         return (
                           <option key={fc.id} value={fc.id} disabled={!isActiveCluster}>
-                            {fc.clusterName} ({fc.clusterCode}) · {fcMode}
+                            {fc.clusterName} ({fc.clusterCode}) · {fcMode} · {t('ux.health')} {fc.healthStatus || '—'}
                             {isExp ? ` [${t('badge.experimental')}]` : ''}
                             {!isActiveCluster ? ` (${fc.status})` : ''}
                           </option>
@@ -876,10 +873,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                     <div className="flex flex-wrap gap-2">
                       {kafkaSources.map((src) => {
                         const checked = selectedSources.includes(src.id);
-                        const isUnverified =
-                          src.status === 'PENDING_VERIFICATION' ||
-                          src.status === 'FENCED_COLLISION' ||
-                          src.status === 'DISABLED';
+                        const isUnverified = !readySource(src);
                         const srcClusterKey = resolveKafkaClusterIdentity(src);
                         const srcTopic = resolveKafkaTopic(src);
                         const crossCluster =
@@ -898,7 +892,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                           <button
                             key={src.id}
                             type="button"
-                            disabled={disabled}
+                            aria-pressed={checked} disabled={disabled && !checked}
                             onClick={() => toggleSource(src)}
                             title={reason || srcTopic}
                             className={`min-h-[40px] px-3 rounded-xl text-xs font-mono border inline-flex items-center gap-2 transition ${
@@ -923,7 +917,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                 {/* Verified Target Sinks (HBASE_SINK / DORIS_SINK) */}
                 <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5">
                   <div className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
-                    {t('jobs.formSinks')}
+                    {t('ux.sinks')}
                   </div>
                   {verifiedSinkSources.length === 0 ? (
                     <div className="text-[13px] text-slate-500 dark:text-slate-400">
@@ -940,7 +934,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                           <button
                             key={sink.id}
                             type="button"
-                            onClick={() => toggleSink(sink.id)}
+                            aria-pressed={checked} onClick={() => toggleSink(sink.id)}
                             className={`min-h-[40px] px-3 rounded-xl text-xs font-mono border inline-flex items-center gap-2 transition ${
                               checked
                                 ? 'bg-sky-50 text-sky-700 border-sky-400 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-cyan-400'
@@ -957,6 +951,10 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                   )}
                 </div>
 
+                <div role="status" className="break-all text-xs leading-5 rounded-lg bg-slate-100 dark:bg-slate-900 p-3">
+                  {chosen(selectedSources)} → {selectedFlinkCluster?.clusterCode || '—'} → {chosen(selectedSinkIds)}
+                  {missing.length>0 && <p className="text-amber-800 dark:text-amber-300">{t('ux.missing')} · {missing.join(' / ')}</p>}
+                </div>
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 safe-bottom">
                   <button
                     type="button"
@@ -967,7 +965,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={launching || selectedSources.length === 0}
+                    disabled={launching || !!missing.length}
                     data-testid="jobs-submit-launch"
                     className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-indigo-500 via-sky-500 to-cyan-500 hover:from-indigo-400 hover:to-cyan-400 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-md shadow-indigo-500/20 transition disabled:opacity-60"
                   >

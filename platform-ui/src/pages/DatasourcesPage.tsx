@@ -38,6 +38,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
 interface DatasourcesPageProps {
+  target?:{code:string};
   datasources: DatasourceAsset[];
   clusters?: ClusterItem[];
   userRole?: UserRole;
@@ -105,7 +106,7 @@ function requiredClusterTypeForDatasource(dsType: DatasourceType): string {
 
 export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   datasources,
-  clusters: propClusters,
+  clusters: propClusters,target,
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
@@ -144,6 +145,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
 
   const [filterType, setFilterType] = useState<'ALL' | DatasourceType>('ALL');
   const [search, setSearch] = useState('');
+  useEffect(()=>{if(target){setFilterType('ALL');setSearch(target.code);}},[target]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAsset, setEditingAsset] = useState<DatasourceAsset | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DatasourceAsset | null>(null);
@@ -210,6 +212,8 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
     const reqType = requiredClusterTypeForDatasource(targetDsType);
     const matches = clusters.filter((c) => c.clusterType === reqType);
     const preferred =
+      matches.find((c) => c.defaultCluster && c.status === 'ACTIVE' && c.healthStatus==='UP') ||
+      matches.find((c) => c.status === 'ACTIVE' && c.healthStatus==='UP') ||
       matches.find((c) => c.defaultCluster && c.status === 'ACTIVE') ||
       matches.find((c) => c.status === 'ACTIVE') ||
       matches.find((c) => c.defaultCluster) ||
@@ -243,48 +247,21 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
     if (!create) return;
     setEditingAsset(null);
     setDsType(presetType);
-    setDsCode(
-      presetType === 'HBASE_LOOKUP'
-        ? 'dim_fx_rate'
-        : presetType === 'HBASE_SINK'
-          ? 'hbase_feature_sink'
-          : presetType === 'DORIS_SINK'
-            ? 'doris_feature_sink'
-            : presetType === 'DORIS'
-              ? 'doris_fin_ledger'
-              : 'kafka_fin_ledger',
-    );
-    setDsName(
-      presetType === 'HBASE_LOOKUP'
-        ? t('ds.presetHbaseName')
-        : presetType === 'DORIS'
-          ? t('ds.presetDorisName')
-          : t('ds.presetKafkaName'),
-    );
+    setDsCode('');setDsName('');
     setEventFormat('flat-json');
     setDiscriminatorField('table_name');
     setBootstrapServers('');
-    setTopic('bdp_fin_ledger_rt');
-    setTableName(
-      presetType === 'HBASE_LOOKUP'
-        ? 'dim_fx_rate'
-        : presetType === 'HBASE_SINK'
-          ? 'bdp_rt_feature_store'
-          : presetType === 'DORIS_SINK'
-            ? 'ads_bdp_feature_result'
-            : 'fin_ledger',
-    );
-    setDimensions(['user_id', 'currency', 'channel']);
+    setTopic('');setTableName('');setDimensions([]);
     setZkQuorum('');
     setZkPort(2181);
-    setRowKeyRule('${currency}');
+    setRowKeyRule('');
     setColumnFamily('cf');
-    setQualifiers(['usd_rate']);
+    setQualifiers([]);
     setCacheTtl(60);
     setDorisHost('');
     setDorisQueryPort(9030);
     setDorisFeHttpPort(8030);
-    setDorisDb('bdp_demo');
+    setDorisDb('');
     setSecretPassword('');
     selectDefaultClusterForType(presetType);
     setVerifyConn(true);
@@ -342,11 +319,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
 
   const handleSwitchType = (nextType: DatasourceType) => {
     setDsType(nextType);
-    if (nextType === 'HBASE_SINK' && (!tableName || tableName === 'fin_ledger')) {
-      setTableName('bdp_rt_feature_store');
-    } else if (nextType === 'DORIS_SINK' && (!tableName || tableName === 'fin_ledger')) {
-      setTableName('ads_bdp_feature_result');
-    }
+    setSecretPassword('');setProbeResult(null);
     selectDefaultClusterForType(nextType);
   };
 
@@ -964,7 +937,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                         })
                       : t('ds.modalCreateTitle')}
                   </h2>
-                  <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">{t('ds.modalHint')}</p>
+                  <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">{typeLabel(dsType)} · {t(dsType==='KAFKA'?'ux.kafkaUse':dsType==='DORIS'?'ux.dorisUse':dsType==='HBASE_LOOKUP'?'ds.modalHint':'ux.sinkUse')}</p>
                 </div>
                 <button
                   type="button"
@@ -989,7 +962,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                           key={type}
                           type="button"
                           disabled={Boolean(editingAsset)}
-                          onClick={() => handleSwitchType(type)}
+                          aria-pressed={dsType===type} onClick={() => handleSwitchType(type)}
                           className={`min-h-[40px] px-2 rounded-xl text-xs font-mono font-semibold border transition ${
                             dsType === type
                               ? 'bg-sky-50 text-sky-700 border-sky-400 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-cyan-400'
@@ -1025,7 +998,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                     <option value="">{t('ds.formClusterNone')}</option>
                     {compatibleClusters.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.clusterName} ({c.clusterCode}) · {c.status}
+                        {c.clusterName} ({c.clusterCode}) · {c.status} · {t('ux.health')} {c.healthStatus || '—'}
                         {c.defaultCluster ? ` [${t('env.defaultBadge')}]` : ''}
                       </option>
                     ))}
@@ -1043,7 +1016,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                     <input
                       required
                       disabled={Boolean(editingAsset)}
-                      value={dsCode}
+                      aria-label={t('ds.formCode')} placeholder={dsType.toLowerCase()+'_orders'} value={dsCode}
                       onChange={(e) => setDsCode(e.target.value)}
                       className={`${inputClass} font-mono disabled:opacity-60`}
                     />
@@ -1054,7 +1027,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                     </label>
                     <input
                       required
-                      value={dsName}
+                      aria-label={t('ds.formName')} placeholder={typeLabel(dsType)} value={dsName}
                       onChange={(e) => setDsName(e.target.value)}
                       className={inputClass}
                     />
