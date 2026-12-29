@@ -44,6 +44,13 @@ public class RbacController {
         return ApiResponse.ok(policy.revision());
     }
 
+    @PutMapping("/permissions/{code}")
+    @RequirePermission("admin:rbac:manage")
+    ApiResponse<?> permission(@PathVariable String code, @RequestBody RbacService.PermissionEdit body) {
+        service.permission(code,body);
+        return ApiResponse.ok(policy.revision());
+    }
+
     @DeleteMapping("/roles/{code}")
     @RequirePermission("admin:rbac:manage")
     ApiResponse<?> delete(@PathVariable String code,@RequestParam long revision) {

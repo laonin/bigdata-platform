@@ -12,8 +12,16 @@ public class RbacService {
     public record Assignment(String roleCode, String envScope) {}
     public record Grants(long revision, Set<Assignment> bindings) {}
     public record RoleEdit(long revision, boolean enabled, Set<String> permissions) {}
+    public record PermissionEdit(long revision, Boolean enabled) {}
     record Role(String code, boolean enabled, boolean builtin, Set<String> permissions) {}
-    record Permission(String code, String kind, String parentCode, boolean enabled) {}
+    record Permission(String code, String kind, String parentCode, boolean enabled) {
+        /** 保留治理與環境入口，避免所有管理員都失去復原路徑。 */
+        public boolean isProtectedResource() { return protectedCode(code); }
+    }
+
+    private static boolean protectedCode(String code) {
+        return code.equals("menu:admin") || code.matches("(tab:|button:)?admin:(user|rbac|environment)(:.*)?");
+    }
     record Binding(long userId, String envScope, String roleCode) {}
     record Matrix(long revision, List<Role> roles, List<Permission> permissions, List<Binding> bindings) {}
 
@@ -101,6 +109,19 @@ public class RbacService {
         for (String key : edit.permissions())
             db.update("insert into bdp_role_permission(role_code,permission_code) values(?,?)",code,key);
         policy.guard(true);
+    }
+
+    /** 全局開關只改定義，保留各角色的選取。以精確碼比對，避免定序規則接受不同大小寫。 */
+    @Transactional
+    public void permission(String code, PermissionEdit edit) {
+        begin(edit.revision());
+        validate(edit.enabled()!=null && !protectedCode(code));
+        var old = db.query("select code,enabled from bdp_permission where code=?",
+                (rs,i) -> Map.entry(rs.getString(1), rs.getBoolean(2)), code);
+        validate(old.size()==1 && code.equals(old.get(0).getKey()));
+        db.update("update bdp_permission set enabled=? where code=?",edit.enabled(),code);
+        policy.guard(true);
+        difference(List.of(code+"="+old.get(0).getValue()),List.of(code+"="+edit.enabled()));
     }
 
     /** 僅刪除自訂角色，連同繫結一次撤銷。 */

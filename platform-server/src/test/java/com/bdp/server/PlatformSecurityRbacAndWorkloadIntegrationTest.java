@@ -95,6 +95,28 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
     }
 
     @Test
+    void globalPermissionSwitchPreservesRoleAndTakesEffectOnNextRequest() throws Exception {
+        var viewer = account("VIEWER");
+        String url = API+"rbac/permissions/";
+        long before = revision();
+        var off = Map.of("revision",before,"enabled",false);
+        call(viewer,put(url+"jobs:job:view"),off,403);
+        call(admin,put(url+"admin:rbac:manage"),off,400);
+        call(admin,put(url+"ADMIN:RBAC:MANAGE"),off,400);
+        assertEquals(before,revision());
+        call(viewer,get(API+"jobs"),null,200);
+        call(admin,put(url+"jobs:job:view"),off,200);
+        try {
+            call(viewer,get(API+"jobs"),null,403);
+            call(admin,put(url+"jobs:job:view"),off,409);
+            assertTrue(call(admin,get(API+"rbac/audit"),null,200).toString().contains("jobs:job:view"));
+        } finally {
+            call(admin,put(url+"jobs:job:view"),Map.of("revision",revision(),"enabled",true),200);
+        }
+        call(viewer,get(API+"jobs"),null,200);
+    }
+
+    @Test
     void unmappedEnvironmentConflictAndPartialBindingAreDenied() throws Exception {
         var viewer = account("VIEWER");
         String url = API+"rbac/users/"+viewer.user().path("id").asText();
