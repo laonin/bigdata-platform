@@ -94,6 +94,22 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
         }
     }
 
+    @Test
+    void unmappedEnvironmentConflictAndPartialBindingAreDenied() throws Exception {
+        var viewer = account("VIEWER");
+        String url = API+"rbac/users/"+viewer.user().path("id").asText();
+        call(admin,get(API+"unregistered-business-action"),null,403);
+        call(admin,get(API+"jobs?environment=other"),null,403);
+        call(viewer,post(API+"offline-tasks/batches/preview"),Map.of(),403);
+        long before = revision();
+        call(admin,put(url),Map.of("revision",before,"bindings",List.of(
+                Map.of("envScope","ALL","roleCode","PLATFORM_OPS"),
+                Map.of("envScope","999999999","roleCode","VIEWER"))),400);
+        assertEquals(before,revision());
+        call(viewer,get(API+"jobs"),null,200);
+        call(viewer,post(API+"jobs"),Map.of(),403);
+    }
+
     private long revision() {
         return jdbc.queryForObject("select revision from bdp_rbac_meta", Long.class);
     }
