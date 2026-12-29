@@ -72,6 +72,28 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
         });
     }
 
+    @Test
+    void staleConcurrentRoleUpdateIsRejectedAtomically() throws Exception {
+        long before=revision();
+        Browser other=login("root","initial-test-pass");
+        var workers=java.util.concurrent.Executors.newFixedThreadPool(2);
+        var gate=new java.util.concurrent.CyclicBarrier(2);
+        String url=API+"rbac/roles/CONCURRENT";
+        try {
+            var results=workers.invokeAll(List.of(admin,other).stream().map(user ->
+                (java.util.concurrent.Callable<Integer>) () -> {
+                    gate.await(10,java.util.concurrent.TimeUnit.SECONDS);
+                    return mvc.perform(as(user,body(put(url),Map.of("revision",before,"enabled",true,
+                            "permissions",List.of("menu:ops"))))).andReturn().getResponse().getStatus();
+                }).toList());
+            assertEquals(Set.of(200,409), Set.of(results.get(0).get(),results.get(1).get()));
+            assertEquals(before+1,revision());
+            call(admin,delete(url+"?revision="+revision()),null,200);
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
     private long revision() {
         return jdbc.queryForObject("select revision from bdp_rbac_meta", Long.class);
     }
