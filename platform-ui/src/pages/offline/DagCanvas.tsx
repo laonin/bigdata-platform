@@ -87,7 +87,7 @@ export default function DagCanvas({tasks,runs,open}: {tasks:Task[]; runs:Run[]; 
           const task = tasks.find(t => t.id===Number(node.id));
           if (task) open(task);
         }}>
-        <Controls showInteractive={false}/><Background/><MiniMap className="hidden sm:block" pannable zoomable/>
+        <Controls position="top-left" showInteractive={false}/><Background/><MiniMap className="hidden sm:block" pannable zoomable/>
       </ReactFlow>
     </div>
   </div>;
