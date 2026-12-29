@@ -245,4 +245,23 @@ class BatchTest {
         tick();
         assertTrue(service.list().stream().allMatch(row -> "DONE".equals(row.state())));
     }
+
+    @Test
+    void plannedSlotMustWaitWhenOnlyTheCronSuccessExists() {
+        long id = submit(request(true, false, 1));
+        long biz = Instant.parse("2024-02-28T16:00:00Z").toEpochMilli();
+        db.update("""
+                INSERT INTO bdp_offline_task_instance(task_id,version_no,slot,biz_time,priority,state,
+                attempt_no,ready_at,created_at,updated_at) VALUES(1,1,'CRON',?,1,'SUCCESS',1,0,0,0)
+                """, biz);
+        assertEquals("B" + id, service.resolveSlot(1, id, 1, biz));
+        assertEquals("CRON", service.resolveSlot(1, id, 1, biz - 86_400_000));
+        tick();
+        db.update("UPDATE bdp_offline_task_instance SET state=CASE WHEN task_id=2 THEN 'FAILED' ELSE 'SUCCESS' END");
+        tick();
+        long retry = tx.execute(s -> service.retry(id));
+        assertEquals("B" + retry, service.resolveSlot(1, retry, 2, biz));
+        assertEquals("B" + id, service.resolveSlot(1, retry, 1, biz));
+        assertEquals("CRON", service.resolveSlot(1, retry, 1, biz - 86_400_000));
+    }
 }

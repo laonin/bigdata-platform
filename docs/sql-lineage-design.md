@@ -59,3 +59,34 @@ mvn "-Dmaven.repo.local=$env:MAVEN_REPO" -pl platform-offline-scheduler -am test
 ```
 
 測試涵蓋完整輸入與輸出集合、案例可信度、過長與敏感資訊處理、序列化向量、環境隔離、人工覆寫，以及五萬節點的長鏈和環。此測試集只驗證純運算，交易互斥及併發發佈須由儲存層的整合測試另行驗證。
+
+## 已發佈版本的外部基表就緒訊號
+
+所有 API 都在 `/api/v1/offline-tasks/{id}` 下，沿用登入會話、環境及 CSRF 防護。
+
+- `GET /readiness?versionNo=1` 回傳該版本的輸入表全名、雜湊、是否啟用與目前水位。需要 `scheduler:lineage:view`。
+- `PUT /readiness` 只接受該任務版本實際存在的輸入表。需要 `scheduler:lineage:manage` 及 `scheduler:task:schedule`。請將回傳的 `fqnHash` 填入下例，先設定等待，再由獲授權的資料擁有者在驗證資料完整後遞交就緒水位。
+- `readyThrough` 為 UTC 毫秒。啟用且為 null 表示首批資料尚未就緒。水位可重複提交或推進，回退返回 `409 STALE_WATERMARK`。設 `enabled` 為 false 會撤銷等待條件。未配置時不阻塞，發佈新版本後需為該版本重新配置。
+
+```json
+{
+  "versionNo": 1,
+  "fqnHash": "<由輸入表清單取得>",
+  "enabled": true,
+  "readyThrough": 1735689600000
+}
+```
+
+`TableReadiness` 以版本為單位寫入 `bdp_system_state` 的獨立命名空間，與發佈共用環境列鎖，避免同時設定兩個來源時互相覆蓋。水位表示截至該時刻的資料皆已就緒。若來源允許歷史分區出現空洞，應另外實作 `BaseTableProbe`，不可用最新分區時間代替完整性證據。每個探針都須回傳就緒才會解除 WAITING_DEPENDENCY。探針應讀取已同步的中繼資料，不在調度交易中執行網路查詢。已派發實例不會因後加的條件中止。
+
+## 從離線產出追蹤實時特徵
+
+`GET /features` 需同時具備 `scheduler:lineage:view`、`features:feature:view`、`jobs:job:view`。僅比對本環境現行發佈版的實體輸出及啟用、已查驗的資料源。Doris 使用資料庫與表名，HBase 使用命名空間與限定表名。若缺少權威實體識別，不以相同表名猜測關係。
+
+`BASELINE_TARGET` 表示該表為特徵綁定的基線或結果目標，`HBASE_DIMENSION` 表示特徵顯式引用該 HBase 維表。回應包含產出座標、資料源、特徵代碼、同環境計算作業及消費該表的下游離線任務。此視圖表示已宣告的關係；是否真正完成回補或上線仍需核對對應執行記錄。
+
+## 批次與正式週期的隔離
+
+補算與重跑先按各自已發佈版本展開時區內實際 Cron 時刻。預覽摘要涵蓋操作者、環境、影響範圍、時間及並發策略；確認時鎖環境重新計算，差異返回 `409 BATCH_PREVIEW_CHANGED`。一次最多選取 256 個任務、3660 個業務日及 100000 個週期，並發度為 1 至 64。每輪最多處理八批，每批最多物化 128 筆。序列模式依任務當地業務日期分組，上一日有失敗時先暫停，人工恢復才會繼續。
+
+批次優先匹配自己的週期槽。即使計畫中的上游尚未分頁物化，也不會把同一時刻的正式成功誤判為本次成功。失敗重試新建批次，只重建 FAILED 及 TIMEOUT，未重試的成功上游回查原批次。禁止從其他不相干的補算或試跑繼承正式水位。結果不明的 LOST 須先完成外部對帳。
