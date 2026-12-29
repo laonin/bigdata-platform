@@ -30,3 +30,14 @@ Ctrl+K 以編碼尋找 daily_events，Enter 直達。鍵入未存文字後切至
 [r3-before](../../../docs/ux-review/r3/r3-before.png) · [r3-after](../../../docs/ux-review/r3/r3-after.png) · [r3-return](../../../docs/ux-review/r3/r3-return.png)
 
 18080 2026-12-29 22:57:31 +08:00 R3 125228 -> 121788 assets/index-CViHc7rg.js assets/index-_S9hHLVz.css gapMs=819 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 4 輪
+
+工作台可拖曳或用方向鍵調整兩側欄和結果高度，按帳戶環境記憶。保留頁籤、草稿、版本比較與發佈入口，收合摘要，僅在試跑錯誤明示 line N 時提供行定位。手機低頻動作改為選單。
+1366×768 實測 CodeMirror 初始 560×330（184800 px²），第 3 輪 788×314，本輪 820×351（287820，較初始 +55.7%）並可見執行歷史，專注 1276×501（639276，+245.9%）。390px 複查歷史版本完整，Enter 開選單、點版本及 Esc 返回通過。結果高度上調至 166、重載保持。前端 42/42、建置通過。
+評估 13/9/14/14/9/9/5/4/4/9 = 90。長 SQL 行仍需橫捲，未覆蓋所有引擎錯誤格式及觸控真機。下一輪處理 DAG 放大與指標歧義。
+
+[r4-before](../../../docs/ux-review/r4/r4-before.png) · [r4-after](../../../docs/ux-review/r4/r4-after.png) · [r4-focus](../../../docs/ux-review/r4/r4-focus.png) · [r4-mobile](../../../docs/ux-review/r4/r4-mobile.png)
+
+18080 2026-12-29 23:02:02 +08:00 R4 121788 -> 95824 assets/index-DiVezBM9.js assets/index-CMk3l3l4.css gapMs=835 /ops JS CSS hashes health csrf auth rbac jobs OK

@@ -34,7 +34,16 @@ export function ScriptEditor({value,type,change,schema,readOnly,report}: {
       }),
     ]});
     view.current = editor;
-    return () => { editor.destroy(); view.current = undefined; };
+    // 只接受目前編輯器中可定位的行號，不從失敗訊息猜測缺失的來源位置。
+    const jump=(event:Event)=>{
+      const n=Number((event as CustomEvent).detail);
+      if(!Number.isInteger(n)||n<1||n>editor.state.doc.lines)return;
+      const line=editor.state.doc.line(n);
+      editor.dispatch({selection:{anchor:line.from,head:line.to},scrollIntoView:true});
+      editor.focus();
+    };
+    window.addEventListener('bdp-studio-line',jump);
+    return () => { window.removeEventListener('bdp-studio-line',jump); editor.destroy(); view.current = undefined; };
   },[type,isDark,schema,readOnly]);
 
   useEffect(() => {

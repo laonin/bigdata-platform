@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { GitBranch, History, Play, Save, UploadCloud, X } from 'lucide-react';
+import { GitBranch, History, Play, Save, UploadCloud, X, PanelLeft, PanelRight, PanelBottom, Maximize, Minimize, Ellipsis } from 'lucide-react';
 import { offlineApi as api } from '../../api/offline';
 import { useI18n } from '../../i18n/I18nContext';
 import type { DatasourceAsset } from '../../types/api';
@@ -46,7 +46,31 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
   const [buffers,setBuffers] = useState<Buffer[]>([]);
   const [selected,select] = useState(0);
   const [section,setSection] = useState<'tasks'|'script'|'basic'>('tasks');
-  const [sizes,setSizes] = useState({tree:222,settings:250});
+  // 只記錄數值版面偏好。按帳戶與環境分隔，絕不保存腳本、狀態或授權。
+  const layoutKey='bdp-layout/'+storageKey;
+  const [sizes,setSizes] = useState(()=>{
+    let raw:number[]=[];
+    try { const saved=JSON.parse(localStorage.getItem(layoutKey)??'[]');if(Array.isArray(saved))raw=saved; } catch { /* 可在禁用儲存空間時編輯 */ }
+    const value=(i:number,lo:number,hi:number,d:number)=>Number.isFinite(raw[i])?Math.min(hi,Math.max(lo,raw[i])):d;
+    return {tree:value(0,185,345,204),settings:value(1,185,345,236),result:value(2,105,450,146),
+      left:raw[3]!==0,right:raw[4]!==0,output:raw[5]!==0};
+  });
+  useEffect(()=>{
+    try{localStorage.setItem(layoutKey,JSON.stringify([sizes.tree,sizes.settings,sizes.result,+sizes.left,+sizes.right,+sizes.output]));}catch{/* 僅本頁有效 */}
+  },[sizes,layoutKey]);
+  const [focused,setFocused]=useState(false);
+  const [more,setMore]=useState(false);
+  const pointer=useRef(0);
+  const resize=(n:number)=>setSizes(prev=>({...prev,result:Math.min(450,Math.max(105,n))}));
+  const showResults=!focused && sizes.output;
+  const popup=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    if(!more)return;
+    const closeMenu=(event:KeyboardEvent)=>{if(event.key==='Escape'){setMore(false);popup.current?.focus();}};
+    const outside=(event:PointerEvent)=>{if(!(event.target as HTMLElement).closest('.bd-actions'))setMore(false);};
+    document.addEventListener('keydown',closeMenu);document.addEventListener('pointerdown',outside);
+    return ()=>{document.removeEventListener('keydown',closeMenu);document.removeEventListener('pointerdown',outside);};
+  },[more]);
   const [business,setBusiness] = useState(() => utcInput(Date.now()));
   const [review,setReview] = useState<Review>();
   const [version,setVersion] = useState(0);
@@ -64,6 +88,8 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
   function open(task:Task, create=false) {
     const key = create ? -Date.now() : task.id;
     if (!buffers.some(b => b.key === key)) setBuffers(prev => [...prev,{key,task,dirty:create}]);
+    if(create){setFocused(false);setSizes(prev=>({...prev,right:true}));}
+    setMore(false);
     select(key);setSection(create ? 'basic' : 'script');setRunId(0);
   }
   const opened=useRef<typeof target>();
@@ -125,7 +151,7 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
         if (saved) setBuffers(prev => prev.map(b => b.task.id===task.id && !b.dirty ? {...b,task:saved} : b));
       } else setRunId(0);
     };
-    if (type === 'testrun') void data.execute(ok);
+    if (type === 'testrun') {setFocused(false);setSizes(prev=>({...prev,output:true}));void data.execute(ok);}
     else setConfirm({title:t(`off.${type}`),task,ok});
   }
   function remove(task:Task) {
@@ -155,7 +181,9 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
   const persisted = !!task?.id && !current?.dirty;
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
   return <>
-    <div className="bd-studio" style={{['--tree']:sizes.tree+'px',['--settings']:sizes.settings+'px'} as React.CSSProperties}>
+    <div className="bd-studio" data-left={!focused && sizes.left} data-right={!focused && sizes.right}
+      data-focused={focused} data-results={showResults}
+      style={{'--tree':sizes.tree+'px','--settings':sizes.settings+'px','--output':sizes.result+'px'} as React.CSSProperties}>
       <div className="bd-narrow bd-row mb-3">
         {(['tasks','script','basic'] as const).map(id => <button className="bd-btn" aria-pressed={section===id} key={id}
           onClick={() => setSection(id)}>{t(`off.${id}`)}</button>)}
@@ -168,7 +196,8 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
       </aside>
       <Divider side="left" set={tree => setSizes({...sizes,tree})}/>
       <section className="bd-panel overflow-hidden min-h-80" data-active={section==='script'}>
-        <div className="flex overflow-x-auto bg-slate-100 dark:bg-slate-950">
+        <div className="bd-strip">
+        <div className="flex overflow-x-auto min-w-0 flex-1">
           {buffers.map(item => <div key={item.key} className={'flex shrink-0 items-center px-2 border-b-2 ' + (selected===item.key
             ? 'bg-white dark:bg-slate-900 border-sky-600' : 'border-transparent')}>
             <button className="text-xs font-semibold p-2.5 truncate max-w-44" onClick={() => select(item.key)}>
@@ -176,6 +205,13 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
             <button aria-label={t('common.close')} onClick={e => stop(e,item)}><X size={13}/></button>
           </div>)}
         </div>
+        <div className="bd-layout">
+          {([['left','off.tasks',PanelLeft],['right','off.basic',PanelRight],['output','ux.results',PanelBottom]] as const).map(([k,label,Icon])=>
+            <button key={k} type="button" aria-label={t(label)} title={t(label)} aria-pressed={!focused && sizes[k]}
+              onClick={()=>{setFocused(false);setSizes(prev=>({...prev,[k]:focused || !prev[k]}));}}><Icon size={15}/></button>)}
+          {task && <button type="button" title={t('ux.focus')} aria-label={t('ux.focus')} aria-pressed={focused}
+            onClick={()=>setFocused(v=>!v)}>{focused?<Minimize size={15}/>:<Maximize size={15}/>}</button>}
+        </div></div>
         {task ? <>
           <div className="bd-actions bd-row p-2 border-b dark:border-slate-800">
             {editable && <button className="bd-btn" title="Ctrl+S" disabled={data.busy || !current?.dirty} onClick={save}>
@@ -186,14 +222,24 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
               <GitBranch size={14}/>{t('off.lineage')}</button>}
             {act('scheduler:task:publish') && <button className="bd-btn primary" disabled={!persisted || data.busy}
               onClick={() => action(task,'publish')}><UploadCloud size={14}/>{t('off.publish')}</button>}
+            {!!task.id && <button ref={popup} className="bd-btn bd-more" aria-label={t('common.more')} aria-expanded={more}
+              onClick={()=>setMore(!more)}><Ellipsis size={16}/></button>}
+            <div className="bd-secondary" data-expanded={more} onClick={()=>setMore(false)}>
             {!!task.id && <button className="bd-btn" disabled={data.busy} onClick={() => inspect(task,'versions')}>
               <History size={14}/>{t('off.versions')}</button>}
             {act('scheduler:task:schedule') && !!task.publishedNo && <button className="bd-btn" disabled={!persisted || data.busy}
               onClick={() => action(task,task.state === 'PAUSED' ? 'resume':'pause')}>{t(task.state==='PAUSED'?'off.resume':'off.pause')}</button>}
+            </div>
           </div>
           {current?.dirty && <p className="bd-muted px-3 py-1">{t('off.saveHint')}</p>}
           <ScriptEditor key={selected} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
             readOnly={!editable || data.busy} schema={schema} report={data.report}/>
+          {showResults && <div className="bd-split" role="separator" aria-orientation="horizontal" tabIndex={0}
+            aria-label={t('ux.results')} aria-valuemin={105} aria-valuemax={450} aria-valuenow={sizes.result}
+            onPointerDown={e=>{pointer.current=sizes.result+e.clientY;e.currentTarget.setPointerCapture(e.pointerId);}}
+            onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))resize(pointer.current-e.clientY);}}
+            onKeyDown={e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();resize(sizes.result+(e.key==='ArrowUp'?20:-20));}}}/>}
+          <div className="bd-output" hidden={!showResults}>
           <div className="bd-run-options bd-row p-2">
             <label className="bd-label flex-1">{t('off.biz')} · UTC<input type="datetime-local" value={business}
               onChange={e => setBusiness(e.target.value)}/></label>
@@ -207,8 +253,9 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
                   #{r.id} · {r.state} · {formatDateTime(r.createdAt)} · {(r.updatedAt-r.createdAt)/1000}s</option>)}
               </select>
             </label>
-            {run && act('scheduler:instance:log') && <RunLogs run={run}/>}
+            {run && act('scheduler:instance:log') && <RunLogs run={run} locate={!current?.dirty && !run.versionNo}/>}
           </div>}
+          </div>
         </> : <div className="grid place-items-center min-h-80 p-6 bd-muted">{t('off.choose')}</div>}
       </section>
       <Divider side="right" set={settings => setSizes({...sizes,settings})}/>
@@ -240,7 +287,7 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
           </select>
           <details className="bd-muted"><summary className="cursor-pointer">SHA-256 · {history.digest.slice(0,12)}…</summary><code>{history.digest}</code></details>
           <h3>{t('off.diff')} · v{history.versionNo} → {t('off.draft')}</h3>
-          <ScriptDiff before={history.snapshot.script} after={task.draft.script}/>
+          {history.snapshot.script===task.draft.script ? <p className="bd-muted">{t('ux.same')}</p> : <ScriptDiff before={history.snapshot.script} after={task.draft.script}/>}
           <details><summary>{t('off.basic')}</summary><pre>{JSON.stringify({...history.snapshot,script:undefined},null,2)}</pre></details>
           {editable && <button className="bd-btn" onClick={() => {
             if (!current?.dirty || window.confirm(t('off.unsaved'))) {change({...task,draft:history.snapshot});dismiss();}

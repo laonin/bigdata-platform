@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import { ended, errorText, failed, type Run } from './model';
 
 /** 畫面與一次嘗試綁定，重試時從序號零重新追趕。每輪只在上一輪結束後排程。 */
-export function RunLogs({run}:{run:Run}) {
+export function RunLogs({run,locate=false}:{run:Run;locate?:boolean}) {
   const { t } = useI18n();
   const [choice,setChoice] = useState<{run:number;attempt:number}>();
   const attempt = choice?.run === run.id ? choice.attempt : 0;
@@ -34,7 +34,10 @@ export function RunLogs({run}:{run:Run}) {
     void poll();
     return () => { stale=true;window.clearTimeout(timer); };
   },[run.id,run.attemptNo,run.state,attempt]);
+  const line=locate && failed(run.state) && [run.reason,...chunks.map(c=>c.message)].join(' ').match(/\bline\s+(\d+)\b/i);
   return <div className="space-y-2">
+    {line && <button className="bd-btn" onClick={()=>window.dispatchEvent(new CustomEvent('bdp-studio-line',{detail:line[1]}))}>
+      {t('ux.line')} {line[1]}</button>}
     <div className="bd-muted">#{run.id} · v{run.versionNo} · {run.state} · {t('off.logsLimit')}</div>
     {run.attemptNo>1 && <select value={attempt} aria-label={t('off.history')} onChange={e => setChoice({run:run.id,attempt:Number(e.target.value)})}>
       <option value={0}>{t('off.logs')} · #{run.attemptNo}</option>
