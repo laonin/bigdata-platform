@@ -61,7 +61,13 @@ export function useModalBehavior(
     const rafId = window.requestAnimationFrame(focusInitial);
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // 僅最上層對話框可消費 Escape 和 Tab。
+      const stack = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
+      const top = stack[stack.length-1];
+      if (top && containerRef.current && !top.contains(containerRef.current)) return;
+      if (e.defaultPrevented) return;
       if (e.key === 'Escape' && closeOnEscape) {
+        e.preventDefault();
         e.stopPropagation();
         onCloseRef.current();
         return;

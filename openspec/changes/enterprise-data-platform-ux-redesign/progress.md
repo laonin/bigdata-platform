@@ -12,3 +12,12 @@
 [r1-before](../../../docs/ux-review/r1/r1-before.png) · [r1-after](../../../docs/ux-review/r1/r1-after.png) · [r1-mobile-before](../../../docs/ux-review/r1/r1-mobile-before.png) · [r1-mobile-after](../../../docs/ux-review/r1/r1-mobile-after.png) · [base-ops](../../../docs/ux-review/r1/base-ops.png) · [base-datasources](../../../docs/ux-review/r1/base-datasources.png) · [base-jobs](../../../docs/ux-review/r1/base-jobs.png) · [base-features](../../../docs/ux-review/r1/base-features.png) · [base-explorer](../../../docs/ux-review/r1/base-explorer.png) · [base-admin](../../../docs/ux-review/r1/base-admin.png)
 
 18080 2026-12-29 22:51:56 +08:00 R1 123280 -> 126176 assets/index-DtWupfJN.js assets/index-DH6h1kVe.css gapMs=444 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 2 輪
+
+日夜色階、表格、錯誤重試、載入回饋與可展開抽屜。歷史版本按 Escape 後焦點由 body 改為觸發按鈕，抽屜展開達 1366，SHA 可展開。42/42 及建置通過。12/7/11/10/9/8/4/3/4/9 = 77。任務搜尋與跨頁情境仍需補齊。
+
+[r2-before](../../../docs/ux-review/r2/r2-before.png) · [r2-after](../../../docs/ux-review/r2/r2-after.png) · [r2-jobs-before](../../../docs/ux-review/r2/r2-jobs-before.png) · [r2-jobs-after](../../../docs/ux-review/r2/r2-jobs-after.png)
+
+18080 2026-12-29 22:55:18 +08:00 R2 126176 -> 125228 assets/index-BPrXHB9I.js assets/index-Db2j9n65.css gapMs=1209 /ops JS CSS hashes health csrf auth rbac jobs OK

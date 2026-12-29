@@ -240,3 +240,33 @@
     scroll-behavior: auto !important;
   }
 }
+
+
+/* 共用工作區色階。背景與內容分層，保留狀態色及可辨識焦點。 */
+:root { --ws-bg:#f3f5f8; --ws-paper:#fff; --ws-stroke:#d8dfe9; --ws-muted:#485971; --ws-accent:#195acb; --ws-hover:#eaf1ff; --ws-text:#17253b; }
+.dark { --ws-bg:#10151d; --ws-paper:#171e29; --ws-stroke:#303c4d; --ws-muted:#afbed2; --ws-accent:#85baff; --ws-hover:#203552; --ws-text:#e3ebf6; }
+.app-canvas,.dark .app-canvas {background:var(--ws-bg);color:var(--ws-text);font-variant-numeric:tabular-nums;}
+.app-canvas :is(.surface-card,.surface-elevated),.bd-work .bd-panel,.app-canvas > aside,.app-canvas > div > header,.bd-work[role=dialog],.bd-work[role=dialog]>header {
+ background:var(--ws-paper);border-color:var(--ws-stroke);box-shadow:none;backdrop-filter:none;
+}
+.app-canvas :is(.surface-card,.surface-elevated),.bd-work .bd-panel,.bd-work .bd-scroll {border-radius:9px;}
+.app-canvas :is(button,input,select,textarea),.bd-work :is(button,input,select,textarea):not([type=checkbox]) {border-radius:6px; box-shadow:none;}
+.app-canvas :is(button,div.w-8,div.w-9).bg-gradient-to-br,.app-canvas button.bg-gradient-to-r {background-image:none;background-color:#205ec9;color:white;}
+.app-canvas :is(h1,h2,h3){letter-spacing:-.012em;line-height:1.4}
+.app-canvas h1 {font-size:20px;}
+.app-canvas :focus-visible,.bd-work :focus-visible {outline:2px solid var(--ws-accent);outline-offset:2px;}
+.app-canvas :is(input,textarea,select,button),.bd-work button {scroll-margin-block:72px;}
+.bd-work .bd-muted {color:var(--ws-muted)}
+.bd-work .bd-btn:not(.primary,.danger,[aria-pressed=true]){border-color:var(--ws-stroke);background:var(--ws-paper);color:var(--ws-text);}
+.bd-work .bd-btn:not(.primary,.danger):is(:enabled:hover,[aria-pressed=true]){background:var(--ws-hover);color:var(--ws-accent);border-color:var(--ws-accent);}
+.bd-work .bd-btn.primary {background:#2163d6;color:#fff;border-color:#2163d6;}
+.bd-work .bd-btn.primary:enabled:hover {background:#144bac;}
+.bd-work .bd-scroll :is(td,th) {padding:8px 12px;vertical-align:middle;border-color:var(--ws-stroke);}
+.bd-work .bd-scroll th {background:var(--ws-bg);color:var(--ws-muted);}
+.bd-work .bd-scroll tbody tr:hover {background:var(--ws-hover);}
+.bd-work .bd-badge {border-radius:4px;font-size:12px;line-height:1.4;}
+.bd-work [role=alert]{border-inline-start:3px solid #e05555;}
+.bd-work [role=status]{font-size:12px;}
+.bd-work[role=dialog]{overscroll-behavior:contain;}
+.bd-work pre {border:1px solid var(--ws-stroke);border-radius:6px;overflow-wrap:anywhere;}
+@media(prefers-reduced-motion:reduce){.app-canvas *,[role=dialog] *{ animation-duration:.01ms!important;transition-duration:.01ms!important; }}

@@ -128,7 +128,10 @@ export default function Studio({data,actor,storageKey,datasources}:{
       if (selected===task.id) select(0);
     }});
   }
+  // 請求期間觸發鈕短暫停用，須在讀取之前保存焦點。
+  const trigger=useRef<HTMLElement|null>(null);
   function inspect(task:Task, kind:Review['kind']) {
+    trigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
     void data.execute(async () => {
       if (kind === 'lineage') setReview({key:selected,kind,result:await api.lineage(task)});
       if (kind === 'versions') {
@@ -138,7 +141,10 @@ export default function Studio({data,actor,storageKey,datasources}:{
     },false);
   }
   const stop = (e:ReactMouseEvent,item:Buffer) => { e.stopPropagation();close(item); };
-  const dismiss = () => setReview(undefined);
+  const dismiss = () => {
+    setReview(undefined);
+    window.requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));
+  };
   const persisted = !!task?.id && !current?.dirty;
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
   return <>
@@ -225,7 +231,7 @@ export default function Studio({data,actor,storageKey,datasources}:{
           <select value={version} onChange={e => setVersion(Number(e.target.value))}>
             {review.list.map((x,i) => <option value={i} key={x.versionNo}>v{x.versionNo} · {x.publisher} · {formatDateTime(x.publishedAt)}</option>)}
           </select>
-          <code>{history.digest}</code>
+          <details className="bd-muted"><summary className="cursor-pointer">SHA-256 · {history.digest.slice(0,12)}…</summary><code>{history.digest}</code></details>
           <h3>{t('off.diff')} · v{history.versionNo} → {t('off.draft')}</h3>
           <ScriptDiff before={history.snapshot.script} after={task.draft.script}/>
           <details><summary>{t('off.basic')}</summary><pre>{JSON.stringify({...history.snapshot,script:undefined},null,2)}</pre></details>

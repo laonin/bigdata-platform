@@ -30,6 +30,7 @@ export default function OfflinePage({user,env,datasources}: {user: AuthUser; env
         <RefreshCw size={14} className={data.loading || data.busy ? 'animate-spin' : ''}/>{t('common.refresh')}
       </button>
     </header>
+    {data.loading && <div className="bd-muted bd-row" role="status"><RefreshCw size={14} className="animate-spin"/>{t('common.loading')}</div>}
     {data.error ? <div className="bd-row bd-error" role="alert"><div className="flex-1">
         {data.error}
         {!!data.cycle.length && <ol className="bd-row mt-1">
@@ -39,6 +40,7 @@ export default function OfflinePage({user,env,datasources}: {user: AuthUser; env
           </li>)}
         </ol>}
       </div>
+      <button className="bd-btn" onClick={data.refresh} disabled={data.loading}>{t('common.retry')}</button>
       <button aria-label={t('common.close')} onClick={() => data.setError('')}><X size={15}/></button></div>
       : data.message && <p role="status" className="bd-badge ok">{data.message}</p>}
     <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
