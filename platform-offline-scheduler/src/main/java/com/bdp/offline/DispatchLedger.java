@@ -26,7 +26,7 @@ public class DispatchLedger {
     public DispatchLedger(RunStore runs,BatchService batches) {
         this.runs=runs;
         this.batches=batches;
-        this.db=runs.db;
+        this.db=runs.store().db;
     }
 
     void claim(String worker,int capacity,long now) {

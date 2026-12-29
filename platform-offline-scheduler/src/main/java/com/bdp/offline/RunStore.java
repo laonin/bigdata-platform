@@ -27,8 +27,11 @@ public class RunStore {
                int attemptNo,long createdAt,long updatedAt,String reason,long environmentId) {}
     record Log(long seq,String message) {}
     record Worker(String workerId,long heartbeat,int capacity) {}
-    final TaskStore tasks;
-    final JdbcTemplate db;
+    private final TaskStore tasks;
+
+    // 交易代理只轉發方法，直接取用代理欄位可能得到 null。
+    TaskStore store() { return tasks; }
+    private final JdbcTemplate db;
 
     public RunStore(TaskStore tasks) {
         this.tasks=tasks;

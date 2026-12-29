@@ -29,7 +29,7 @@ public class SlotPlanner {
     @Autowired
     public SlotPlanner(RunStore runs, BatchService batches, List<BaseTableProbe> probes) {
         this.runs = runs;
-        this.db = runs.db;
+        this.db = runs.store().db;
         this.batches = batches;
         this.probes = List.copyOf(probes);
     }
@@ -47,7 +47,7 @@ public class SlotPlanner {
                 """,r->{
                 int version=r.getInt(1);
                 long time=r.getLong(2);
-                Draft draft=runs.tasks.snapshot(task,version);
+                Draft draft=runs.store().snapshot(task,version);
                 long next=Schedule.preview(draft.cron(),draft.zone(),time).get(0);
                 // 游標、版本與唯一槽位在同一交易提交。失敗時一起回滾，避免漏掉週期。
                 changed(db.update("update bdp_offline_task set next_fire=? where id=? and next_fire=?",next,task,time));
@@ -81,8 +81,8 @@ public class SlotPlanner {
                 // T-1 依據上游時區與 Cron，不以固定天數推算夏令時間或月末。
                 Draft upstream=draft;
                 if (edge.upstreamId()!=run.taskId()) {
-                    var task=runs.tasks.task(run.environmentId(),edge.upstreamId());
-                    upstream=runs.tasks.snapshot(task.id(),task.publishedNo());
+                    var task=runs.store().task(run.environmentId(),edge.upstreamId());
+                    upstream=runs.store().snapshot(task.id(),task.publishedNo());
                 }
                 business=Schedule.previous(upstream.cron(),upstream.zone(),business,edge.cycleOffset());
             }
