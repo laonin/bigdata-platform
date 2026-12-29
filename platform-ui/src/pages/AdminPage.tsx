@@ -1044,7 +1044,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <span>{t('common.refresh')}</span>
             </button>
 
-            {act('admin:user:manage') && (<button
+            {act('admin:user:manage') && act('admin:rbac:manage') && (<button
               type="button"
               onClick={openCreateUserModal}
               data-testid="admin-user-create-btn"
@@ -1734,7 +1734,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       {t('admin.userRole')}
                     </label>
                     <select
-                      value={userRole}
+                      disabled={!act('admin:rbac:manage')} value={userRole}
                       onChange={(e) => setUserRole(e.target.value as UserRole)}
                       className={inputClass}
                     >
@@ -1748,7 +1748,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       {t('admin.userStatus')}
                     </label>
                     <select
-                      value={userStatus}
+                      disabled={!act('admin:rbac:manage')} value={userStatus}
                       onChange={(e) => setUserStatus(e.target.value)}
                       className={inputClass}
                     >
@@ -1766,7 +1766,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     type="password"
                     required={!editingUser}
                     autoComplete="new-password"
-                    value={userPassword}
+                    disabled={!act('admin:rbac:manage')} value={userPassword}
                     onChange={(e) => setUserPassword(e.target.value)}
                     className={`${inputClass} font-mono`}
                   />
