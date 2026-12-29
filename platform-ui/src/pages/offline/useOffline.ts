@@ -22,17 +22,19 @@ export function useOffline() {
   const live = useRef(true);
   const report = useCallback((e:unknown) => {
     if (isAbortError(e) || !live.current) return;
-    changeError(e instanceof ApiError ? [e.code,e.message].join(' ') : errorText(e));
+    const hints={SOURCE_REQUIRED:'ux.noSource',SOURCE_NOT_VERIFIED:'ux.srcInvalid',SOURCE_UNMAPPED:'ux.unmapped',INVALID_SOURCE:'ux.noSource',SOURCE_CONFLICT:'ux.srcConflict'} as const;
+    const hint=e instanceof ApiError && e.code ? hints[e.code as keyof typeof hints] : undefined;
+    changeError(hint?t(hint):e instanceof ApiError ? [e.code,e.message].join(' ') : errorText(e));
     setCycle(e instanceof ApiError && e.code === 'DAG_CYCLE_DETECTED' ? cyclePath(e.details) : []);
-  },[]);
+  },[t]);
   const refreshActivity = useCallback(async () => {
     const seq = ++reads.current.activity;
     const view = grants.has('scheduler:instance:view');
     try {
-      const [runs,workers,batches] = await Promise.all([
-        view ? api.runs() : [], view ? api.workers() : [], view ? api.batches() : [],
+      const [runs,workers,batches,runtime] = await Promise.all([
+        view ? api.runs() : [], view ? api.workers() : [], view ? api.batches() : [],view ? api.runtime() : undefined,
       ]);
-      if (seq === reads.current.activity && live.current) setActivity({runs,workers,batches});
+      if (seq === reads.current.activity && live.current) setActivity({runs,workers,batches,enabled:runtime?.enabled});
     } catch (e) { if (seq === reads.current.activity) report(e); }
   }, [grants,report]);
   const refresh = useCallback(async () => {
@@ -41,9 +43,9 @@ export function useOffline() {
     setError('');
     try {
       const [tasks,folders,sources] = grants.has('scheduler:task:view')
-        ? await Promise.all([api.tasks(),api.folders(),api.sources()]) : [[],[],[]];
+        ? await Promise.all([api.tasks(),api.folders(),api.sources().catch(()=>null)]) : [[],[],[]];
       if (seq !== reads.current.catalog || !live.current) return;
-      setCatalog({tasks,folders,sources});
+      setCatalog({tasks,folders,sources:sources??[],sourceError:sources===null});
       await refreshActivity();
     } catch (e) { if (seq === reads.current.catalog) report(e); }
     finally { if (seq === reads.current.catalog && live.current) setLoading(false); }

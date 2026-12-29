@@ -9,6 +9,7 @@ const post = <T>(path:string, data?:unknown) => request<T>(base + path, {method:
 export const offlineApi = {
   tasks: () => get<Task[]>(''),
   folders: () => get<Folder[]>('/folders'),
+  runtime: () => get<{enabled:boolean}>('/runtime'),
   sources: () => get<Source[]>('/sources'),
   folder: (parentId:number,name:string) => post('/folders',{parentId,name}),
   save: ({id,code,revision,draft}:Task) => request<Task>(base + (id ? '/' + id : ''), {

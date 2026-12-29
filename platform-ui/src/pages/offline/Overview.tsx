@@ -2,7 +2,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import { failed, type Run, type Activity } from './model';
 
 /** 僅統計已載入並在瀏覽器當日建立的正式週期。避免試跑及補算污染日常成功率。 */
-export function Overview({runs,workers,drill,open}:Activity & {drill:(label:string,runs:Run[])=>void;open:(run:Run)=>void}) {
+export function Overview({runs,workers,enabled,drill,open}:Activity & {drill:(label:string,runs:Run[])=>void;open:(run:Run)=>void}) {
   const {t,formatDateTime} = useI18n();
   const today = new Date().setHours(0,0,0,0);
   const window = runs.filter(r => r.createdAt>=today && r.versionNo>0 && !r.batchId);
@@ -58,15 +58,18 @@ export function Overview({runs,workers,drill,open}:Activity & {drill:(label:stri
           <button className="bd-row w-full text-left hover:underline" key={key} onClick={()=>drill(key,failures.filter(r=>(r.reason||r.state)===key))}><span className="bd-badge fail">{total}</span><span className="flex-1 truncate" title={key}>{key}</span></button>)}
       </section>
     </div>
-    <WorkerList workers={workers}/>
+    <WorkerList workers={workers} enabled={enabled}/>
   </div>;
 }
 
-export function WorkerList({workers}:Pick<Activity,'workers'>) {
+export function WorkerList({workers,enabled}:Pick<Activity,'workers'|'enabled'>) {
   const {t,formatDateTime} = useI18n();
-  return <div className="bd-scroll"><table>
+  return <div className="bd-scroll">
+    {enabled===false ? <p className="p-3 bd-muted">{t('ux.offWorker')}</p>
+      : !!workers.length && workers.every(w=>Date.now()-w.heartbeat>60000) && <p className="p-3 bd-error">{t('ux.noWorker')}</p>}
+    <table>
     <thead><tr><th>{t('off.workers')}</th><th>{t('off.heartbeat')}</th><th>{t('off.capacity')}</th></tr></thead>
     <tbody>{workers.map(worker => <tr key={worker.workerId}><td>{worker.workerId}</td>
       <td>{formatDateTime(worker.heartbeat)} · {Math.max(0,Math.floor((Date.now()-worker.heartbeat)/1000))} s</td><td>{worker.capacity}</td></tr>)}</tbody>
-  </table>{!workers.length && <p className="p-4 bd-muted">{t('off.empty')}</p>}</div>;
+  </table>{enabled!==false && !workers.length && <p className="p-4 bd-muted">{t('ux.workerEmpty')}</p>}</div>;
 }

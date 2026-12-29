@@ -114,7 +114,7 @@ public class SchedulerMaster {
             body.put("action","cancel");
         else if (run.state()==RUNNING || a.after()>0) body.put("action","status");
         else {
-            var source=sources.resolve(run.environmentId(),draft);
+            var source=sources.execution(run.environmentId(),draft);
             if (source.id()>0) body.put("datasource",source.reference(run.environmentId()));
             if ("SHELL".equals(draft.type())) {
                 if (!shell) throw new BdpException("SHELL_DISABLED","Shell 已停用",403);

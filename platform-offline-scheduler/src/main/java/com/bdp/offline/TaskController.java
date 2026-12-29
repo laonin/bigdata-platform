@@ -58,7 +58,7 @@ public class TaskController {
     @GetMapping("/sources")
     @RequirePermission("scheduler:task:view")
     ApiResponse<?> sources() {
-        return ApiResponse.ok(catalog.list(access.environment()));
+        return ApiResponse.ok(catalog.visible(access.environment()));
     }
 
     /** 建立獨立草稿。 */

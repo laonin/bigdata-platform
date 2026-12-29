@@ -16,7 +16,7 @@ export interface Task {
 }
 export interface Version {versionNo:number; snapshot:Draft; digest:string; publisher:string; publishedAt:number}
 export interface Folder {id:number; parentId:number; name:string}
-export interface Source {id:number; name:string; type:Engine; database:string; physicalClusterId:string}
+export interface Source {cluster?:string; availability?:'MAPPED'|'UNMAPPED'|'CONFLICT'|'UNVERIFIED'; id:number; name:string; type:Engine; database:string; physicalClusterId:string}
 export interface Table {env:string; cluster:string; database:string; table:string}
 export interface FeatureLink {
   output:Table; datasourceId:number; relation:'BASELINE_TARGET'|'HBASE_DIMENSION';
@@ -38,8 +38,8 @@ export interface Plan {
   parallel:number; serial:boolean; rerunId:number|null;
 }
 export interface Impact {taskIds:number[]; count:number; fingerprint:string}
-export interface Catalog {tasks:Task[]; sources:Source[]; folders:Folder[]}
-export interface Activity {runs:Run[]; batches:Batch[]; workers:Worker[]}
+export interface Catalog {sourceError?:boolean; tasks:Task[]; sources:Source[]; folders:Folder[]}
+export interface Activity {enabled?:boolean; runs:Run[]; batches:Batch[]; workers:Worker[]}
 
 export function newTask(owner:string, folderId=0):Task {
   return {id:0,code:'',state:'DRAFT',revision:0,publishedNo:0,nextFire:null,

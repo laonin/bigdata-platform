@@ -167,6 +167,11 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
   // 請求期間觸發鈕短暫停用，須在讀取之前保存焦點。
   const trigger=useRef<HTMLElement|null>(null);
   function inspect(task:Task, kind:Review['kind']) {
+    if(kind==='lineage' && invalidSource){
+      setFocused(false);setSection('basic');setSizes(s=>({...s,right:true}));
+      requestAnimationFrame(()=>document.querySelector<HTMLSelectElement>('.bd-source')?.focus());
+      return;
+    }
     trigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
     void data.execute(async () => {
       if (kind === 'lineage') setReview({key:selected,kind,result:await api.lineage(task)});
@@ -181,6 +186,10 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
     setReview(undefined);
     window.requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));
   };
+  const source=task && data.sources.find(s=>s.type===task.draft.type && s.id===task.draft.datasourceId);
+  const required=task?.draft.type.endsWith('_SQL') || !!task?.draft.datasourceId;
+  const invalidSource=required && (!source || source.availability==='CONFLICT' || source.availability==='UNVERIFIED');
+  const unavailable=invalidSource || source?.availability==='UNMAPPED';
   const persisted = !!task?.id && !current?.dirty;
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
   return <>
@@ -220,10 +229,10 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
             {editable && <button className="bd-btn" title="Ctrl+S" disabled={data.busy || !current?.dirty} onClick={save}>
               <Save size={14}/>{t('common.save')}</button>}
             {act('scheduler:task:testrun') && <button className="bd-btn" title={!persisted ? t('off.saveFirst') : ''}
-              disabled={!persisted || data.busy} onClick={() => action(task,'testrun')}><Play size={14}/>{t('off.run')}</button>}
+              disabled={!persisted || data.busy || unavailable} onClick={() => action(task,'testrun')}><Play size={14}/>{t('off.run')}</button>}
             {act('scheduler:lineage:view') && <button className="bd-btn" disabled={data.busy} onClick={() => inspect(task,'lineage')}>
               <GitBranch size={14}/>{t('off.lineage')}</button>}
-            {act('scheduler:task:publish') && <button className="bd-btn primary" disabled={!persisted || data.busy}
+            {act('scheduler:task:publish') && <button className="bd-btn primary" disabled={!persisted || data.busy || unavailable}
               onClick={() => action(task,'publish')}><UploadCloud size={14}/>{t('off.publish')}</button>}
             {!!task.id && <button ref={popup} className="bd-btn bd-more" aria-label={t('common.more')} aria-expanded={more}
               onClick={()=>setMore(!more)}><Ellipsis size={16}/></button>}

@@ -8,7 +8,7 @@ type Props = {cycle:number[];task:Task; catalog:Catalog; editable:boolean; updat
 /** 編輯草稿的排程、來源和依賴偏移，透過父層更新當前頁籤，已發佈版本不受影響。 */
 export function Properties({cycle,task,catalog,editable,update,code}: Props) {
   const { t } = useI18n();
-  const { act } = usePermission();
+  const { act,has } = usePermission();
   const draft = task.draft;
   const [param,setParam] = useState('');
   const [value,setValue] = useState('');
@@ -18,6 +18,8 @@ export function Properties({cycle,task,catalog,editable,update,code}: Props) {
     <label className="bd-label">{label}<input type="number" min={min} value={draft[key]}
       onChange={e => update({[key]: Number(e.target.value)})}/></label>;
   const sources = catalog.sources.filter(s => s.type === draft.type);
+  const selected=sources.find(s=>s.id===draft.datasourceId);
+  const status=(s:Catalog['sources'][number])=>t(s.availability==='UNVERIFIED'?'ux.srcInvalid':s.availability==='CONFLICT'?'ux.srcConflict':s.availability==='UNMAPPED'?'ux.unmapped':'ux.mapped');
   const folders = catalog.folders;
   return <div className="p-3 space-y-3">
     <fieldset disabled={!editable} className="space-y-3">
@@ -33,10 +35,16 @@ export function Properties({cycle,task,catalog,editable,update,code}: Props) {
         if (type) update({type,datasourceId:null,confirmed:false});
       }}>{engines.filter(x => x !== 'SHELL' || act('scheduler:task:shell')).map(x => <option key={x}>{x}</option>)}</select></label>
       {(draft.type.endsWith('_SQL') || draft.type==='PYTHON') && <label className="bd-label">{t('off.source')}
-        <select value={draft.datasourceId ?? ''} onChange={e => update({datasourceId:Number(e.target.value) || null,confirmed:false})}>
+        <select className="bd-source" value={draft.datasourceId ?? ''} onChange={e => update({datasourceId:Number(e.target.value) || null,confirmed:false})}>
           <option value="">{t(sources.length ? 'off.select' : 'off.empty')}</option>
-          {sources.map(s => <option key={s.id} title={s.physicalClusterId} value={s.id}>{s.name} · {s.database} · #{s.id}</option>)}
-        </select></label>}
+          {sources.map(s => <option disabled={['CONFLICT','UNVERIFIED'].includes(s.availability??'')} key={s.id} title={s.physicalClusterId} value={s.id}>#{s.id} · {s.name} · {s.database} {s.cluster} {['CONFLICT','UNVERIFIED'].includes(s.availability??'')?' · '+status(s):''}</option>)}
+        </select>
+        {catalog.sourceError ? <span role="alert" className="bd-error">{t('ux.srcError')}</span>
+         : selected ? <span className="bd-muted">{selected.database} · {selected.cluster??selected.type}<br/>{status(selected)}</span>
+         : !has('datasources:datasource:view') ? <span className="bd-muted">{t('ux.srcDenied')}</span>
+         : !sources.length ? <span className="bd-muted">{t('ux.srcEmpty')}</span>
+         : <span className="bd-muted">{t('ux.noSource')} {sources.filter(s=>s.availability==='UNVERIFIED'||s.availability==='CONFLICT').map(status).join(' ')}</span>}
+        </label>}
       <details open><summary className="bd-caption cursor-pointer py-1">{t('off.cron')}</summary>
         <div className="space-y-2">
           <label className="bd-label">Cron<input className="font-mono" value={draft.cron} onChange={e => update({cron:e.target.value})}/></label>

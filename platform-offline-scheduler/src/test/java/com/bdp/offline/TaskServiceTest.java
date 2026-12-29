@@ -54,6 +54,31 @@ class TaskServiceTest {
                 5,60,1,5,true,1,true,Map.of(),"","",edges,true);
     }
 
+    @Test
+    void developmentDoesNotGrantExecution() {
+        var platform=mock(SourceCatalog.Assets.class);
+        sources.attach(platform);
+        var asset=new SourceCatalog.Asset(3,"ledger","DORIS_SQL","dw","test","local",true);
+        when(platform.read(1)).thenReturn(List.of(asset));
+        assertTrue(sources.visible(1).isEmpty());
+        assertThrows(BdpException.class,()->create("denied"));
+        when(platform.readable(1)).thenReturn(true);
+        assertEquals("MAPPED",sources.visible(1).get(0).availability());
+        sources.setSources(Map.of());
+        var task=create("draft");
+        assertEquals("UNMAPPED",sources.visible(1).get(0).availability());
+        assertNotNull(graph.analyze(1,task.id(),task.draft()));
+        assertThrows(BdpException.class,()->sources.probe(1,task.draft()));
+        assertThrows(BdpException.class,()->publish(task));
+        assertThrows(BdpException.class,()->sources.execution(2,task.draft()));
+        sources.setSources(Map.of(1L,List.of(new Source(3,"wrong","DORIS_SQL","elsewhere","test"))));
+        assertEquals("CONFLICT",sources.visible(1).get(0).availability());
+        assertThrows(BdpException.class,()->create("collision"));
+        when(platform.read(1)).thenReturn(List.of(new SourceCatalog.Asset(3,"sink","","dw","test","local",true)));
+        assertTrue(sources.visible(1).isEmpty());
+        assertThrows(BdpException.class,()->sources.execution(1,task.draft()));
+    }
+
     Task create(String code) {
         return tx.execute(s -> service.save(0,new Edit(code,0,draft("select 1",0,List.of()))));
     }

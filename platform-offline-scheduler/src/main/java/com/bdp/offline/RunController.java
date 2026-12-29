@@ -49,6 +49,16 @@ public class RunController {
         return ApiResponse.ok(null);
     }
 
+    @org.springframework.beans.factory.annotation.Value("${bdp.scheduler.enabled:false}")
+    private boolean enabled;
+
+    /** 僅向運維檢視者說明本機派發狀態，不能據此推斷其他控制面的工作負載。 */
+    @GetMapping("/runtime")
+    @RequirePermission("scheduler:instance:view")
+    ApiResponse<?> runtime() {
+        return ApiResponse.ok(Map.of("enabled",enabled));
+    }
+
     /** 查看共享節點心跳與容量。 */
     @GetMapping("/workers")
     @RequirePermission("scheduler:instance:view")

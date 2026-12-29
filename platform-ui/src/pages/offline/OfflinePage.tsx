@@ -34,6 +34,7 @@ export default function OfflinePage({user,env,datasources,target,find}: {find?:(
         <RefreshCw size={14} className={data.loading || data.busy ? 'animate-spin' : ''}/>{t('common.refresh')}
       </button>
     </header>
+    {data.sourceError && <div role="alert" className="bd-row bd-error">{t('ux.srcError')}<button className="bd-btn" disabled={data.loading} onClick={data.refresh}>{t('common.retry')}</button></div>}
     {data.loading && <div className="bd-muted bd-row" role="status"><RefreshCw size={14} className="animate-spin"/>{t('common.loading')}</div>}
     {data.error ? <div className="bd-row bd-error" role="alert"><div className="flex-1">
         {data.error}

@@ -94,6 +94,7 @@ public class TaskService {
         Task task=store.current(env,id,revision);
         Draft draft=task.draft();
         validate(env,draft);
+        sources.execution(env,draft);
         var result=graph.analyze(env,id,draft);
         graph.validate(env,id,draft.edges(),true);
         check(draft.confirmed() || ("AST".equals(result.confidence()) && result.warnings().isEmpty() &&
@@ -129,6 +130,8 @@ public class TaskService {
         long env=access.environment();
         store.lock(env);
         var d=store.current(env,id,revision).draft();
+        sources.resolve(env,d);
+        sources.execution(env,d);
         long now=System.currentTimeMillis();
         return store.insert("""
             insert into bdp_offline_task_instance(task_id,version_no,trial,slot,biz_time,priority,state,

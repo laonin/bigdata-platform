@@ -63,11 +63,12 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
         return true;
       }).map(v => <button className="bd-btn" key={v} aria-pressed={v===view} onClick={() => switchView(v)}>
         {t(`off.${v}`)}</button>)}
-      {canBackfill && <button className="bd-btn primary ml-auto" onClick={() => setWizard({taskId:0})}>+ {t('off.batch')}</button>}
+      {canBackfill && !data.tasks.some(x=>x.publishedNo) && <span className="bd-muted ml-auto">{t('ux.noPublished')}</span>}
+      {canBackfill && data.tasks.some(x=>x.publishedNo) && <button className="bd-btn primary ml-auto" onClick={() => setWizard({taskId:0})}>+ {t('off.batch')}</button>}
     </div>
     {view==='overview' && <Overview {...data} drill={(label,items)=>{switchView('instances');setScope({label,items})}}
       open={r=>{setVersions(undefined);setDetail({taskId:r.taskId,runId:r.id})}}/>}
-    {view==='workers' && <WorkerList workers={data.workers}/>}
+    {view==='workers' && <WorkerList workers={data.workers} enabled={data.enabled}/>}
     {view==='dag' && (data.tasks.length ? <Suspense fallback={<p>{t('common.loading')}</p>}>
       <DagCanvas tasks={data.tasks} runs={all} open={open}/></Suspense> : empty)}
     {['tasks','instances','failed'].includes(view) && <div className="bd-row">
