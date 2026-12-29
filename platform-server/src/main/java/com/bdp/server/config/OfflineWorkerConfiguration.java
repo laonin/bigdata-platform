@@ -1,0 +1,92 @@
+package com.bdp.server.config;
+
+import com.bdp.common.exception.BdpException;
+import com.bdp.feature.service.IsolatedWorkerBackfillExecutor;
+import com.bdp.offline.WorkerGateway;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+
+import java.io.IOException;
+import java.net.http.HttpResponse;
+import java.security.GeneralSecurityException;
+import java.util.Map;
+import java.util.Set;
+
+/** 離線工作通道只接受有 mTLS 的 Worker，即使既有回補採開發模式也不得回退。 */
+@Configuration(proxyBeanMethods = false)
+public class OfflineWorkerConfiguration {
+    private static final String PREFIX = "bdp.backfill.worker.";
+    private static final Set<String> STATES = Set.of("RUNNING", "CANCEL_REQUESTED",
+            "SUCCESS", "KILLED", "FAILED", "TIMEOUT", "LOST");
+
+    /**
+     * 建立執行緒安全且只允許固定離線路徑的通道。缺少設定時舊功能仍可啟動，
+     * 實際呼叫離線 API 則拒絕。請求超時只管派發與查詢，不限制腳本本身的執行期限。
+     *
+     * @param env 既有回補通道設定
+     * @param mapper 平臺 JSON 序列化器
+     * @return 不會轉送原始例外或請求內容的 Worker 介面
+     */
+    @Bean
+    public WorkerGateway offlineWorkerGateway(Environment env, ObjectMapper mapper) {
+        String certificate = env.getProperty(PREFIX + "client-cert-path", "");
+        String key = env.getProperty(PREFIX + "client-key-path", "");
+        if (certificate.isBlank() || key.isBlank()) return unavailable();
+        try {
+            var client = new IsolatedWorkerBackfillExecutor(mapper,
+                    env.getProperty(PREFIX + "url", ""), env.getProperty(PREFIX + "shared-secret", ""),
+                    env.getProperty(PREFIX + "ca-cert-path", ""), env.getProperty(PREFIX + "ca-cert-pem", ""),
+                    certificate, key, 10);
+            return payload -> call(client, mapper, payload);
+        } catch (IllegalStateException invalidConfiguration) {
+            return unavailable();
+        }
+    }
+
+    private static WorkerGateway unavailable() {
+        return payload -> {
+            throw new BdpException("WORKER_NOT_CONFIGURED", "離線執行需要有效的雙向 TLS 與簽章設定", 503);
+        };
+    }
+
+    private static JsonNode call(IsolatedWorkerBackfillExecutor client, ObjectMapper mapper,
+                                 Map<String, Object> payload) {
+        try {
+            HttpResponse<String> response = client.sendOffline(payload);
+            if (response.statusCode() != 200) {
+                // 不轉送驅動錯誤。只允許已知狀態，區分未受理、失聯與來源隔離拒絕。
+                throw switch (response.statusCode()) {
+                    case 404 -> new BdpException("DISPATCH_NOT_FOUND", "找不到指定派發紀錄", 404);
+                    case 409 -> new BdpException("DISPATCH_CONFLICT", "派發碼與原請求不一致", 409);
+                    case 429 -> new BdpException("WORKER_BUSY", "執行節點已達容量上限", 429);
+                    case 400, 401, 403 -> new BdpException("WORKER_FORBIDDEN", "執行節點拒絕操作或來源", 403);
+                    default -> new BdpException("WORKER_UNAVAILABLE", "執行節點無法提供服務", 503);
+                };
+            }
+            JsonNode result = mapper.readTree(response.body());
+            if (!valid(result, payload)) {
+                throw new BdpException("WORKER_PROTOCOL", "回應與派發不符", 502);
+            }
+            return result;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new BdpException("WORKER_INTERRUPTED", "執行節點請求中斷", 503);
+        } catch (IOException | GeneralSecurityException failed) {
+            throw new BdpException("WORKER_UNAVAILABLE", "無法確認執行節點回應", 503);
+        }
+    }
+
+    private static boolean valid(JsonNode result, Map<String, Object> payload) {
+        if (result == null || !result.isObject()) return false;
+        if ("probe".equals(payload.get("action"))) return "SUCCESS".equals(result.path("status").asText());
+        if (result.path("workerId").asText("").isBlank() || result.path("heartbeat").asLong() <= 0
+                || result.path("capacity").asInt() <= 0) return false;
+        if ("heartbeat".equals(payload.get("action"))) return true;
+        return result.path("dispatchId").asText().equals(payload.get("dispatchId"))
+                && STATES.contains(result.path("status").asText()) && result.path("logs").isArray()
+                && result.path("logs").size() <= 32 && result.path("hasMore").isBoolean();
+    }
+}

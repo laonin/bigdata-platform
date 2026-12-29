@@ -17,6 +17,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.time.*;
 import java.util.*;
 
+/** 同步特徵回補與非同步工作通道共用相同的憑證驗證、HMAC 及禁止轉址策略。 */
 public class IsolatedWorkerBackfillExecutor implements BackfillExecutor {
     private final ObjectMapper mapper;
     private FeatureActorContext actor;
@@ -25,6 +26,7 @@ public class IsolatedWorkerBackfillExecutor implements BackfillExecutor {
     void setActor(FeatureActorContext actor) { this.actor = actor; }
 
     private final URI endpoint;
+    private final boolean mutualTls;
     private final String secret;
     private final HttpClient client;
     private final long timeout;
@@ -38,6 +40,7 @@ public class IsolatedWorkerBackfillExecutor implements BackfillExecutor {
                 || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null)
             throw new IllegalStateException("Backfill worker URL must use HTTPS with server certificate verification");
         if (secret == null || secret.isBlank()) throw new IllegalStateException("Worker shared secret is required");
+        mutualTls = certPath != null && !certPath.isBlank() && keyPath != null && !keyPath.isBlank();
         this.mapper = mapper; this.secret = secret; this.timeout = Math.max(1, timeoutSeconds);
         endpoint = URI.create(url.replaceAll("/+$", "") + "/api/v1/worker/backfill");
         try {
@@ -54,7 +57,10 @@ public class IsolatedWorkerBackfillExecutor implements BackfillExecutor {
                 PrivateKey key = null;
                 for (String algorithm : List.of("RSA", "EC", "Ed25519")) {
                     try { key = KeyFactory.getInstance(algorithm).generatePrivate(new PKCS8EncodedKeySpec(encoded)); break; }
-                    catch (GeneralSecurityException ignored) { }
+                    catch (GeneralSecurityException unsupported) {
+                        // PKCS#8 標頭不區分演算法，依序嘗試支援的提供者，全部失敗則拒絕啟動。
+                        continue;
+                    }
                 }
                 if (key == null) throw new IllegalArgumentException("Unsupported mTLS private key");
                 KeyStore ks = KeyStore.getInstance("PKCS12"); ks.load(null, new char[0]);
@@ -69,12 +75,44 @@ public class IsolatedWorkerBackfillExecutor implements BackfillExecutor {
                     .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(this.timeout)).build();
         } catch (Exception ex) { throw new IllegalStateException("Invalid backfill worker TLS configuration"); }
     }
+    /** 依既有協定簽署實際送出的原始位元組，避免 JSON 序列化差異。 */
     public static String signature(String secret, String timestamp, String nonce, byte[] body) throws GeneralSecurityException {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
         mac.update((timestamp + "." + nonce + ".").getBytes(StandardCharsets.UTF_8));
         return HexFormat.of().formatHex(mac.doFinal(body));
     }
+    /**
+     * 對固定離線路徑送出簽署過的請求。未啟用用戶端憑證不得借用一般 HTTPS 通道。
+     *
+     * @param payload 不含來源憑證的離線操作
+     * @return 經雙向 TLS 認證的回應，呼叫方須先檢查狀態碼再解析內容
+     * @throws java.io.IOException 連線、序列化或驗證失敗，呼叫方不得直接記錄例外內容
+     * @throws GeneralSecurityException 無法簽署請求或對端未索取憑證
+     * @throws InterruptedException 呼叫取消，外層須恢復中斷狀態
+     */
+    public HttpResponse<String> sendOffline(Map<String, Object> payload)
+            throws java.io.IOException, GeneralSecurityException, InterruptedException {
+        if (!mutualTls) throw new GeneralSecurityException("Worker mTLS required");
+        var response = send(endpoint.resolve("offline"), mapper.writeValueAsBytes(payload));
+        if (response.sslSession().map(SSLSession::getLocalCertificates).filter(c -> c.length > 0).isEmpty()) {
+            throw new GeneralSecurityException("Worker mTLS required");
+        }
+        return response;
+    }
+
+    private HttpResponse<String> send(URI target, byte[] body)
+            throws java.io.IOException, GeneralSecurityException, InterruptedException {
+        String timestamp = Long.toString(Instant.now().getEpochSecond());
+        String nonce = UUID.randomUUID().toString();
+        var request = HttpRequest.newBuilder(target).timeout(Duration.ofSeconds(timeout + 5))
+                .header("Content-Type", "application/json")
+                .header("X-BDP-Worker-Timestamp", timestamp).header("X-BDP-Worker-Nonce", nonce)
+                .header("X-BDP-Worker-Signature", signature(secret, timestamp, nonce, body))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
     @Override
     public String mode() {
         return "ISOLATED_WORKER";
@@ -87,14 +125,7 @@ public class IsolatedWorkerBackfillExecutor implements BackfillExecutor {
         var version = BackfillExecutor.featureVersion(payload);
         if (version != null) requestPayload.put("featureVersion", version);
         requestPayload.put("timeoutSeconds", timeout);
-        byte[] body = mapper.writeValueAsBytes(requestPayload);
-        String timestamp = Long.toString(Instant.now().getEpochSecond()), nonce = UUID.randomUUID().toString();
-        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(timeout + 5))
-                .header("Content-Type", "application/json")
-                .header("X-BDP-Worker-Timestamp", timestamp).header("X-BDP-Worker-Nonce", nonce)
-                .header("X-BDP-Worker-Signature", signature(secret, timestamp, nonce, body))
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
-        var response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var response = send(endpoint, mapper.writeValueAsBytes(requestPayload));
         if (response.statusCode() == 403) {
             try {
                 if ("CUSTOM_SCRIPT_REQUIRES_ADMIN".equals(mapper.readTree(response.body()).path("errorCode").asText()))
