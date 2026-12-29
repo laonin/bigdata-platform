@@ -1,0 +1,322 @@
+"""離線執行器。SQL 只在受信任的子進程執行，任意腳本必須置於獨立 OCI 容器。"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import threading
+import uuid
+from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
+from typing import Any, BinaryIO, Callable
+
+import offline_sql
+from offline_executor import (
+    TaskExecutionContext,
+    TaskExecutionException,
+    TaskExecutionRequest,
+    TaskExecutionResult,
+    TaskExecutionStatus as Status,
+    TaskTypeExecutorRegistry,
+)
+
+MAX_LINE_BYTES = 4096
+SQL_TYPES = ("DORIS_SQL", "STARROCKS_SQL", "HIVE_SQL", "MYSQL_SQL")
+CANCEL_GRACE_SECONDS = 3
+
+
+@dataclass(frozen=True)
+class ProcessRuntime:
+    """沿用回補服務的 Windows Job 與 Linux 進程組清理，兩者都只擁有本次嘗試。"""
+
+    python: str
+    windows_job: Callable
+    terminate: Callable
+
+
+def child_env(directory: Path) -> dict[str, str]:
+    """執行環境從空集合建立，避免從 Worker 繼承控制面、資料庫及 TLS 憑證。"""
+    env = {k: os.environ[k] for k in ("SYSTEMROOT", "PATH", "LANG") if k in os.environ}
+    env.update({k: str(directory) for k in ("TEMP", "TMP", "TMPDIR", "HOME")})
+    return env
+
+
+def _trusted_source(request: TaskExecutionRequest) -> dict:
+    """管理員在 Worker 配置受保護檔案。請求只能引用既有座標，不能自行指定連線位址。"""
+    ref = request.datasource
+    if any(type(ref.get(k)) is not int or ref[k] <= 0 for k in ("datasourceId", "environmentId")):
+        raise TaskExecutionException("INVALID_SOURCE_REFERENCE")
+    if not all(isinstance(ref.get(k), str) and ref[k].strip() for k in ("database", "physicalClusterId")):
+        raise TaskExecutionException("INVALID_SOURCE_REFERENCE")
+    path = Path(os.getenv("BDP_OFFLINE_SOURCES_FILE", ""))
+    try:
+        if (not path.is_absolute() or not path.is_file()
+                or (os.name != "nt" and path.stat().st_mode & 0o077)):
+            raise TaskExecutionException("SOURCE_CONFIGURATION_REQUIRED", 503)
+        records = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
+            raise TaskExecutionException("SOURCE_CONFIGURATION_INVALID", 503)
+    except (ValueError, OSError) as exc:
+        raise TaskExecutionException("SOURCE_CONFIGURATION_INVALID", 503) from exc
+    matches = [r for r in records if r.get("environmentId") == ref["environmentId"]
+               and r.get("datasourceId") == ref["datasourceId"]]
+    if (len(matches) != 1 or matches[0].get("type") != request.task_type
+            or any(matches[0].get(k) != v for k, v in ref.items())):
+        raise TaskExecutionException("SOURCE_MISMATCH", 403)
+    return matches[0]
+
+
+class ProcessExecutor:
+    """標準執行流程。等待、排空日誌及撤銷互不阻塞，只在執行緒內釋放句柄。"""
+
+    def __init__(self, kind: str, runtime: ProcessRuntime) -> None:
+        self.type = kind
+        self.runtime = runtime
+        self._stop = threading.Event()
+        self._rows = 0
+        self._error = "PROCESS_FAILED"
+        self._source: dict = {}
+        self._command: list[str] = []
+        self._input = b""
+        self._env: dict[str, str] = {}
+
+    def cancel(self) -> None:
+        """通知執行緒，避免 HTTP 執行緒與正常退出競爭回收同一進程。"""
+        self._stop.set()
+
+    def cleanup(self) -> None:
+        """釋放短期設定引用。任何情形都不將派發內容寫入狀態庫。"""
+        self._source = {}
+        self._input = b""
+        self._env = {}
+
+    def _line(self, context: TaskExecutionContext, line: str) -> None:
+        context.log(line)
+
+    def _drain(self, context: TaskExecutionContext, pipe: BinaryIO) -> None:
+        while line := pipe.readline(MAX_LINE_BYTES):
+            if len(line) == MAX_LINE_BYTES:
+                # 不保留超長行尾段，否則密碼值可能被分到下一個未標記片段。
+                while line and not line.endswith(b"\n"):
+                    line = pipe.readline(MAX_LINE_BYTES)
+                context.log("[LINE_LIMIT]")
+                continue
+            self._line(context, line.decode("utf-8", "replace").rstrip())
+
+    def _interrupt(self, context: TaskExecutionContext, proc: subprocess.Popen) -> None:
+        """任意腳本不接受額外控制指令，直接進入進程樹回收。"""
+        self._stop.set()
+
+    def execute(self, context: TaskExecutionContext) -> TaskExecutionResult:
+        """以匿名管線交付，不把密碼放在 argv。Windows 在寫入腳本前先綁定 Job。"""
+        self._env = self._env or child_env(context.directory)
+        proc = subprocess.Popen(
+            self._command, cwd=context.directory, env=self._env, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL if self.type in SQL_TYPES
+            else subprocess.STDOUT, start_new_session=os.name != "nt",
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+        job = None
+        if os.name == "nt":
+            try:
+                job = self.runtime.windows_job(proc)
+            except OSError:
+                proc.kill()
+                proc.wait()
+                proc.stdin.close()
+                proc.stdout.close()
+                raise
+        errors: list[str] = []
+
+        def feed() -> None:
+            try:
+                with proc.stdin:
+                    proc.stdin.write(self._input)
+            except OSError:
+                errors.append("PIPE_WRITE_FAILED")
+
+        def drain() -> None:
+            try:
+                with proc.stdout:
+                    self._drain(context, proc.stdout)
+            except Exception:
+                # 跨執行緒只傳固定錯誤碼。排空失敗應主動終止，避免子進程卡住寫入。
+                errors.append("PIPE_READ_FAILED")
+                self._stop.set()
+
+        reader = threading.Thread(target=drain, daemon=True)
+        writer = threading.Thread(target=feed, daemon=True)
+        interrupted = None
+        try:
+            reader.start()
+            writer.start()
+            while proc.poll() is None:
+                interrupted = context.interrupted()
+                if interrupted or self._stop.wait(0.05):
+                    interrupted = interrupted or context.interrupted() or Status.KILLED
+                    self._interrupt(context, proc)
+                    break
+        finally:
+            # 即使主進程已退出，後代仍可能持有管線。先處理整棵樹，再等待讀寫執行緒。
+            self.runtime.terminate(proc, proc.pid, job)
+            writer.join(timeout=2)
+            reader.join(timeout=2)
+            if writer.is_alive() or reader.is_alive():
+                raise TimeoutError("PIPE_CLEANUP_FAILED")
+
+        if interrupted is not None:
+            return TaskExecutionResult(interrupted, error_code=interrupted.value)
+        if errors:
+            return TaskExecutionResult(Status.LOST, error_code=errors[0])
+        if proc.returncode:
+            return TaskExecutionResult(Status.FAILED, error_code=self._error)
+        return TaskExecutionResult(Status.SUCCESS, self._rows)
+
+
+class SqlExecutor(ProcessExecutor):
+    """四類資料源共用隔離生命週期，僅 SQL 驅動及實體校驗隨方言改變。"""
+
+    def __init__(self, kind: str, runtime: ProcessRuntime) -> None:
+        super().__init__(kind, runtime)
+        self.capabilities = frozenset({"probe", "multi", "cancel", "timeout", kind})
+        self._metadata: dict = {}
+
+    def validate(self, request: TaskExecutionRequest) -> None:
+        """派發及探針使用相同的身份圍欄。MySQL 需另有獨立的控制面參考身份。"""
+        source = _trusted_source(request)
+        if (type(source.get("port")) is not int or not 1 <= source["port"] <= 65535
+                or not re.fullmatch(r"[a-zA-Z_][\w]{0,63}", source["database"])
+                or not all(isinstance(source.get(k), str) and source[k].strip()
+                           for k in ("user", "host", "caFile"))
+                or not Path(source["caFile"]).is_absolute()):
+            raise TaskExecutionException("SOURCE_CONFIGURATION_INVALID", 503)
+        if self.type == offline_sql.HIVE and source.get("auth") not in {"LDAP", "CUSTOM", "KERBEROS"}:
+            raise TaskExecutionException("HIVE_AUTH_REQUIRED", 403)
+        if self.type == offline_sql.HIVE and source["auth"] == "KERBEROS":
+            if not isinstance(source.get("cache"), str) or not Path(source["cache"]).is_file():
+                raise TaskExecutionException("HIVE_TICKET_REQUIRED", 403)
+        elif not isinstance(source.get("password"), str) or not source["password"]:
+            raise TaskExecutionException("SOURCE_CREDENTIAL_REQUIRED", 403)
+
+        if self.type == offline_sql.MYSQL:
+            self._metadata = {k: os.getenv("BDP_OFFLINE_METADATA_" + k.upper(), "")
+                              for k in ("user", "database", "uuid")}
+            try:
+                offline_sql.validate_scope(source, self._metadata)
+            except offline_sql.SqlRejected as exc:
+                raise TaskExecutionException(offline_sql.FORBIDDEN, 403) from exc
+        self._source = source
+
+    def prepare(self, context: TaskExecutionContext) -> None:
+        """管線僅載入所選來源。每個 Hive 嘗試使用獨立票據副本，隨目錄一同回收。"""
+        request = context.request
+        self._command = [self.runtime.python, "-I", "-u", "-X", "utf8",
+                         str(Path(__file__).resolve().with_name("offline_sql.py"))]
+        self._env = child_env(context.directory)
+        if self.type == offline_sql.HIVE and self._source["auth"] == "KERBEROS":
+            ticket = context.directory / "krb5cc"
+            ticket.write_bytes(Path(self._source.pop("cache")).read_bytes())
+            ticket.chmod(0o600)
+            self._env["KRB5CCNAME"] = "FILE:" + str(ticket)
+        self._input = json.dumps(dict(source=self._source, metadata=self._metadata,
+                                      timeout=request.timeout_seconds, script=request.script,
+                                      probe=request.probe)).encode("utf-8")
+
+    def _line(self, context: TaskExecutionContext, line: str) -> None:
+        if re.fullmatch(r"rows [0-9]{1,18}", line):
+            self._rows = int(line.split()[1])
+        elif line in offline_sql.ERROR_CODES:
+            self._error = line
+            context.log(line)
+        elif re.fullmatch(r"statement [0-9]+ affected [0-9]+", line):
+            context.log(line)
+
+    def _interrupt(self, context: TaskExecutionContext, proc: subprocess.Popen) -> None:
+        # 允許驅動先取消 Hive operation 或 MySQL query。若對端失聯仍須有硬性回收上限。
+        (context.directory / "cancel").touch()
+        try:
+            proc.wait(timeout=CANCEL_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            context.log("SQL_CANCEL_UNCONFIRMED")
+
+
+class ScriptExecutor(ProcessExecutor):
+    """只透過固定 OCI 執行器隔離不受信任的程式。不存在本機直跑或開發模式降級。"""
+
+    capabilities = frozenset({"cancel", "timeout", "isolated", "logs"})
+
+    def __init__(self, kind: str, runtime: ProcessRuntime) -> None:
+        super().__init__(kind, runtime)
+        self._container: str | None = None
+        self._engine = os.getenv("BDP_OFFLINE_PODMAN", "")
+        self._image = os.getenv("BDP_OFFLINE_SCRIPT_IMAGE", "")
+
+    def validate(self, request: TaskExecutionRequest) -> None:
+        """固定映像摘要及執行器絕對路徑。Shell 必須同時具備管理開關與控制面簽署授權。"""
+        if self.type == "SHELL" and (os.getenv("BDP_SCHEDULER_SHELL_ENABLED") != "true"
+                                     or not request.shell_authorized):
+            raise TaskExecutionException("SHELL_DISABLED", 403)
+        if (not Path(self._engine).is_absolute() or not Path(self._engine).is_file()
+                or not re.fullmatch(r"[a-zA-Z0-9][\w./:-]*@sha256:[a-f0-9]{64}", self._image)):
+            raise TaskExecutionException("ISOLATION_REQUIRED", 403)
+        if request.datasource:
+            self._source = _trusted_source(request)
+            network = self._source.get("network")
+            secret = self._source.get("taskSecret")
+            if (self.type != "PYTHON" or not isinstance(network, str)
+                    or not re.fullmatch(r"bdp-task-[a-z0-9-]+", network)
+                    or not isinstance(secret, str) or not re.fullmatch(r"bdp-task-[a-z0-9-]+", secret)):
+                raise TaskExecutionException("INVALID_TASK_NETWORK", 403)
+
+    def prepare(self, context: TaskExecutionContext) -> None:
+        """容器無主機掛載、無環境傳遞。網路只允許由受保護來源對映的專用網路。"""
+        self._container = "bdp-offline-" + uuid.uuid4().hex
+        self._env = child_env(context.directory)
+        # Rootless Podman 需要自己的設定目錄。此環境只提供給受信任 CLI，禁止傳入容器。
+        for key in ("HOME", "XDG_RUNTIME_DIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA"):
+            if key in os.environ:
+                self._env[key] = os.environ[key]
+        args = [
+            self._engine, "run", "--name", self._container, "--pull=never", "-i",
+            "--http-proxy=false", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+            "--user=65532:65532", "--pids-limit=32", "--cpus=1", "--memory=512m",
+            "--memory-swap=512m", "--tmpfs=/work:rw,nosuid,nodev,noexec,size=64m,mode=1777",
+            "--workdir=/work", "--log-driver=none", "--network=" + self._source.get("network", "none"),
+            "--timeout=" + str(context.request.timeout_seconds + 5),
+        ]
+        if self._source:
+            args.extend(["--secret", self._source["taskSecret"] + ",target=source,uid=65532,mode=0400"])
+        if self.type == "PYTHON":
+            args.extend(["--entrypoint=/usr/local/bin/python3", self._image, "-I", "-u", "-"])
+        else:
+            args.extend(["--entrypoint=/bin/sh", self._image, "-s"])
+        self._command = args
+        self._input = context.request.script.encode("utf-8")
+
+    def _line(self, context: TaskExecutionContext, line: str) -> None:
+        # 具備資料源憑證的腳本不可透過標準輸出傳回該憑證或業務資料。
+        if not self._source:
+            context.log(line)
+
+    def cleanup(self) -> None:
+        """Podman 的容器不一定屬於 CLI 進程樹。獨立移除本次唯一容器，失敗回報 LOST。"""
+        try:
+            if self._container:
+                subprocess.run([self._engine, "rm", "--force", "--ignore", self._container],
+                               env=self._env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=10, check=True)
+        finally:
+            super().cleanup()
+
+
+def build_registry(python: str, windows_job: Callable, terminate: Callable) -> TaskTypeExecutorRegistry:
+    """啟動時註冊所有可用類型。擴充時新增工廠即可，調度主流程無須辨識特定方言。"""
+    runtime = ProcessRuntime(python, windows_job, terminate)
+    registry = TaskTypeExecutorRegistry()
+    for kind in SQL_TYPES:
+        registry.register(partial(SqlExecutor, kind, runtime))
+    for kind in ("PYTHON", "SHELL"):
+        registry.register(partial(ScriptExecutor, kind, runtime))
+    return registry
