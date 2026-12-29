@@ -7,6 +7,7 @@ import { ended, errorText, failed, type Run } from './model';
 /** 畫面與一次嘗試綁定，重試時從序號零重新追趕。每輪只在上一輪結束後排程。 */
 export function RunLogs({run,locate=false}:{run:Run;locate?:boolean}) {
   const { t } = useI18n();
+  const [query,setQuery]=useState('');
   const [choice,setChoice] = useState<{run:number;attempt:number}>();
   const attempt = choice?.run === run.id ? choice.attempt : 0;
   const [chunks,setChunks] = useState<{seq:number;message:string}[]>([]);
@@ -45,6 +46,7 @@ export function RunLogs({run,locate=false}:{run:Run;locate?:boolean}) {
     </select>}
     {run.reason && <p className={failed(run.state) ? 'bd-error' : 'bd-muted'}>{run.reason}</p>}
     {error && <p role="alert" className="bd-error">{error}</p>}
-    <pre className="max-h-80 overflow-auto">{chunks.map(c => c.message).join('\n') || t('off.empty')}</pre>
+    {!locate && <input type="search" placeholder={t('ux.logs')} aria-label={t('ux.logs')} value={query} onChange={e=>setQuery(e.target.value)}/>}
+    <pre className="max-h-80 overflow-auto">{chunks.filter(c=>c.message.toLowerCase().includes(query.toLowerCase())).map(c => c.message).join('\n') || t('off.empty')}</pre>
   </div>;
 }

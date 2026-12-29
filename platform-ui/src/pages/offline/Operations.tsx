@@ -22,6 +22,7 @@ export default function Operations({data}: {data:Workspace}) {
   const [view,setView] = useState<View>('overview');
   const [query,setQuery] = useState('');
   const [filter,setFilter] = useState('');
+  const [scope,setScope]=useState<{label:string;items:Run[]}>();
   const [batchId,setBatchId] = useState(0);
   const [wizard,setWizard] = useState<WizardTarget>();
   const [detail,setDetail] = useState<{taskId:number;runId?:number}>();
@@ -32,11 +33,11 @@ export default function Operations({data}: {data:Workspace}) {
   const all = [...data.runs,...older.filter(x => !data.runs.some(r => r.id===x.id))];
   const label = (id:number) => taskLabel(data.tasks,id);
   const current = data.tasks.find(task => task.id===detail?.taskId);
-  const run = detail && (detail.runId ? all.find(r => r.id===detail.runId) : all.find(r => r.taskId===detail.taskId && !!r.versionNo));
+  const run = detail && (detail.runId ? (all.find(r => r.id===detail.runId) ?? scope?.items.find(r=>r.id===detail.runId)) : all.find(r => r.taskId===detail.taskId && !!r.versionNo));
   const canBackfill = has('tab:scheduler:backfill') && act('scheduler:backfill:create');
   const views: View[] = ['overview','tasks','instances','dag','batch','workers','failed'];
   const matches = (text:string) => text.toLowerCase().includes(query.trim().toLowerCase());
-  const selected = all.filter(run => (!batchId || run.batchId===batchId) &&
+  const selected = (scope?.items ?? all).filter(run => (!batchId || run.batchId===batchId) &&
     (!filter || filter===run.state) && (view!=='failed' || failed(run.state)) && matches(label(run.taskId)+' '+run.id+' '+(run.reason??'')));
   const latestVersion = versions?.find(x => x.versionNo===(run?.versionNo ?? current?.publishedNo));
   function open(task:Task) { setVersions(undefined);setDetail({taskId:task.id}); }
@@ -46,7 +47,7 @@ export default function Operations({data}: {data:Workspace}) {
       apply:() => api.batch(batch.id,op)});
   }
   function switchView(next:View) {
-    setView(next);setFilter('');setQuery('');setBatchId(0);
+    setView(next);setScope(undefined);setFilter('');setQuery('');setBatchId(0);
   }
   const empty = <p className="p-4 bd-muted">{t('off.empty')}</p>;
   return <div className="space-y-3">
@@ -60,7 +61,8 @@ export default function Operations({data}: {data:Workspace}) {
         {t(`off.${v}`)}</button>)}
       {canBackfill && <button className="bd-btn primary ml-auto" onClick={() => setWizard({taskId:0})}>+ {t('off.batch')}</button>}
     </div>
-    {view==='overview' && <Overview {...data}/>}
+    {view==='overview' && <Overview {...data} drill={(label,items)=>{switchView('instances');setScope({label,items})}}
+      open={r=>{setVersions(undefined);setDetail({taskId:r.taskId,runId:r.id})}}/>}
     {view==='workers' && <WorkerList workers={data.workers}/>}
     {view==='dag' && (data.tasks.length ? <Suspense fallback={<p>{t('common.loading')}</p>}>
       <DagCanvas tasks={data.tasks} runs={all} open={open}/></Suspense> : empty)}
@@ -70,6 +72,7 @@ export default function Operations({data}: {data:Workspace}) {
         <option value="">{t('off.all')}</option>
         {[...new Set(all.map(r => r.state))].map(state => <option key={state}>{state}</option>)}
       </select></label>}
+      {scope && <button className="bd-btn max-w-full truncate" onClick={()=>setScope(undefined)}>{t('ux.snapshot')} · {scope.label} ({scope.items.length}) ×</button>}
       {!!batchId && <button className="bd-btn" onClick={() => setBatchId(0)}>{t('off.batchId')} #{batchId} ×</button>}
     </div>}
     {view==='tasks' && <div className="bd-scroll"><table>
@@ -89,7 +92,7 @@ export default function Operations({data}: {data:Workspace}) {
           <td>{(r.updatedAt-r.createdAt)/1000}s</td><td className="max-w-44 truncate" title={r.reason??''}>{r.reason || '—'}</td>
         </tr>)}</tbody>
       </table>{!selected.length && empty}</div>
-      {!end && data.runs.length===500 && <button className="bd-btn" disabled={data.busy} onClick={() => data.execute(async () => {
+      {!scope && !end && data.runs.length===500 && <button className="bd-btn" disabled={data.busy} onClick={() => data.execute(async () => {
         const page = await api.runs(all[all.length-1].id);
         setEnd(page.length<500);setOlder(prev => [...prev,...page]);
       },false)}>{t('off.next')}</button>}
@@ -100,7 +103,7 @@ export default function Operations({data}: {data:Workspace}) {
       <tbody>{data.batches.map(batch => <tr key={batch.id}>
         <td><button className="bd-btn" onClick={() => {switchView('instances');setBatchId(batch.id);}}>#{batch.id}</button></td>
         <td>{formatDateTime(batch.createdAt)}</td><td>{batch.state}</td>
-        <td>{batch.success+batch.failed} / {batch.total}</td><td>{batch.success}</td><td>{batch.failed}</td><td>{batch.waiting}</td>
+        <td><progress className="block w-24" value={batch.success+batch.failed} max={batch.total||1} aria-label={t('off.progress')}/>{batch.success+batch.failed} / {batch.total}</td><td>{batch.success}</td><td>{batch.failed?<button className="bd-btn danger" onClick={()=>{switchView('failed');setBatchId(batch.id)}}>{batch.failed}</button>:0}</td><td>{batch.waiting}</td>
         <td><div className="bd-row">
           {batch.state==='ACTIVE' && act('scheduler:backfill:cancel') && <button className="bd-btn" onClick={() => batchChange(batch,'pause')}>{t('off.pause')}</button>}
           {batch.state==='PAUSED' && canBackfill && <button className="bd-btn" onClick={() => batchChange(batch,'resume')}>{t('off.resume')}</button>}

@@ -41,3 +41,14 @@ Ctrl+K 以編碼尋找 daily_events，Enter 直達。鍵入未存文字後切至
 [r4-before](../../../docs/ux-review/r4/r4-before.png) · [r4-after](../../../docs/ux-review/r4/r4-after.png) · [r4-focus](../../../docs/ux-review/r4/r4-focus.png) · [r4-mobile](../../../docs/ux-review/r4/r4-mobile.png)
 
 18080 2026-12-29 23:02:02 +08:00 R4 121788 -> 95824 assets/index-DiVezBM9.js assets/index-CMk3l3l4.css gapMs=835 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 5 輪
+
+概覽區分去重任務、正式實例與試跑補算，指標和失敗原因開快照，趨勢有時間和秒刻度並可開詳情。補算失敗篩選、進度條、日誌搜尋、心跳秒數。DAG 移除點陣，兩節點自動縮放 2→1，Enter 聚焦、上下游路徑、重排、刷新保留視角。複看修正時間刻度距離和焦點外框。
+Edge 1366×768 單次操作，點拓撲至首個節點可見再兩幀 / Enter 至目標節點可見（ms）。真實兩節點 206/80，瀏覽器隔離二元樹 20 個 275/84、100 個 339/101、500 個 1092/532，大圖僅掛載視區 8 節點。四組縮小後手動刷新 transform 相同。兩筆真實試跑未計入。瀏覽器另以合成 2 任務 6 實例核對 4 成功、2 失敗和點原因只回 2 筆。合成資料不入平台或資料庫。42/42、建置通過。
+評估 13/9/14/13/9/9/4/4/4/9 = 88。大圖仍有約半秒焦點延遲，數字不代表後端吞吐。下一輪處理原始代碼及治理。
+
+[r5-before](../../../docs/ux-review/r5/r5-before.png) · [r5-after](../../../docs/ux-review/r5/r5-after.png) · [r5-overview-before](../../../docs/ux-review/r5/r5-overview-before.png) · [r5-overview-after](../../../docs/ux-review/r5/r5-overview-after.png) · [r5-trend](../../../docs/ux-review/r5/r5-trend.png) · [r5-500](../../../docs/ux-review/r5/r5-500.png)
+
+18080 2026-12-29 23:06:37 +08:00 R5 95824 -> 124572 assets/index-D3jtzAOS.js assets/index-_ELROtr5.css gapMs=1458 /ops JS CSS hashes health csrf auth rbac jobs OK
