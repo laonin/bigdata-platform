@@ -11,5 +11,6 @@ operations:
     guidance:
       - 生成或實作的所有模板、Groovy 腳本、Python 腳本與平臺代碼必須保持高規範化、結構清晰與高可讀性，禁止黑盒單行拼接邏輯。
       - 共享資產表統一使用平臺級 `bdp_` 前綴（如 `bdp_datasource`、`bdp_compute_job`、`bdp_component_instance`），特徵子域使用 `bdp_feature_*` 前綴；API 路由按 `/api/v1/datasources`、`/api/v1/jobs`、`/api/v1/ops`、`/api/v1/features` 子域解耦。
+      - 每個可獨立驗證的功能點通過測試後，立即更新 tasks.md 並建立獨立的 Conventional Commit。提交前核對工作樹、差異、暫存清單與敏感資訊，只暫存本功能相關檔案。提交與推送分開處理，依使用者指定的分支及授權範圍推送。
       - 每完成一個子任務並通過驗證後，必須立即在 `tasks.md` 中勾選 `[x]` 落盤保存進度，確保任何中斷或額度重置後均可精確斷點續跑。
       - 大數據平臺前端控制台（`platform-ui`）必須具備高水準視覺美感與極佳交互體驗：採用現代化專業數據工程設計語言（精緻配色與排版層級、流暢微動效與狀態反饋）、實時組件健康指標看板、互動式候選維度自由組合選擇器、左右分欄的「AI 對話 + 結構化核心邏輯確認單 & 語法高亮 Groovy/Python 代碼 Review/在線微調預檢面板」、可視化上線流水線進度條（Review 確認 → status=0 → Doris 回溯 → Flink 熱加載 status=1）以及直觀的多維查值與對數差異比對視圖。
