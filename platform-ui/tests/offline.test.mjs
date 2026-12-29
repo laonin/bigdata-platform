@@ -205,3 +205,53 @@ test('base-table readiness requires confirmation and binds signal to version', a
   await click(root,'Confirm');
   assert.deepEqual(signal.mock.calls[0].arguments,[12,2,{fqn:'input',fqnHash:'key',enabled:true,readyThrough:null}]);
 });
+
+test('assignment editor displays ALL + dev and read-only prod, queries active grants and renders actual audit rows',async t => {
+  const { AccessPanel }=await import('../src/pages/access/AccessPanel.tsx');
+  const { accessApi }=await import('../src/api/access.ts');
+  const { bdpApi }=await import('../src/api/client.ts');
+  const environments=[{id:10,envCode:'dev'},{id:20,envCode:'prod'}];
+  const snapshot={
+    revision:5,permissions:[{code:'read',enabled:true},{code:'write',enabled:true}],
+    roles:[{code:'VIEWER',enabled:true,permissions:['read']},{code:'EDITOR',enabled:true,permissions:['write']}],
+    bindings:[{userId:8,envScope:'ALL',roleCode:'VIEWER'},{userId:8,envScope:'10',roleCode:'EDITOR'}],
+  };
+  t.mock.method(accessApi,'get',async()=>snapshot);
+  t.mock.method(bdpApi,'listUsers',async()=>[{id:8,status:'ACTIVE',displayName:'Example',username:'test_user'}]);
+  const effective=t.mock.method(accessApi,'effective',async (_user,env)=>env==='10'?['read','write']:['read']);
+  t.mock.method(accessApi,'audit',async()=>[{actor:'test_user',action:'ROLE_EDIT',detail:'EDITOR',
+    outcome:'SUCCESS',createdAt:'2025-01-01T00:00:00Z'}]);
+  const root=await render(t,AccessPanel,{environments},['admin:rbac:manage','admin:user:view','admin:audit:view']);
+  await click(root,'Assignments');
+  assert.equal(root.root.findByProps({'aria-label':'dev EDITOR'}).props.checked,true);
+  assert.equal(root.root.findByProps({'aria-label':'prod EDITOR'}).props.checked,false);
+  assert.match(content(root.root),/dev · 2 → 2/);
+  assert.match(content(root.root),/prod · 1 → 1/);
+  await act(async()=>root.root.findByProps({value:'ALL'}).props.onChange({target:{value:'10'}}));
+  assert.deepEqual(effective.mock.calls.at(-1).arguments,[8,'10']);
+  await act(async()=>root.root.findByProps({'aria-label':'prod EDITOR'}).props.onChange());
+  assert.match(content(root.root),/prod · 1 → 2/);
+  assert.match(content(root.root),/20\/EDITOR/);
+  await click(root,'Change history');
+  assert.match(content(root.root),/test_userROLE_EDITSUCCESSEDITOR/);
+});
+
+test('worker and run overview separates trials and backfills from daily metrics',async t => {
+  const { Overview }=await import('../src/pages/offline/Overview.tsx');
+  const sample={versionNo:1,taskId:1,batchId:null,state:'SUCCESS',createdAt:Date.now(),updatedAt:Date.now()+2000};
+  const root=await render(t,Overview,{workers:[{workerId:'worker-test',heartbeat:Date.now(),capacity:3}],
+    runs:[{...sample,id:1},{...sample,id:2,state:'FAILED',reason:'SOURCE_NOT_VERIFIED'},
+      {...sample,id:3,versionNo:0},{...sample,id:4,batchId:9}]});
+  assert.match(content(root.root),/Success rate50%/);
+  assert.match(content(root.root),/SOURCE_NOT_VERIFIED/);
+  assert.match(content(root.root),/worker-test/);
+});
+
+test('four locales translate the scheduler, governance and operational controls',async () => {
+  const files=['zhTW','zhCN','ja','en'];
+  const dictionaries=await Promise.all(files.map(async lang=>(await import('../src/i18n/locales/'+lang+'.ts'))[lang]));
+  for(const key of Object.keys(dictionaries[0]).filter(k=>/^(perm\.|off\.|nav\.scheduler)/.test(k))) {
+    assert.ok(dictionaries.every(d=>typeof d[key]==='string' && d[key].trim()),'missing '+key);
+    assert.ok(new Set(dictionaries.map(d=>d[key])).size>1,'untranslated '+key);
+  }
+});
