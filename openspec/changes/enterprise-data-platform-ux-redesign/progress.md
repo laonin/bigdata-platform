@@ -78,3 +78,14 @@ Edge 1366×768 單次操作，點拓撲至首個節點可見再兩幀 / Enter �
 [r7-before](../../../docs/ux-review/r7/r7-before.png) · [r7-after](../../../docs/ux-review/r7/r7-after.png) · [r7-options](../../../docs/ux-review/r7/r7-options.png) · [r7-preview](../../../docs/ux-review/r7/r7-preview.png) · [r7-resolved](../../../docs/ux-review/r7/r7-resolved.png) · [r7-retry](../../../docs/ux-review/r7/r7-retry.png) · [r7-impact](../../../docs/ux-review/r7/r7-impact.png) · [r7-create](../../../docs/ux-review/r7/r7-create.png) · [r7-scope](../../../docs/ux-review/r7/r7-scope.png) · [r7-granted](../../../docs/ux-review/r7/r7-granted.png) · [r7-denied](../../../docs/ux-review/r7/r7-denied.png)
 
 18080 2026-12-29 23:13:29 +08:00 R7 107160 -> 120592 assets/index-cnBGoQQV.js assets/index-QeDFmhwQ.css gapMs=1067 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 8 輪
+
+新使用者複查空工作區，移除重複提示與無作用的面板控制，提供鍵盤搜尋及建立入口。授權預覽提醒缺環境清單檢視權。設計複審修平板標題、手機頂欄壓縮、實例狀態逐字折行、底欄覆蓋矩陣及 DAG 可讀性。新增循環排除、跨週期影響與 500 節點單層聚焦測試，前端 44/44，建置通過。
+獨立 Edge 對真實隔離後端。1920×1080、1440×900、1366×768、1280×720、768×1024、390×844 × 繁簡英日 × 日夜共 48 組切換，核對語言、主題、編輯器、頁面寬度、操作列與頁首邊界，0 失敗。手機六個其他模組主內容及頁面水平溢出 0，主內容滾動容器下緣與導航上緣相差 0。長 SQL、Enter/Escape、模擬 1.2 秒延遲後 503、重試保稿、取消切換保稿、確認切換及返回不帶舊內容均通過。
+大圖搜尋沿用位置，隔離瀏覽器合成 2/20/100/500 節點首繪 198/278/196/612 ms，搜尋 46/51/25/62 ms，刷新視角一致。操作時間單次觀測，沒有 8 小時連續負載數據。評估 14/9/14/14/10/9/5/5/4/10 = 94。複查消費影響時看見未識別表及屬性仍有原始代碼，追加一輪。
+
+[r8-empty-before](../../../docs/ux-review/r8/r8-empty-before.png) · [r8-empty-after](../../../docs/ux-review/r8/r8-empty-after.png) · [r8-tablet-before](../../../docs/ux-review/r8/r8-tablet-before.png) · [r8-tablet-after](../../../docs/ux-review/r8/r8-tablet-after.png) · [r8-wide-before](../../../docs/ux-review/r8/r8-wide-before.png) · [r8-wide-after](../../../docs/ux-review/r8/r8-wide-after.png) · [r8-en-before](../../../docs/ux-review/r8/r8-en-before.png) · [r8-en-after](../../../docs/ux-review/r8/r8-en-after.png) · [r8-390](../../../docs/ux-review/r8/r8-390.png) · [r8-1280](../../../docs/ux-review/r8/r8-1280.png) · [r8-1440](../../../docs/ux-review/r8/r8-1440.png) · [r8-1920](../../../docs/ux-review/r8/r8-1920.png) · [r8-mobileops](../../../docs/ux-review/r8/r8-mobileops.png) · [r8-mobileops-after](../../../docs/ux-review/r8/r8-mobileops-after.png) · [r8-phonegraph](../../../docs/ux-review/r8/r8-phonegraph.png) · [r8-phonegraph-after](../../../docs/ux-review/r8/r8-phonegraph-after.png) · [r8-mobilematrix](../../../docs/ux-review/r8/r8-mobilematrix.png) · [r8-mobilematrix-after](../../../docs/ux-review/r8/r8-mobilematrix-after.png) · [r8-delay](../../../docs/ux-review/r8/r8-delay.png) · [r8-error](../../../docs/ux-review/r8/r8-error.png) · [r8-clean](../../../docs/ux-review/r8/r8-clean.png) · [r8-500](../../../docs/ux-review/r8/r8-500.png)
+
+18080 2026-12-29 23:21:00 +08:00 R8 120592 -> 124696 assets/index-CQ-SnF1V.js assets/index-DXUvbepV.css gapMs=1002 /ops JS CSS hashes health csrf auth rbac jobs OK

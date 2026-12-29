@@ -10,7 +10,7 @@ const Studio = lazy(() => import('./Studio'));
 const Operations = lazy(() => import('./Operations'));
 
 /** 環境變更由 App 重新掛載，站內頁籤保留已開啟且未儲存的編輯緩衝。 */
-export default function OfflinePage({user,env,datasources,target}: {target?:{id:number};user: AuthUser; env: string; datasources: DatasourceAsset[]}) {
+export default function OfflinePage({user,env,datasources,target,find}: {find?:()=>void;target?:{id:number};user: AuthUser; env: string; datasources: DatasourceAsset[]}) {
   const { t } = useI18n();
   const { has } = usePermission();
   const studio = has('tab:scheduler:task') && has('scheduler:task:view');
@@ -48,7 +48,7 @@ export default function OfflinePage({user,env,datasources,target}: {target?:{id:
       <button aria-label={t('common.close')} onClick={() => data.setError('')}><X size={15}/></button></div>
       : data.message && <p role="status" className="bd-badge ok">{data.message}</p>}
     <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
-      {studio && <div hidden={!editing}><Studio target={selection} data={data} actor={user.username}
+      {studio && <div hidden={!editing}><Studio find={find} target={selection} data={data} actor={user.username}
         storageKey={env + '/' + user.id} datasources={datasources}/></div>}
       {ops && (visited || !editing) && <div hidden={editing}><Operations data={data} edit={studio ? id=>{select({id});setEditing(true)} : undefined}/></div>}
     </Suspense>

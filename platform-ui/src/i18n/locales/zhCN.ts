@@ -129,6 +129,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'ux.checkDate': "依草稿时区预填，请核对日期及预览笔数",
   'ux.unsuccessful': "未成功（含跳过）",
   'ux.retriable': "仅重跑失败或超时",
+  'ux.envAccess': "未授予全环境的环境查看权限，账户可能无法选择环境。",
   'off.history': "执行历史",
   'off.logs': "执行日志",
   'off.duration': "耗时",

@@ -72,6 +72,8 @@ function Assignments({policy, users, environments, editable, save}: {
         })}
       </tr>)}</tbody>
     </table></div>
+    {selected.length>0 && !preview(policy,selected,'ALL').includes('admin:environment:view') &&
+      <p className="bd-error" role="alert">{t('ux.envAccess')}</p>}
     {scopes.map(env => {
       const active = users.find(u => u.id === user)?.status === 'ACTIVE';
       const before = active ? preview(policy, granted, env.id) : [];

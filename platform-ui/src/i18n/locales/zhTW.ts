@@ -127,6 +127,7 @@ export const zhTW = {
   'ux.checkDate': "依草稿時區預填，請核對日期及預覽筆數",
   'ux.unsuccessful': "未成功（含跳過）",
   'ux.retriable': "僅重跑失敗或逾時",
+  'ux.envAccess': "未授予全環境的環境檢視權限，帳戶可能無法選擇環境。",
   'off.history': "執行歷史",
   'off.logs': "執行日誌",
   'off.duration': "耗時",

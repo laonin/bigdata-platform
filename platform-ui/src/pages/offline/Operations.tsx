@@ -87,11 +87,11 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
       </tr>)}</tbody>
     </table>{!data.tasks.length && empty}</div>}
     {(view==='instances' || view==='failed') && <>
-      <div className="bd-scroll"><table>
+      <div className="bd-scroll bd-runs"><table>
         <thead><tr><th>ID</th>{(['task','status','version','biz','created','duration','reason'] as const).map(k => <th key={k}>{t(`off.${k}`)}</th>)}</tr></thead>
         <tbody>{selected.map(r => <tr key={r.id}>
           <td><button className="bd-btn" onClick={() => {setDetail({taskId:r.taskId,runId:r.id});setVersions(undefined);}}>#{r.id}</button></td>
-          <td>{label(r.taskId)}</td><td><span className={'bd-badge '+tone(r.state)}>{r.state}</span></td>
+          <td title={label(r.taskId)}>{label(r.taskId)}</td><td><span className={'bd-badge '+tone(r.state)}>{r.state}</span></td>
           <td>{r.versionNo || t('off.run')}</td><td>{formatDateTime(r.bizTime)}</td><td>{formatDateTime(r.createdAt)}</td>
           <td>{(r.updatedAt-r.createdAt)/1000}s</td><td className="max-w-44 truncate" title={r.reason??''}>{r.reason || '—'}</td>
         </tr>)}</tbody>

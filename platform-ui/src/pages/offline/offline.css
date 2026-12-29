@@ -35,10 +35,6 @@ main:has(> div:not([hidden]) > [data-testid=offline-page]) { padding: 10px 12px 
 .bd-results select, .bd-run-options input { flex: 1; }
 .bd-studio .bd-editor .cm-editor { height:clamp(230px,calc(100dvh - 454px),680px); }
 @media(max-width:767px) {
-  body:has(main > div:not([hidden]) > [data-testid=offline-page]) .safe-bottom-nav { position: sticky; bottom:0; flex: none; background:var(--bd-surface, #fff); }
-  body:has(main > div:not([hidden]) > [data-testid=offline-page]) #root > .app-canvas { height:100dvh; min-height:0; display:grid; grid-template-rows:minmax(0,1fr) auto; grid-template-columns:minmax(0,1fr); }
-  body:has(main > div:not([hidden]) > [data-testid=offline-page]) .app-canvas > .flex-1 { overflow-y:auto; }
-  .dark body:has(main > div:not([hidden]) > [data-testid=offline-page]) .safe-bottom-nav { background:#0c1524; }
   main:has(> div:not([hidden]) > [data-testid=offline-page]) { padding:8px; }
   [data-testid=offline-page] > header {gap:4px}
   [data-testid=offline-page] > header > .bd-btn {padding:4px 7px;}

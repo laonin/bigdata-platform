@@ -129,6 +129,7 @@ export const en: Record<TranslationKey, string> = {
   'ux.checkDate': "Date uses draft timezone. Check range and run count.",
   'ux.unsuccessful': "Unsuccessful incl. skipped",
   'ux.retriable': "Retry failed or timed-out runs only",
+  'ux.envAccess': "Without global environment list access this user may be unable to select an environment.",
   'off.history': "Run history",
   'off.logs': "Logs",
   'off.duration': "Duration",

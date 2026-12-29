@@ -832,7 +832,7 @@ export default function App() {
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Sticky Glass Top Header (Desktop + Mobile 390px Safe) */}
-        <header className="h-14 md:h-16 px-2.5 sm:px-4 md:px-6 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[#080d1a]/80 backdrop-blur-xl flex items-center justify-between gap-1.5 sm:gap-2 sticky top-0 z-30">
+        <header className="shrink-0 h-14 md:h-16 px-2.5 sm:px-4 md:px-6 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[#080d1a]/80 backdrop-blur-xl flex items-center justify-between gap-1.5 sm:gap-2 sticky top-0 z-30">
           {/* Left: Brand + Active Module on Mobile; Page Title on Desktop */}
           <div className="flex items-center gap-2 min-w-0">
             <div className="flex md:hidden items-center gap-2 min-w-0">
@@ -876,7 +876,7 @@ export default function App() {
                 data-testid="header-env-switcher"
                 value={activeEnvCode}
                 onChange={(e) => handleSwitchEnvironment(e.target.value)}
-                className="min-h-[36px] sm:min-h-[38px] max-w-[92px] sm:max-w-[180px] pl-6 pr-2 sm:pr-6 py-1 rounded-xl bg-emerald-50/90 hover:bg-emerald-100/80 dark:bg-emerald-950/85 dark:hover:bg-emerald-900/75 border border-emerald-300/80 dark:border-emerald-500/40 text-xs font-mono font-semibold text-emerald-900 dark:text-emerald-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 cursor-pointer truncate"
+                className="min-h-[36px] sm:min-h-[38px] max-w-[92px] sm:max-w-[124px] xl:max-w-[180px] pl-6 pr-2 sm:pr-6 py-1 rounded-xl bg-emerald-50/90 hover:bg-emerald-100/80 dark:bg-emerald-950/85 dark:hover:bg-emerald-900/75 border border-emerald-300/80 dark:border-emerald-500/40 text-xs font-mono font-semibold text-emerald-900 dark:text-emerald-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 cursor-pointer truncate"
               >
                 {selectableEnvs.length > 0 ? (
                   selectableEnvs.map((env) => (
@@ -916,8 +916,8 @@ export default function App() {
             </button>
 
             {/* Day / Night Segmented Pill Toggle */}
-            <ThemeToggle compact className="sm:hidden" />
-            <ThemeToggle className="hidden sm:inline-flex" />
+            <ThemeToggle compact className="xl:hidden" />
+            <ThemeToggle className="hidden xl:inline-flex" />
 
             {/* Global 4-Language Switcher (Desktop/Tablet inline; also inside Mobile Drawer) */}
             <label className="relative hidden md:inline-flex items-center">
@@ -963,10 +963,10 @@ export default function App() {
                 <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-500 text-white font-bold flex items-center justify-center text-[11px] shrink-0">
                   {(currentUser.displayName || currentUser.username || 'U').slice(0, 1).toUpperCase()}
                 </span>
-                <span className="font-semibold text-slate-800 dark:text-slate-100 max-w-[96px] truncate hidden lg:inline">
+                <span className="font-semibold text-slate-800 dark:text-slate-100 max-w-[96px] truncate hidden xl:inline">
                   {currentUser.displayName || currentUser.username}
                 </span>
-                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold border ${roleBadgeCls}`}>
+                <span className={`hidden lg:inline px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold border ${roleBadgeCls}`}>
                   {currentUser.role}
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
@@ -1057,7 +1057,7 @@ export default function App() {
           {(activeNav === 'scheduler' || visited===envGeneration) && mayOpen(grants,'scheduler') && (
             <div hidden={activeNav!=='scheduler'}>
               <React.Suspense fallback={<p>{t('common.loading')}</p>}>
-                <OfflinePage user={currentUser} env={activeEnvCode} datasources={datasources}
+                <OfflinePage find={()=>setCommandOpen(true)} user={currentUser} env={activeEnvCode} datasources={datasources}
                   target={target?.generation===envGeneration?target:undefined} />
               </React.Suspense>
             </div>

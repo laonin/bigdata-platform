@@ -129,6 +129,7 @@ export const ja: Record<TranslationKey, string> = {
   'ux.checkDate': "下書きのタイムゾーンです。日付と件数を確認してください",
   'ux.unsuccessful': "未成功（スキップ含む）",
   'ux.retriable': "失敗・タイムアウトのみ再実行",
+  'ux.envAccess': "全環境の一覧表示権限がないため、環境を選べない場合があります。",
   'off.history': "実行履歴",
   'off.logs': "実行ログ",
   'off.duration': "所要時間",

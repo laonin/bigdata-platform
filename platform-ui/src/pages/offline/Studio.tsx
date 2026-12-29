@@ -37,7 +37,8 @@ function Divider({side,set}:{side:'left'|'right';set:(value:number)=>void}) {
 }
 
 /** 每個頁籤保有原修訂號。編輯期間不能以輪詢結果覆寫未保存腳本，寫入一律由後端檢查修訂號。 */
-export default function Studio({data,actor,storageKey,datasources,target}:{
+export default function Studio({data,actor,storageKey,datasources,target,find}:{
+  find?:()=>void;
   target?:{id:number};
   data:Workspace; actor:string; storageKey:string; datasources:DatasourceAsset[];
 }) {
@@ -108,6 +109,7 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
     if (item.dirty && !window.confirm(t('off.unsaved'))) return;
     const rest = buffers.filter(b => b.key !== item.key);
     setBuffers(rest);
+    if(!rest.length){setFocused(false);setSection('tasks');}
     if (item.key === selected) select(rest[rest.length-1]?.key ?? 0);
   }
   function save() {
@@ -181,11 +183,11 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
   const persisted = !!task?.id && !current?.dirty;
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
   return <>
-    <div className="bd-studio" data-left={!focused && sizes.left} data-right={!focused && sizes.right}
+    <div className="bd-studio" data-left={!task || (!focused && sizes.left)} data-right={!!task && !focused && sizes.right}
       data-focused={focused} data-results={showResults}
       style={{'--tree':sizes.tree+'px','--settings':sizes.settings+'px','--output':sizes.result+'px'} as React.CSSProperties}>
       <div className="bd-narrow bd-row mb-3">
-        {(['tasks','script','basic'] as const).map(id => <button className="bd-btn" aria-pressed={section===id} key={id}
+        {(['tasks','script','basic'] as const).map(id => <button className="bd-btn" disabled={!task && id==='basic'} aria-pressed={section===id} key={id}
           onClick={() => setSection(id)}>{t(`off.${id}`)}</button>)}
       </div>
       <aside className="bd-side bd-panel" data-active={section==='tasks'}>
@@ -196,7 +198,7 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
       </aside>
       <Divider side="left" set={tree => setSizes({...sizes,tree})}/>
       <section className="bd-panel overflow-hidden min-h-80" data-active={section==='script'}>
-        <div className="bd-strip">
+        {task && <div className="bd-strip">
         <div className="flex overflow-x-auto min-w-0 flex-1">
           {buffers.map(item => <div key={item.key} className={'flex shrink-0 items-center px-2 border-b-2 ' + (selected===item.key
             ? 'bg-white dark:bg-slate-900 border-sky-600' : 'border-transparent')}>
@@ -211,7 +213,7 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
               onClick={()=>{setFocused(false);setSizes(prev=>({...prev,[k]:focused || !prev[k]}));}}><Icon size={15}/></button>)}
           {task && <button type="button" title={t('ux.focus')} aria-label={t('ux.focus')} aria-pressed={focused}
             onClick={()=>setFocused(v=>!v)}>{focused?<Minimize size={15}/>:<Maximize size={15}/>}</button>}
-        </div></div>
+        </div></div>}
         {task ? <>
           <div className="bd-actions bd-row p-2 border-b dark:border-slate-800">
             {editable && <button className="bd-btn" title="Ctrl+S" disabled={data.busy || !current?.dirty} onClick={save}>
@@ -256,12 +258,21 @@ export default function Studio({data,actor,storageKey,datasources,target}:{
             {run && act('scheduler:instance:log') && <RunLogs run={run} locate={!current?.dirty && !run.versionNo}/>}
           </div>}
           </div>
-        </> : <div className="grid place-items-center min-h-80 p-6 bd-muted">{t('off.choose')}</div>}
+        </> : <div className="grid place-items-center min-h-80 p-6">
+          <div className="space-y-4 max-w-md">
+            <h2 className="font-semibold text-lg">{t('off.studio')}</h2>
+            <p className="bd-muted">{t('off.tasks')} · {data.tasks.length}　{t('off.published')} · {data.tasks.filter(x=>x.publishedNo).length}</p>
+            <div className="bd-row">
+              {find && <button className="bd-btn primary" onClick={find}>{t('off.search')} <kbd>Ctrl K</kbd></button>}
+              {act('scheduler:task:create') && <button className="bd-btn" onClick={()=>open(newTask(actor),true)}>+ {t('off.new')}</button>}
+            </div>
+          </div>
+        </div>}
       </section>
       <Divider side="right" set={settings => setSizes({...sizes,settings})}/>
       <aside className="bd-side bd-panel" data-active={section==='basic'}>
         {task ? <Properties cycle={data.cycle.map(x => x.id)} key={selected} task={task} catalog={data} editable={editable && !data.busy}
-          update={patch} code={code => change({...task,code})}/> : <p className="bd-muted p-4">{t('off.choose')}</p>}
+          update={patch} code={code => change({...task,code})}/> : null}
       </aside>
     </div>
     {newFolder && <WorkbenchDrawer title={t('off.newFolder')} close={() => setNewFolder(undefined)}>

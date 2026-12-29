@@ -270,3 +270,22 @@
 .bd-work[role=dialog]{overscroll-behavior:contain;}
 .bd-work pre {border:1px solid var(--ws-stroke);border-radius:6px;overflow-wrap:anywhere;}
 @media(prefers-reduced-motion:reduce){.app-canvas *,[role=dialog] *{ animation-duration:.01ms!important;transition-duration:.01ms!important; }}
+
+
+/* Reserve the navigation row on every signed-in mobile route. */
+@media(max-width:767px){
+ #root > .app-canvas:has(> .safe-bottom-nav) {height:100dvh;min-height:0;display:grid;grid-template: minmax(0,1fr) auto / minmax(0,1fr)}
+ .app-canvas:has(> .safe-bottom-nav) > .flex-1 {overflow-y:auto;min-height:0}
+ .app-canvas > .safe-bottom-nav {position:static;background:var(--ws-paper)}
+ .app-canvas main {padding-bottom:12px}
+}
+.bd-work .bd-scroll :is(.bd-badge,.bd-btn) {white-space:nowrap}
+.bd-work .bd-scroll:not(.bd-matrix) td {overflow-wrap:normal;word-break:normal}
+.bd-work .bd-scroll.bd-runs td {white-space:nowrap}
+.bd-work .bd-runs td:nth-child(2) {min-width:7rem;max-width:15rem;overflow:hidden;text-overflow:ellipsis}
+.bd-work .bd-runs td:first-child {position:sticky;left:0;z-index:1;background:var(--ws-paper)}
+.bd-work :is(.bd-runs,.bd-matrix) th:first-child {position:sticky;top:0;left:0;z-index:12}
+@media(max-width:767px){
+ .bd-work .bd-scroll :is(th,td){padding:7px 8px}
+ .bd-work .bd-matrix {max-height:38dvh}
+}

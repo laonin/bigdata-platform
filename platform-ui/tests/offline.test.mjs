@@ -32,7 +32,7 @@ const { I18nProvider } = await import('../src/i18n/I18nContext.tsx');
 const { PermissionContext } = await import('../src/security/PermissionGate.tsx');
 const { offlineApi } = await import('../src/api/offline.ts');
 const { newTask,putEdge,cyclePath } = await import('../src/pages/offline/model.ts');
-const { topology } = await import('../src/pages/offline/graph.ts');
+const { topology, affectedTasks } = await import('../src/pages/offline/graph.ts');
 const { BackfillWizard } = await import('../src/pages/offline/BackfillWizard.tsx');
 const { TaskTree } = await import('../src/pages/offline/TaskTree.tsx');
 const { Properties } = await import('../src/pages/offline/Properties.tsx');
@@ -254,4 +254,21 @@ test('four locales translate the scheduler, governance and operational controls'
     assert.ok(dictionaries.every(d=>typeof d[key]==='string' && d[key].trim()),'missing '+key);
     assert.ok(new Set(dictionaries.map(d=>d[key])).size>1,'untranslated '+key);
   }
+});
+
+
+test('impact traverses downstream only, crosses cycles and ignores excluded edges', () => {
+  const delayed=task(6,[4]);
+  delayed.publishedEdges[0].cycleOffset=-1;
+  const excluded=task(7,[6]);
+  excluded.publishedEdges[0].decision='MANUAL_EXCLUDED';
+  assert.deepEqual(affectedTasks([...tasks,delayed,excluded],2),[4,6]);
+  assert.deepEqual(affectedTasks([task(1,[2]),task(2,[1])],1),[2]);
+});
+
+test('large graph focus retains only the target and one upstream level', () => {
+  const list=Array.from({length:500},(_,i)=>task(i+1,i?[Math.floor((i-1)/2)+1]:[]));
+  const graph=topology(list,500,1);
+  assert.deepEqual([...graph.visible],[500,250]);
+  assert.equal(graph.links.length,1);
 });
