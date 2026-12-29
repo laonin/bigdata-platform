@@ -1,0 +1,42 @@
+import { lazy, Suspense, useState } from 'react';
+import { Braces, CircuitBoard, RefreshCw, X } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
+import { usePermission } from '../../security/PermissionGate';
+import type { AuthUser, DatasourceAsset } from '../../types/api';
+import { useOffline } from './useOffline';
+import './offline.css';
+
+const Studio = lazy(() => import('./Studio'));
+const Operations = lazy(() => import('./Operations'));
+
+/** 環境變更由 App 重新掛載，站內頁籤保留已開啟且未儲存的編輯緩衝。 */
+export default function OfflinePage({user,env,datasources}: {user: AuthUser; env: string; datasources: DatasourceAsset[]}) {
+  const { t } = useI18n();
+  const { has } = usePermission();
+  const studio = has('tab:scheduler:task') && has('scheduler:task:view');
+  const ops = has('tab:scheduler:instance') && has('scheduler:instance:view');
+  const [editing,setEditing] = useState(studio);
+  const data = useOffline();
+  return <section className="bd-work space-y-3" data-testid="offline-page">
+    <header className="bd-row">
+      {studio && <button className="bd-btn" aria-pressed={editing} onClick={() => setEditing(true)}>
+        <Braces size={16}/>{t('off.studio')}</button>}
+      {ops && <button className="bd-btn" aria-pressed={!editing} onClick={() => setEditing(false)}>
+        <CircuitBoard size={16}/>{t('off.ops')}</button>}
+      <div className="flex-1"/>
+      <label className="bd-row bd-muted"><input type="checkbox" checked={data.auto} onChange={e => data.setAuto(e.target.checked)}/>
+        {t('off.auto')}</label>
+      <button className="bd-btn" disabled={data.busy || data.loading} onClick={data.refresh}>
+        <RefreshCw size={14} className={data.loading || data.busy ? 'animate-spin' : ''}/>{t('common.refresh')}
+      </button>
+    </header>
+    {data.error ? <div className="bd-row bd-error" role="alert"><span className="flex-1">{data.error}</span>
+      <button aria-label={t('common.close')} onClick={() => data.setError('')}><X size={15}/></button></div>
+      : data.message && <p role="status" className="bd-badge ok">{data.message}</p>}
+    <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+      {studio && <div hidden={!editing}><Studio data={data} actor={user.username}
+        storageKey={env + '/' + user.id} datasources={datasources}/></div>}
+      {ops && !editing && <Operations data={data}/>}
+    </Suspense>
+  </section>;
+}

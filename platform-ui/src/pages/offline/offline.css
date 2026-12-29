@@ -1,0 +1,26 @@
+.bd-studio { display: grid; grid-template-columns: var(--tree) 8px minmax(340px, 1fr) 8px var(--settings); }
+.bd-studio > * { min-width: 0; }
+.bd-studio [role=separator] { cursor: col-resize; touch-action: none; position: relative; }
+.bd-studio [role=separator]:hover, .bd-studio [role=separator]:focus { background-color: #0ea5e955; }
+.bd-studio [role=separator]::after { content: ""; position: absolute; border-radius: 4px; background: #94a3b866; width: 3px; height: 44px; top: calc(50% - 22px); left: 2px; }
+.bd-editor { min-width: 0; font-size: 13px; overflow: hidden; }
+.bd-editor .cm-editor { height: clamp(285px,43vh,660px); }
+.bd-editor .cm-scroller { font-family: ui-monospace, Consolas, monospace; overflow: auto; line-height: 1.65; }
+.bd-editor .cm-gutters { border-right: none; }
+.bd-editor .cm-mergeView { max-height: 55vh; overflow: auto; }
+.bd-studio .bd-side { max-height: max(560px,76vh); overflow: auto; }
+.bd-studio .bd-narrow { display: none; }
+.bd-flow { height: clamp(370px,58vh,760px); overflow: hidden; }
+.bd-flow .react-flow__node { padding: 0; overflow: hidden; border-radius: 12px; box-shadow: 0 3px 6px #0f172a0f; }
+.bd-flow .react-flow__node.selected { outline: 2px solid #0284c7; outline-offset: 2px; }
+.bd-flow .react-flow__node .react-flow__handle { background: #64748b; border: 0; }
+.bd-flow .react-flow__node button { width:100%; text-align: left; padding: 10px 13px; }
+.bd-flow .react-flow__controls button { background-color: var(--xy-background-color,white); }
+.dark .bd-flow .react-flow__controls button { background-color: #1e293b; }
+@media (max-width: 1230px) {
+  .bd-studio { grid-template-columns: minmax(0,1fr); }
+  .bd-studio [role=separator] { display: none; }
+  .bd-studio .bd-narrow { display: flex; }
+  .bd-studio .bd-side { max-height: none; }
+  .bd-studio [data-active=false] { display: none; }
+}

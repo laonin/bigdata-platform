@@ -1,0 +1,95 @@
+import { ChevronRight, ChevronDown, FolderClosed, FileCode2, Database, FolderPlus, Plus } from 'lucide-react';
+import { useState } from 'react';
+import { useI18n } from '../../i18n/I18nContext';
+import { usePermission } from '../../security/PermissionGate';
+import type { Task, Catalog } from './model';
+import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
+
+function stored(key:string):number[] {
+  try {
+    const data:unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(data) ? data.filter(x => Number.isInteger(x)) : [];
+  } catch { return []; }
+}
+
+/** 僅保存環境與帳戶隔離的數字識別碼，從當前允許的清單解析名稱，不快取腳本或權限。 */
+function remember(key:string,items:number[]) {
+  try { localStorage.setItem(key,JSON.stringify(items)); }
+  catch { /* 無儲存空間時保留本頁的 React 狀態。 */ }
+}
+
+export function TaskTree({catalog,storageKey,active,open,copy,create,folder,remove}:{
+  catalog:Catalog; storageKey:string; active?:number; open:(task:Task)=>void; copy:(task:Task)=>void;
+  create:(parent:number)=>void; folder:(parent:number)=>void; remove:(task:Task)=>void;
+}) {
+  const {t} = useI18n();
+  const {act} = usePermission();
+  const [search,setSearch] = useState('');
+  const [parent,setParent] = useState(0);
+  const [menu,setMenu] = useState<Task>();
+  const key = 'bdp-studio/' + storageKey;
+  const [expanded,setExpanded] = useState<number[]>(() => stored(key));
+  const [recent,setRecent] = useState<number[]>(() => stored(key + '/recent'));
+  const add = act('scheduler:task:create');
+  function visit(task:Task) {
+    const next = [task.id,...recent.filter(x => x !== task.id)].slice(0,4);
+    remember(key + '/recent',next);
+    setRecent(next);
+    setParent(task.draft.folderId);
+    open(task);
+  }
+  const query = search.toLowerCase().trim();
+  function item(task:Task) {
+    const Icon = task.draft.type.endsWith('_SQL') ? Database : FileCode2;
+    return <div key={task.id} onContextMenu={e => {e.preventDefault();setMenu(task);}}
+      className={'flex items-center rounded-lg px-1 ' + (active === task.id ? 'bg-sky-100 dark:bg-sky-950' : 'hover:bg-slate-100 dark:hover:bg-slate-800')}>
+      <button className="flex flex-1 items-center gap-2 min-w-0 py-2 text-left" onClick={() => visit(task)} title={task.code + ' · ' + task.draft.name}>
+        <Icon size={14} className="shrink-0 text-sky-600"/>
+        <span className="truncate flex-1">{task.draft.name}</span>
+        <span className="text-[10px] shrink-0 bd-muted">{task.publishedNo ? 'v' + task.publishedNo : t('off.draft')}</span>
+      </button>
+      <button className="w-6 py-1" aria-label={t('common.more')} onClick={() => setMenu(task)}>⋯</button>
+    </div>;
+  }
+  function tree(id:number):React.ReactNode {
+    return <>
+      {catalog.folders.filter(f => f.parentId === id).map(f => {
+        const show = expanded.includes(f.id);
+        return <div key={f.id}>
+          <button className={'flex items-center gap-1 py-2 w-full ' + (parent === f.id ? 'text-sky-600 font-bold' : '')}
+            aria-expanded={show} onClick={() => {
+              const next = show ? expanded.filter(x => x !== f.id) : [...expanded,f.id];
+              setExpanded(next); setParent(f.id); remember(key,next);
+            }}>
+            {show ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
+            <FolderClosed size={14} className="text-amber-500"/><span className="truncate">{f.name}</span>
+          </button>
+          {show && <div className="pl-2 border-l border-slate-200 dark:border-slate-700">{tree(f.id)}</div>}
+        </div>;
+      })}
+      {catalog.tasks.filter(task => task.draft.folderId === id).map(item)}
+    </>;
+  }
+  return <div className="p-3 space-y-2">
+    <div className="bd-row"><h2 className="bd-caption mr-auto">{t('off.tasks')}</h2>
+      {add && <button className="bd-btn" title={t('off.newFolder')} aria-label={t('off.newFolder')} onClick={() => folder(parent)}>
+        <FolderPlus size={15}/></button>}
+    </div>
+    {add && <button className="bd-btn primary w-full" onClick={() => create(parent)}><Plus size={14}/>{t('off.new')}</button>}
+    <input type="search" placeholder={t('off.search')} value={search} onChange={e => setSearch(e.target.value)}/>
+    {query ? catalog.tasks.filter(task => (task.code + task.draft.name).toLowerCase().includes(query)).map(item) : <>
+      <button className={'bd-row py-1 ' + (!parent ? 'font-bold text-sky-600' : '')} onClick={() => setParent(0)}>
+        <FolderClosed size={14}/>{t('off.root')}</button>
+      <div>{tree(0)}</div>
+      {recent.length > 0 && <details><summary className="bd-muted cursor-pointer">{t('off.recent')}</summary>
+        {recent.map(id => catalog.tasks.find(task => task.id === id)).map(x => x && item(x))}</details>}
+    </>}
+    {menu && <WorkbenchDrawer title={menu.draft.name} close={() => setMenu(undefined)}>
+      <div className="bd-row">
+        <button className="bd-btn" onClick={() => { visit(menu);setMenu(undefined); }}>{t('off.open')}</button>
+        {add && <button className="bd-btn" onClick={() => {copy(menu);setMenu(undefined);}}>{t('common.copy')}</button>}
+        {act('scheduler:task:delete') && <button className="bd-btn danger" onClick={() => {remove(menu);setMenu(undefined);}}>{t('common.delete')}</button>}
+      </div>
+    </WorkbenchDrawer>}
+  </div>;
+}

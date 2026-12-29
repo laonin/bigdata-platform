@@ -1,0 +1,112 @@
+import { useEffect, useState } from 'react';
+import { useI18n } from '../../i18n/I18nContext';
+import { usePermission } from '../../security/PermissionGate';
+import { offlineApi as api } from '../../api/offline';
+import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
+import { errorText,taskLabel,type Impact,type Plan,type Run,type Task } from './model';
+import { isAbortError } from '../../api/client';
+
+export interface WizardTarget {taskId:number; run?:Run; cascade?:boolean}
+const steps = ['scope','range','strategy','impact','submit'] as const;
+
+/** 所有日期均為業務日期字串。正式重跑交由伺服器依原實例重建版本和時間。 */
+export function BackfillWizard({target,tasks,close,done}: {
+  target:WizardTarget; tasks:Task[]; close:()=>void; done:()=>void;
+}) {
+  const { t,formatDateTime } = useI18n();
+  const { act } = usePermission();
+  const today = new Date().toISOString().slice(0,10);
+  const [plan,setPlan] = useState<Plan>({
+    taskId:target.taskId,from:today,to:today,cascade:!!target.cascade,selected:[],
+    parallel:1,serial:true,rerunId:target.run?.id ?? null,
+  });
+  const [step,setStep] = useState(0);
+  const [busy,setBusy] = useState(false);
+  const [impact,setImpact] = useState<Impact>();
+  const [list,setList] = useState<number[]>([]);
+  const [error,setError] = useState('');
+  const edit = (changes:Partial<Plan>) => {
+    // 更動任何參數使舊預覽失效，提交時後端仍以正式依賴及指紋再次比對。
+    setImpact(undefined);
+    setPlan({...plan,...changes});
+  };
+  useEffect(() => {
+    let disposed = false;
+    setList([]);
+    setError('');
+    if (plan.taskId && plan.cascade) {
+      api.downstream(plan.taskId).then(ids => {
+        if (!disposed) setList(ids.filter(id => id !== plan.taskId));
+      }).catch(e => {if (!disposed && !isAbortError(e)) setError(errorText(e));});
+    }
+    return () => { disposed = true; };
+  }, [plan.taskId,plan.cascade]);
+
+  async function next() {
+    if (busy) return;
+    setBusy(true);setError('');
+    try {
+      if (step===2) setImpact(await api.estimate(plan));
+      if (step===4) {
+        if (!impact?.fingerprint) return;
+        await api.submit({...plan,fingerprint:impact.fingerprint});
+        done();
+      } else setStep(step + 1);
+    } catch (e) {
+      if (!isAbortError(e)) setError(errorText(e));
+      if (step===4) {setStep(2);setImpact(undefined);}
+    } finally { setBusy(false); }
+  }
+  const valid = !!plan.taskId && (step !== 1 || target.run || (!!plan.from && plan.from<=plan.to)) &&
+    (step!==2 || (Number.isInteger(plan.parallel) && plan.parallel>=1 && plan.parallel<=64));
+  return <WorkbenchDrawer title={t(target.run ? 'off.rerun' : 'off.batch')} close={() => { if (!busy) close(); }}>
+    <ol className="grid grid-cols-5 gap-1">{steps.map((key,index) =>
+      <li className={'py-2 border-t-2 text-xs ' + (index===step ? 'font-semibold text-sky-600 border-sky-500':'bd-muted border-slate-400/30')}
+        aria-current={index===step?'step':undefined} key={key}>{index + 1} · {t(`off.${key}`)}</li>)}</ol>
+    <fieldset disabled={busy} className="space-y-3">
+      {step===0 && <>
+        <label className="bd-label">{t('off.task')}
+          <select disabled={!!target.run} value={plan.taskId} onChange={e => edit({taskId:Number(e.target.value),selected:[]})}>
+            <option value={0}>{t('off.select')}</option>
+            {tasks.filter(x => x.publishedNo).map(x => <option key={x.id} value={x.id}>{x.code} · {x.draft.name}</option>)}
+          </select>
+        </label>
+        {act('scheduler:instance:cascade') && <label className="bd-row"><input type="checkbox" checked={plan.cascade}
+          onChange={e => edit({cascade:e.target.checked,selected:[]})}/>{t('off.scope')}</label>}
+        {plan.cascade && <>
+          <p className="bd-muted">{t('off.downstream')} · {plan.selected.length || t('off.all')}</p>
+          {list.map(id => <label className="bd-row" key={id}>
+            <input type="checkbox" checked={!plan.selected.length || plan.selected.includes(id)} onChange={e => {
+              const choices = plan.selected.length ? plan.selected : list;
+              const selected = e.target.checked ? [...choices,id] : choices.filter(x => x!==id);
+              edit({selected,cascade:selected.length>0});
+            }}/>{taskLabel(tasks,id)}</label>)}
+        </>}
+      </>}
+      {step===1 && (target.run ? <p>#{target.run.id} · v{target.run.versionNo} · {formatDateTime(target.run.bizTime)}</p> :
+        <div className="bd-grid">
+          <label className="bd-label">{t('off.start')}<input type="date" value={plan.from} onChange={e => edit({from:e.target.value})}/></label>
+          <label className="bd-label">{t('off.end')}<input type="date" min={plan.from} value={plan.to} onChange={e => edit({to:e.target.value})}/></label>
+        </div>)}
+      {step===2 && <>
+        <label className="bd-label">{t('off.parallel')}<input type="number" min={1} max={64} value={plan.parallel}
+          onChange={e => edit({parallel:Number(e.target.value)})}/></label>
+        <label className="bd-row"><input type="checkbox" checked={plan.serial} onChange={e => edit({serial:e.target.checked})}/>{t('off.serial')}</label>
+      </>}
+      {step>=3 && impact && <div className="bd-panel p-4 space-y-2">
+        <h3 className="bd-caption">{t('off.instances')} · {impact.count}</h3>
+        <p>{target.run ? '#' + target.run.id + ' · v' + target.run.versionNo : plan.from + ' → ' + plan.to}</p>
+        <p>{t('off.parallel')} · {plan.parallel} {plan.serial && t('off.serial')}</p>
+        <p>{t('off.impact')} · {impact.taskIds.length}</p>
+        {impact.taskIds.map(id => <span key={id} className="bd-badge mr-1">#{id} {taskLabel(tasks,id)}</span>)}
+        {step===4 && <p className="bd-error">{t('perm.warn')}</p>}
+      </div>}
+    </fieldset>
+    {error && <p role="alert" className="bd-error">{error}</p>}
+    <div className="bd-row">
+      <button className="bd-btn" disabled={busy || !step} onClick={() => setStep(step-1)}>{t('off.back')}</button>
+      <button className="bd-btn primary" disabled={!valid || busy} onClick={next}>
+        {t(busy ? 'common.loading' : step===4 ? 'off.submit' : 'off.next')}</button>
+    </div>
+  </WorkbenchDrawer>;
+}

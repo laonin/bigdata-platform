@@ -1,0 +1,91 @@
+import { useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
+import { usePermission } from '../../security/PermissionGate';
+import { engines, putEdge, taskLabel, type Catalog, type Task, type Draft } from './model';
+
+type Props = {task:Task; catalog:Catalog; editable:boolean; update:(patch:Partial<Draft>)=>void; code:(value:string)=>void};
+export function Properties({task,catalog,editable,update,code}: Props) {
+  const { t } = useI18n();
+  const { act } = usePermission();
+  const draft = task.draft;
+  const [param,setParam] = useState('');
+  const [value,setValue] = useState('');
+  const [upstream,setUpstream] = useState(0);
+  const [offset,setOffset] = useState(0);
+  const numeric = (key:'priority'|'timeoutSeconds'|'maxRetries'|'retrySeconds'|'maxParallel',label:string,min:number) =>
+    <label className="bd-label">{label}<input type="number" min={min} value={draft[key]}
+      onChange={e => update({[key]: Number(e.target.value)})}/></label>;
+  const sources = catalog.sources.filter(s => s.type === draft.type);
+  const folders = catalog.folders;
+  return <div className="p-3 space-y-3">
+    <fieldset disabled={!editable} className="space-y-3">
+      <h3 className="bd-caption">{t('off.basic')}</h3>
+      <label className="bd-label">{t('off.code')}<input value={task.code} disabled={!!task.id} maxLength={64} required onChange={e => code(e.target.value)}/></label>
+      <label className="bd-label">{t('off.name')}<input value={draft.name} required onChange={e => update({name:e.target.value})}/></label>
+      <label className="bd-label">{t('off.owner')}<input value={draft.owner} onChange={e => update({owner:e.target.value})}/></label>
+      <label className="bd-label">{t('off.folder')}<select value={draft.folderId} onChange={e => update({folderId:Number(e.target.value)})}>
+        <option value={0}>{t('off.root')}</option>{folders.map(f => <option key={f.id} value={f.id}>{f.name} · #{f.id}</option>)}
+      </select></label>
+      <label className="bd-label">{t('off.type')}<select value={draft.type} onChange={e => {
+        const type = engines.find(x => x === e.target.value);
+        if (type) update({type,datasourceId:null,confirmed:false});
+      }}>{engines.filter(x => x !== 'SHELL' || act('scheduler:task:shell')).map(x => <option key={x}>{x}</option>)}</select></label>
+      {(draft.type.endsWith('_SQL') || draft.type==='PYTHON') && <label className="bd-label">{t('off.source')}
+        <select value={draft.datasourceId ?? ''} onChange={e => update({datasourceId:Number(e.target.value) || null,confirmed:false})}>
+          <option value="">{t(sources.length ? 'off.select' : 'off.empty')}</option>
+          {sources.map(s => <option key={s.id} value={s.id}>{s.name} · {s.database} @ {s.physicalClusterId}</option>)}
+        </select></label>}
+      <details open><summary className="bd-caption cursor-pointer py-1">{t('off.cron')}</summary>
+        <div className="space-y-2">
+          <label className="bd-label">Cron<input className="font-mono" value={draft.cron} onChange={e => update({cron:e.target.value})}/></label>
+          <label className="bd-label">{t('off.zone')}<input value={draft.zone} onChange={e => update({zone:e.target.value})}/></label>
+          <div className="grid grid-cols-2 gap-2">
+            {numeric('priority',t('off.priority'),0)}{numeric('maxParallel',t('off.parallel'),1)}
+            {numeric('timeoutSeconds',t('off.timeout'),1)}{numeric('maxRetries',t('off.retries'),0)}
+            {numeric('retrySeconds',t('off.retry'),1)}
+          </div>
+          <label className="bd-row"><input type="checkbox" checked={draft.exponential} onChange={e => update({exponential:e.target.checked})}/>{t('off.exp')}</label>
+          <label className="bd-row"><input type="checkbox" checked={draft.idempotent} onChange={e => update({idempotent:e.target.checked})}/>{t('off.idempotent')}</label>
+        </div>
+      </details>
+      <details><summary className="bd-caption cursor-pointer py-1">{t('off.params')}</summary>
+        <div className="space-y-2">
+          {Object.entries(draft.params).map(([k,v]) => <div key={k} className="bd-row">
+            <code className="flex-1">{k} = {v}</code><button aria-label={t('common.delete')} onClick={() => {
+              const params = {...draft.params};delete params[k];update({params,confirmed:false});
+            }}><X size={15}/></button></div>)}
+          <input placeholder={t('off.key')} value={param} onChange={e => setParam(e.target.value)}/>
+          <input placeholder={t('off.value')} value={value} onChange={e => setValue(e.target.value)}/>
+          <button className="bd-btn" disabled={!param || !value} onClick={() => {
+            update({params:{...draft.params,[param]:value},confirmed:false});setParam('');setValue('');
+          }}><Plus size={14}/>{t('perm.grant')}</button>
+        </div>
+      </details>
+      <label className="bd-label">{t('off.tags')}<input value={draft.tags ?? ''} onChange={e => update({tags:e.target.value})}/></label>
+      <label className="bd-label">{t('off.description')}<textarea value={draft.description ?? ''} onChange={e => update({description:e.target.value})}/></label>
+    </fieldset>
+    <details open><summary className="bd-caption cursor-pointer py-1">{t('off.upstream')}</summary>
+      {draft.edges.map(edge => <div className="bd-row mb-2" key={edge.upstreamId + '/' + edge.cycleOffset}>
+        <span>{taskLabel(catalog.tasks,edge.upstreamId)} ({edge.cycleOffset})</span>
+        <small className="bd-badge">{edge.decision}</small>
+        {editable && act('scheduler:lineage:manage') && <button aria-label={t('common.delete')} onClick={() =>
+          update({edges:draft.edges.filter(x => x !== edge)})}><X size={14}/></button>}
+      </div>)}
+      {editable && act('scheduler:lineage:manage') && <div className="space-y-2">
+        <select value={upstream} aria-label={t('off.upstream')} onChange={e => setUpstream(Number(e.target.value))}>
+          <option value={0}>{t('off.select')}</option>
+          {catalog.tasks.map(task => <option key={task.id} value={task.id}>{task.code} · {task.draft.name}</option>)}
+        </select>
+        <label className="bd-label">{t('off.offset')}<input type="number" min={-366} max={0} value={offset} onChange={e => setOffset(Number(e.target.value))}/></label>
+        <div className="bd-row">{(['MANUAL_PINNED','MANUAL_EXCLUDED'] as const).map(decision =>
+          <button className="bd-btn" key={decision} disabled={!upstream || (task.id===upstream && offset===0)} onClick={() =>
+            update({edges:putEdge(draft.edges,{upstreamId:upstream,cycleOffset:offset,decision})})}>
+            {t(decision === 'MANUAL_PINNED' ? 'off.pin' : 'off.exclude')}</button>)}</div>
+      </div>}
+    </details>
+    <h3 className="bd-caption">{t('off.downstream')}</h3>
+    {catalog.tasks.filter(x => x.draft.edges.some(e => e.upstreamId === task.id && e.decision !== 'MANUAL_EXCLUDED'))
+      .map(x => <span key={x.id} className="bd-badge">{x.code}</span>)}
+  </div>;
+}

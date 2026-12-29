@@ -1,0 +1,75 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { offlineApi as api } from '../../api/offline';
+import { isAbortError, ApiError } from '../../api/client';
+import { usePermission } from '../../security/PermissionGate';
+import { type Catalog, type Activity, errorText } from './model';
+import { useI18n } from '../../i18n/I18nContext';
+
+/** 目錄與執行狀態分開讀取，週期輪詢不覆蓋開發中的草稿。 */
+export function useOffline() {
+  const { t } = useI18n();
+  const { grants } = usePermission();
+  const [catalog,setCatalog] = useState<Catalog>({tasks:[],folders:[],sources:[]});
+  const [activity,setActivity] = useState<Activity>({runs:[],workers:[],batches:[]});
+  const [busy,setBusy] = useState(false);
+  const [loading,setLoading] = useState(true);
+  const [error,setError] = useState('');
+  const [message,setMessage] = useState('');
+  const [auto,setAuto] = useState(true);
+  const reads = useRef({catalog:0,activity:0});
+  const live = useRef(true);
+  const report = useCallback((e:unknown) => {
+    if (!isAbortError(e) && live.current) setError(e instanceof ApiError
+      ? [e.code,e.message, e.code === 'DAG_CYCLE_DETECTED' ? JSON.stringify(e.details) : ''].join(' ') : errorText(e));
+  },[]);
+  const refreshActivity = useCallback(async () => {
+    const seq = ++reads.current.activity;
+    const view = grants.has('scheduler:instance:view');
+    try {
+      const [runs,workers,batches] = await Promise.all([
+        view ? api.runs() : [], view ? api.workers() : [], view ? api.batches() : [],
+      ]);
+      if (seq === reads.current.activity && live.current) setActivity({runs,workers,batches});
+    } catch (e) { if (seq === reads.current.activity) report(e); }
+  }, [grants,report]);
+  const refresh = useCallback(async () => {
+    const seq = ++reads.current.catalog;
+    setLoading(true);
+    setError('');
+    try {
+      const [tasks,folders,sources] = grants.has('scheduler:task:view')
+        ? await Promise.all([api.tasks(),api.folders(),api.sources()]) : [[],[],[]];
+      if (seq !== reads.current.catalog || !live.current) return;
+      setCatalog({tasks,folders,sources});
+      await refreshActivity();
+    } catch (e) { if (seq === reads.current.catalog) report(e); }
+    finally { if (seq === reads.current.catalog && live.current) setLoading(false); }
+  }, [grants,refreshActivity,report]);
+
+  useEffect(() => {
+    live.current = true;
+    void refresh();
+    return () => { live.current = false; reads.current.catalog++; reads.current.activity++; };
+  }, [refresh]);
+  useEffect(() => {
+    if (!auto) return;
+    const timer = window.setInterval(() => { if (!document.hidden && !busy) void refreshActivity(); },5000);
+    return () => window.clearInterval(timer);
+  },[auto,busy,refreshActivity]);
+
+  async function execute(action:()=>Promise<unknown>, reload = true) {
+    if (busy) return;
+    setError(''); setMessage(''); setBusy(true);
+    try {
+      await action();
+      if (!live.current) return;
+      if (reload) {
+        setMessage(t('off.applied'));
+        await refresh();
+      }
+    } catch (e) { report(e); }
+    finally { if (live.current) setBusy(false); }
+  }
+  return {...catalog,...activity,auto,setAuto,refresh,execute,loading,busy,message,error,setError,report};
+}
+export type Workspace = ReturnType<typeof useOffline>;
