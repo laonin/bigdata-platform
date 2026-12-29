@@ -74,6 +74,12 @@
             <includes>
                 <include>backfill_runner.py</include>
                 <include>worker_server.py</include>
+                <include>offline_executor.py</include>
+                <include>offline_dispatch.py</include>
+                <include>offline_process.py</include>
+                <include>offline_sql.py</include>
+                <include>requirements-offline.txt</include>
+                <include>requirements.txt</include>
             </includes>
             <fileMode>0755</fileMode>
             <directoryMode>0755</directoryMode>

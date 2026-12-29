@@ -117,11 +117,14 @@ class DockerArtifactsVerificationTests(unittest.TestCase):
         dockerfile = (DEPLOY_DIR / "docker/Dockerfile").read_text(encoding="utf-8")
         self.assertNotRegex(dockerfile, r"(?im)^\s*(?:COPY|ADD)\s+(?:--\S+\s+)*\./?\s")
         modules = ET.parse(REPO_ROOT / "pom.xml").findall("./{*}modules/{*}module")
-        self.assertEqual(len(modules), 8)
+        self.assertEqual(len(modules), 9)
+        self.assertIn("platform-offline-scheduler", [module.text for module in modules])
         allowed = {"pom.xml", *("platform-ui/" + name for name in (
             "package*.json", "tsconfig*.json", "vite.config.*", "postcss.config.*", "tailwind.config.*",
             "index.html", "src/")), *("offline-backfill-runner/" + name for name in (
-                "requirements.txt", "backfill_runner.py", "worker_server.py"))}
+                "requirements.txt", "backfill_runner.py", "worker_server.py",
+                "offline_executor.py", "offline_dispatch.py", "offline_process.py", "offline_sql.py",
+                "requirements-offline.txt"))}
         for module in modules:
             allowed.update({f"{module.text}/pom.xml", f"{module.text}/src/"})
         copied = set()

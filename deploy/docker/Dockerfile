@@ -42,6 +42,8 @@ COPY platform-feature-center/pom.xml ./platform-feature-center/
 COPY platform-feature-center/src/ ./platform-feature-center/src/
 COPY platform-data-explorer/pom.xml ./platform-data-explorer/
 COPY platform-data-explorer/src/ ./platform-data-explorer/src/
+COPY platform-offline-scheduler/pom.xml ./platform-offline-scheduler/
+COPY platform-offline-scheduler/src/ ./platform-offline-scheduler/src/
 COPY platform-server/pom.xml ./platform-server/
 COPY platform-server/src/ ./platform-server/src/
 COPY flink-dynamic-runtime/pom.xml ./flink-dynamic-runtime/
@@ -97,16 +99,22 @@ ENTRYPOINT ["sh", "-c", "exec java ${JAVA_OPTS} -jar /opt/bdp/lib/platform-serve
 FROM python:3.11-slim-bookworm AS bdp-backfill-worker
 
 COPY offline-backfill-runner/requirements.txt /tmp/requirements.txt
+COPY offline-backfill-runner/requirements-offline.txt /tmp/requirements-offline.txt
 
 RUN groupadd --system --gid 10002 bdp-worker \
     && useradd --system --uid 10002 --gid 10002 --home-dir /opt/bdp-worker --shell /usr/sbin/nologin bdp-worker \
-    && pip install --no-cache-dir -r /tmp/requirements.txt \
+    && pip install --no-cache-dir -r /tmp/requirements-offline.txt \
     && mkdir -p /opt/bdp-worker/runner /etc/bdp-worker/tls
 
 COPY --chown=10002:10002 offline-backfill-runner/backfill_runner.py /opt/bdp-worker/runner/backfill_runner.py
 COPY --chown=10002:10002 offline-backfill-runner/worker_server.py /opt/bdp-worker/runner/worker_server.py
 
-RUN chmod 0555 /opt/bdp-worker/runner/backfill_runner.py /opt/bdp-worker/runner/worker_server.py \
+COPY --chown=10002:10002 offline-backfill-runner/offline_executor.py /opt/bdp-worker/runner/
+COPY --chown=10002:10002 offline-backfill-runner/offline_dispatch.py /opt/bdp-worker/runner/
+COPY --chown=10002:10002 offline-backfill-runner/offline_process.py /opt/bdp-worker/runner/
+COPY --chown=10002:10002 offline-backfill-runner/offline_sql.py /opt/bdp-worker/runner/
+
+RUN chmod 0555 /opt/bdp-worker/runner/offline_*.py /opt/bdp-worker/runner/backfill_runner.py /opt/bdp-worker/runner/worker_server.py \
     && chown -R 10002:10002 /opt/bdp-worker
 
 ENV PYTHONUNBUFFERED=1 \

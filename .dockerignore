@@ -13,6 +13,8 @@
 !platform-feature-center/src/**
 !platform-data-explorer/pom.xml
 !platform-data-explorer/src/**
+!platform-offline-scheduler/pom.xml
+!platform-offline-scheduler/src/**
 !platform-server/pom.xml
 !platform-server/src/**
 !flink-dynamic-runtime/pom.xml
@@ -27,6 +29,11 @@
 !offline-backfill-runner/requirements.txt
 !offline-backfill-runner/backfill_runner.py
 !offline-backfill-runner/worker_server.py
+!offline-backfill-runner/offline_executor.py
+!offline-backfill-runner/offline_dispatch.py
+!offline-backfill-runner/offline_process.py
+!offline-backfill-runner/offline_sql.py
+!offline-backfill-runner/requirements-offline.txt
 
 # These exclusions take precedence even within allowed source trees.
 .env
