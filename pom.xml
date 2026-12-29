@@ -26,6 +26,7 @@
         <module>platform-job-ops</module>
         <module>platform-feature-center</module>
         <module>platform-data-explorer</module>
+        <module>platform-offline-scheduler</module>
         <module>platform-server</module>
         <module>flink-dynamic-runtime</module>
     </modules>
