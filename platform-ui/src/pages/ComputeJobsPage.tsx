@@ -1,4 +1,5 @@
 import { launchRequest } from '../utils/jobContracts';
+import { usePermission } from '../security/PermissionGate';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -66,7 +67,12 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   onNotify,
 }) => {
   const { t, formatDateTime, formatNumber } = useI18n();
-  const canMutate = userRole !== 'VIEWER';
+  const { act } = usePermission();
+  const launch = act('jobs:job:launch');
+  const sync = act('jobs:job:sync');
+  const reconcile = act('jobs:job:reconcile');
+  const cancel = act('jobs:job:cancel');
+  const canMutate = launch || sync || cancel || reconcile;
 
   const [fetchedFlinkClusters, setFetchedFlinkClusters] = useState<ClusterItem[]>([]);
 
@@ -157,7 +163,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   }, [kafkaSources, selectedSources]);
 
   const openCreateDrawer = () => {
-    if (!canMutate) return;
+    if (!launch) return;
     setJobCode(`bdp_rt_engine_${Math.floor(Date.now() / 1000) % 10000}`);
     setJobName(t('jobs.formDefaultJobName'));
     const defaultFlink =
@@ -199,7 +205,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
 
   const handleLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canMutate) return;
+    if (!launch) return;
     if (selectedSources.length === 0) {
       onNotify('error', t('jobs.toastNeedKafka'), t('jobs.toastNeedKafkaDetail'));
       return;
@@ -225,7 +231,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   };
 
   const handleSync = async (id: number, manual?: ComputeJob) => {
-    if (!canMutate) return;
+    if (!(manual ? reconcile : sync)) return;
     setBusyJobId(id);
     try {
       const appId = manual && window.prompt(t('jobs.applicationId'), manual.externalAppId ?? '')?.trim();
@@ -247,7 +253,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   };
 
   const handleConfirmStop = async () => {
-    if (!stopTarget || !canMutate) return;
+    if (!stopTarget || !cancel) return;
     const targetId = stopTarget.id;
     setBusyJobId(targetId);
     try {
@@ -388,7 +394,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
           >
             <RefreshCw className="w-4 h-4" />
           </button>
-          {canMutate && (
+          {launch && (
             <button
               type="button"
               onClick={openCreateDrawer}
@@ -532,7 +538,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
 
                       {/* Action Bar */}
                       <div className="flex items-center gap-2 shrink-0">
-                        {canMutate && (
+                        {sync && (
                           <button
                             type="button"
                             disabled={busyJobId === job.id}
@@ -544,13 +550,13 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                           </button>
                         )}
 
-                        {canMutate && isStoppable && job.activeAttemptId && mode && EXPERIMENTAL_FLINK_MODES.has(mode) && (
+                        {reconcile && isStoppable && job.activeAttemptId && mode && EXPERIMENTAL_FLINK_MODES.has(mode) && (
                           <button type="button" disabled={busyJobId === job.id}
                             className="text-sm font-semibold text-sky-700 dark:text-sky-300"
                             onClick={() => handleSync(job.id, job)}>{t('jobs.reconcile')}</button>
                         )}
 
-                        {(flinkUiUrl || (canMutate && isStoppable)) && (
+                        {(flinkUiUrl || (cancel && isStoppable)) && (
                           <div className="relative" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
@@ -598,7 +604,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                                     </a>
                                   ))}
 
-                                {canMutate && isStoppable && (
+                                {cancel && isStoppable && (
                                   <button
                                     type="button"
                                     role="menuitem"

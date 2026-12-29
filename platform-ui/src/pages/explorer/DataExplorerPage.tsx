@@ -1,3 +1,4 @@
+import { usePermission } from '../../security/PermissionGate';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Compass, Radio, HardDrive, TerminalSquare, Database, RefreshCw, AlertTriangle } from 'lucide-react';
 import { bdpApi, isAbortError } from '../../api/client';
@@ -22,7 +23,11 @@ interface DataExplorerPageProps {
 
 export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = 'ADMIN', onNotify }) => {
   const { t } = useI18n();
-  const [tab, setTab] = useState<ExplorerTab>('kafka');
+  const { has, act } = usePermission();
+  const canOpen = (tab: ExplorerTab) => tab === 'sql'
+    ? has('tab:explorer:hbase') && act('explorer:hbase:sql')
+    : has('tab:explorer:' + tab) && has('explorer:' + tab + ':view');
+  const [tab, setTab] = useState(() => (['kafka', 'hbase', 'sql', 'doris'] as const).find(canOpen));
   const [kafkaClusters, setKafkaClusters] = useState<ExplorerClusterKafka[]>([]);
   const [hbaseClusters, setHBaseClusters] = useState<ExplorerClusterHBase[]>([]);
   const [dorisClusters, setDorisClusters] = useState<ExplorerClusterDoris[]>([]);
@@ -59,6 +64,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
   }, [loadClusters]);
 
   const handleOpenInSql = (tableName: string) => {
+    if (!canOpen('sql')) return;
     const quoted = tableName.includes(':') ? `\`${tableName}\`` : tableName;
     setSqlSeed({ sql: `SELECT * FROM ${quoted} LIMIT 50`, nonce: Date.now() });
     setTab('sql');
@@ -166,7 +172,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
 
         {/* Mode Tabs */}
         <div className="mt-4 pt-3 border-t border-slate-200/70 dark:border-slate-800/70 flex flex-wrap gap-2" role="tablist">
-          {tabs.map((item) => {
+          {tabs.filter(item => canOpen(item.id)).map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
             return (

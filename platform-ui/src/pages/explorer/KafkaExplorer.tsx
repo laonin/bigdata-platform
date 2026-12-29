@@ -1,3 +1,4 @@
+import { usePermission } from '../../security/PermissionGate';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -41,7 +42,10 @@ interface KafkaExplorerProps {
 
 export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRole = 'ADMIN', onNotify }) => {
   const { t } = useI18n();
-  const canMutate = userRole !== 'VIEWER';
+  const { act } = usePermission();
+  const canCreate = act('explorer:kafka:create');
+  const canProduce = act('explorer:kafka:produce');
+  const canMutate = canCreate || canProduce;
   const [subView, setSubView] = useState<KafkaSubView>('topics');
   const [overview, setOverview] = useState<KafkaOverview | null>(null);
   const [topics, setTopics] = useState<KafkaTopicSummary[]>([]);
@@ -300,7 +304,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
             <ShieldCheck className="w-3.5 h-3.5" />
             {canMutate ? t('exp.k.readOnlyNotice') : t('rbac.viewerReadOnly')}
           </span>
-          {canMutate && (
+          {canCreate && (
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
@@ -463,7 +467,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                         ['partitions', t('exp.k.partitions')],
                         ['configs', t('exp.k.configs')],
                         ['groups', t('exp.k.groups')],
-                        ...(canMutate ? [['produce', t('exp.k.produce')] as [TopicDetailTab, string]] : []),
+                        ...(canProduce ? [['produce', t('exp.k.produce')] as [TopicDetailTab, string]] : []),
                       ] as Array<[TopicDetailTab, string]>
                     ).map(([id, label]) => (
                       <button
@@ -768,7 +772,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                 )}
 
                 {/* Produce Tab */}
-                {canMutate && detailTab === 'produce' && (
+                {canProduce && detailTab === 'produce' && (
                   <form onSubmit={handleProduce} className="space-y-3" data-testid="kafka-produce-form">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="block text-xs text-slate-600 dark:text-slate-300">

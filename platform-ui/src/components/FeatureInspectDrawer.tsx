@@ -26,6 +26,7 @@ import { hasFeatureFailure } from '../utils/featureConfirmation';
 import { useI18n } from '../i18n/I18nContext';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
+import { usePermission } from '../security/PermissionGate';
 export type InspectTab = 'query' | 'verify' | 'scripts';
 
 interface FeatureInspectDrawerProps {
@@ -48,7 +49,8 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
   onNotify,
 }) => {
   const { t, formatNumber, formatDateTime } = useI18n();
-  const isViewer = userRole === 'VIEWER';
+  const { act } = usePermission();
+  const isViewer = !act('features:feature:verify');
   const isFailed = hasFeatureFailure(feature);
   const retrying = backfillActions.retryingId === feature.id;
 
@@ -324,7 +326,7 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
               { id: 'verify', label: t('inspect.tabVerify'), icon: Scale },
               { id: 'scripts', label: t('inspect.tabScripts'), icon: Code2 },
             ] as const
-          ).map((tab) => {
+          ).filter(tab => tab.id !== 'query' || act('features:feature:query')).map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
@@ -350,7 +352,7 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-5 safe-bottom">
           <FeatureBackfillNotice key={feature.id} feature={feature} {...backfillActions} inDrawer />
           {/* TAB 1: Live Value Query */}
-          {activeTab === 'query' && (
+          {activeTab === 'query' && act('features:feature:query') && (
             <div className="space-y-4">
               <form onSubmit={handleQuery} className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="space-y-1">

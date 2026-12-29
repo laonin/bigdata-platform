@@ -567,6 +567,7 @@ test('DorisSqlExplorer ignores stale out-of-order SQL/table responses, resets on
 
   const { StrictMode } = await import('react');
   const { I18nProvider } = await import('../src/i18n/I18nContext.tsx');
+  const { PermissionContext } = await import('../src/security/PermissionGate.tsx');
   const { DorisSqlExplorer } = await import('../src/pages/explorer/DorisSqlExplorer.tsx');
 
   const findProps = node => {
@@ -586,7 +587,9 @@ test('DorisSqlExplorer ignores stale out-of-order SQL/table responses, resets on
         createElement(
           StrictMode,
           null,
-          createElement(I18nProvider, null, createElement(DorisSqlExplorer, { clusterId, onNotify() {} })),
+          createElement(I18nProvider, null, createElement(PermissionContext.Provider, {
+            value: new Set(['explorer:doris:sql', 'button:explorer:doris:sql']),
+          }, createElement(DorisSqlExplorer, { clusterId, onNotify() {} }))),
         ),
       );
     });
@@ -1165,6 +1168,7 @@ test('AiModelConfigModal & FeatureStudioPage guard failed config GET, close/reop
   const { createRoot } = await import('react-dom/client');
   const { I18nProvider } = await import('../src/i18n/I18nContext.tsx');
   const { AiModelConfigModal } = await import('../src/components/AiModelConfigModal.tsx');
+  const { PermissionContext } = await import('../src/security/PermissionGate.tsx');
   const { FeatureStudioPage } = await import('../src/pages/FeatureStudioPage.tsx');
 
   const findProps = node => {
@@ -1361,7 +1365,10 @@ test('AiModelConfigModal & FeatureStudioPage guard failed config GET, close/reop
       createElement(
         I18nProvider,
         null,
-        createElement(FeatureStudioPage, {
+        createElement(PermissionContext.Provider, {
+          value: new Set(['tab:features:ai', 'features:ai:view', 'features:ai:dialogue', 'button:features:ai:dialogue',
+            'admin:ai:configure', 'button:admin:ai:configure']),
+        }, createElement(FeatureStudioPage, {
           datasources: [],
           jobs: [],
           features: [],
@@ -1370,7 +1377,7 @@ test('AiModelConfigModal & FeatureStudioPage guard failed config GET, close/reop
           loadError: null,
           onRefreshFeatures: () => {},
           onNotify: (type, msg) => notifications.push({ type, msg }),
-        }),
+        })),
       ),
     );
   });

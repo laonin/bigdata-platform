@@ -60,6 +60,7 @@ import { AiModelConfigModal } from '../components/AiModelConfigModal';
 import { useI18n, type TranslationKey } from '../i18n/I18nContext';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
+import { usePermission } from '../security/PermissionGate';
 interface FeatureStudioPageProps {
   datasources: DatasourceAsset[];
   jobs: ComputeJob[];
@@ -142,7 +143,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   onNotify,
 }) => {
   const { t, locale, formatTime, formatNumber } = useI18n();
-  const isViewer = userRole === 'VIEWER';
+  const { has, act } = usePermission();
+  const isViewer = !act('features:feature:draft');
+  const ai = has('tab:features:ai') && has('features:ai:view');
+  const dialogue = ai && act('features:ai:dialogue');
+  const knowledge = has('tab:features:knowledge') && has('features:knowledge:view');
+  const configure = act('admin:ai:configure');
   const isAdmin = userRole === 'ADMIN';
 
   const kafkaSources = datasources.filter(
@@ -354,7 +360,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleRebuildKnowledge = async () => {
-    if (isViewer) return;
+    if (!act('features:knowledge:rebuild')) return;
     setKbRebuilding(true);
     try {
       const res = await bdpApi.rebuildFeatureKnowledge();
@@ -516,7 +522,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   useEffect(() => {
-    if (subTab === 'ai') {
+    if (subTab === 'ai' && ai) {
       loadAiStatus();
       loadAiSessions(aiTurns.length === 0);
     } else if (subTab === 'knowledge') {
@@ -568,7 +574,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleSendAiTurn = async () => {
-    if (isViewer) return;
+    if (!dialogue) return;
     const trimmed = aiInput.trim();
     if (!trimmed) {
       onNotify('error', t('feat.toastPromptRequired'));
@@ -630,7 +636,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleNewAiSession = async () => {
-    if (isViewer) return;
+    if (!dialogue) return;
     setAiError(null);
     try {
       const created = await bdpApi.createAiSession({
@@ -700,7 +706,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const confirmReviewedDraft = async (mode: 'ai' | 'manual') => {
     const ai = mode === 'ai';
     const review = ai ? aiDraft : draft;
-    if (!review || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
+    if (!review || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
     const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
     const boundJob = draftJob(review);
     if (!dryRun && !boundJob) {
@@ -855,7 +861,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const retryBackfill = async (feature: FeatureMeta, request: RebackfillRequest) => {
-    if (isViewer || retryingId !== null || !needsBackfillRetry(feature)) return;
+    if (!act('features:feature:backfill') || retryingId !== null || !needsBackfillRetry(feature)) return;
     setRetryingId(feature.id);
     try {
       const updated = await bdpApi.rebackfillFeature(feature.id, request);
@@ -883,7 +889,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   };
 
-  const backfillActions = { jobs, retryingId, onRetry: isViewer ? undefined : retryBackfill };
+  const backfillActions = { jobs, retryingId, onRetry: !act('features:feature:backfill') ? undefined : retryBackfill };
 
   const featureStatusMeta = (status: number, lifecycleStage?: string | null) => {
     if (lifecycleStage === 'REPLAYING') {
@@ -1264,7 +1270,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             <button
               type="button"
               disabled={
-                isViewer ||
+                isViewer || !act('features:feature:confirm') ||
                 (!opts.dryRun && !boundJob) ||
                 opts.disabled ||
                 opts.isConfirming ||
@@ -1312,7 +1318,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               { id: 'knowledge', icon: BookOpen, label: t('feat.tabKnowledge'), testId: 'features-tab-knowledge' },
               { id: 'studio', icon: SlidersHorizontal, label: t('feat.tabStudio'), testId: 'features-tab-studio' },
             ] as const
-          ).map((tab) => {
+          ).filter(tab => tab.id === 'ai' ? ai : tab.id === 'knowledge' ? knowledge : true).map((tab) => {
             const Icon = tab.icon;
             const active = subTab === tab.id;
             return (
@@ -1388,14 +1394,14 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               <div className="text-base font-semibold text-slate-900 dark:text-white">{t('feat.emptyTitle')}</div>
               <p className="text-sm text-slate-500 dark:text-slate-400">{t('feat.emptyHint')}</p>
               <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                <button
+                {ai && (<button
                   type="button"
                   onClick={() => setSubTab('ai')}
                   className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-white text-sm font-semibold inline-flex items-center gap-2 shadow-md shadow-sky-500/20 transition"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>{t('feat.tabAi')}</span>
-                </button>
+                </button>)}
                 <button
                   type="button"
                   onClick={() => setSubTab('studio')}
@@ -1471,7 +1477,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
                       <FeatureBackfillNotice feature={f} {...backfillActions} />
                       <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center gap-2">
-                        <button
+                        {act('features:feature:query') && (<button
                           type="button"
                           onClick={() => setInspectState({ feature: f, tab: 'query' })}
                           data-testid={`feature-query-btn-${f.id}`}
@@ -1479,8 +1485,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                         >
                           <Search className="w-4 h-4" />
                           <span>{t('feat.actionQuery')}</span>
-                        </button>
-                        {!isViewer && (
+                        </button>)}
+                        {act('features:feature:verify') && (
                           <button
                             type="button"
                             onClick={() => setInspectState({ feature: f, tab: 'verify' })}
@@ -1510,7 +1516,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       )}
 
       {/* ==================== SUB-TAB 2: LOCAL MULTI-TURN AI DIALOGUE STUDIO ==================== */}
-      {subTab === 'ai' && (
+      {subTab === 'ai' && ai && (
         <div className="space-y-3.5">
           {/* Compact AI Status Bar */}
           <div
@@ -1542,7 +1548,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                         : t('ai.statusUnavailable')}
                 </span>
                 {aiStatus &&
-                  (userRole === 'ADMIN' && (aiStatus.installedModels?.length ?? 0) > 0 ? (
+                  (configure && (aiStatus.installedModels?.length ?? 0) > 0 ? (
                     <div className="inline-flex items-center gap-1">
                       {(() => {
                         const activeTrimmedModel = (aiStatus.modelName || '').trim();
@@ -1641,7 +1647,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {userRole === 'ADMIN' && (
+                {configure && (
                   <button
                     type="button"
                     onClick={() => setAiModelConfigOpen(true)}
@@ -1669,7 +1675,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     </span>
                   )}
                 </button>
-                {!isViewer && (
+                {dialogue && (
                   <button
                     type="button"
                     onClick={handleNewAiSession}
@@ -1697,7 +1703,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-200 pt-1.5 border-t border-amber-200 dark:border-amber-500/20">
                 <span className="break-words">{aiStatus.message}</span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {userRole === 'ADMIN' && (
+                  {configure && (
                     <button
                       type="button"
                       onClick={() => setAiModelConfigOpen(true)}
@@ -1990,7 +1996,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     <button
                       type="button"
                       onClick={handleSendAiTurn}
-                      disabled={aiSending || isViewer}
+                      disabled={aiSending || !dialogue}
                       data-testid="ai-send-btn"
                       className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white font-semibold text-sm inline-flex items-center justify-center gap-1.5 shadow-md shadow-sky-500/20 transition disabled:opacity-60"
                     >
@@ -2097,7 +2103,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       )}
 
       {/* ==================== SUB-TAB 3: CONFIRMED FEATURE KNOWLEDGE BASE ==================== */}
-      {subTab === 'knowledge' && (
+      {subTab === 'knowledge' && knowledge && (
         <div className="space-y-4" data-testid="feature-knowledge-panel">
           <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2105,7 +2111,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 <h2 className="text-base font-bold text-slate-900 dark:text-white">{t('kb.title')}</h2>
                 <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">{t('kb.subtitle')}</p>
               </div>
-              {!isViewer && (
+              {act('features:knowledge:rebuild') && (
                 <button
                   type="button"
                   onClick={handleRebuildKnowledge}
@@ -2607,7 +2613,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         )}
 
       {/* AI Feature Model & Provider Runtime Configuration Modal */}
-      {userRole === 'ADMIN' && (
+      {configure && (
         <AiModelConfigModal
           open={aiModelConfigOpen}
           onClose={() => setAiModelConfigOpen(false)}

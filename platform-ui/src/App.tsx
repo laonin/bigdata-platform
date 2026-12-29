@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { PermissionContext, useScopedPermissions } from './security/PermissionGate';
+import { canAct, mayOpen, mobileItems } from './security/policy';
+import { Workflow } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import {
   LayoutGrid,
@@ -54,11 +57,14 @@ import { LoginPage } from './pages/LoginPage';
 import { LOCALE_OPTIONS, useI18n, type Locale, type TranslationKey } from './i18n/I18nContext';
 import { isLocalBrowserHost } from './utils/network';
 
-export type NavModule = 'ops' | 'datasources' | 'jobs' | 'features' | 'explorer' | 'admin';
+const OfflinePage = React.lazy(() => import('./pages/offline/OfflinePage'));
+
+export type NavModule = 'scheduler' | 'ops' | 'datasources' | 'jobs' | 'features' | 'explorer' | 'admin';
 
 const SIDEBAR_STORAGE_KEY = 'bdp-sidebar-collapsed';
 
 const PATH_TO_NAV: Array<{ prefix: string; nav: NavModule }> = [
+  { prefix: '/offline-tasks', nav: 'scheduler' },
   { prefix: '/admin', nav: 'admin' },
   { prefix: '/datasources', nav: 'datasources' },
   { prefix: '/jobs', nav: 'jobs' },
@@ -93,10 +99,12 @@ type NavItemMeta = {
 /**
  * Strictly 5 primary items in the mobile floating bottom bar so 390x844 mobile layout NEVER overflows.
  */
+const navPath = (id: NavModule) => id === 'scheduler' ? '/offline-tasks' : '/' + id;
 const NAV_ITEMS: NavItemMeta[] = [
   { id: 'ops', shortKey: 'nav.ops', fullKey: 'nav.opsFull', icon: LayoutGrid, accent: 'from-sky-500 to-cyan-400' },
   { id: 'datasources', shortKey: 'nav.datasources', fullKey: 'nav.datasourcesFull', icon: Database, accent: 'from-emerald-500 to-teal-400' },
   { id: 'jobs', shortKey: 'nav.jobs', fullKey: 'nav.jobsFull', icon: Activity, accent: 'from-indigo-500 to-violet-400' },
+  { id: 'scheduler', shortKey: 'nav.scheduler', fullKey: 'nav.schedulerFull', icon: Workflow, accent: 'from-cyan-600 to-blue-500' },
   { id: 'features', shortKey: 'nav.features', fullKey: 'nav.featuresFull', icon: SlidersHorizontal, accent: 'from-amber-500 to-orange-400' },
   { id: 'explorer', shortKey: 'nav.explorer', fullKey: 'nav.explorerFull', icon: Compass, accent: 'from-cyan-500 to-sky-400' },
 ];
@@ -166,7 +174,7 @@ export default function App() {
   const navigate = useCallback((id: NavModule) => {
     setActiveNav(id);
     setIsLoginRoute(false);
-    const targetPath = `/${id}`;
+    const targetPath = navPath(id);
     returnPathRef.current = targetPath;
     if (window.location.pathname !== targetPath) {
       window.history.pushState({ nav: id }, '', targetPath);
@@ -208,7 +216,7 @@ export default function App() {
     let mounted = true;
     (async () => {
       try {
-        const me = await bdpApi.getMe();
+        const me = await bdpApi.session();
         if (!mounted) return;
         hadAuthenticatedUserRef.current = true;
         setCurrentUser(me);
@@ -217,7 +225,7 @@ export default function App() {
           const restored = resolveNavFromPathname(returnPathRef.current);
           setActiveNav(restored);
           setIsLoginRoute(false);
-          window.history.replaceState({ nav: restored }, '', `/${restored}`);
+          window.history.replaceState({ nav: restored }, '', navPath(restored));
         } else {
           setIsLoginRoute(false);
         }
@@ -319,6 +327,19 @@ export default function App() {
     });
   }, []);
 
+  // 變更權限時中止整批在途查詢。舊讀取即使已到達 JavaScript 也會因世代不同被捨棄。
+  const invalidate = useCallback(() => {
+    envEpochRef.current += 1;
+    switchEnvironmentContext(getActiveEnvironment() ?? '');
+    clearEnvironmentData();
+    setEnvGeneration(value => value + 1);
+    setToasts([]);
+    setCommandOpen(false);
+  }, [clearEnvironmentData]);
+  const policy = useScopedPermissions(currentUser && (envReady || !activeEnvCode)
+    ? [currentUser.id, activeEnvCode, envGeneration].join('/') : '', invalidate);
+  const { grants } = policy;
+  const canProbe = canAct(grants, 'ops:components:probe');
   const refreshSequence = useRef(0);
   const applyEnvironment = useCallback((next: string, id: number | null) => {
     if (next !== (getActiveEnvironment() ?? '') || id !== activeEnvId.current) {
@@ -327,6 +348,8 @@ export default function App() {
       envEpochRef.current += 1;
       switchEnvironmentContext(next);
       clearEnvironmentData();
+      setToasts([]);
+      setCommandOpen(false);
       setActiveEnvCode(next);
     }
     setEnvReady(Boolean(next));
@@ -372,6 +395,7 @@ export default function App() {
 
   // Pure Read-Only Ops Refresh (safe for VIEWER & Auto-Refresh)
   const refreshOps = useCallback(async () => {
+    if (!grants.has('ops:components:view')) return;
     const epoch = envEpochRef.current;
     setLoadingOps(true);
     try {
@@ -395,9 +419,10 @@ export default function App() {
         setLoadingOps(false);
       }
     }
-  }, [notify, t]);
+  }, [notify, t, grants]);
 
   const refreshClusters = useCallback(async () => {
+    if (!grants.has('admin:cluster:view')) return;
     const epoch = envEpochRef.current;
     try {
       const list = await bdpApi.listClusters();
@@ -406,9 +431,10 @@ export default function App() {
     } catch (err) {
       if (isAbortError(err) || epoch !== envEpochRef.current) return;
     }
-  }, []);
+  }, [grants]);
 
   const refreshDatasources = useCallback(async () => {
+    if (!grants.has('datasources:datasource:view')) return;
     const epoch = envEpochRef.current;
     try {
       const list = await bdpApi.listDatasources();
@@ -420,9 +446,10 @@ export default function App() {
       const msg = err instanceof Error ? err.message : String(err);
       setLoadState((prev) => ({ ...prev, datasources: { initialized: true, error: msg } }));
     }
-  }, []);
+  }, [grants]);
 
   const refreshJobs = useCallback(async () => {
+    if (!grants.has('jobs:job:view')) return;
     const epoch = envEpochRef.current;
     try {
       const list = await bdpApi.listJobs();
@@ -434,9 +461,10 @@ export default function App() {
       const msg = err instanceof Error ? err.message : String(err);
       setLoadState((prev) => ({ ...prev, jobs: { initialized: true, error: msg } }));
     }
-  }, []);
+  }, [grants]);
 
   const refreshFeatures = useCallback(async () => {
+    if (!grants.has('features:feature:view')) return;
     const epoch = envEpochRef.current;
     try {
       const list = await bdpApi.listFeatures();
@@ -448,7 +476,7 @@ export default function App() {
       const msg = err instanceof Error ? err.message : String(err);
       setLoadState((prev) => ({ ...prev, features: { initialized: true, error: msg } }));
     }
-  }, []);
+  }, [grants]);
 
   const refreshAll = useCallback(async () => {
     if (!currentUser || !envReady) return;
@@ -489,7 +517,7 @@ export default function App() {
 
   // Active Probe All (OPERATOR / ADMIN only -> POST /api/v1/ops/components/probe)
   const handleProbeAll = useCallback(async () => {
-    if (!currentUser || currentUser.role === 'VIEWER') return;
+    if (!canProbe) return;
     const epoch = envEpochRef.current;
     setProbingAllOps(true);
     try {
@@ -507,11 +535,11 @@ export default function App() {
         setProbingAllOps(false);
       }
     }
-  }, [currentUser, notify, refreshClusters, t]);
+  }, [canProbe, notify, refreshClusters, t]);
 
   // Active Probe Single Instance (OPERATOR / ADMIN only -> POST /api/v1/ops/components/{instanceCode}/probe)
   const handleProbeOne = async (code: string) => {
-    if (!currentUser || currentUser.role === 'VIEWER') return;
+    if (!canProbe) return;
     const epoch = envEpochRef.current;
     try {
       const report = await bdpApi.probeComponent(code);
@@ -547,7 +575,7 @@ export default function App() {
     setIsLoginRoute(false);
     const restoredNav = resolveNavFromPathname(returnPathRef.current);
     setActiveNav(restoredNav);
-    const restoredPath = `/${restoredNav}`;
+    const restoredPath = navPath(restoredNav);
     if (window.location.pathname !== restoredPath) {
       window.history.replaceState({ nav: restoredNav }, '', restoredPath);
     }
@@ -569,9 +597,8 @@ export default function App() {
     notify('info', t('auth.signedOutToast'));
   };
 
-  const isAdmin = currentUser?.role === 'ADMIN';
-  const canProbe = currentUser?.role === 'ADMIN' || currentUser?.role === 'OPERATOR';
-  const sidebarNavItems = isAdmin ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS;
+  const isAdmin = mayOpen(grants, 'admin');
+  const sidebarNavItems = [...NAV_ITEMS, ADMIN_NAV_ITEM].filter(menu => mayOpen(grants, menu.id));
 
   const upCount = components.filter((c) => c.status === 'UP').length;
   const totalComponents = components.length;
@@ -646,7 +673,7 @@ export default function App() {
             ? String(features.length)
             : id === 'admin'
               ? String(clusters.length)
-              : 'SQL';
+              : id === 'scheduler' ? 'DAG' : 'SQL';
 
   const clusterDotClass = opsError
     ? 'bg-amber-400'
@@ -666,10 +693,11 @@ export default function App() {
   const selectableEnvs = environments.filter((e) => e.status === 'ACTIVE' || e.envCode === activeEnvCode);
 
   return (
+    <PermissionContext.Provider value={grants}>
     <div className="min-h-screen flex app-canvas text-slate-900 dark:text-slate-100 overflow-x-clip">
       {/* Tablet & Desktop Frosted Glass Sidebar (hidden on mobile < 768px) */}
       <aside
-        className={`hidden md:flex shrink-0 flex-col justify-between border-r border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[#0a101e]/85 backdrop-blur-xl transition-all duration-200 sticky top-0 h-screen z-30 ${
+        className={`hidden md:flex shrink-0 flex-col justify-between border-r border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[#0a101e]/85 backdrop-blur-xl transition-all duration-200 sticky top-0 h-screen overflow-y-auto z-30 ${
           sidebarCollapsed ? 'w-[76px]' : 'w-[268px]'
         }`}
       >
@@ -1001,10 +1029,28 @@ export default function App() {
         </header>
 
         {/* Main Page Workspace (keyed by activeEnvCode to cleanly reset selections on env switch) */}
-        <main key={envGeneration} className="flex-1 w-full max-w-[1380px] mx-auto px-3.5 sm:px-5 md:px-6 pt-4 md:pt-6 pb-24 md:pb-10 min-w-0">
-          {!envReady && activeNav !== 'admin' ? (
+        <main key={envGeneration} className="flex-1 w-full max-w-[1680px] mx-auto px-3.5 sm:px-5 md:px-6 pt-4 md:pt-6 pb-24 md:pb-10 min-w-0">
+          {'pending' in policy ? (
+            <div role="status" className="p-6 text-sm">{t('common.loading')}</div>
+          ) : policy.error ? (
+            <button className="p-4" onClick={invalidate}>{t('common.loadFailed')} · {t('common.retry')}</button>
+          ) : !mayOpen(grants, activeNav) ? (
+            <section className="surface-card mx-auto my-10 max-w-xl rounded-2xl p-8 text-center" role="alert">
+              <Lock className="mx-auto mb-4 text-amber-500"/>
+              <h1 className="font-bold text-xl">403 · {t(activeNavMeta.fullKey)}</h1>
+              <p className="mt-2 text-sm">{t('perm.denied')}</p>
+              {sidebarNavItems[0] && <button className="mt-4 text-sky-600" onClick={() => navigate(sidebarNavItems[0].id)}>
+                {t(sidebarNavItems[0].fullKey)} →
+              </button>}
+            </section>
+          ) : !envReady && activeNav !== 'admin' ? (
             <button className="p-4" onClick={refreshEnvironments}>{t('env.none')} · {t('common.refresh')}</button>
           ) : <>
+          {activeNav === 'scheduler' && (
+            <React.Suspense fallback={<p>{t('common.loading')}</p>}>
+              <OfflinePage user={currentUser} env={activeEnvCode} datasources={datasources} />
+            </React.Suspense>
+          )}
           {activeNav === 'ops' && (
             <ClusterOpsPage
               key={`ops-${activeEnvCode}`}
@@ -1107,7 +1153,7 @@ export default function App() {
         className="md:hidden fixed bottom-0 inset-x-0 z-40 px-3 pb-2 pt-1 pointer-events-none safe-bottom-nav"
       >
         <div className="pointer-events-auto max-w-md mx-auto rounded-2xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 shadow-xl shadow-slate-900/10 dark:shadow-black/50 p-1 grid grid-cols-5 gap-0.5">
-          {NAV_ITEMS.map((item) => {
+          {mobileItems(sidebarNavItems, activeNav).map((item) => {
             const Icon = item.icon;
             const active = activeNav === item.id;
             const badge = getBadgeForNav(item.id);
@@ -1335,5 +1381,6 @@ export default function App() {
         onDismiss={(id) => setToasts((prev) => prev.filter((item) => item.id !== id))}
       />
     </div>
+    </PermissionContext.Provider>
   );
 }

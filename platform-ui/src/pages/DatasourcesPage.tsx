@@ -1,3 +1,4 @@
+import { usePermission } from '../security/PermissionGate';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -112,7 +113,11 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   onNotify,
 }) => {
   const { t, formatNumber } = useI18n();
-  const canMutate = userRole !== 'VIEWER';
+  const { act } = usePermission();
+  const create = act('datasources:datasource:create');
+  const edit = act('datasources:datasource:edit');
+  const remove = act('datasources:datasource:delete');
+  const canMutate = create || edit || remove;
 
   const [fetchedClusters, setFetchedClusters] = useState<ClusterItem[]>([]);
   const clusters = propClusters && propClusters.length > 0 ? propClusters : fetchedClusters;
@@ -235,7 +240,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   };
 
   const openCreateModal = (presetType: DatasourceType = 'KAFKA') => {
-    if (!canMutate) return;
+    if (!create) return;
     setEditingAsset(null);
     setDsType(presetType);
     setDsCode(
@@ -288,7 +293,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   };
 
   const openEditModal = (asset: DatasourceAsset) => {
-    if (!canMutate) return;
+    if (!edit) return;
     setEditingAsset(asset);
     setDsType(asset.datasourceType);
     const cid = asset.clusterId ?? null;
@@ -476,7 +481,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canMutate) return;
+    if (!(editingAsset ? edit : create)) return;
     setSaving(true);
     try {
       const payload = buildPayload();
@@ -507,7 +512,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget || !canMutate) return;
+    if (!deleteTarget || !remove) return;
     setDeleting(true);
     try {
       await bdpApi.deleteDatasource(deleteTarget.id);
@@ -672,7 +677,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t('ds.subtitle')}</p>
         </div>
 
-        {canMutate && (
+        {create && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
@@ -836,22 +841,22 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                       {canMutate && (
                         <td className="py-3.5 px-4 align-top text-right">
                           <div className="inline-flex items-center justify-end gap-2">
-                            <button
+                            {edit && (<button
                               type="button"
                               onClick={() => openEditModal(ds)}
                               className="min-h-[38px] px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-[13px] font-medium inline-flex items-center gap-1.5 transition"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                               <span>{t('common.edit')}</span>
-                            </button>
-                            <button
+                            </button>)}
+                            {remove && (<button
                               type="button"
                               onClick={() => setDeleteTarget(ds)}
                               aria-label={t('common.delete')}
                               className="min-h-[38px] px-2.5 rounded-xl bg-slate-100 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-slate-500 hover:text-rose-600 dark:bg-slate-800/80 dark:hover:bg-rose-500/15 dark:border-slate-700 dark:hover:border-rose-500/40 dark:text-slate-400 dark:hover:text-rose-300 text-[13px] inline-flex items-center transition"
                             >
                               <Trash2 className="w-4 h-4" />
-                            </button>
+                            </button>)}
                           </div>
                         </td>
                       )}
@@ -906,22 +911,22 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
 
                     {canMutate && (
                       <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
-                        <button
+                        {edit && (<button
                           type="button"
                           onClick={() => openEditModal(ds)}
                           className="min-h-[42px] flex-1 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition"
                         >
                           <Edit3 className="w-4 h-4" />
                           <span>{ds.datasourceType === 'HBASE_LOOKUP' ? t('ds.editHotUpgrade') : t('common.edit')}</span>
-                        </button>
-                        <button
+                        </button>)}
+                        {remove && (<button
                           type="button"
                           onClick={() => setDeleteTarget(ds)}
                           className="min-h-[42px] px-3.5 rounded-xl bg-slate-100 hover:bg-rose-50 border border-slate-200 text-slate-600 hover:text-rose-600 dark:bg-slate-800/80 dark:hover:bg-rose-500/15 dark:border-slate-700 dark:text-slate-300 dark:hover:text-rose-300 text-sm inline-flex items-center justify-center gap-1.5 transition"
                         >
                           <Trash2 className="w-4 h-4" />
                           <span>{t('common.delete')}</span>
-                        </button>
+                        </button>)}
                       </div>
                     )}
                   </div>
@@ -1457,7 +1462,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                 </label>
 
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 safe-bottom">
-                  <button
+                  {act('datasources:datasource:test') && (<button
                     type="button"
                     onClick={handleTestConnection}
                     disabled={testing}
@@ -1465,7 +1470,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                   >
                     <PlugZap className="w-4 h-4" />
                     <span>{testing ? t('ds.testingConn') : t('ds.testConn')}</span>
-                  </button>
+                  </button>)}
                   <div className="flex flex-col-reverse sm:flex-row gap-2.5">
                     <button
                       type="button"

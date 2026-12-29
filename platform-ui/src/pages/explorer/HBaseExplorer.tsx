@@ -1,3 +1,4 @@
+import { usePermission } from '../../security/PermissionGate';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, RefreshCw, TerminalSquare, X, ChevronRight, RotateCcw } from 'lucide-react';
@@ -20,6 +21,7 @@ interface HBaseExplorerProps {
 }
 
 export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenInSql, onNotify }) => {
+  const { act } = usePermission();
   const { t } = useI18n();
   const [namespaces, setNamespaces] = useState<HBaseNamespaceInfo[]>([]);
   const [selectedNs, setSelectedNs] = useState<string>('');
@@ -287,7 +289,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                 >
                   {t('exp.h.schema')}
                 </button>
-                <button
+                {act('explorer:hbase:sql') && (<button
                   type="button"
                   onClick={() => onOpenInSql(selectedTable)}
                   data-testid="hbase-open-sql-btn"
@@ -295,7 +297,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                 >
                   <TerminalSquare className="w-3.5 h-3.5" />
                   {t('exp.h.openInSql')}
-                </button>
+                </button>)}
               </div>
             </div>
 

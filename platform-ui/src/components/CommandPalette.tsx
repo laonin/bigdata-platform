@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { usePermission } from '../security/PermissionGate';
+import { mayOpen } from '../security/policy';
 import { createPortal } from 'react-dom';
 import {
   Search,
@@ -62,6 +64,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onToggleAutoRefresh,
 }) => {
   const { locale, setLocale, t } = useI18n();
+  const { grants } = usePermission();
   const { isDark, toggleTheme } = useTheme();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
@@ -122,6 +125,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         keywords: `explorer kafka hbase sql topic table 瀏覽 瀏覽器 浏览 查數據`,
         icon: Compass,
         action: () => onNavigate('explorer'),
+      },
+      {
+        id: 'nav-scheduler', group: 'nav', label: t('nav.schedulerFull'),
+        hint: '/offline-tasks', keywords: 'DataStudio SQL DAG', icon: Layers,
+        action: () => onNavigate('scheduler'),
       },
       ...(isAdmin
         ? [
@@ -192,8 +200,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         action: () => onNavigate('features'),
       })),
     ];
-    return items;
+    return items.filter(item => item.group === 'nav'
+      ? mayOpen(grants, item.id.slice(4))
+      : item.group !== 'features' || mayOpen(grants, 'features'));
   }, [
+    grants,
     t,
     isAdmin,
     environments,

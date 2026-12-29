@@ -1,3 +1,4 @@
+import { usePermission } from '../../security/PermissionGate';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play,
@@ -474,8 +475,10 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
     [clusterId, tablesByDb, columnsByTable],
   );
 
+  const canQuery = usePermission().act('explorer:doris:sql');
   const runDirectSql = useCallback(
     async (executableSql: string, dbOverride?: string, showExecutedBanner = false) => {
+      if (!canQuery) return;
       const trimmed = executableSql.trim();
       if (!trimmed || !clusterId) return;
       const targetClusterId = clusterId;
@@ -540,7 +543,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
         }
       }
     },
-    [clusterId, limit, activeEnv],
+    [clusterId, limit, activeEnv, canQuery],
   );
 
   const resolvedExecution = useMemo(
@@ -805,20 +808,20 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1">
-                    <button
+                    {canQuery && (<button
                       type="button"
                       onClick={() => handlePreviewTable(tbl.database, tbl.name)}
                       className="min-h-[28px] px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[11px] font-medium transition"
                     >
                       {t('exp.d.previewBtn')}
-                    </button>
-                    <button
+                    </button>)}
+                    {canQuery && (<button
                       type="button"
                       onClick={() => handleCountTable(tbl.database, tbl.name)}
                       className="min-h-[28px] px-2.5 py-1 rounded-lg bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-medium transition"
                     >
                       {t('exp.d.countBtn')}
-                    </button>
+                    </button>)}
                     <button
                       type="button"
                       onClick={() => handleInspectSchema(tbl.database, tbl.name)}
@@ -827,13 +830,13 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
                     >
                       {t('exp.d.schemaBtn')}
                     </button>
-                    <button
+                    {canQuery && (<button
                       type="button"
                       onClick={() => handleShowDdl(tbl.database, tbl.name)}
                       className="min-h-[28px] px-2.5 py-1 rounded-lg bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-medium transition"
                     >
                       {t('exp.d.ddlBtn')}
-                    </button>
+                    </button>)}
                   </div>
                 </div>
               ))}
@@ -931,7 +934,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
               </label>
             </div>
 
-            <button
+            {canQuery && (<button
               type="button"
               onClick={() => handleRunFromEditor()}
               disabled={running || resolvedExecution.mode === 'empty'}
@@ -940,7 +943,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               <span>{runButtonLabel}</span>
-            </button>
+            </button>)}
           </div>
         </div>
 
