@@ -30,3 +30,15 @@ pwsh -NoProfile -File (Join-Path $release 'roll.ps1') -Round 2
 ```
 
 流程驗證當前 PID、資料與未結作業，在回環臨時埠啟動相同後端與本輪靜態目錄，驗證 JS/CSS 位元組、健康狀態、CSRF 及匿名端點拒絕。成功才交接 18080，失敗時前一版恢復監聽。執行歷史在本機 history.txt。不要重作首次複製。若已有新資料，禁止直接切回原庫而忽略兩庫差異。重啟會使記憶體 Session 失效。自動派發、Shell、背景探測、啟動同步和共享掛載清理均關閉。既有 Flink 作業留在原處，停用共享掛載期間勿從本機發起需要該掛載的新作業。
+
+## 第 10 至 14 輪
+
+[變更紀錄與版本核對](../../openspec/changes/unify-data-development-workspace/progress.md)包括每輪 PID、JAR、JS、CSS 與限制。第 10 輪起，每次交接以同輪的 JAR 與靜態資產配對，並以授權來源 API 驗證隔離關係。日常使用見[工作區指南](../offline-scheduler-user-guide.md)。
+
+|輪次|實際操作|前後對照|
+|---|---|---|
+|10|[來源開發與執行條件](r10/matrix.md)|[來源清單](r10/r10-source-before.png) → [選擇來源](r10/r10-source-85.png)|
+|11|[目標命名與欄位修正](r11/matrix.md)|[儲存失敗](r11/r11-validation-before.png) → [欄位定位](r11/r11-validation-after.png)|
+|12|[集成與搜尋](r12/matrix.md)|[來源預填](r12/r12-type-before.png) → [依類型顯示](r12/r12-type.png)|
+|13|[實例健康、血緣與切庫](r13/matrix.md)|[原血緣](r13/r13-read-before.png) → [上游說明](r13/r13-read-after.png)|
+|14|[跨裝置、容量與復原](r14/matrix.md)|[桌面](r14/r14-desk-before.png) → [新版](r14/r14-desk-after.png) · [手機](r14/r14-phone-before.png) → [新版](r14/r14-phone-after.png)|
