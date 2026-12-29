@@ -21,6 +21,7 @@ export function Properties({errors={},cycle,task,catalog,editable,update,code}: 
   const sources = catalog.sources.filter(s => s.type === draft.type);
   const selected=sources.find(s=>s.id===draft.datasourceId);
   const status=(s:Catalog['sources'][number])=>t(s.availability==='UNVERIFIED'?'ux.srcInvalid':s.availability==='CONFLICT'?'ux.srcConflict':s.availability==='UNMAPPED'?'ux.unmapped':'ux.mapped');
+  const blocked=sources.filter(s=>s.availability==='UNVERIFIED'||s.availability==='CONFLICT');
   const folders = catalog.folders;
   return <div className="p-3 space-y-3">
     <fieldset disabled={!editable} className="space-y-3">
@@ -35,8 +36,8 @@ export function Properties({errors={},cycle,task,catalog,editable,update,code}: 
         const type = engines.find(x => x === e.target.value);
         if (type) update({type,datasourceId:null,confirmed:false});
       }}>{engines.filter(x => x !== 'SHELL' || act('scheduler:task:shell')).map(x => <option key={x}>{x}</option>)}</select></label>
-      {(draft.type.endsWith('_SQL') || draft.type==='PYTHON') && <label className="bd-label">{t('off.source')}
-        {note('source')}<select data-field="source" aria-invalid={!!errors.source} className="bd-source" value={draft.datasourceId ?? ''} onChange={e => update({datasourceId:Number(e.target.value) || null,confirmed:false})}>
+      {(draft.type.endsWith('_SQL') || draft.type==='PYTHON') && <div className="bd-label"><label htmlFor="studio-source">{t('off.source')}</label>
+        {note('source')}<select id="studio-source" data-field="source" aria-invalid={!!errors.source} className="bd-source" value={draft.datasourceId ?? ''} onChange={e => update({datasourceId:Number(e.target.value) || null,confirmed:false})}>
           <option value="">{t(sources.length ? 'off.select' : 'off.empty')}</option>
           {sources.map(s => <option disabled={['CONFLICT','UNVERIFIED'].includes(s.availability??'')} key={s.id} title={s.physicalClusterId} value={s.id}>#{s.id} · {s.name} · {s.database} {s.cluster} {['CONFLICT','UNVERIFIED'].includes(s.availability??'')?' · '+status(s):''}</option>)}
         </select>
@@ -44,8 +45,10 @@ export function Properties({errors={},cycle,task,catalog,editable,update,code}: 
          : selected ? <span className="bd-muted">{selected.database} · {selected.cluster??selected.type}<br/>{status(selected)}</span>
          : !has('datasources:datasource:view') ? <span className="bd-muted">{t('ux.srcDenied')}</span>
          : !sources.length ? <span className="bd-muted">{t('ux.srcEmpty')}</span>
-         : <span className="bd-muted">{t('ux.noSource')} {sources.filter(s=>s.availability==='UNVERIFIED'||s.availability==='CONFLICT').map(status).join(' ')}</span>}
-        </label>}
+         : <span className="bd-muted">{!errors.source && t('ux.noSource')}</span>}
+        {!!blocked.length && !catalog.sourceError && <details><summary className="cursor-pointer bd-muted">{t('ux.blocked')} · {blocked.length}</summary>
+          {blocked.map(s=><p key={s.id}>#{s.id} · {s.name} · {status(s)}</p>)}</details>}
+        </div>}
       <details open><summary className="bd-caption cursor-pointer py-1">{t('off.cron')}</summary>
         <div className="space-y-2">
           <label className="bd-label">Cron<input className="font-mono" value={draft.cron} onChange={e => update({cron:e.target.value})}/></label>

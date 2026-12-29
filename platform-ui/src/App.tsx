@@ -1066,6 +1066,9 @@ export default function App() {
           )}
           {activeNav === 'ops' && (
             <ClusterOpsPage
+              assets={mayOpen(grants,'datasources')?datasources:[]}
+              onAsset={code=>{setAssetTarget({code,generation:envGeneration});navigate('datasources');}}
+              develop={mayOpen(grants,'scheduler') && grants.has('scheduler:task:view')?()=>navigate('scheduler'):undefined}
               key={`ops-${activeEnvCode}`}
               components={components}
               providers={providers}
@@ -1107,7 +1110,9 @@ export default function App() {
 
           {activeNav === 'jobs' && mayOpen(grants,'scheduler') && <div className="flex gap-3 items-center flex-wrap mb-3">
             <button className="bd-btn" onClick={()=>navigate('scheduler')}>← {t('nav.schedulerFull')}</button>
-            <strong className="text-sm">{t('ux.integrate')} · Kafka → Flink</strong></div>}
+            <strong className="text-sm">{t('ux.integrate')}</strong>
+            <span className="text-xs">{t('ux.flow')}</span>
+            {mayOpen(grants,'features') && <button className="bd-btn" onClick={()=>navigate('features')}>{t('nav.featuresFull')} →</button>}</div>}
           {activeNav === 'jobs' && (
             <ComputeJobsPage
               key={`jobs-${activeEnvCode}`}

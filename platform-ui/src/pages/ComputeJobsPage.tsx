@@ -752,7 +752,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
               <div className="px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold text-slate-900 dark:text-white">{t('jobs.drawerTitle')}</h2>
-                  <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">{t('jobs.drawerSubtitle')}</p>
+                  <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">{t('ux.flow')}</p>
                 </div>
                 <button
                   type="button"
@@ -788,7 +788,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                     <div className="text-xs text-amber-800 dark:text-amber-300">{t('jobs.formNoFlinkCluster')}</div>
                   ) : (
                     <select
-                      value={selectedFlinkClusterId ?? ''}
+                      aria-label={t('jobs.formSelectFlinkCluster')} value={selectedFlinkClusterId ?? ''}
                       onChange={(e) => setSelectedFlinkClusterId(e.target.value ? Number(e.target.value) : null)}
                       data-testid="jobs-flink-cluster-select"
                       className={`${inputClass} font-mono`}
@@ -825,7 +825,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                     </label>
                     <input
                       required
-                      value={jobCode}
+                      aria-label={t('jobs.formJobCode')} value={jobCode}
                       onChange={(e) => setJobCode(e.target.value)}
                       className={`${inputClass} font-mono`}
                     />
@@ -836,7 +836,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                     </label>
                     <input
                       required
-                      value={jobName}
+                      aria-label={t('jobs.formJobName')} value={jobName}
                       onChange={(e) => setJobName(e.target.value)}
                       className={inputClass}
                     />
@@ -850,7 +850,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                         type="number"
                         min={1}
                         max={32}
-                        value={parallelism}
+                        aria-label={t('jobs.formParallelism')} value={parallelism}
                         onChange={(e) => setParallelism(Number(e.target.value))}
                         className={`${inputClass} font-mono`}
                       />
@@ -953,6 +953,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
 
                 <div role="status" className="break-all text-xs leading-5 rounded-lg bg-slate-100 dark:bg-slate-900 p-3">
                   {chosen(selectedSources)} → {selectedFlinkCluster?.clusterCode || '—'} → {chosen(selectedSinkIds)}
+                  {selectedFlinkCluster && selectedFlinkCluster.healthStatus!=='UP' && <p className="text-amber-800 dark:text-amber-300">{selectedFlinkCluster.healthStatus || 'UNKNOWN'} · {t('ux.checkCluster')}</p>}
                   {missing.length>0 && <p className="text-amber-800 dark:text-amber-300">{t('ux.missing')} · {missing.join(' / ')}</p>}
                 </div>
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 safe-bottom">

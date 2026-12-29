@@ -717,6 +717,10 @@ test('DorisSqlExplorer ignores stale out-of-order SQL/table responses, resets on
   els = collectByTestId(container);
   assert.match(els['doris-sql-grid'].textContent, /row_from_q2/);
   assert.match(els['doris-executed-sql-banner'].textContent, /SELECT 2 AS v/);
+  await act(async () => findProps(els['doris-database-select']).onChange({ target: { value: 'aaa' } }));
+  els = collectByTestId(container);
+  assert.equal(Boolean(els['doris-sql-grid']),false);
+  assert.equal(Boolean(els['doris-executed-sql-banner']),false);
 });
 
 test('AiModelConfigModal supports 3-model Ollama discovery, OpenAI host-change secret guard, and runtime hot-switch', async (t) => {

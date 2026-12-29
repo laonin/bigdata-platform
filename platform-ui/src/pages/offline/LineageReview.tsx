@@ -25,16 +25,18 @@ export function LineageReview({analysis,tasks,apply,close,current,sources,sugges
           <p>{label} → <strong>{code}</strong> · {name}</p>
           <button className="bd-btn primary" onClick={()=>adopt(code,name)}>{t('ux.useTarget')} · {label}</button>
         </div>)}</section>}
+    {sources.filter(s=>s.id===current.draft.datasourceId && s.type===current.draft.type).map(s=><p className="bd-muted break-all" key={s.id}>{t('ux.connection')} · #{s.id} {s.name} / {s.database}</p>)}
     {analysis.warnings.map((message,i) => <p className="bd-error" key={i}>{message}</p>)}
     <div className="bd-grid">
       {(['inputs','outputs','internal'] as const).map(field => <section key={field} className="bd-panel p-3">
         <h3 className="bd-caption">{t(`off.${field}`)}</h3>
         {analysis[field].map((table,i) => <details key={i} className="text-xs py-1">
           <summary className="cursor-pointer font-semibold">
-          {table.database}.{table.table} · {sources.find(s=>s.id===current.draft.datasourceId && s.physicalClusterId===table.cluster)?.name ?? t("common.details")}</summary><code>{table.env} / {table.cluster}</code></details>)}
+          {table.database}.{table.table}</summary><code>{table.env} / {table.cluster}</code></details>)}
         {!analysis[field].length && '—'}
       </section>)}
       <section className="bd-panel p-3"><h3 className="bd-caption">{t('off.unresolved')}</h3>
+        {analysis.unresolved.length>0 && <p className="bd-muted">{t('ux.external')}</p>}
         {analysis.unresolved.length ? analysis.unresolved.map(x=><TableAddress key={x} value={x}/>) : '—'}</section>
       {(['added','removed'] as const).map(field => <div key={field}>
         <h3 className="bd-caption">{t(`off.${field}`)}</h3>

@@ -27,6 +27,9 @@ import { useI18n } from '../i18n/I18nContext';
 import { isRemoteBlockedLocalUrl } from '../utils/network';
 
 interface ClusterOpsPageProps {
+  assets?:import('../types/api').DatasourceAsset[];
+  onAsset?:(code:string)=>void;
+  develop?:()=>void;
   components: ComponentHealthReport[];
   providers: OpsProviderInfo[];
   clusters?: ClusterItem[];
@@ -330,7 +333,7 @@ const TopologyNode: React.FC<TopologyNodeProps> = ({
 export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   components,
   providers,
-  clusters = [],
+  clusters = [],assets=[],onAsset,develop,
   jobs,
   stats,
   canProbe = true,
@@ -539,6 +542,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
       title,
       status,
       avgLat,
+      summary:list.length>1 ? t('ux.abnormal')+' '+list.filter(c=>c.status!=='UP').length+'/'+list.length : status+' · '+(avgLat===null?'—':formatNumber(avgLat)+'ms'),
       instanceCodes: list.map((i) => i.instanceCode),
       primaryCode: primary?.instanceCode,
     };
@@ -914,7 +918,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
                   primaryInstanceCode={node.meta.primaryCode}
                   style={node.style}
                   statusDot={st.dot}
-                  latencyText={node.meta.avgLat !== null ? `${formatNumber(node.meta.avgLat)}ms` : '—'}
+                  latencyText={node.meta.summary}
                   canProbe={canProbe}
                   probeLabel={t('ops.probeOne')}
                   isProbing={Boolean(node.meta.primaryCode && probingCode === node.meta.primaryCode)}
@@ -964,7 +968,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
                 <div className="flex flex-col items-end gap-1 shrink-0">
                   <span className={`inline-flex items-center gap-1 text-[11px] font-mono ${st.color}`}>
                     <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
-                    {node.meta.avgLat !== null ? `${formatNumber(node.meta.avgLat)}ms` : '—'}
+                    {node.meta.summary}
                   </span>
                   {ArrowIcon && <ArrowIcon className="w-3.5 h-3.5 text-slate-400" />}
                 </div>
@@ -972,6 +976,20 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
             );
           })}
         </div>
+
+        {!!dorisStage.list.length && <section className="text-xs border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2">
+          <div className="flex flex-wrap items-center gap-2"><strong>Doris · {t('ux.abnormal')} {dorisStage.list.filter(c=>c.status!=='UP').length}/{dorisStage.list.length}</strong>
+            {develop && <button className="bd-btn ml-auto" onClick={develop}>{t('nav.schedulerFull')} →</button>}</div>
+          {dorisStage.list.map(c=>{
+            const group=clusters.find(group=>group.clusterType==='DORIS' && group.clusterCode===c.instanceCode);
+            const linked=assets.filter(a=>a.datasourceType.startsWith('DORIS') && (a.clusterId!=null?a.clusterId===group?.id:a.clusterCode===c.instanceCode));
+            return <div key={c.instanceCode} className="flex flex-wrap items-center gap-x-3 gap-y-1 break-all" data-testid="doris-health">
+              <b className={c.status==='UP'?'text-emerald-600 dark:text-emerald-400':'text-amber-700 dark:text-amber-300'}>{c.status}</b>
+              <span>{c.displayName} · {c.instanceCode}</span><span>{c.status==='UP'?formatNumber(c.latencyMs)+'ms':'—'}</span>
+              {linked.map(d=><button key={d.id} className="underline underline-offset-2 py-1 text-left" onClick={()=>onAsset?.(d.datasourceCode)}>#{d.id} {d.datasourceCode} · {d.datasourceType}</button>)}
+            </div>;
+          })}
+        </section>}
 
         {/* Extended SPI Non-Enum Component Clusters Strip (e.g. STARROCKS) */}
         {extendedPluginComponents.length > 0 && (

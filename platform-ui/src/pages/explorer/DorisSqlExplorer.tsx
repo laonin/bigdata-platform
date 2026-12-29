@@ -238,6 +238,13 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       recoveryDbRef.current = nextDb;
     }
     if (prevDb !== nextDb) {
+      sqlAbortRef.current?.abort();
+      ++sqlReqSeqRef.current;
+      setRunning(false);
+      setSqlError(null);
+      setQueryOutcome(null);
+      setInspectedCell(null);
+      setCopiedJson(false);
       tableAbortRef.current?.abort();
       ++tableReqSeqRef.current;
       schemaAbortRef.current?.abort();
