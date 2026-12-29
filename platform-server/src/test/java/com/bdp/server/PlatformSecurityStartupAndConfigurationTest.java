@@ -29,9 +29,10 @@ class PlatformSecurityStartupAndConfigurationTest {
 
     @TestConfiguration(proxyBeanMethods = false)
     @EnableAutoConfiguration
-    @EntityScan(basePackageClasses = BdpUserEntity.class)
-    @EnableJpaRepositories(basePackageClasses = BdpUserRepository.class)
-    @Import({UserService.class, SecurityProfilePolicy.class})
+    @EntityScan(basePackageClasses = {BdpUserEntity.class, com.bdp.cluster.entity.BdpEnvironmentEntity.class})
+    @EnableJpaRepositories(basePackageClasses = {BdpUserRepository.class, com.bdp.cluster.repository.BdpEnvironmentRepository.class})
+    @Import({UserService.class, SecurityProfilePolicy.class, PermissionPolicy.class, SecurityActorContext.class,
+            com.bdp.cluster.context.EnvironmentContextResolver.class})
     static class Bootstrap {}
 
     @Test

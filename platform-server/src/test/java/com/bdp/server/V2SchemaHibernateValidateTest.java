@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies that db/migration/V1__init_bdp_schema.sql + db/migration/V2__ai_dialogue_and_feature_knowledge.sql
- * (V2 applied twice for re-entrancy) followed by V3 pass Hibernate 6.5 ddl-auto=validate with ZERO schema
+ * (V2 applied twice for re-entrancy) followed by V3 through V6 pass Hibernate 6.5 ddl-auto=validate with ZERO schema
  * mismatches before production MySQL deployment.
  */
 @SpringBootTest(properties = {
@@ -55,8 +55,10 @@ class V2SchemaHibernateValidateTest {
                         "db/migration/V3__environments_clusters_security_rbac.sql"));
                 ScriptUtils.executeSqlScript(conn, new ClassPathResource(
                         "db/migration/V4__ai_turn_provider_attribution.sql"));
+                ScriptUtils.executeSqlScript(conn, new ClassPathResource("db/migration/V5__environment_roles.sql"));
+                ScriptUtils.executeSqlScript(conn, new ClassPathResource("db/migration/V6__offline_scheduler.sql"));
             } catch (Exception e) {
-                throw new RuntimeException("Failed to initialize H2 schema from V1 through V3 SQL", e);
+                throw new RuntimeException("Failed to initialize H2 schema from V1 through V6 SQL", e);
             }
         }
     }
@@ -69,6 +71,8 @@ class V2SchemaHibernateValidateTest {
         List<String> tables = jdbcTemplate.queryForList(
                 "SELECT LOWER(TABLE_NAME) FROM INFORMATION_SCHEMA.TABLES WHERE LOWER(TABLE_SCHEMA) = 'public'",
                 String.class);
+        assertTrue(tables.contains("bdp_rbac_meta"));
+        assertTrue(tables.contains("bdp_offline_task"));
         assertTrue(tables.contains("bdp_job_submission_attempt"));
         assertTrue(tables.contains("bdp_feature_ai_session"), "Missing bdp_feature_ai_session");
         assertTrue(tables.contains("bdp_feature_ai_turn"), "Missing bdp_feature_ai_turn");
