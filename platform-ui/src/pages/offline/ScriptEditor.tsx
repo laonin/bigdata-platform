@@ -13,6 +13,11 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useI18n } from '../../i18n/I18nContext';
 import type { Engine } from './model';
 
+const words:Record<string,string>={
+  Find:'find',Replace:'replace',next:'nextHit',previous:'previousHit',all:'allHit',
+  'match case':'caseMatch',regexp:'regex','by word':'word',replace:'replace','replace all':'replaceAll',close:'close'
+};
+
 /** 只在頁籤、方言或主題變更時重建編輯器，外部回填內容時保持游標與歷史可用。 */
 export function ScriptEditor({value,type,change,schema,readOnly,report}: {
   value:string; type:Engine; change:(text:string)=>void; schema:Record<string,string[]>;
@@ -23,11 +28,12 @@ export function ScriptEditor({value,type,change,schema,readOnly,report}: {
   const listener = useRef(change);
   listener.current = change;
   const { isDark } = useTheme();
-  const { t } = useI18n();
+  const { t,locale } = useI18n();
   useEffect(() => {
     const language = type === 'PYTHON' ? python() : type === 'SHELL' ? StreamLanguage.define(shell)
       : sql({dialect: MySQL, schema, upperCaseKeywords:true});
     const editor = new EditorView({parent:root.current!,doc:value,extensions:[
+      EditorState.phrases.of(Object.fromEntries(Object.entries(words).map(([key,id])=>[key,t(('ux.'+id) as Parameters<typeof t>[0])]))),
       basicSetup,language,isDark ? oneDark : [],EditorState.readOnly.of(readOnly),
       EditorView.updateListener.of(update => {
         if (!readOnly && update.docChanged) listener.current(update.state.doc.toString());
@@ -44,7 +50,7 @@ export function ScriptEditor({value,type,change,schema,readOnly,report}: {
     };
     window.addEventListener('bdp-studio-line',jump);
     return () => { window.removeEventListener('bdp-studio-line',jump); editor.destroy(); view.current = undefined; };
-  },[type,isDark,schema,readOnly]);
+  },[type,isDark,schema,readOnly,locale]);
 
   useEffect(() => {
     const editor = view.current;
@@ -67,7 +73,7 @@ export function ScriptEditor({value,type,change,schema,readOnly,report}: {
   return <div className="bd-editor">
     <div ref={root}/>
     <div className="bd-row px-2 py-1 border-y border-slate-200 dark:border-slate-800">
-      <code className="bd-muted mr-auto">{type}</code>
+      <span className="mr-auto"/>
       {type.endsWith('_SQL') && !readOnly && <button className="bd-btn" onClick={formatDocument}>
         <WandSparkles size={13}/>{t('off.format')}</button>}
       <button className="bd-btn" onClick={() => { if (view.current) openSearchPanel(view.current); }}>

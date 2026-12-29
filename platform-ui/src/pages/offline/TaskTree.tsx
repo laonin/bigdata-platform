@@ -45,10 +45,12 @@ export function TaskTree({catalog,storageKey,active,open,copy,create,folder,remo
       className={'flex items-center rounded-lg px-1 ' + (active === task.id ? 'bg-sky-100 dark:bg-sky-950' : 'hover:bg-slate-100 dark:hover:bg-slate-800')}>
       <button className="flex flex-1 items-center gap-2 min-w-0 py-2 text-left" onClick={() => visit(task)} title={task.code + ' · ' + task.draft.name}>
         <Icon size={14} className="shrink-0 text-sky-600"/>
-        <span className="truncate flex-1">{task.draft.name}</span>
-        <span className="text-[10px] shrink-0 bd-muted">{task.publishedNo ? 'v' + task.publishedNo : t('off.draft')}</span>
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere] leading-4">
+          <span className="block text-[13px] font-medium">{task.draft.name}</span>
+          <span className="block text-[11px] bd-muted">{task.publishedNo ? 'v' + task.publishedNo : t('off.draft')} · #{task.id}{task.draft.datasourceId?' / '+task.draft.type.replace('_SQL','')+' #'+task.draft.datasourceId:''}</span>
+        </span>
       </button>
-      <button className="w-6 py-1" aria-label={t('common.more')} onClick={() => setMenu(task)}>⋯</button>
+      <button className="w-7 h-9 shrink-0" aria-label={t('common.more')} onClick={() => setMenu(task)}>⋯</button>
     </div>;
   }
   function tree(id:number):React.ReactNode {

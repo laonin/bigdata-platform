@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { GitBranch, History, Play, Save, UploadCloud, X, PanelLeft, PanelRight, PanelBottom, Maximize, Minimize, Ellipsis } from 'lucide-react';
 import { offlineApi as api } from '../../api/offline';
 import { useI18n } from '../../i18n/I18nContext';
@@ -16,6 +16,7 @@ import { targetNames, newTask, utcInput, type Task, type Draft, type Version, ty
 import type { Workspace } from './useOffline';
 
 interface Buffer { key:number; task:Task; dirty:boolean; checked?:boolean }
+export interface Recovery {scope:string;actor:string;id:number;buffers:Buffer[];selected:number}
 type Review = {key:number} & (
   {kind:'preview'; script:string; fires:number[]} | {kind:'lineage'; result:Lineage} | {kind:'versions'; list:Version[]}
 );
@@ -38,7 +39,8 @@ function Divider({side,set}:{side:'left'|'right';set:(value:number)=>void}) {
 }
 
 /** 每個頁籤保有原修訂號。編輯期間不能以輪詢結果覆寫未保存腳本，寫入一律由後端檢查修訂號。 */
-export default function Studio({data,actor,storageKey,datasources,target,find}:{
+export default function Studio({data,actor,storageKey,datasources,target,find,recovery,scope,userId}:{
+  recovery?:React.MutableRefObject<Recovery|undefined>;scope?:string;userId?:number;
   find?:()=>void;
   target?:{id:number};
   data:Workspace; actor:string; storageKey:string; datasources:DatasourceAsset[];
@@ -48,6 +50,29 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
   const sequence=useRef(0);
   const [buffers,setBuffers] = useState<Buffer[]>([]);
   const [selected,select] = useState(0);
+  const [restored,setRestored]=useState(false);
+  const initialized=useRef(false);
+  useLayoutEffect(()=>{
+    if(!recovery || !scope || userId===undefined) return;
+    if(!initialized.current){
+      const pending=recovery.current;
+      if(pending?.scope===scope && (data.loading || data.error || data.sourceError))return;
+      initialized.current=true;
+      if(pending?.scope===scope && pending.actor===actor && pending.id===userId){
+        const allowed=pending.buffers.filter(({task})=>
+          (task.id ? act('scheduler:task:edit') && data.tasks.some(item=>item.id===task.id && item.code===task.code) : act('scheduler:task:create')) &&
+          (!task.draft.datasourceId || data.sources.some(s=>s.id===task.draft.datasourceId && s.type===task.draft.type)));
+        if(allowed.length){
+          sequence.current=Math.max(0,...allowed.map(b=>-b.key));
+          setBuffers(allowed);select(allowed.find(b=>b.key===pending.selected)?.key??allowed[0].key);
+          setSection('script');setRestored(true);
+          return;
+        }
+      }
+    }
+    const dirty=buffers.filter(b=>b.dirty);
+    recovery.current=dirty.length?{scope,actor,id:userId,buffers:dirty,selected}:undefined;
+  },[buffers,selected,scope,recovery,userId,actor,data.loading,data.sourceError,data.error,data.tasks,data.sources]);
   const [section,setSection] = useState<'tasks'|'script'|'basic'>('tasks');
   // 只記錄數值版面偏好。按帳戶與環境分隔，絕不保存腳本、狀態或授權。
   const layoutKey='bdp-layout/'+storageKey;
@@ -211,6 +236,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
   const persisted = !!task?.id && !current?.dirty;
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
   return <>
+    {restored && dirty && <div className="bd-row text-xs py-1" role="status">{t('ux.recovered')}<button className="bd-btn" onClick={()=>setRestored(false)}>{t('common.close')}</button></div>}
     <div className="bd-studio" data-left={!task || (!focused && sizes.left)} data-right={!!task && !focused && sizes.right}
       data-focused={focused} data-results={showResults}
       style={{'--tree':sizes.tree+'px','--settings':sizes.settings+'px','--output':sizes.result+'px'} as React.CSSProperties}>
@@ -230,7 +256,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
         <div className="flex overflow-x-auto min-w-0 flex-1">
           {buffers.map(item => <div key={item.key} className={'flex shrink-0 items-center px-2 border-b-2 ' + (selected===item.key
             ? 'bg-white dark:bg-slate-900 border-sky-600' : 'border-transparent')}>
-            <button className="text-xs font-semibold p-2.5 truncate max-w-44" onClick={() => select(item.key)}>
+            <button title={item.task.draft.name+' · '+item.task.code} className="text-xs font-semibold p-2.5 truncate max-w-52" onClick={() => select(item.key)}>
               {item.dirty && '● '}{item.task.draft.name || t('off.new')+' '+Math.abs(item.key)}</button>
             <button aria-label={t('common.close')} onClick={e => stop(e,item)}><X size={13}/></button>
           </div>)}
@@ -261,9 +287,13 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
               onClick={() => action(task,task.state === 'PAUSED' ? 'resume':'pause')}>{t(task.state==='PAUSED'?'off.resume':'off.pause')}</button>}
             </div>
           </div>
-          {current?.dirty && <p className="bd-muted px-3 py-1">{!task.id && task.draft.type.endsWith('_SQL') && act('scheduler:lineage:view') && (!task.code.trim() || !task.draft.name.trim()) &&
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs px-3 py-1.5 [overflow-wrap:anywhere]">
+            <strong>{task.draft.type}{source && ' · #'+source.id+' / '+source.database}</strong>
+            {required && <span className="bd-muted">{invalidSource?t('off.select'):unavailable?t('ux.designOnly'):t('ux.probeAtRun')}</span>}
+            {current?.dirty && <span className="bd-muted">{!task.id && task.draft.type.endsWith('_SQL') && act('scheduler:lineage:view') && (!task.code.trim() || !task.draft.name.trim()) &&
               <button className="font-semibold underline mr-3 underline-offset-2" disabled={data.busy || !task.draft.script.trim()} onClick={()=>inspect(task,'lineage')}>{t('ux.nameFrom')}</button>}
-            {current.checked && errors.script?<span className="bd-error" role="alert">{errors.script}</span>:t('off.saveHint')}</p>}
+            {current.checked && errors.script?<span className="bd-error" role="alert">{errors.script}</span>:<kbd>Ctrl S</kbd>}</span>}
+          </div>
           <ScriptEditor key={selected} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
             readOnly={!editable || data.busy} schema={schema} report={data.report}/>
           {showResults && <div className="bd-split" role="separator" aria-orientation="horizontal" tabIndex={0}

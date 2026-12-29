@@ -42,7 +42,7 @@ export function Properties({errors={},cycle,task,catalog,editable,update,code}: 
           {sources.map(s => <option disabled={['CONFLICT','UNVERIFIED'].includes(s.availability??'')} key={s.id} title={s.physicalClusterId} value={s.id}>#{s.id} · {s.name} · {s.database} {s.cluster} {['CONFLICT','UNVERIFIED'].includes(s.availability??'')?' · '+status(s):''}</option>)}
         </select>
         {catalog.sourceError ? <span role="alert" className="bd-error">{t('ux.srcError')}</span>
-         : selected ? <span className="bd-muted">{selected.database} · {selected.cluster??selected.type}<br/>{status(selected)}</span>
+         : selected ? <span className="bd-muted"><span className="break-all">{selected.name} · {selected.cluster??selected.type}</span><br/>{status(selected)}</span>
          : !has('datasources:datasource:view') ? <span className="bd-muted">{t('ux.srcDenied')}</span>
          : !sources.length ? <span className="bd-muted">{t('ux.srcEmpty')}</span>
          : <span className="bd-muted">{!errors.source && t('ux.noSource')}</span>}

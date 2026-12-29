@@ -21,6 +21,7 @@ export function useScopedPermissions(scope: string, invalidate: () => void) {
       try {
         const me = await bdpApi.getMe();
         if (stale || request !== sequence) return;
+        if(/^\d+\//.test(scope) && String(me.id)!==scope.split('/')[0]) throw new Error('Identity changed');
         const fingerprint = JSON.stringify([me.id, ...(me.permissions ?? []).slice().sort()]);
         if (previous === fingerprint) return;
         // 撤權時一併清除上層持有的資料，子樹以快照重新掛載，避免舊查詢洩漏。

@@ -150,6 +150,8 @@ export default function App() {
   });
   // 工作區只在同一環境世代保留。登出、撤權及環境切換都會卸載內容。
   const [assetTarget,setAssetTarget]=useState<{code:string;generation:number}>();
+  // App 分頁內記憶體。主動離開時清空，只有重新授權後的 Studio 可讀。
+  const unsaved=useRef<import('./pages/offline/Studio').Recovery>();
   const [target,setTarget]=useState<{id:number;generation:number}>();
   const [visited,setVisited]=useState<number>();
   useEffect(()=>{if(activeNav==='scheduler')setVisited(envGeneration);},[activeNav,envGeneration]);
@@ -191,6 +193,7 @@ export default function App() {
   }, [activeNav]);
 
   const transitionToLogin = useCallback((expired = false) => {
+    if(!expired) unsaved.current=undefined;
     const curPath = window.location.pathname;
     if (curPath && curPath !== '/login') {
       returnPathRef.current = curPath;
@@ -348,6 +351,11 @@ export default function App() {
   const policy = useScopedPermissions(currentUser && (envReady || !activeEnvCode)
     ? [currentUser.id, activeEnvCode, envGeneration].join('/') : '', invalidate);
   const { grants } = policy;
+  const draftScope=JSON.stringify([currentUser?.id,currentUser?.username,activeEnvId.current,activeEnvCode,[...grants].sort()]);
+  useEffect(()=>{
+    if(currentUser && envReady && !('pending' in policy) && !policy.error && unsaved.current?.scope!==draftScope)
+      unsaved.current=undefined;
+  },[policy,currentUser,envReady,draftScope]);
   const canProbe = canAct(grants, 'ops:components:probe');
   const refreshSequence = useRef(0);
   const applyEnvironment = useCallback((next: string, id: number | null) => {
@@ -390,6 +398,7 @@ export default function App() {
       if (!nextEnvCode || nextEnvCode === activeEnvCode) return;
       const envMeta = environments.find((e) => e.envCode === nextEnvCode && e.status === 'ACTIVE');
       if (!envMeta || !window.dispatchEvent(new Event('bdp-before-leave',{cancelable:true}))) return;
+      unsaved.current=undefined;
       applyEnvironment(nextEnvCode, envMeta.id);
       notify(
         'info',
@@ -579,6 +588,7 @@ export default function App() {
     hadAuthenticatedUserRef.current = true;
     envEpochRef.current += 1;
     clearEnvironmentData();
+    if(unsaved.current && (unsaved.current.actor!==user.username || unsaved.current.id!==user.id))unsaved.current=undefined;
     setCurrentUser(user);
     setSessionExpiredNotice(false);
     setIsLoginRoute(false);
@@ -592,6 +602,7 @@ export default function App() {
 
   const handleLogout = async () => {
     if (!window.dispatchEvent(new Event('bdp-before-leave',{cancelable:true}))) return;
+    unsaved.current=undefined;
     setUserMenuOpen(false);
     setMobileDrawerOpen(false);
     try {
@@ -838,7 +849,7 @@ export default function App() {
           {/* Left: Brand + Active Module on Mobile; Page Title on Desktop */}
           <div className="flex items-center gap-2 min-w-0">
             <div className="flex md:hidden items-center gap-2 min-w-0">
-              <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 via-indigo-500 to-cyan-400 flex items-center justify-center text-white shadow-sm shrink-0">
+              <span className="hidden sm:flex w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 via-indigo-500 to-cyan-400 items-center justify-center text-white shadow-sm shrink-0">
                 <Layers className="w-4 h-4" />
               </span>
               <div className="min-w-0">
@@ -1043,7 +1054,7 @@ export default function App() {
           {'pending' in policy ? (
             <div role="status" className="p-6 text-sm">{t('common.loading')}</div>
           ) : policy.error ? (
-            <button className="p-4" onClick={invalidate}>{t('common.loadFailed')} · {t('common.retry')}</button>
+            <button className="p-4" onClick={invalidate}>{t('common.loadFailed')} · {t('common.retry')}<span className="block text-xs">{t('ux.stay')}</span></button>
           ) : !mayOpen(grants, activeNav) ? (
             <section className="surface-card mx-auto my-10 max-w-xl rounded-2xl p-8 text-center" role="alert">
               <Lock className="mx-auto mb-4 text-amber-500"/>
@@ -1059,7 +1070,7 @@ export default function App() {
           {(activeNav === 'scheduler' || visited===envGeneration) && mayOpen(grants,'scheduler') && (
             <div hidden={activeNav!=='scheduler'}>
               <React.Suspense fallback={<p>{t('common.loading')}</p>}>
-                <OfflinePage integrate={mayOpen(grants,'jobs')?()=>navigate('jobs'):undefined} find={()=>setCommandOpen(true)} user={currentUser} env={activeEnvCode} datasources={datasources}
+                <OfflinePage recovery={unsaved} scope={draftScope} integrate={mayOpen(grants,'jobs')?()=>navigate('jobs'):undefined} find={()=>setCommandOpen(true)} user={currentUser} env={activeEnvCode} datasources={datasources}
                   target={target?.generation===envGeneration?target:undefined} />
               </React.Suspense>
             </div>

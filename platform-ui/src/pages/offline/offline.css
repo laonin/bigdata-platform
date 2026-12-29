@@ -93,3 +93,15 @@ main:has(> div:not([hidden]) > [data-testid=offline-page]) { padding: 10px 12px 
   [data-testid=offline-page] > header.bd-row button { min-height:36px; white-space:normal; }
   [data-testid=offline-page] > header.bd-row button:not(:last-child) svg { display:none; }
 }
+
+.bd-studio .cm-search {display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:8px 28px 8px 8px}
+.bd-studio .cm-search :is(button,input) {min-height:28px}
+.bd-studio .cm-search input[type=checkbox] {min-height:0}
+.bd-studio .cm-search br {display:none}
+.bd-studio .cm-search .cm-button {border-radius:5px}
+.bd-studio .bd-label [role=alert] {padding:3px 6px;font-size:12px}
+.bd-studio aside:first-of-type button[title] {min-height:36px}
+@media(max-width:767px){
+  .bd-studio .bd-actions .bd-btn {min-height:36px}
+  .bd-studio .cm-search .cm-textfield {max-width:45vw}
+}
