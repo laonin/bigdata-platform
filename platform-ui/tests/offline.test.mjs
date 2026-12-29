@@ -272,3 +272,19 @@ test('large graph focus retains only the target and one upstream level', () => {
   assert.deepEqual([...graph.visible],[500,250]);
   assert.equal(graph.links.length,1);
 });
+
+
+test('lineage coordinates follow UTF-8 framing and reject malformed or extra segments',async()=>{
+  const {tableAddress}=await import('../src/pages/offline/model.ts');
+  const parts=['1','a:b','資料庫','イベント🚀'];
+  const frame=parts.map(x=>Buffer.byteLength(x)+':'+x).join('');
+  assert.deepEqual(tableAddress(frame),{env:'1',cluster:'a:b',database:'資料庫',table:'イベント🚀'});
+  for (const invalid of [frame+'garbage','1:a1:b1:c1:語','4:cut','1:x1:y1:z0:','external']) assert.equal(tableAddress(invalid),undefined);
+});
+
+test('version review catches scheduling-only changes without exposing parameter values',async()=>{
+  const {configChanges}=await import('../src/pages/offline/model.ts');
+  const before=task(9).draft;
+  const after={...before,timeoutSeconds:before.timeoutSeconds+5,params:{foo:'bar'}};
+  assert.deepEqual(configChanges(before,after),[{key:'timeoutSeconds',label:'off.timeout',before:before.timeoutSeconds,after:after.timeoutSeconds}]);
+});

@@ -6,6 +6,7 @@ import type { DatasourceAsset } from '../../types/api';
 import { usePermission } from '../../security/PermissionGate';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
+import { SettingsDiff } from './ReviewDetails';
 import { ScriptDiff, ScriptEditor } from './ScriptEditor';
 import { Properties } from './Properties';
 import { TaskTree } from './TaskTree';
@@ -297,9 +298,11 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
             {review.list.map((x,i) => <option value={i} key={x.versionNo}>v{x.versionNo} · {x.publisher} · {formatDateTime(x.publishedAt)}</option>)}
           </select>
           <details className="bd-muted"><summary className="cursor-pointer">SHA-256 · {history.digest.slice(0,12)}…</summary><code>{history.digest}</code></details>
-          <h3>{t('off.diff')} · v{history.versionNo} → {t('off.draft')}</h3>
+          <h3 className="bd-caption">{t('off.diff')}</h3>
+          <div className="grid grid-cols-2 gap-2"><span className="bd-muted">v{history.versionNo} · {history.publisher}</span><span>{t('off.draft')} · {task.draft.name}</span></div>
           {history.snapshot.script===task.draft.script ? <p className="bd-muted">{t('ux.same')}</p> : <ScriptDiff before={history.snapshot.script} after={task.draft.script}/>}
-          <details><summary>{t('off.basic')}</summary><pre>{JSON.stringify({...history.snapshot,script:undefined},null,2)}</pre></details>
+          <SettingsDiff before={history.snapshot} after={task.draft} catalog={data}/>
+          <details><summary>{t('common.details')}</summary><pre>{JSON.stringify({...history.snapshot,script:undefined},null,2)}</pre></details>
           {editable && <button className="bd-btn" onClick={() => {
             if (!current?.dirty || window.confirm(t('off.unsaved'))) {change({...task,draft:history.snapshot});dismiss();}
           }}>{t('off.restore')}</button>}

@@ -84,3 +84,40 @@ export function cyclePath(details:unknown): {id:number;name:string}[] {
 export const taskLabel = (tasks:Task[], id:number) => tasks.find(task => task.id === id)?.draft.name ?? '#' + id;
 export const utcInput = (time:number) => new Date(time).toISOString().slice(0,16);
 export const errorText = (error:unknown) => error instanceof Error ? error.message : String(error);
+
+
+export const decisionKeys = {
+  AUTO_CONFIRMED:'ux.auto', AUTO_SUGGESTED:'ux.review', MANUAL_PINNED:'off.pin', MANUAL_EXCLUDED:'off.exclude'
+} as const;
+
+/** 對應 TableId.fqn 的四段 UTF-8 位元組長度。顯示用途，所有提交仍使用原座標。 */
+export function tableAddress(value:string):Table | undefined {
+  const bytes=new TextEncoder().encode(value);
+  const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+  const parts:string[]=[];
+  let start=0;
+  try {
+    for (let i=0;i<4;i++) {
+      const colon=bytes.indexOf(58,start);
+      if(colon<=start || colon-start>9) return;
+      const size=decoder.decode(bytes.subarray(start,colon));
+      if(!/^[1-9]\d*$/.test(size)) return;
+      start=colon+1+Number(size);
+      if(start>bytes.length) return;
+      parts.push(decoder.decode(bytes.subarray(colon+1,start)));
+    }
+    if(start===bytes.length) return {env:parts[0],cluster:parts[1],database:parts[2],table:parts[3]};
+  } catch { return; }
+}
+
+const configLabels={
+  name:'off.name',owner:'off.owner',folderId:'off.folder',type:'off.type',datasourceId:'off.source',
+  cron:'off.cron',zone:'off.zone',priority:'off.priority',maxParallel:'off.parallel',timeoutSeconds:'off.timeout',
+  maxRetries:'off.retries',retrySeconds:'off.retry',exponential:'off.exp',idempotent:'off.idempotent',
+  tags:'off.tags',description:'off.description'
+} as const;
+
+export function configChanges(before:Draft, after:Draft) {
+  return (Object.keys(configLabels) as (keyof typeof configLabels)[])
+    .filter(k=>before[k]!==after[k]).map(key=>({key,label:configLabels[key],before:before[key],after:after[key]}));
+}

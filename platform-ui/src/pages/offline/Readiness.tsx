@@ -3,6 +3,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
 import { offlineApi } from '../../api/offline';
 import { isAbortError } from '../../api/client';
+import { TableAddress } from './ReviewDetails';
 import { errorText, type FeatureLink, type Watermark } from './model';
 
 /** 基表水位按發佈版本隔離，歷史版本不會被當前草稿的表清單覆蓋。 */
@@ -43,7 +44,7 @@ export function Readiness({id,version}:{id:number;version:number}) {
     <h3 className="bd-caption">{t('off.watermark')} · v{version}</h3>
     {!busy && !marks.length && <p className="bd-muted">{t('off.empty')}</p>}
     {marks.map((mark,index) => <fieldset className="bd-panel p-3 space-y-2" key={mark.fqnHash} disabled={!editable || busy}>
-      <code>{mark.fqn}</code>
+      <TableAddress value={mark.fqn}/>
       <label className="bd-row"><input type="checkbox" checked={mark.enabled} onChange={e => {
         setPending(undefined);
         setMarks(marks.map((m,i) => i===index ? {...m,enabled:e.target.checked} : m));

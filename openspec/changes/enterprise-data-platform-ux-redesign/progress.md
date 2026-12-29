@@ -89,3 +89,15 @@ Edge 1366×768 單次操作，點拓撲至首個節點可見再兩幀 / Enter �
 [r8-empty-before](../../../docs/ux-review/r8/r8-empty-before.png) · [r8-empty-after](../../../docs/ux-review/r8/r8-empty-after.png) · [r8-tablet-before](../../../docs/ux-review/r8/r8-tablet-before.png) · [r8-tablet-after](../../../docs/ux-review/r8/r8-tablet-after.png) · [r8-wide-before](../../../docs/ux-review/r8/r8-wide-before.png) · [r8-wide-after](../../../docs/ux-review/r8/r8-wide-after.png) · [r8-en-before](../../../docs/ux-review/r8/r8-en-before.png) · [r8-en-after](../../../docs/ux-review/r8/r8-en-after.png) · [r8-390](../../../docs/ux-review/r8/r8-390.png) · [r8-1280](../../../docs/ux-review/r8/r8-1280.png) · [r8-1440](../../../docs/ux-review/r8/r8-1440.png) · [r8-1920](../../../docs/ux-review/r8/r8-1920.png) · [r8-mobileops](../../../docs/ux-review/r8/r8-mobileops.png) · [r8-mobileops-after](../../../docs/ux-review/r8/r8-mobileops-after.png) · [r8-phonegraph](../../../docs/ux-review/r8/r8-phonegraph.png) · [r8-phonegraph-after](../../../docs/ux-review/r8/r8-phonegraph-after.png) · [r8-mobilematrix](../../../docs/ux-review/r8/r8-mobilematrix.png) · [r8-mobilematrix-after](../../../docs/ux-review/r8/r8-mobilematrix-after.png) · [r8-delay](../../../docs/ux-review/r8/r8-delay.png) · [r8-error](../../../docs/ux-review/r8/r8-error.png) · [r8-clean](../../../docs/ux-review/r8/r8-clean.png) · [r8-500](../../../docs/ux-review/r8/r8-500.png)
 
 18080 2026-12-29 23:21:00 +08:00 R8 120592 -> 124696 assets/index-CQ-SnF1V.js assets/index-DXUvbepV.css gapMs=1002 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 9 輪
+
+追加檢視解決未識別來源、候選表、水位、屬性選單、決策標籤的內部代碼問題。對齊 Java 四段 UTF-8 長度格式，解析失敗保留原文，僅改呈現。草稿對照顯示歷史和當前腳本、設定差異、增撤依賴以及有變動的參數名。
+Edge 同一生產任務抽屜三處顯示 warehouse.events，預設無 UUID，仍能展開座標及兩個消費者。切到月度任務比較 v1 腳本，另一個任務僅調整逾時 60 → 150，版本比較正確辨識且 Esc 後未存設定仍為 150。補多語位元組、錯誤座標及純設定差異測試。前端 46/46，建置通過，最終版本重跑 48 組工作台檢查皆通過。已停止臨時測試服務。
+桌面 18080 以獨立未登入 Edge 實開 /ops，確認登入介面、載入入口與 36 個 JS/CSS 對本輪 dist 位元組完全相同。桌面不匯入測試身份，需登入的讀寫驗收均在隔離服務完成。
+評估 14/10/14/14/10/10/5/5/4/9 = 95。此為設計檢視目標，未替代使用者驗收。保留單機瀏覽器效能樣本、長表格需局部捲動、脫敏錯誤未必有行號、未做真機與長班連續負載等限制。後續須在授權叢集補足原排程變更 9.4 的外部整合驗收。
+
+[r9-lineage-before](../../../docs/ux-review/r9/r9-lineage-before.png) · [r9-lineage-after](../../../docs/ux-review/r9/r9-lineage-after.png) · [r9-properties-before](../../../docs/ux-review/r9/r9-properties-before.png) · [r9-properties-after](../../../docs/ux-review/r9/r9-properties-after.png) · [r9-version-before](../../../docs/ux-review/r9/r9-version-before.png) · [r9-version-after](../../../docs/ux-review/r9/r9-version-after.png) · [r9-config](../../../docs/ux-review/r9/r9-config.png)
+
+18080 2026-12-29 23:24:15 +08:00 R9 124696 -> 34544 assets/index-BcPCeyOc.js assets/index-BQK57H8p.css gapMs=1072 /ops JS CSS hashes health csrf auth rbac jobs OK

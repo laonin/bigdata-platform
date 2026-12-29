@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
-import { engines, putEdge, taskLabel, type Catalog, type Task, type Draft } from './model';
+import { decisionKeys, engines, putEdge, taskLabel, type Catalog, type Task, type Draft } from './model';
 
 type Props = {cycle:number[];task:Task; catalog:Catalog; editable:boolean; update:(patch:Partial<Draft>)=>void; code:(value:string)=>void};
 /** 編輯草稿的排程、來源和依賴偏移，透過父層更新當前頁籤，已發佈版本不受影響。 */
@@ -35,7 +35,7 @@ export function Properties({cycle,task,catalog,editable,update,code}: Props) {
       {(draft.type.endsWith('_SQL') || draft.type==='PYTHON') && <label className="bd-label">{t('off.source')}
         <select value={draft.datasourceId ?? ''} onChange={e => update({datasourceId:Number(e.target.value) || null,confirmed:false})}>
           <option value="">{t(sources.length ? 'off.select' : 'off.empty')}</option>
-          {sources.map(s => <option key={s.id} value={s.id}>{s.name} · {s.database} @ {s.physicalClusterId}</option>)}
+          {sources.map(s => <option key={s.id} title={s.physicalClusterId} value={s.id}>{s.name} · {s.database} · #{s.id}</option>)}
         </select></label>}
       <details open><summary className="bd-caption cursor-pointer py-1">{t('off.cron')}</summary>
         <div className="space-y-2">
@@ -70,7 +70,7 @@ export function Properties({cycle,task,catalog,editable,update,code}: Props) {
       {draft.edges.map(edge => <div className={'bd-row mb-2 ' + (edge.cycleOffset===0 && cycle?.some((id,index) =>
         id===task.id && cycle[index+1]===edge.upstreamId) ? 'bd-error' : '')} key={edge.upstreamId + '/' + edge.cycleOffset}>
         <span>{taskLabel(catalog.tasks,edge.upstreamId)} ({edge.cycleOffset})</span>
-        <small className="bd-badge">{edge.decision}</small>
+        <small className="bd-badge">{t(decisionKeys[edge.decision])}</small>
         {editable && act('scheduler:lineage:manage') && <button aria-label={t('common.delete')} onClick={() =>
           update({edges:draft.edges.filter(x => x !== edge)})}><X size={14}/></button>}
       </div>)}
