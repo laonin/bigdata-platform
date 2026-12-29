@@ -16,7 +16,7 @@
 
 ## 第 11 輪
 
-編輯器「用寫入表命名」由 AST 提供選項，只填空欄。新草稿分號，儲存後前後端固定編碼。折疊面板按 Ctrl+S 定位首項，修復即移除錯誤。實測 CTE、INSERT OVERWRITE、反引號及分區命中 result、daily，字串內寫入及純讀無建議。前端 47、後端 60 全過並建置。36 份資產核對和兩心跳正常。自評 13/9/14/13/9/9/4/4/4/9，88 分。手機來源提示仍重複、不明確區分外部表，作業尚預選全部目標，未驗證真實 Flink 啟動，下輪先處理入口及預選。
+編輯器「用寫入表命名」由 AST 提供選項，只填空欄。新草稿依序編號，儲存後前後端固定編碼。折疊面板按 Ctrl+S 定位首項，修復即移除錯誤。實測 CTE、INSERT OVERWRITE、反引號及分區命中 result、daily，字串內寫入及純讀無建議。前端 47、後端 60 全過並建置。36 份資產核對和兩心跳正常。自評 13/9/14/13/9/9/4/4/4/9，88 分。手機來源提示仍重複、不明確區分外部表，作業尚預選全部目標，未驗證真實 Flink 啟動，下輪先處理入口及預選。
 
 [七模組實測、範圍與限制](../../../docs/ux-review/r11/matrix.md)
 
@@ -27,7 +27,7 @@
 
 ## 第 12 輪
 
-既有 /offline-tasks 改為數據開發，同環境返回保留腳本。既有 /jobs 表單明確選擇 Flink、Kafka、結果庫，移除資料源示例預填。四語切換及 390 實測，檢視後修復手機刷新圖示並複測。前端 47、後端調度回歸 60、打包與 36 個資產核對，兩個既有心跳正常。自評 13/9/13/14/9/9/4/4/4/9，88 分。未提交外部 Flink，未知健康及規則前提待說明，斷線復原待驗。前版表單見 [第 11 輪](../..//../docs/ux-review/r11/r11-jobs.png)。
+既有 /offline-tasks 改為數據開發，同環境返回保留腳本。既有 /jobs 表單明確選擇 Flink、Kafka、結果庫，移除資料源示例預填。四語切換及 390 實測，檢視後修復手機刷新圖示並複測。前端 47、後端調度回歸 60、打包與 36 個資產核對，兩個既有心跳正常。自評 13/9/13/14/9/9/4/4/4/9，88 分。未提交外部 Flink，未知健康及規則前提待說明，斷線復原待驗。前版表單見 [第 11 輪](../../../docs/ux-review/r11/r11-jobs.png)。
 
 [七模組實測、範圍與限制](../../../docs/ux-review/r12/matrix.md)
 
@@ -38,10 +38,12 @@
 
 ## 第 13 輪
 
-對照 #85 讀表及未匹配上游，連線只列一次。空選單說明不可選數量、詳情可查 ID。Doris 依實例列異常和資產，切庫清除 SQL 結果及中止舊請求。Flink 註明特徵規則、健康和四個欄位標籤。前端 47、後端調度 60 全過、36 資產及兩心跳核對。隔離程序發生 Windows 檔案鎖後退出，原臨時資料庫自動清理，同埠重建合成帳號、角色及資料，無法復原舊複驗者自建內容。原子觸發及重試鎖已實測。自評 13/9/14/13/9/9/4/4/4/9，88 分。切庫與混合健康採受控回應，實庫未驗，長名稱、容量及斷線待修。
+對照 #85 讀表及未匹配上游，連線只列一次。空選單說明不可選數量、詳情可查 ID。Doris 依實例列異常和資產，切庫清除 SQL 結果及中止舊請求。Flink 註明特徵規則、健康和四個欄位標籤。前端 47、後端調度 60 全過、36 資產及兩心跳核對。隔離程序發生 Windows 檔案鎖後退出，原臨時資料庫自動清理，同埠重建合成帳號及資料，受限角色在第 14 輪補建，無法復原舊複驗者自建內容。原子觸發及重試鎖已實測。自評 13/9/14/13/9/9/4/4/4/9，88 分。切庫與混合健康採受控回應，實庫未驗，長名稱、容量及斷線待修。
 
 [七模組實測、範圍與限制](../../../docs/ux-review/r13/matrix.md)
 
 [r13-dag](../../../docs/ux-review/r13/r13-dag.png) · [r13-worker](../../../docs/ux-review/r13/r13-worker.png) · [r13-ops](../../../docs/ux-review/r13/r13-ops.png) · [r13-sources](../../../docs/ux-review/r13/r13-sources.png) · [r13-newsource](../../../docs/ux-review/r13/r13-newsource.png) · [r13-jobs](../../../docs/ux-review/r13/r13-jobs.png) · [r13-features](../../../docs/ux-review/r13/r13-features.png) · [r13-explorer](../../../docs/ux-review/r13/r13-explorer.png) · [r13-admin](../../../docs/ux-review/r13/r13-admin.png) · [r13-clusters](../../../docs/ux-review/r13/r13-clusters.png) · [r13-db-before](../../../docs/ux-review/r13/r13-db-before.png) · [r13-db-after](../../../docs/ux-review/r13/r13-db-after.png) · [r13-health-before](../../../docs/ux-review/r13/r13-health-before.png) · [r13-health-after](../../../docs/ux-review/r13/r13-health-after.png) · [r13-pick-before](../../../docs/ux-review/r13/r13-pick-before.png) · [r13-pick-after](../../../docs/ux-review/r13/r13-pick-after.png) · [r13-read-before](../../../docs/ux-review/r13/r13-read-before.png) · [r13-read-after](../../../docs/ux-review/r13/r13-read-after.png) · [r13-reasons](../../../docs/ux-review/r13/r13-reasons.png) · [r13-flow](../../../docs/ux-review/r13/r13-flow.png) · [r13-rules](../../../docs/ux-review/r13/r13-rules.png) · [r13-mixed](../../../docs/ux-review/r13/r13-mixed.png) · [r13-jump](../../../docs/ux-review/r13/r13-jump.png)
 
 18080 2026-12-30 00:30:05 +08:00 R13 95072 -> 84524 assets/index-BUL0tODE.js assets/index-DA7tjecQ.css jar=29DDB5EE3E17783B3F43A0515186CC9260295A6B004E201D42A5EF63969350BB catalog=85,89 gapMs=995 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+第 14 輪指標先行驗收。無可用 Flink 的 QA 原為 0/8，現為「—」，首個真實觀測不再顯示合成曲線。額外受控容量 96、可用 30 正確顯示 66/96。

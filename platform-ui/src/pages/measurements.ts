@@ -1,0 +1,35 @@
+import type { ComponentHealthReport } from '../types/api';
+
+function count(value:unknown) {
+  if(typeof value!=='number' && (typeof value!=='string' || !/^\d+$/.test(value)))return null;
+  const n=Number(value);
+  return Number.isSafeInteger(n) && n>=0 ? n : null;
+}
+
+/** 無法確認所有叢集時不把部分容量誤報成環境總量。 */
+export function capacity(reports:ComponentHealthReport[]) {
+  let total=0,free=0,complete=true;
+  if(!reports.length) return null;
+  for(const c of reports) {
+    if(c.status!=='UP') return null;
+    const m=c.metrics??{};
+    const size=count(m.slotsTotal??m['slots-total']??m.totalSlots);
+    const available=count(m.slotsAvailable??m['slots-available']??m.availableSlots);
+    if(size===null) return null;
+    total+=size;
+    if(available===null || available>size) complete=false;
+    else free+=available;
+  }
+  return {total,used:complete?total-free:null};
+}
+
+export type Sample={time:number;ms:number};
+export function sample(reports:ComponentHealthReport[]):Sample|null {
+  const values=reports.filter(c=>Number.isFinite(c.latencyMs)&&c.latencyMs>=0 && Number.isFinite(Date.parse(c.checkedAt)));
+  if(!values.length)return null;
+  return {time:Math.max(...values.map(c=>Date.parse(c.checkedAt))),ms:Math.round(values.reduce((s,c)=>s+c.latencyMs,0)/values.length)};
+}
+export function collect(history:Sample[],item:Sample|null) {
+  if(!item || (history.length && history[history.length-1].time>=item.time))return history;
+  return [...history.slice(-11),item];
+}

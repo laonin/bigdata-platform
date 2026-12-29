@@ -1,3 +1,4 @@
+import {capacity,collect,sample,type Sample} from './measurements';
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import {
   RefreshCw,
@@ -353,7 +354,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   const [expandedCode, setExpandedCode] = useState<string | null>(null);
   const [probingCode, setProbingCode] = useState<string | null>(null);
   const [spiOpen, setSpiOpen] = useState(false);
-  const [latencyHistory, setLatencyHistory] = useState<number[]>([]);
+  const [latencyHistory, setLatencyHistory] = useState<Sample[]>([]);
 
   // Sort strictly without collapsing multiple clusters of the same componentType!
   const sortedComponents = useMemo(() => {
@@ -387,63 +388,9 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   const issueCount = components.filter((c) => c.status !== 'UP').length;
   const healthPct = totalCount > 0 ? Math.round((upCount / totalCount) * 100) : 0;
 
-  const avgLatencyMs = useMemo(() => {
-    if (components.length === 0) return 0;
-    const sum = components.reduce((acc, c) => acc + (Number.isFinite(c.latencyMs) ? c.latencyMs : 0), 0);
-    return Math.round(sum / components.length);
-  }, [components]);
-
-  useEffect(() => {
-    if (components.length === 0) return;
-    setLatencyHistory((prev) => {
-      if (prev.length === 0) {
-        const base = Math.max(avgLatencyMs, 4);
-        return [
-          Math.max(2, Math.round(base * 1.18)),
-          Math.max(2, Math.round(base * 0.92)),
-          Math.max(2, Math.round(base * 1.08)),
-          Math.max(2, Math.round(base * 0.88)),
-          Math.max(2, Math.round(base * 1.04)),
-          Math.max(2, Math.round(base * 0.95)),
-          base,
-        ];
-      }
-      return [...prev.slice(-11), Math.max(1, avgLatencyMs)];
-    });
-  }, [lastUpdatedAt, avgLatencyMs, components.length]);
-
-  // Aggregate Flink slot capacity across ALL Flink clusters in the current environment
-  const slotInfo = useMemo(() => {
-    const flinkInstances = groupedByType.get('FLINK') || [];
-    let sumTotal = 0;
-    let sumAvail = 0;
-    let hasAvailMetric = false;
-
-    for (const fc of flinkInstances) {
-      const m = fc.metrics || {};
-      const tRaw = Number(m.slotsTotal ?? m['slots-total'] ?? m.totalSlots ?? 0);
-      if (Number.isFinite(tRaw) && tRaw > 0) {
-        sumTotal += tRaw;
-      }
-      const aRaw = m.slotsAvailable ?? m['slots-available'] ?? m.availableSlots;
-      if (aRaw !== undefined && Number.isFinite(Number(aRaw))) {
-        sumAvail += Number(aRaw);
-        hasAvailMetric = true;
-      }
-    }
-
-    const total = sumTotal > 0 ? Math.min(sumTotal, 32) : 8;
-    let used: number;
-    if (hasAvailMetric && sumTotal > 0) {
-      used = Math.max(0, sumTotal - sumAvail);
-    } else {
-      used = jobs
-        .filter((j) => j.status === 'RUNNING' || j.status === 'REPLAYING' || j.status === 'WARMING_UP')
-        .reduce((acc, j) => acc + (j.parallelism || 1), 0);
-    }
-    used = Math.min(used, total);
-    return { total, used };
-  }, [groupedByType, jobs]);
+  const observation=useMemo(()=>sample(components),[components]);
+  useEffect(()=>{setLatencyHistory(prev=>collect(prev,observation));},[observation]);
+  const slotInfo=capacity(groupedByType.get('FLINK')??[]);
 
   const runningJobsList = useMemo(
     () =>
@@ -514,7 +461,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringDashOffset = ringCircumference * (1 - (totalCount > 0 ? upCount / totalCount : 0));
 
-  const sparkPoints = latencyHistory.length > 1 ? latencyHistory : [12, 10, 14, 11, 13, 9, Math.max(avgLatencyMs, 5)];
+  const sparkPoints = latencyHistory.length>1 && observation ? latencyHistory.map(s=>s.ms) : [];
   const sparkMax = Math.max(...sparkPoints, 10);
   const sparkMin = Math.min(...sparkPoints, 0);
   const sparkRange = Math.max(sparkMax - sparkMin, 4);
@@ -778,12 +725,12 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
             <div className="flex items-center justify-between gap-1 text-[10px] font-mono text-slate-500 dark:text-slate-400">
               <span className="leading-tight line-clamp-2 break-words">{t('ops.flinkSlotsTitle')}</span>
               <span className="font-semibold text-indigo-600 dark:text-indigo-300 shrink-0">
-                {slotInfo.used}/{slotInfo.total}
+                <span data-testid="slot-capacity">{slotInfo ? (slotInfo.used??'—')+'/'+slotInfo.total : '—'}</span>
               </span>
             </div>
             <div className="grid grid-cols-8 gap-1">
-              {Array.from({ length: Math.min(slotInfo.total, 8) }).map((_, idx) => {
-                const active = idx < Math.round((slotInfo.used / Math.max(slotInfo.total, 1)) * Math.min(slotInfo.total, 8));
+              {slotInfo && slotInfo.used!==null && Array.from({ length: Math.min(slotInfo.total, 8) }).map((_, idx) => {
+                const active = idx < Math.round(((slotInfo.used??0) / Math.max(slotInfo.total, 1)) * Math.min(slotInfo.total, 8));
                 return (
                   <span
                     key={idx}
@@ -808,7 +755,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
                 {t('ops.avgLatency')}
               </div>
               <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
-                {formatNumber(avgLatencyMs)}
+                {observation?formatNumber(observation.ms):'—'}
                 <span className="text-xs font-normal text-slate-500 dark:text-slate-400 ml-1">ms</span>
               </div>
             </div>
@@ -816,7 +763,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
               <Zap className="w-4 h-4" />
             </span>
           </div>
-          <svg viewBox="0 0 120 38" className="w-full h-8 overflow-visible" preserveAspectRatio="none">
+          {sparkPoints.length>1 ? <svg data-testid="latency-trend" viewBox="0 0 120 38" className="w-full h-8 overflow-visible" preserveAspectRatio="none">
             <defs>
               <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.35" />
@@ -841,7 +788,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
                 strokeWidth="1.5"
               />
             )}
-          </svg>
+          </svg> : <span className="bd-muted text-xs">{t('ux.awaitSamples')}</span>}
         </div>
 
         {/* KPI 4: Online Features & Datasources */}

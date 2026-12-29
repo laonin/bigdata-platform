@@ -303,3 +303,17 @@ test('SQL identity uses trusted outputs only, preserves edits and separates dupl
   assert.ok(options.every(x=>/^[A-Za-z0-9_.-]{1,64}$/.test(x.code)&&x.name==='手填'));
   assert.deepEqual(targetNames({...item,id:2},analysis,[]),[]);
 });
+
+test('capacity and history never invent slots or duplicate repeated samples',async()=>{
+  const {capacity,collect,sample}=await import('../src/pages/measurements.ts');
+  const report={status:'UP',metrics:{slotsTotal:96,slotsAvailable:30},latencyMs:0,checkedAt:'2026-01-01T00:00:00Z'};
+  assert.equal(capacity([]),null);
+  assert.equal(capacity([{...report,status:'DOWN'}]),null);
+  assert.deepEqual(capacity([report]),{used:66,total:96});
+  assert.deepEqual(capacity([{...report,metrics:{totalSlots:80}}]),{used:null,total:80});
+  const a=sample([report]),history=collect([],a);
+  assert.equal(a.ms,0);
+  assert.equal(sample([]),null);
+  assert.equal(collect(history,a).length,1);
+  assert.equal(collect(history,{time:a.time+5,ms:10}).length,2);
+});
