@@ -1,5 +1,7 @@
 package com.bdp.server.security;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.cluster.context.EnvironmentContextResolver;
 import com.bdp.common.api.ApiResponse;
 import com.bdp.server.security.UserService.*;
@@ -18,9 +20,11 @@ public class UserController {
         this.environments = environments;
     }
 
+    @RequirePermission("admin:user:view")
     @GetMapping
     public ApiResponse<List<UserItem>> list() { return ApiResponse.ok(users.list()); }
 
+    @RequirePermission("admin:user:manage")
     @PostMapping
     public ApiResponse<UserItem> create(@RequestBody UserCreateRequest body,
             @RequestHeader(value = "X-BDP-Environment", required = false) String env) {
@@ -28,6 +32,7 @@ public class UserController {
         return ApiResponse.ok(users.create(body));
     }
 
+    @RequirePermission("admin:user:manage")
     @PutMapping("/{id}")
     public ApiResponse<UserItem> update(@PathVariable Long id, @RequestBody UserUpdateRequest body,
             HttpServletRequest request,

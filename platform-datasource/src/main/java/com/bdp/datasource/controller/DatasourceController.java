@@ -1,5 +1,7 @@
 package com.bdp.datasource.controller;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.cluster.context.EnvironmentContext;
 import com.bdp.cluster.context.EnvironmentContextHolder;
 import com.bdp.cluster.context.EnvironmentContextResolver;
@@ -39,6 +41,7 @@ public class DatasourceController {
         this.environmentContextResolver = environmentContextResolver;
     }
 
+    @RequirePermission("datasources:datasource:create")
     @PostMapping
     public ApiResponse<DatasourceResponse> create(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -48,6 +51,7 @@ public class DatasourceController {
         return withContext(ctx, () -> ApiResponse.ok(datasourceService.create(ctx.environmentId(), request)));
     }
 
+    @RequirePermission("datasources:datasource:view")
     @GetMapping
     public ApiResponse<List<DatasourceResponse>> list(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -57,6 +61,7 @@ public class DatasourceController {
         return withContext(ctx, () -> ApiResponse.ok(datasourceService.list(ctx.environmentId(), type)));
     }
 
+    @RequirePermission("datasources:datasource:view")
     @GetMapping("/{id}")
     public ApiResponse<DatasourceResponse> getById(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -66,6 +71,7 @@ public class DatasourceController {
         return withContext(ctx, () -> ApiResponse.ok(datasourceService.getById(ctx.environmentId(), id)));
     }
 
+    @RequirePermission("datasources:datasource:edit")
     @PutMapping("/{id}")
     public ApiResponse<DatasourceResponse> update(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -76,6 +82,7 @@ public class DatasourceController {
         return withContext(ctx, () -> ApiResponse.ok(datasourceService.update(ctx.environmentId(), id, request)));
     }
 
+    @RequirePermission("datasources:datasource:delete")
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -87,6 +94,7 @@ public class DatasourceController {
         });
     }
 
+    @RequirePermission("datasources:datasource:test")
     @PostMapping("/test-connection")
     public ApiResponse<DatasourceConnectivityChecker.ConnectivityCheckResult> testConnection(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,

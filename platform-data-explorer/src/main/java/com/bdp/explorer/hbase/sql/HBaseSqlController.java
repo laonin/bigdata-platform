@@ -1,5 +1,7 @@
 package com.bdp.explorer.hbase.sql;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.cluster.context.EnvironmentContext;
 import com.bdp.cluster.context.EnvironmentContextHolder;
 import com.bdp.cluster.context.EnvironmentContextResolver;
@@ -27,6 +29,7 @@ public class HBaseSqlController {
         this.environmentContextResolver = environmentContextResolver;
     }
 
+    @RequirePermission("explorer:hbase:sql")
     @PostMapping("/sql")
     public ApiResponse<SqlQueryResponse> execute(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,

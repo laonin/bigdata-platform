@@ -1,5 +1,7 @@
 package com.bdp.explorer.doris;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.cluster.context.EnvironmentContext;
 import com.bdp.cluster.context.EnvironmentContextHolder;
 import com.bdp.cluster.context.EnvironmentContextResolver;
@@ -36,6 +38,7 @@ public class DorisExplorerController {
         this.environmentContextResolver = environmentContextResolver;
     }
 
+    @RequirePermission("explorer:doris:view")
     @GetMapping("/databases")
     public ApiResponse<List<DorisDatabaseInfo>> listDatabases(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -52,6 +55,7 @@ public class DorisExplorerController {
         }
     }
 
+    @RequirePermission("explorer:doris:view")
     @GetMapping("/databases/{database}/tables")
     public ApiResponse<List<DorisTableSummary>> listTables(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -68,6 +72,7 @@ public class DorisExplorerController {
         }
     }
 
+    @RequirePermission("explorer:doris:view")
     @GetMapping("/databases/{database}/tables/{table}/schema")
     public ApiResponse<DorisTableSchemaResponse> describeTable(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -85,6 +90,7 @@ public class DorisExplorerController {
         }
     }
 
+    @RequirePermission("explorer:doris:sql")
     @PostMapping("/sql")
     public ApiResponse<DorisSqlQueryResponse> executeSql(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,

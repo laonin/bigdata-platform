@@ -1,5 +1,7 @@
 package com.bdp.cluster.controller;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.common.api.ApiResponse;
 import com.bdp.common.exception.BdpException;
 import com.bdp.common.spi.plugin.ComponentPluginDescriptor;
@@ -26,6 +28,7 @@ public class ClusterPluginController {
         this.pluginRegistry = pluginRegistry;
     }
 
+    @RequirePermission("admin:cluster:view")
     @GetMapping
     public ApiResponse<List<ComponentPluginDescriptor>> listPlugins() {
         List<ComponentPluginDescriptor> sorted = pluginRegistry.listDescriptors()
@@ -35,6 +38,7 @@ public class ClusterPluginController {
         return ApiResponse.ok(sorted);
     }
 
+    @RequirePermission("admin:cluster:view")
     @GetMapping("/{typeCode}")
     public ApiResponse<ComponentPluginDescriptor> getPlugin(@PathVariable("typeCode") String typeCode) {
         ComponentPluginDescriptor descriptor = pluginRegistry.getDescriptor(typeCode)

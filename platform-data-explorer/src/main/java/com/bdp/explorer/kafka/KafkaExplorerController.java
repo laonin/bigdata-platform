@@ -1,5 +1,7 @@
 package com.bdp.explorer.kafka;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.cluster.context.EnvironmentContext;
 import com.bdp.cluster.context.EnvironmentContextHolder;
 import com.bdp.cluster.context.EnvironmentContextResolver;
@@ -26,6 +28,7 @@ public class KafkaExplorerController {
         this.environmentContextResolver = environmentContextResolver;
     }
 
+    @RequirePermission("explorer:kafka:view")
     @GetMapping("/overview")
     public ApiResponse<KafkaOverview> overview(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -35,6 +38,7 @@ public class KafkaExplorerController {
         return withContext(ctx, () -> ApiResponse.ok(service.overview(ctx.environmentId(), clusterId)));
     }
 
+    @RequirePermission("explorer:kafka:view")
     @GetMapping("/topics")
     public ApiResponse<List<TopicSummary>> listTopics(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -45,6 +49,7 @@ public class KafkaExplorerController {
         return withContext(ctx, () -> ApiResponse.ok(service.listTopics(ctx.environmentId(), clusterId, includeInternal)));
     }
 
+    @RequirePermission("explorer:kafka:create")
     @PostMapping("/topics")
     public ApiResponse<TopicSummary> createTopic(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -54,6 +59,7 @@ public class KafkaExplorerController {
         return withContext(ctx, () -> ApiResponse.ok("Topic created", service.createTopic(ctx.environmentId(), clusterId, request)));
     }
 
+    @RequirePermission("explorer:kafka:view")
     @GetMapping("/topics/{topic}")
     public ApiResponse<TopicDetail> topicDetail(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -64,6 +70,7 @@ public class KafkaExplorerController {
         return withContext(ctx, () -> ApiResponse.ok(service.getTopicDetail(ctx.environmentId(), clusterId, topic)));
     }
 
+    @RequirePermission("explorer:kafka:view")
     @GetMapping("/topics/{topic}/messages")
     public ApiResponse<MessageBrowseResponse> browseMessages(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -81,6 +88,7 @@ public class KafkaExplorerController {
                 service.browseMessages(ctx.environmentId(), clusterId, topic, partition, seek, offset, timestamp, limit, keyword)));
     }
 
+    @RequirePermission("explorer:kafka:produce")
     @PostMapping("/topics/{topic}/messages")
     public ApiResponse<ProduceMessageResponse> produceMessage(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -92,6 +100,7 @@ public class KafkaExplorerController {
                 service.produceMessage(ctx.environmentId(), clusterId, topic, request)));
     }
 
+    @RequirePermission("explorer:kafka:view")
     @GetMapping("/consumer-groups")
     public ApiResponse<List<ConsumerGroupSummary>> listConsumerGroups(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -101,6 +110,7 @@ public class KafkaExplorerController {
         return withContext(ctx, () -> ApiResponse.ok(service.listConsumerGroups(ctx.environmentId(), clusterId)));
     }
 
+    @RequirePermission("explorer:kafka:view")
     @GetMapping("/consumer-groups/{groupId}")
     public ApiResponse<ConsumerGroupDetail> consumerGroupDetail(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,

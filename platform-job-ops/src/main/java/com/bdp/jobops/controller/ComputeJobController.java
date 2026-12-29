@@ -1,5 +1,7 @@
 package com.bdp.jobops.controller;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.common.api.ApiResponse;
 import com.bdp.jobops.dto.*;
 import com.bdp.jobops.service.ComputeJobService;
@@ -17,6 +19,7 @@ public class ComputeJobController {
         this.service = service;
     }
 
+    @RequirePermission("jobs:job:launch")
     @PostMapping
     public ApiResponse<ComputeJobResponse> launch(
             @RequestBody ComputeJobLaunchRequest r,
@@ -24,6 +27,7 @@ public class ComputeJobController {
         return ApiResponse.ok(service.launchJob(r, h));
     }
 
+    @RequirePermission("jobs:job:view")
     @GetMapping
     public ApiResponse<List<ComputeJobResponse>> list(
             @RequestHeader(value = "X-BDP-Environment", required = false) String h,
@@ -31,6 +35,7 @@ public class ComputeJobController {
         return ApiResponse.ok(service.listJobs(h, q));
     }
 
+    @RequirePermission("jobs:job:view")
     @GetMapping("/{id}")
     public ApiResponse<ComputeJobResponse> get(
             @PathVariable("id") Long id,
@@ -39,6 +44,7 @@ public class ComputeJobController {
         return ApiResponse.ok(service.getJob(id, h, q));
     }
 
+    @RequirePermission("jobs:job:sync")
     @PostMapping("/{id}/sync")
     public ApiResponse<ComputeJobResponse> sync(
             @PathVariable("id") Long id,
@@ -48,6 +54,7 @@ public class ComputeJobController {
 
     public record Reconciliation(Long attemptId, String externalAppId) {}
 
+    @RequirePermission("jobs:job:reconcile")
     @PostMapping("/{id}/reconcile")
     public ApiResponse<ComputeJobResponse> reconcile(
             @PathVariable("id") Long id,
@@ -58,6 +65,7 @@ public class ComputeJobController {
                         id, header, request.attemptId(), request.externalAppId()));
     }
 
+    @RequirePermission("jobs:job:cancel")
     @PostMapping("/{id}/cancel")
     public ApiResponse<ComputeJobResponse> cancel(
             @PathVariable("id") Long id,

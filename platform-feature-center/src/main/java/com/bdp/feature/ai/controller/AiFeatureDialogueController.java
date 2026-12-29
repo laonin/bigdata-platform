@@ -1,5 +1,7 @@
 package com.bdp.feature.ai.controller;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.common.api.ApiResponse;
 import com.bdp.feature.ai.dto.*;
 import com.bdp.feature.ai.service.AiFeatureDialogueService;
@@ -33,6 +35,7 @@ public class AiFeatureDialogueController {
         this.ownerIdentityResolver = ownerIdentityResolver;
     }
 
+    @RequirePermission("features:ai:view")
     @GetMapping("/status")
     public ApiResponse<AiStatusResponse> status(HttpServletRequest request, HttpServletResponse response) {
         var previousEnvironment = com.bdp.cluster.context.EnvironmentContextHolder.get();
@@ -46,6 +49,7 @@ public class AiFeatureDialogueController {
         }
     }
 
+    @RequirePermission("features:ai:view")
     @GetMapping("/models")
     public ApiResponse<List<AiDiscoveredModelDto>> listModels(
             @RequestParam(value = "provider", required = false) String provider,
@@ -60,6 +64,7 @@ public class AiFeatureDialogueController {
         }
     }
 
+    @RequirePermission("admin:ai:configure")
     @GetMapping("/config")
     public ApiResponse<AiModelConfigResponse> getConfig(HttpServletRequest request) {
         var previousEnvironment = com.bdp.cluster.context.EnvironmentContextHolder.get();
@@ -72,6 +77,7 @@ public class AiFeatureDialogueController {
         }
     }
 
+    @RequirePermission("admin:ai:configure")
     @PutMapping("/config")
     public ApiResponse<AiModelConfigResponse> updateConfig(
             @RequestBody AiModelConfigUpdateRequest body,
@@ -87,6 +93,7 @@ public class AiFeatureDialogueController {
         }
     }
 
+    @RequirePermission("admin:ai:configure")
     @PostMapping("/config/test")
     public ApiResponse<AiStatusResponse> testConfig(
             @RequestBody AiModelConfigUpdateRequest body,
@@ -101,6 +108,7 @@ public class AiFeatureDialogueController {
         }
     }
 
+    @RequirePermission("admin:ai:configure")
     @DeleteMapping("/config")
     public ApiResponse<AiModelConfigResponse> resetConfig(
             @RequestParam(value = "optVersion", required = false) Long queryOptVersion,
@@ -135,6 +143,7 @@ public class AiFeatureDialogueController {
         }
     }
 
+    @RequirePermission("features:ai:view")
     @GetMapping("/sessions")
     public ApiResponse<List<AiSessionSummary>> listSessions(HttpServletRequest request, HttpServletResponse response) {
         var previousEnvironment = com.bdp.cluster.context.EnvironmentContextHolder.get();
@@ -148,6 +157,7 @@ public class AiFeatureDialogueController {
         }
     }
 
+    @RequirePermission("features:ai:dialogue")
     @PostMapping("/sessions")
     public ApiResponse<AiSessionResponse> createSession(
             @RequestBody(required = false) AiSessionCreateRequest body,
@@ -165,6 +175,7 @@ public class AiFeatureDialogueController {
         }
     }
 
+    @RequirePermission("features:ai:view")
     @GetMapping("/sessions/{sessionId}")
     public ApiResponse<AiSessionResponse> getSession(
             @PathVariable("sessionId") String sessionId,
@@ -180,6 +191,7 @@ public class AiFeatureDialogueController {
         }
     }
 
+    @RequirePermission("features:ai:dialogue")
     @PostMapping("/sessions/{sessionId}/turns")
     public ApiResponse<AiDialogueTurnResponse> sendTurn(
             @PathVariable("sessionId") String sessionId,
@@ -201,6 +213,7 @@ public class AiFeatureDialogueController {
         return resetSession(sessionId, request, null);
     }
 
+    @RequirePermission("features:ai:dialogue")
     @PostMapping("/sessions/{sessionId}/reset")
     public ApiResponse<AiSessionResponse> resetSession(
             @PathVariable("sessionId") String sessionId,

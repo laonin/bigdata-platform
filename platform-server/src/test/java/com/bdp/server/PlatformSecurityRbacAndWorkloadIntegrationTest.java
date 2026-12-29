@@ -55,6 +55,71 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
     @MockBean KafkaLaunchSnapshotService snapshots;
     @SpyBean SessionRestFlinkJobSubmitter remote;
     private Browser admin;
+    @Autowired @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
+    org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping endpoints;
+
+    @Test
+    void everyBrowserBusinessEndpointHasRegisteredApiPermission() {
+        var codes = jdbc.queryForList("select code from bdp_permission where kind='API'",String.class);
+        endpoints.getHandlerMethods().forEach((info,method) -> {
+            for (String path : info.getPatternValues()) {
+                if (!path.startsWith(API) || path.startsWith(FLINK) ||
+                        method.getBeanType()==com.bdp.server.security.AuthController.class) continue;
+                var required = method.getMethodAnnotation(com.bdp.common.security.RequirePermission.class);
+                assertNotNull(required, path);
+                assertTrue(codes.contains(required.value()), path);
+            }
+        });
+    }
+
+    private long revision() {
+        return jdbc.queryForObject("select revision from bdp_rbac_meta", Long.class);
+    }
+
+    @Test
+    void scopedRolesAndRevocationApplyOnNextRequest() throws Exception {
+        var viewer = account("VIEWER");
+        String id = viewer.user().path("id").asText();
+        jdbc.update("insert into bdp_environment(env_code,env_name) values('scope_test','Scope')");
+        String env = jdbc.queryForObject("select id from bdp_environment where env_code='scope_test'",String.class);
+        try {
+            String role = API+"rbac/roles/SCOPED";
+            var edit = Map.of("revision",revision(),"enabled",true,"permissions",
+                    List.of("scheduler:task:edit","admin:rbac:manage"));
+            call(admin,put(role),edit,200);
+            call(admin,put(role),edit,409);
+            call(admin,put(API+"rbac/users/"+id),Map.of("revision",revision(),"bindings",List.of(
+                Map.of("envScope","ALL","roleCode","VIEWER"),Map.of("envScope",env,"roleCode","SCOPED"))),200);
+            var current = call(viewer,get(API+"auth/me"),null,200).path("data").path("permissions");
+            assertFalse(current.toString().contains("scheduler:task:edit"));
+            var dev = json(expect(as(viewer,get(API+"auth/me")).with(request -> {
+                request.removeHeader("X-BDP-Environment");
+                request.addHeader("X-BDP-Environment","scope_test");
+                return request;
+            }),200)).path("data").path("permissions").toString();
+            assertTrue(dev.contains("scheduler:task:edit") && dev.contains("jobs:job:view"));
+            assertFalse(dev.contains("admin:rbac:manage"));
+            call(admin,put(role),Map.of("revision",revision(),"enabled",false,"permissions",
+                    List.of("scheduler:task:edit")),200);
+            assertFalse(call(admin,get(API+"rbac/users/"+id+"?scope="+env),null,200)
+                    .path("data").toString().contains("scheduler:task:edit"));
+            call(admin,delete(role+"?revision="+revision()),null,200);
+            assertTrue(call(admin,get(API+"rbac/audit"),null,200).path("data").size()>0);
+        } finally {
+            jdbc.update("delete from bdp_environment where env_code='scope_test'");
+        }
+    }
+
+    @Test
+    void replacingAllRolesCannotLockOutAdministrator() throws Exception {
+        long before = revision();
+        String current = API+"rbac/users/"+admin.user().path("id").asLong();
+        call(admin,put(current),Map.of("revision",before,"bindings",List.of()),409);
+        assertEquals(before, revision());
+        var backup = account("ADMIN");
+        call(admin,put(current),Map.of("revision",revision(),"bindings",List.of()),409);
+        call(backup,get(API+"rbac"),null,200);
+    }
 
     record Browser(MockHttpSession session, Cookie cookie, JsonNode user) {}
 
@@ -63,6 +128,7 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
         for (String table : List.of("bdp_feature_load_ack", "bdp_feature_meta", "bdp_feature_draft",
                 "bdp_datasource", "bdp_compute_job", "bdp_job_submission_attempt", "bdp_service_identity", "bdp_audit_log"))
             jdbc.update("delete from " + table);
+        jdbc.update("delete from bdp_user_role where user_id in (select id from bdp_user where username <> 'root')");
         jdbc.update("delete from bdp_user where username <> 'root'");
         admin = login("root", "initial-test-pass");
     }
@@ -127,7 +193,10 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
             assertNull(result.getResponse().getRedirectedUrl());
             assertEquals("UNAUTHORIZED", json(result).path("code").asText());
         }
-        assertEquals(admin.user(), call(admin, get(API + "auth/me"), null, 200).path("data"));
+        var me = (com.fasterxml.jackson.databind.node.ObjectNode) call(admin, get(API + "auth/me"), null, 200).path("data");
+        assertTrue(me.remove("permissions").toString().contains("admin:rbac:manage"));
+        assertTrue(me.remove("permissionVersion").asLong() > 0);
+        assertEquals(admin.user(), me);
         expect(post(API + "auth/logout").session(admin.session()).cookie(admin.cookie()), 403);
         expect(post(API + "auth/login"), 403);
         var failure = expect(body(post(API + "auth/login").cookie(admin.cookie()).header("X-XSRF-TOKEN", admin.cookie().getValue()),

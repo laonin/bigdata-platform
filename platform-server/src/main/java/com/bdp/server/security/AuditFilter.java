@@ -62,6 +62,9 @@ public class AuditFilter extends OncePerRequestFilter {
                 row.outcome = denied ? "DENIED" : !completed || res.getStatus() >= 400
                         || req.getAttribute("bdp.audit.failed") != null ? "FAILED" : "SUCCESS";
                 row.detailMessage = completed ? "HTTP " + res.getStatus() : "Request failed";
+                if ("SUCCESS".equals(row.outcome) && req.getAttribute("bdp.policy.diff") instanceof String diff) {
+                    row.detailMessage = diff.substring(0, Math.min(1024, diff.length()));
+                }
                 row.clientIp = req.getRemoteAddr();
                 row.environmentCode = identifier(req.getAttribute("bdp.audit.environment"));
                 if (row.environmentCode == null && !path.startsWith("/api/v1/internal/") && !path.startsWith("/api/v1/auth/"))
@@ -94,6 +97,8 @@ public class AuditFilter extends OncePerRequestFilter {
         String group = parts.length > 3 ? parts[3] : "";
         row.resourceType = switch (group) {
             case "auth" -> "AUTH";
+            case "rbac" -> "RBAC";
+            case "offline-tasks" -> "OFFLINE_TASK";
             case "environments" -> "ENVIRONMENT";
             case "clusters" -> "CLUSTER";
             case "ops" -> "COMPONENT";
@@ -114,7 +119,7 @@ public class AuditFilter extends OncePerRequestFilter {
         row.action = switch (last) {
             case "login", "logout", "probe", "sync", "cancel", "reconcile", "confirm", "rebackfill",
                     "verify", "test-connection", "claim", "archive-unclaimed", "rebuild", "acks", "turns",
-                    "reset", "validate", "test" -> last.toUpperCase(Locale.ROOT).replace('-', '_');
+                    "publish", "pause", "resume", "kill", "retry", "testrun", "reset", "validate", "test" -> last.toUpperCase(Locale.ROOT).replace('-', '_');
             case "topics" -> "CREATE_TOPIC";
             case "messages" -> "PRODUCE_MESSAGE";
             case "jobs" -> "POST".equals(req.getMethod()) ? "LAUNCH" : req.getMethod();

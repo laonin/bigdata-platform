@@ -31,7 +31,7 @@ public class SpaWebConfig implements WebMvcConfigurer {
 
     @Controller
     public static class SpaForwardController {
-        @GetMapping(value = {"/login", "/admin", "/admin/**", "/ops", "/datasources", "/jobs", "/features", "/features/**", "/explorer", "/explorer/**"})
+        @GetMapping(value = {"/login", "/offline-tasks", "/admin", "/admin/**", "/ops", "/datasources", "/jobs", "/features", "/features/**", "/explorer", "/explorer/**"})
         public String forwardSpa() {
             return "forward:/index.html";
         }

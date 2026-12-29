@@ -1,5 +1,7 @@
 package com.bdp.explorer.kafka;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.cluster.context.EnvironmentContext;
 import com.bdp.cluster.context.EnvironmentContextHolder;
 import com.bdp.cluster.context.EnvironmentContextResolver;
@@ -42,6 +44,7 @@ public class ExplorerClustersController {
         this.environmentContextResolver = environmentContextResolver;
     }
 
+    @RequirePermission("admin:cluster:view")
     @GetMapping("/clusters")
     public ApiResponse<ClustersResponse> clusters(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,

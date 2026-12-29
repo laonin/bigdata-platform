@@ -1,5 +1,7 @@
 package com.bdp.server.security;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.cluster.context.EnvironmentContextResolver;
 import com.bdp.common.api.ApiResponse;
 import com.bdp.feature.ai.dto.AiSessionResponse;
@@ -23,6 +25,7 @@ public class AiMigrationController {
         this.environments = environments;
     }
 
+    @RequirePermission("features:ai:dialogue")
     @PostMapping("/{sessionId}/claim")
     public ApiResponse<AiSessionResponse> claim(@PathVariable String sessionId, HttpServletRequest request) {
         var env = environments.resolveForMutation(request.getHeader("X-BDP-Environment"), null);
@@ -30,6 +33,7 @@ public class AiMigrationController {
                 owners.resolveLegacyOwner(request), actor.currentUserId()));
     }
 
+    @RequirePermission("features:ai:archive")
     @PostMapping("/archive-unclaimed")
     public ApiResponse<Integer> archive(HttpServletRequest request) {
         var env = environments.resolveForMutation(request.getHeader("X-BDP-Environment"), null);

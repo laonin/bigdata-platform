@@ -60,7 +60,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain browser(HttpSecurity http, UserService users, ObjectMapper mapper,
+    SecurityFilterChain browser(HttpSecurity http, EndpointPolicy endpoints, UserService users, ObjectMapper mapper,
                                 CookieCsrfTokenRepository tokens, HttpSessionSecurityContextRepository contexts)
             throws Exception {
         http.cors(Customizer.withDefaults()).requestCache(AbstractHttpConfigurer::disable)
@@ -83,28 +83,13 @@ public class SecurityConfig {
                 .addFilterAfter(new CsrfCookieFilter(tokens), BasicAuthenticationFilter.class)
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(GET, "/", "/index.html", "/assets/**", "/favicon.ico", "/login", "/admin/**",
-                                "/ops", "/datasources", "/jobs", "/features/**", "/explorer/**",
+                                "/offline-tasks", "/ops", "/datasources", "/jobs", "/features/**", "/explorer/**",
                                 "/actuator/health", "/api/v1/auth/csrf").permitAll()
                         .requestMatchers(POST, "/api/v1/auth/login").permitAll()
-                        .requestMatchers(GET, "/api/v1/auth/me", "/api/v1/environments/**", "/api/v1/cluster-plugins/**",
-                                "/api/v1/clusters/**", "/api/v1/ops/components", "/api/v1/ops/components/*/health",
-                                "/api/v1/ops/providers", "/api/v1/datasources/**", "/api/v1/jobs/**",
-                                "/api/v1/features/**", "/api/v1/knowledge/**", "/api/v1/ai/status",
-                                "/api/v1/ai/models", "/api/v1/ai/sessions/**", "/api/v1/explorer/**").authenticated()
-                        .requestMatchers(POST, "/api/v1/auth/logout", "/api/v1/explorer/hbase/*/sql",
-                                "/api/v1/explorer/doris/*/sql", "/api/v1/features/*/query-value").authenticated()
-                        .requestMatchers(POST, "/api/v1/ops/components/probe", "/api/v1/ops/components/*/probe",
-                                "/api/v1/datasources", "/api/v1/datasources/test-connection", "/api/v1/jobs",
-                                "/api/v1/jobs/*/sync", "/api/v1/jobs/*/cancel", "/api/v1/jobs/*/reconcile",
-                                "/api/v1/features/draft", "/api/v1/features/draft/*/confirm", "/api/v1/features/validate",
-                                "/api/v1/features/*/verify", "/api/v1/features/*/rebackfill",
-                                "/api/v1/ai/sessions", "/api/v1/ai/sessions/*/turns", "/api/v1/ai/sessions/*/reset",
-                                "/api/v1/ai/sessions/*/claim", "/api/v1/knowledge/features/rebuild",
-                                "/api/v1/explorer/kafka/*/topics", "/api/v1/explorer/kafka/*/messages",
-                                "/api/v1/explorer/kafka/*/topics/*/messages").hasAnyRole("OPERATOR", "ADMIN")
-                        .requestMatchers(PUT, "/api/v1/datasources/*", "/api/v1/features/draft/*").hasAnyRole("OPERATOR", "ADMIN")
-                        .requestMatchers(DELETE, "/api/v1/datasources/*").hasAnyRole("OPERATOR", "ADMIN")
-                        .anyRequest().hasRole("ADMIN"));
+                        .requestMatchers(GET, "/api/v1/auth/me").authenticated()
+                        .requestMatchers(POST, "/api/v1/auth/logout").authenticated()
+                        .requestMatchers("/api/v1/**").access((auth, ctx) -> endpoints.authorize(ctx.getRequest()))
+                        .anyRequest().denyAll());
         return http.build();
     }
 }

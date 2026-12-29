@@ -1,5 +1,7 @@
 package com.bdp.explorer.hbase;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.cluster.context.EnvironmentContext;
 import com.bdp.cluster.context.EnvironmentContextHolder;
 import com.bdp.cluster.context.EnvironmentContextResolver;
@@ -26,6 +28,7 @@ public class HBaseExplorerController {
         this.environmentContextResolver = environmentContextResolver;
     }
 
+    @RequirePermission("explorer:hbase:view")
     @GetMapping("/namespaces")
     public ApiResponse<List<NamespaceInfo>> listNamespaces(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -35,6 +38,7 @@ public class HBaseExplorerController {
         return withContext(ctx, () -> ApiResponse.ok(service.listNamespaces(ctx.environmentId(), clusterId)));
     }
 
+    @RequirePermission("explorer:hbase:view")
     @GetMapping("/tables")
     public ApiResponse<List<TableSummary>> listTables(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -45,6 +49,7 @@ public class HBaseExplorerController {
         return withContext(ctx, () -> ApiResponse.ok(service.listTables(ctx.environmentId(), clusterId, namespace)));
     }
 
+    @RequirePermission("explorer:hbase:view")
     @GetMapping("/tables/{table}")
     public ApiResponse<TableDetail> tableDetail(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -55,6 +60,7 @@ public class HBaseExplorerController {
         return withContext(ctx, () -> ApiResponse.ok(service.getTableDetail(ctx.environmentId(), clusterId, table)));
     }
 
+    @RequirePermission("explorer:hbase:view")
     @GetMapping("/tables/{table}/rows")
     public ApiResponse<RowPageResponse> browseRows(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,

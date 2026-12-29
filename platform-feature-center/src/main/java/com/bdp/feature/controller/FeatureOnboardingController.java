@@ -1,5 +1,7 @@
 package com.bdp.feature.controller;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.common.api.ApiResponse;
 import com.bdp.common.spi.script.ScriptValidationResult;
 import com.bdp.feature.ai.service.AiOwnerIdentityResolver;
@@ -47,6 +49,7 @@ public class FeatureOnboardingController {
         this.ownerIdentityResolver = ownerIdentityResolver;
     }
 
+    @RequirePermission("features:feature:view")
     @GetMapping("/metadata-context")
     public ApiResponse<CrossSourceMetadataContext> retrieveMetadataContext(
             @RequestParam(value = "prompt", required = false) String prompt,
@@ -60,6 +63,7 @@ public class FeatureOnboardingController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:feature:draft")
     @PostMapping("/draft")
     public ApiResponse<FeatureDraftResponse> createDraft(@RequestBody FeatureDraftRequest request, jakarta.servlet.http.HttpServletRequest environmentRequest) {
         var previousEnvironment = com.bdp.cluster.context.EnvironmentContextHolder.get();
@@ -72,6 +76,7 @@ public class FeatureOnboardingController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:feature:view")
     @GetMapping("/draft/{draftId}")
     public ApiResponse<FeatureDraftResponse> getDraft(@PathVariable("draftId") String draftId,
                                                       HttpServletRequest httpRequest) {
@@ -85,6 +90,7 @@ public class FeatureOnboardingController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:feature:draft")
     @PutMapping("/draft/{draftId}")
     public ApiResponse<FeatureDraftResponse> reviseDraft(@PathVariable("draftId") String draftId,
                                                          @RequestBody FeatureDraftUpdateRequest request,
@@ -100,6 +106,7 @@ public class FeatureOnboardingController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:feature:confirm")
     @PostMapping("/draft/{draftId}/confirm")
     public ApiResponse<FeatureMetaResponse> confirmDraft(@PathVariable("draftId") String draftId,
                                                          @RequestBody(required = false) FeatureConfirmRequest request,
@@ -116,6 +123,7 @@ public class FeatureOnboardingController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:feature:backfill")
     @PostMapping("/{id}/rebackfill")
     public ApiResponse<FeatureMetaResponse> rebackfill(@PathVariable("id") Long id,
             @RequestBody(required = false) FeatureConfirmRequest request, HttpServletRequest http) {
@@ -131,6 +139,7 @@ public class FeatureOnboardingController {
         }
     }
 
+    @RequirePermission("features:feature:draft")
     @PostMapping("/validate")
     public ApiResponse<ScriptValidationResult> validateScripts(@RequestBody Map<String, String> body, jakarta.servlet.http.HttpServletRequest environmentRequest) {
         var previousEnvironment = com.bdp.cluster.context.EnvironmentContextHolder.get();
@@ -143,6 +152,7 @@ public class FeatureOnboardingController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:feature:ack")
     @PostMapping("/callback/load-ack")
     public ApiResponse<FeatureMetaResponse> callbackLoadAck(@RequestBody FeatureLoadAckRequest request, jakarta.servlet.http.HttpServletRequest environmentRequest) {
         var previousEnvironment = com.bdp.cluster.context.EnvironmentContextHolder.get();
@@ -155,6 +165,7 @@ public class FeatureOnboardingController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:feature:view")
     @GetMapping
     public ApiResponse<List<FeatureMetaResponse>> listFeatures(
             @RequestParam(value = "status", required = false) Integer status, jakarta.servlet.http.HttpServletRequest environmentRequest) {
@@ -167,6 +178,7 @@ public class FeatureOnboardingController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:feature:view")
     @GetMapping("/pending")
     public ApiResponse<List<FeatureMetaResponse>> listReadyPendingFeatures(jakarta.servlet.http.HttpServletRequest environmentRequest) {
         var previousEnvironment = com.bdp.cluster.context.EnvironmentContextHolder.get();
@@ -178,6 +190,7 @@ public class FeatureOnboardingController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:feature:view")
     @GetMapping("/{id}")
     public ApiResponse<FeatureMetaResponse> getFeature(@PathVariable("id") Long id, jakarta.servlet.http.HttpServletRequest environmentRequest) {
         var previousEnvironment = com.bdp.cluster.context.EnvironmentContextHolder.get();
@@ -189,6 +202,7 @@ public class FeatureOnboardingController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:feature:query")
     @PostMapping("/{featureId}/query-value")
     public ApiResponse<FeatureValueQueryResponse> queryFeatureValue(
             @PathVariable("featureId") Long featureId,
@@ -203,6 +217,7 @@ public class FeatureOnboardingController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:feature:verify")
     @PostMapping("/{featureId}/verify")
     public ApiResponse<FeatureVerifyResponse> verifyFeature(
             @PathVariable("featureId") Long featureId,
@@ -218,6 +233,7 @@ public class FeatureOnboardingController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:feature:view")
     @GetMapping("/{featureId}/verify-logs")
     public ApiResponse<List<FeatureVerifyResponse>> listVerifyLogs(
             @PathVariable("featureId") Long featureId, jakarta.servlet.http.HttpServletRequest environmentRequest) {

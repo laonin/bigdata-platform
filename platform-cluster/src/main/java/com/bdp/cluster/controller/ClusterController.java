@@ -1,5 +1,7 @@
 package com.bdp.cluster.controller;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.cluster.context.EnvironmentContext;
 import com.bdp.cluster.context.EnvironmentContextResolver;
 import com.bdp.cluster.dto.ClusterProbeResponse;
@@ -38,6 +40,7 @@ public class ClusterController {
         this.environmentContextResolver = environmentContextResolver;
     }
 
+    @RequirePermission("admin:cluster:view")
     @GetMapping
     public ApiResponse<List<ClusterResponse>> list(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -47,6 +50,7 @@ public class ClusterController {
         return ApiResponse.ok(clusterService.listClusters(ctx.environmentId(), clusterType));
     }
 
+    @RequirePermission("admin:cluster:view")
     @GetMapping("/{id}")
     public ApiResponse<ClusterResponse> getById(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -56,6 +60,7 @@ public class ClusterController {
         return ApiResponse.ok(clusterService.getCluster(ctx.environmentId(), id));
     }
 
+    @RequirePermission("admin:cluster:manage")
     @PostMapping
     public ApiResponse<ClusterResponse> create(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -65,6 +70,7 @@ public class ClusterController {
         return ApiResponse.ok(clusterService.createCluster(ctx.environmentId(), request));
     }
 
+    @RequirePermission("admin:cluster:manage")
     @PutMapping("/{id}")
     public ApiResponse<ClusterResponse> update(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -75,6 +81,7 @@ public class ClusterController {
         return ApiResponse.ok(clusterService.updateCluster(ctx.environmentId(), id, request));
     }
 
+    @RequirePermission("admin:cluster:manage")
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -84,6 +91,7 @@ public class ClusterController {
         return ApiResponse.ok("deleted", null);
     }
 
+    @RequirePermission("admin:cluster:test")
     @PostMapping("/test-connection")
     public ApiResponse<ClusterProbeResponse> testAdHocConnection(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,
@@ -93,6 +101,7 @@ public class ClusterController {
         return ApiResponse.ok(clusterService.testAdHocConnection(ctx.environmentId(), request));
     }
 
+    @RequirePermission("admin:cluster:test")
     @PostMapping("/{id}/test-connection")
     public ApiResponse<ClusterProbeResponse> testPersistedClusterConnection(
             @RequestHeader(value = EnvironmentContextResolver.HEADER_NAME, required = false) String headerEnv,

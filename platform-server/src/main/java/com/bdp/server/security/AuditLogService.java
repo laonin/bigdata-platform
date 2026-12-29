@@ -1,5 +1,7 @@
 package com.bdp.server.security;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.common.api.ApiResponse;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.servlet.http.HttpServletResponse;
@@ -26,6 +28,7 @@ public class AuditLogService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void record(BdpAuditLogEntity row) { logs.save(row); }
 
+    @RequirePermission("admin:audit:view")
     @GetMapping("/api/v1/audit-logs")
     public ApiResponse<List<AuditLogItem>> search(@RequestParam(required = false) String environmentCode,
             @RequestParam(required = false) String resourceType, @RequestParam(required = false) String outcome,

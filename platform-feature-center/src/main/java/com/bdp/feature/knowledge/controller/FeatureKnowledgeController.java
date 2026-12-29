@@ -1,5 +1,7 @@
 package com.bdp.feature.knowledge.controller;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.common.api.ApiResponse;
 import com.bdp.feature.dto.EnvironmentRequest;
 import com.bdp.feature.knowledge.dto.FeatureKnowledgeItem;
@@ -30,6 +32,7 @@ public class FeatureKnowledgeController {
         this.knowledgeService = knowledgeService;
     }
 
+    @RequirePermission("features:knowledge:view")
     @GetMapping
     public ApiResponse<List<FeatureKnowledgeItem>> search(
             @RequestParam(value = "q", required = false) String query,
@@ -44,6 +47,7 @@ public class FeatureKnowledgeController {
         } finally { com.bdp.cluster.context.EnvironmentContextHolder.set(previousEnvironment); }
     }
 
+    @RequirePermission("features:knowledge:view")
     @GetMapping("/{featureCode}")
     public ApiResponse<FeatureKnowledgeItem> getByCode(@PathVariable("featureCode") String featureCode, jakarta.servlet.http.HttpServletRequest environmentRequest) {
         var previousEnvironment = com.bdp.cluster.context.EnvironmentContextHolder.get();
@@ -59,6 +63,7 @@ public class FeatureKnowledgeController {
         return rebuild(environmentRequest, null);
     }
 
+    @RequirePermission("features:knowledge:rebuild")
     @PostMapping("/rebuild")
     public ApiResponse<FeatureKnowledgeRebuildResponse> rebuild(jakarta.servlet.http.HttpServletRequest environmentRequest,
                                                               @RequestBody(required = false) EnvironmentRequest body) {

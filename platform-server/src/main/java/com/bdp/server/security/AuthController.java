@@ -16,13 +16,15 @@ public class AuthController {
     }
 
     private final UserService users;
+    private final PermissionPolicy policy;
     private final SecurityActorContext actor;
     private final CookieCsrfTokenRepository tokens;
     private final HttpSessionSecurityContextRepository contexts;
 
-    public AuthController(UserService users, SecurityActorContext actor, CookieCsrfTokenRepository tokens,
+    public AuthController(PermissionPolicy policy, UserService users, SecurityActorContext actor, CookieCsrfTokenRepository tokens,
                           HttpSessionSecurityContextRepository contexts) {
         this.users = users;
+        this.policy = policy;
         this.actor = actor;
         this.tokens = tokens;
         this.contexts = contexts;
@@ -32,11 +34,19 @@ public class AuthController {
     public ApiResponse<Void> csrf() { return ApiResponse.ok(null); }
 
     @GetMapping("/me")
-    public ApiResponse<AuthUser> me() { return ApiResponse.ok(actor.user()); }
+    public ApiResponse<?> me(HttpServletRequest request) {
+        var user = actor.user();
+        var scope = request.getHeader("X-BDP-Environment") == null ? "ALL" : Long.toString(policy.environment(request));
+        return ApiResponse.ok(new PrincipalView(user, policy.current(scope), policy.revision()));
+    }
+
+    /** 登入契約維持相容，只有 me 提供選定環境的即時權限。 */
+    record PrincipalView(@com.fasterxml.jackson.annotation.JsonUnwrapped AuthUser user,
+                         java.util.Set<String> permissions, long permissionVersion) {}
 
     @PostMapping("/login")
     public ApiResponse<AuthUser> login(@RequestBody LoginRequest body, HttpServletRequest req, HttpServletResponse res) {
-        if (actor.user() == UserService.DEV) return me();
+        if (actor.user() == UserService.DEV) return ApiResponse.ok(actor.user());
         req.setAttribute("bdp.login.username", body.username());
         var login = users.authenticate(body.username(), body.password());
         var old = req.getSession(false);

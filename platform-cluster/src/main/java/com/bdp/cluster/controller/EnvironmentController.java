@@ -1,5 +1,7 @@
 package com.bdp.cluster.controller;
 
+import com.bdp.common.security.RequirePermission;
+
 import com.bdp.cluster.dto.EnvironmentRequest;
 import com.bdp.cluster.dto.EnvironmentResponse;
 import com.bdp.cluster.service.EnvironmentService;
@@ -28,27 +30,32 @@ public class EnvironmentController {
         this.environmentService = environmentService;
     }
 
+    @RequirePermission("admin:environment:view")
     @GetMapping
     public ApiResponse<List<EnvironmentResponse>> list() {
         return ApiResponse.ok(environmentService.listEnvironments());
     }
 
+    @RequirePermission("admin:environment:view")
     @GetMapping("/{id}")
     public ApiResponse<EnvironmentResponse> getById(@PathVariable("id") Long id) {
         return ApiResponse.ok(environmentService.getById(id));
     }
 
+    @RequirePermission("admin:environment:manage")
     @PostMapping
     public ApiResponse<EnvironmentResponse> create(@RequestBody EnvironmentRequest request) {
         return ApiResponse.ok(environmentService.create(request));
     }
 
+    @RequirePermission("admin:environment:manage")
     @PutMapping("/{id}")
     public ApiResponse<EnvironmentResponse> update(@PathVariable("id") Long id,
                                                    @RequestBody EnvironmentRequest request) {
         return ApiResponse.ok(environmentService.update(id, request));
     }
 
+    @RequirePermission("admin:environment:manage")
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable("id") Long id) {
         environmentService.delete(id);

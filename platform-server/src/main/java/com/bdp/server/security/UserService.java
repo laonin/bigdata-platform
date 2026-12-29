@@ -38,7 +38,12 @@ public class UserService implements SmartInitializingSingleton {
     @Value("${bdp.security.admin.username:${BDP_ADMIN_USERNAME:admin}}") private String initialUsername;
     @Value("${bdp.security.admin.password:${BDP_ADMIN_PASSWORD:}}") private String initialPassword;
 
-    public UserService(BdpUserRepository users) { this.users = users; }
+    private final PermissionPolicy policy;
+
+    public UserService(BdpUserRepository users, PermissionPolicy policy) {
+        this.users = users;
+        this.policy = policy;
+    }
 
     @Override
     @Transactional
@@ -83,6 +88,7 @@ public class UserService implements SmartInitializingSingleton {
 
     @Transactional
     public UserItem create(UserCreateRequest body) {
+        policy.lock();
         var u = new BdpUserEntity();
         u.username = body.username() == null ? "" : body.username().trim();
         if (!u.username.matches("[A-Za-z0-9._@+-]{1,64}")) throw invalid();
@@ -92,12 +98,17 @@ public class UserService implements SmartInitializingSingleton {
         u.status = body.status() == null ? "ACTIVE" : body.status();
         validateFields(u);
         u.passwordHash = hash(body.password());
-        return item(users.saveAndFlush(u));
+        users.saveAndFlush(u);
+        policy.legacy(u.id, u.role);
+        policy.guard(false);
+        return item(u);
     }
 
     @Transactional
     public UserUpdateResult update(Long id, UserUpdateRequest body) {
-        // Serialize competing demotions and password resets, including self-edits.
+        // 先鎖政策再鎖帳戶。與角色分配採相同順序，避免併發降級繞過最後管理員保護。
+        policy.lock();
+        boolean managed = policy.manages();
         var locked = users.lockTargetAndAdministrators(id);
         var u = locked.stream().filter(row -> row.id.equals(id)).findFirst()
                 .orElseThrow(() -> new BdpException("USER_NOT_FOUND", "User not found", 404));
@@ -112,6 +123,9 @@ public class UserService implements SmartInitializingSingleton {
         if (body.password() != null) u.passwordHash = hash(body.password());
         if (!role.equals(u.role) || !status.equals(u.status) || body.password() != null) u.sessionEpoch++;
         u.updatedAt = Instant.now();
+        users.flush();
+        if (!role.equals(u.role)) policy.legacy(u.id, u.role);
+        policy.guard(managed);
         return new UserUpdateResult(item(u), "ACTIVE".equals(status) && "DISABLED".equals(u.status));
     }
 
