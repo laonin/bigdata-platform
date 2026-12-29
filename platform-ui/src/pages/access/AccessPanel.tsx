@@ -175,9 +175,15 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
     {policy && !busy && view === 'matrix' && <>
       <input type="search" value={query} placeholder={t('perm.search')} onChange={e => setQuery(e.target.value)}/>
       <div className="bd-scroll"><table>
-        <thead><tr><th>{t('perm.tree')}</th>{policy.roles.map(r => <th key={r.code}>{r.code}</th>)}</tr></thead>
+        <thead><tr><th>{t('perm.tree')}</th><th>{t('perm.active')} · ALL</th>{policy.roles.map(r => <th key={r.code}>{r.code}</th>)}</tr></thead>
         <tbody>{policy.permissions.filter(p => p.code.includes(query.trim().toLowerCase())).map(p => <tr key={p.code}>
           <td className="whitespace-nowrap"><span className="bd-badge">{p.kind}</span> {p.code}</td>
+          <td><input type="checkbox" checked={p.enabled} aria-label={p.code + ' · ALL'}
+            disabled={!editable || p.protectedResource} onChange={() => setConfirm({
+              description: p.code + ' · ALL · ' + t(p.enabled ? 'perm.inactive' : 'perm.active') + ' · ' +
+                policy.roles.filter(r => r.permissions.includes(p.code)).map(r => r.code).join(', '),
+              change: async () => { await accessApi.togglePermission(p.code, !p.enabled, policy.revision); },
+            })}/></td>
           {policy.roles.map(r => <td key={r.code}>{r.enabled && p.enabled && r.permissions.includes(p.code)
             ? <Check size={16} aria-label={t('perm.active')} className="text-emerald-600"/> : '—'}</td>)}
         </tr>)}</tbody>

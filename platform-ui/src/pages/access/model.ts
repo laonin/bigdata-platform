@@ -4,6 +4,7 @@ export interface Permission {
   code: string;
   parentCode: string | null;
   enabled: boolean;
+  protectedResource: boolean;
 }
 export interface Role { code: string; enabled: boolean; builtin: boolean; permissions: string[] }
 export interface Binding { roleCode: string; envScope: string; userId: number }

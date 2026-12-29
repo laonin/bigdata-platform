@@ -5,6 +5,10 @@ const base = '/api/v1/rbac';
 export const accessApi = {
   get: () => request<Policy>(base),
   audit: () => request<Audit[]>(base + '/audit'),
+  togglePermission: (code: string, enabled: boolean, revision: number) =>
+    request<number>(base + '/permissions/' + encodeURIComponent(code), {
+      method: 'PUT', body: JSON.stringify({revision, enabled}),
+    }),
   saveRole: ({code, permissions, enabled}: Role, revision: number) =>
     request<void>(base + '/roles/' + encodeURIComponent(code), {
       method: 'PUT', body: JSON.stringify({revision, permissions, enabled}),

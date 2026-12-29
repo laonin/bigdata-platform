@@ -129,10 +129,12 @@ test('role copy, revision and assignment contracts are explicit; audit is read-o
   await accessApi.assign(8,[{roleCode:'CLONE',envScope:'1',userId:8}],8);
   await accessApi.effective(8,'1');
   await accessApi.audit();
+  await accessApi.togglePermission(codes[3],false,9);
   assert.deepEqual(calls,[
     ['/api/v1/rbac/roles/CLONE','PUT',{revision:7,permissions:codes,enabled:true}],
     ['/api/v1/rbac/users/8','PUT',{revision:8,bindings:[{roleCode:'CLONE',envScope:'1'}]}],
     ['/api/v1/rbac/users/8?scope=1','GET',undefined],['/api/v1/rbac/audit','GET',undefined],
+    ['/api/v1/rbac/permissions/scheduler%3Atask%3Apublish','PUT',{revision:9,enabled:false}],
   ]);
 });
 
