@@ -49,8 +49,8 @@ class RegistryTest(unittest.TestCase):
     def setUp(self) -> None:
         self.registry = TaskTypeExecutorRegistry()
         self.registry.register(EchoExecutor)
-        self.body = dict(action="submit", dispatchId="one", type="ECHO",
-                         timeoutSeconds=1, script="synthetic")
+        self.body = {"action": "submit", "dispatchId": "one", "type": "ECHO",
+                     "timeoutSeconds": 1, "script": "synthetic"}
 
     def test_each_attempt_has_its_own_executor(self) -> None:
         request = TaskExecutionRequest.parse(self.body)
@@ -70,8 +70,8 @@ class RegistryTest(unittest.TestCase):
                 self.registry.create(TaskExecutionRequest.parse(dict(self.body, type=name)))
 
     def test_types_and_capabilities_are_checked(self) -> None:
-        for change in (dict(dispatchId="../"), dict(timeoutSeconds=True),
-                       dict(datasource={"host": "abc"}), dict(script=" ")):
+        for change in ({"dispatchId": "../"}, {"timeoutSeconds": True},
+                       {"datasource": {"host": "abc"}}, {"script": " "}):
             with self.assertRaises(TaskExecutionException):
                 TaskExecutionRequest.parse(dict(self.body, **change))
         with self.assertRaisesRegex(TaskExecutionException, "PROBE_UNSUPPORTED"):

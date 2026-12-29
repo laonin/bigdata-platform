@@ -22,8 +22,9 @@ MYSQLD = os.environ.get("BDP_TEST_MYSQLD")
 @unittest.skipUnless(MYSQLD, "Set BDP_TEST_MYSQLD for a disposable MySQL server")
 class DedicatedMySQLTest(unittest.TestCase):
     def test_probe_execute_and_reject_drift(self) -> None:
-        import pymysql
         from unittest.mock import patch
+
+        import pymysql
 
         with tempfile.TemporaryDirectory(prefix="worker-mysql-") as tmp:
             root = Path(tmp)
@@ -76,8 +77,8 @@ class DedicatedMySQLTest(unittest.TestCase):
                 with connection.cursor() as cur:
                     cur.execute("SELECT @@server_uuid")
                     physical = cur.fetchone()[0]
-                reference = dict(physicalClusterId=physical, datasourceId=22, environmentId=1,
-                                 database="warehouse")
+                reference = {"physicalClusterId": physical, "datasourceId": 22, "environmentId": 1,
+                             "database": "warehouse"}
                 file = root / "source.json"
                 file.write_text(json.dumps([dict(
                     reference, type="MYSQL_SQL", user="synthetic", password=task, port=port,
@@ -109,7 +110,7 @@ class DedicatedMySQLTest(unittest.TestCase):
         registry = build_registry(sys.executable, worker_server.WindowsJob,
                                   worker_server.terminate_process_tree)
         worker = OfflineDispatcher(root / "worker", "test", 1, registry, secrets.token_hex())
-        probe = dict(action="probe", type="MYSQL_SQL", datasource=reference)
+        probe = {"action": "probe", "type": "MYSQL_SQL", "datasource": reference}
         try:
             self.assertEqual({"status": "SUCCESS"}, worker.handle(probe))
             job = dict(probe, action="submit", dispatchId="mysql", timeoutSeconds=10,
@@ -117,7 +118,7 @@ class DedicatedMySQLTest(unittest.TestCase):
             worker.handle(job)
             worker.handle(job)
             for _ in range(150):
-                response = worker.handle(dict(action="status", dispatchId="mysql"))
+                response = worker.handle({"action": "status", "dispatchId": "mysql"})
                 if response["status"] != "RUNNING":
                     break
                 time.sleep(0.1)
@@ -129,15 +130,17 @@ class DedicatedMySQLTest(unittest.TestCase):
                 worker.handle(dict(job, dispatchId=key, timeoutSeconds=2, script="SELECT SLEEP(10)"))
                 if key == "stop":
                     time.sleep(0.6)
-                    worker.handle(dict(action="cancel", dispatchId=key))
+                    worker.handle({"action": "cancel", "dispatchId": key})
                 for _ in range(90):
-                    state = worker.handle(dict(action="status", dispatchId=key))
+                    state = worker.handle({"action": "status", "dispatchId": key})
                     if state["status"] not in ("RUNNING", "CANCEL_REQUESTED"):
                         break
                     time.sleep(0.1)
                 self.assertEqual(expected, state["status"], state)
-            with patch.dict(os.environ, BDP_OFFLINE_METADATA_UUID=reference["physicalClusterId"]):
-                with self.assertRaisesRegex(TaskExecutionException, "CONTROL_PLANE_DB_FORBIDDEN"):
-                    worker.handle(probe)
+            with (
+                patch.dict(os.environ, BDP_OFFLINE_METADATA_UUID=reference["physicalClusterId"]),
+                self.assertRaisesRegex(TaskExecutionException, "CONTROL_PLANE_DB_FORBIDDEN"),
+            ):
+                worker.handle(probe)
         finally:
             worker.close()

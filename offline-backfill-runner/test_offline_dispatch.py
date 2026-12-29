@@ -29,8 +29,8 @@ class DispatchTest(unittest.TestCase):
         self.registry.register(EchoExecutor)
         self.secret = secrets.token_hex()
         self.worker = self.start_worker()
-        self.job = dict(action="submit", dispatchId="id", type="ECHO",
-                        timeoutSeconds=10, script="wait")
+        self.job = {"action": "submit", "dispatchId": "id", "type": "ECHO",
+                    "timeoutSeconds": 10, "script": "wait"}
 
     def start_worker(self) -> OfflineDispatcher:
         instance = OfflineDispatcher(self.root, "synthetic", 1, self.registry, self.secret)
@@ -39,7 +39,7 @@ class DispatchTest(unittest.TestCase):
 
     def wait(self) -> dict:
         for _ in range(100):
-            row = self.worker.handle(dict(action="status", dispatchId="id"))
+            row = self.worker.handle({"action": "status", "dispatchId": "id"})
             if row["status"] not in ("RUNNING", "CANCEL_REQUESTED"):
                 return row
             time.sleep(0.02)
@@ -71,13 +71,21 @@ class DispatchTest(unittest.TestCase):
             self.worker.handle(dict(self.job, dispatchId="another"))
         with self.assertRaisesRegex(TaskExecutionException, "DISPATCH_CONFLICT"):
             self.worker.handle(dict(self.job, script="different"))
-        self.worker.handle(dict(action="cancel", dispatchId="id"))
+        self.worker.handle({"action": "cancel", "dispatchId": "id"})
         self.assertEqual("KILLED", self.wait()["status"])
         self.worker.close()
         self.worker = self.start_worker()
         self.assertEqual("KILLED", self.worker.handle(self.job)["status"])
         with self.assertRaisesRegex(TaskExecutionException, "DISPATCH_NOT_FOUND"):
-            self.worker.handle(dict(action="status", dispatchId="new"))
+            self.worker.handle({"action": "status", "dispatchId": "new"})
+
+    def test_pinned_worker_before_submit(self) -> None:
+        with self.assertRaisesRegex(TaskExecutionException, "WORKER_CHANGED"):
+            self.worker.handle(dict(self.job, workerId="another"))
+        with self.assertRaisesRegex(TaskExecutionException, "DISPATCH_NOT_FOUND"):
+            self.worker.handle({"action": "status", "dispatchId": "id"})
+        self.worker.handle(dict(self.job, workerId="synthetic", script="ok"))
+        self.assertEqual("SUCCESS", self.wait()["status"])
 
     def test_orphan_is_never_replayed(self) -> None:
         self.worker.handle(self.job)
@@ -113,7 +121,7 @@ class DispatchTest(unittest.TestCase):
         self.assertNotIn("must-hide", json.dumps(page))
         rows = page["logs"]
         while page["hasMore"]:
-            page = self.worker.handle(dict(action="status", dispatchId="id", after=rows[-1]["seq"]))
+            page = self.worker.handle({"action": "status", "dispatchId": "id", "after": rows[-1]["seq"]})
             rows += page["logs"]
         self.assertEqual(list(range(1, LOG_PIECES + 1)), [r["seq"] for r in rows])
         self.assertEqual("[LOG_LIMIT]", rows[-1]["message"])
@@ -153,7 +161,7 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(200, code)
         self.assertEqual("RUNNING", result["status"])
         self.assertEqual("REPLAY_DETECTED", post(self.job, "second")[1]["errorCode"])
-        self.assertEqual("CANCEL_REQUESTED", post(dict(action="cancel", dispatchId="id"),
+        self.assertEqual("CANCEL_REQUESTED", post({"action": "cancel", "dispatchId": "id"},
                                                   "third")[1]["status"])
         self.assertEqual("KILLED", self.wait()["status"])
-        self.assertEqual("KILLED", post(dict(action="status", dispatchId="id"), "fourth")[1]["status"])
+        self.assertEqual("KILLED", post({"action": "status", "dispatchId": "id"}, "fourth")[1]["status"])

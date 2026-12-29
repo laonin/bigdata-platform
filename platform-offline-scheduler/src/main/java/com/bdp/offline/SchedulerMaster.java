@@ -108,6 +108,7 @@ public class SchedulerMaster {
         var draft=runs.draft(run);
         Map<String,Object> body=new HashMap<>();
         body.put("dispatchId",a.dispatchId());
+        body.put("workerId",a.worker());
         body.put("after",a.after());
         if (run.state()==CANCEL_REQUESTED || now-a.started()>draft.timeoutSeconds()*1000L+5000)
             body.put("action","cancel");

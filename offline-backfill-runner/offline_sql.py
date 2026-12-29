@@ -10,9 +10,10 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 MYSQL = "MYSQL_SQL"
 HIVE = "HIVE_SQL"
@@ -94,7 +95,7 @@ def verify_connection(cursor: Any, source: dict, metadata: dict) -> None:
 def statements(script: str, source: dict, metadata: dict) -> list[str]:
     """在子進程分割語句，DB 驅動不開啟任意多語句協定。MySQL 採受限 DML 子集。"""
     import sqlparse
-    from sqlparse import tokens as tokens
+    from sqlparse import tokens
 
     queries = sqlparse.split(script, strip_semicolon=True)
     if not queries or len(queries) > 256:
@@ -179,6 +180,22 @@ def _hive_query(cursor: Any, sql: str, cancelled: Callable[[], bool]) -> int:
         time.sleep(0.1)
 
 
+def _connection_errors() -> tuple[type[Exception], ...]:
+    """SQL 子進程的驅動錯誤邊界。未安裝選配 Hive 套件不影響 MySQL 的錯誤分類。"""
+    errors = (OSError, ValueError, RuntimeError, LookupError, TypeError, SqlRejected)
+    try:
+        from pymysql import Error as MySqlError
+
+        errors += (MySqlError,)
+        from pyhive.exc import Error as HiveError
+        from thrift.Thrift import TException
+
+        errors += (HiveError, TException)
+    except ImportError:
+        return errors
+    return errors
+
+
 def _cancel_query(stopped: threading.Event, cancelled: Callable[[], bool], source: dict,
                   connection_id: int, metadata: dict) -> None:
     """僅取消同一帳號、同一實體上的本次查詢。若無法確認，外層仍會清理本地進程。"""
@@ -189,7 +206,7 @@ def _cancel_query(stopped: threading.Event, cancelled: Callable[[], bool], sourc
                     verify_connection(cursor, source, metadata)
                     if not stopped.is_set():
                         cursor.execute("KILL QUERY %s", (connection_id,))
-            except Exception:
+            except _connection_errors():
                 # 此執行緒不得將含連線資訊的 traceback 寫至 stderr。
                 print("SQL_CANCEL_UNCONFIRMED", flush=True)
             return
@@ -263,7 +280,7 @@ def main() -> int:
         print(str(exc))
     except ImportError:
         print("SQL_DRIVER_UNAVAILABLE")
-    except Exception:
+    except _connection_errors():
         print(SERVER_ERROR)
     return 1
 

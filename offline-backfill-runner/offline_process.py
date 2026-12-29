@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, Protocol
+from typing import Any, BinaryIO, Protocol
 
 import offline_sql
 from offline_executor import (
@@ -19,9 +21,9 @@ from offline_executor import (
     TaskExecutionException,
     TaskExecutionRequest,
     TaskExecutionResult,
-    TaskExecutionStatus as Status,
     TaskTypeExecutorRegistry,
 )
+from offline_executor import TaskExecutionStatus as Status
 
 MAX_LINE_BYTES = 4096
 SQL_TYPES = ("DORIS_SQL", "STARROCKS_SQL", "HIVE_SQL", "MYSQL_SQL")
@@ -185,7 +187,7 @@ class ProcessExecutor:
             try:
                 with proc.stdout:
                     self._drain(context, proc.stdout)
-            except Exception:
+            except (OSError, ValueError, RuntimeError, sqlite3.Error):
                 # 跨執行緒只傳固定錯誤碼。排空失敗應主動終止，避免子進程卡住寫入。
                 errors.append("PIPE_READ_FAILED")
                 self._stop.set()
@@ -264,9 +266,9 @@ class SqlExecutor(ProcessExecutor):
             ticket.write_bytes(Path(self._source.pop("cache")).read_bytes())
             ticket.chmod(0o600)
             self._env["KRB5CCNAME"] = "FILE:" + str(ticket)
-        self._input = json.dumps(dict(source=self._source, metadata=self._metadata, parent=os.getpid(),
-                                      timeout=request.timeout_seconds, script=request.script,
-                                      probe=request.probe)).encode("utf-8")
+        self._input = json.dumps({"source": self._source, "metadata": self._metadata, "parent": os.getpid(),
+                                  "timeout": request.timeout_seconds, "script": request.script,
+                                  "probe": request.probe}).encode("utf-8")
 
     def _line(self, context: TaskExecutionContext, line: str) -> None:
         if re.fullmatch(r"rows [0-9]{1,18}", line):

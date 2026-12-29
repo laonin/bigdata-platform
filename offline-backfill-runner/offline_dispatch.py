@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import time
@@ -22,11 +23,11 @@ from offline_executor import (
     TaskExecutionLog,
     TaskExecutionRequest,
     TaskExecutionResult,
-    TaskExecutionStatus as Status,
     TaskTypeExecutor,
     TaskTypeExecutorRegistry,
     dispatch_id,
 )
+from offline_executor import TaskExecutionStatus as Status
 
 LOGGER = logging.getLogger("bdp.offline")
 LOG_PIECES = 128
@@ -118,6 +119,10 @@ class OfflineDispatcher:
 
     def handle(self, body: dict) -> dict:
         """接收已完成 mTLS、HMAC 與 nonce 驗證的 JSON。回覆不包含腳本或來源設定。"""
+        # 受理前先比對綁定節點。故障切換或重新解析 DNS 後，另一節點的本機去重庫
+        # 無法辨識先前的派發，不能等到執行後再由 Master 發現身份不符。
+        if body.get("workerId", self.worker_id) != self.worker_id:
+            raise TaskExecutionException("WORKER_CHANGED", 409)
         action = body.get("action")
         after = body.get("after", 0)
         if type(after) is not int or not 0 <= after <= _MAX_CURSOR:
@@ -140,8 +145,8 @@ class OfflineDispatcher:
                 raise TaskExecutionException("WORKER_STOPPING", 503)
             if self._unhealthy and action != "cancel":
                 raise TaskExecutionException("STATE_UNAVAILABLE", 503)
-            snapshot = dict(workerId=self.worker_id, capacity=self.capacity,
-                            heartbeat=time.time_ns() // 1_000_000)
+            snapshot = {"workerId": self.worker_id, "capacity": self.capacity,
+                        "heartbeat": time.time_ns() // 1_000_000}
             if action == "heartbeat":
                 return snapshot
             key = dispatch_id(body)
@@ -235,7 +240,7 @@ class OfflineDispatcher:
                     executor.cleanup()
         except TaskExecutionException as exc:
             result = TaskExecutionResult(Status.FAILED, error_code=exc.code)
-        except Exception as exc:
+        except (OSError, RuntimeError, ValueError, LookupError, sqlite3.Error, subprocess.SubprocessError) as exc:
             # SPI 邊界禁止第三方驅動例外原文進入控制面。清理失敗不允許回報成功。
             LOGGER.error("Worker execution failure: %s", type(exc).__name__)
             result = TaskExecutionResult(Status.LOST, error_code="EXECUTOR_FAILURE")

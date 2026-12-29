@@ -15,9 +15,9 @@ class SqlContractTest(unittest.TestCase):
         self._reset_source()
 
     def _reset_source(self) -> None:
-        self.source = dict(type="MYSQL_SQL", physicalClusterId=str(uuid.uuid4()),
-                           database="warehouse", user="reader")
-        self.metadata = dict(uuid=str(uuid.uuid4()), database="management", user="app")
+        self.source = {"type": "MYSQL_SQL", "physicalClusterId": str(uuid.uuid4()),
+                       "database": "warehouse", "user": "reader"}
+        self.metadata = {"uuid": str(uuid.uuid4()), "database": "management", "user": "app"}
         self.server = (self.source["physicalClusterId"], "warehouse", "reader@%", "NONE")
         self.cursor = MagicMock()
         self.cursor.fetchone.return_value = self.server
@@ -78,8 +78,8 @@ class SqlContractTest(unittest.TestCase):
                     self.cursor.fetchone.return_value = ["warehouse"]
                     self.cursor.poll.return_value.operationState = 2
                     self.cursor.rowcount = 2
-                payload = dict(source=source, metadata=self.metadata, timeout=1,
-                               probe=False, script=script)
+                payload = {"source": source, "metadata": self.metadata, "timeout": 1,
+                           "probe": False, "script": script}
                 with patch("builtins.print"):
                     self.assertEqual(4, sql.execute(payload, lambda: False))
                 self.assertEqual([("INSERT INTO events VALUES (';')",),
@@ -97,8 +97,8 @@ class SqlContractTest(unittest.TestCase):
         import io
         import json
 
-        payload = dict(source=self.source, metadata=self.metadata, timeout=1,
-                       probe=False, script="SELECT 1")
+        payload = {"source": self.source, "metadata": self.metadata, "timeout": 1,
+                   "probe": False, "script": "SELECT 1"}
         with patch.object(sql, "_limit_linux_child"), \
                 patch("sys.stdin", io.StringIO(json.dumps(dict(payload, parent=1)))), \
                 patch.object(sql, "connect", side_effect=RuntimeError("never disclose")), \

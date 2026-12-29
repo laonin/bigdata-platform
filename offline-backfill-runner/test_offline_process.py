@@ -14,7 +14,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import worker_server
-from offline_executor import TaskExecutionContext, TaskExecutionException, TaskExecutionRequest
+from offline_executor import (
+    TaskExecutionContext,
+    TaskExecutionException,
+    TaskExecutionRequest,
+)
 from offline_process import ProcessExecutor, ProcessRuntime, ScriptExecutor, child_env
 
 
