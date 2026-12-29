@@ -2,6 +2,7 @@ import { request } from './client';
 import type { Audit, Binding, Policy, Role } from '../pages/access/model';
 
 const base = '/api/v1/rbac';
+/** 寫入時傳遞使用者檢視的政策版本，遇到衝突由畫面重讀，避免自動覆蓋其他人的修改。 */
 export const accessApi = {
   get: () => request<Policy>(base),
   audit: () => request<Audit[]>(base + '/audit'),

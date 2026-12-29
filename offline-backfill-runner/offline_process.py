@@ -59,6 +59,7 @@ def _limit_windows_job(job: WindowsJobHandle, timeout_seconds: int) -> None:
     from ctypes import wintypes
 
     class Basic(ctypes.Structure):
+        """對應 Windows 作業物件的基本限制，欄位順序與指標寬度須符合系統 ABI。"""
         _fields_ = [
             ("per_process_time", ctypes.c_int64), ("job_time", ctypes.c_int64),
             ("flags", wintypes.DWORD), ("min_ws", ctypes.c_size_t),
@@ -68,6 +69,7 @@ def _limit_windows_job(job: WindowsJobHandle, timeout_seconds: int) -> None:
         ]
 
     class Extended(ctypes.Structure):
+        """保留原生 I/O 計數區及記憶體欄位位置，供系統讀取整個結構。"""
         _fields_ = [
             ("limits", Basic), ("io", ctypes.c_uint64 * 6),
             ("process_memory", ctypes.c_size_t), ("job_memory", ctypes.c_size_t),
@@ -177,6 +179,7 @@ class ProcessExecutor:
         errors: list[str] = []
 
         def feed() -> None:
+            """另以執行緒送入有限輸入，避免子進程先寫滿輸出管線造成互鎖。"""
             try:
                 with proc.stdin:
                     proc.stdin.write(self._input)
@@ -184,6 +187,7 @@ class ProcessExecutor:
                 errors.append("PIPE_WRITE_FAILED")
 
         def drain() -> None:
+            """持續讀取子進程輸出，讓監督執行緒可獨立處理取消與超時。"""
             try:
                 with proc.stdout:
                     self._drain(context, proc.stdout)

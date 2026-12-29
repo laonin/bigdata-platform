@@ -208,6 +208,7 @@ class OfflineDispatcher:
         inside_key = False
 
         def append(message: str) -> None:
+            """先遮蔽跨片段機密再記序號，探針及超額輸出不入庫。"""
             nonlocal seq, inside_key
             if request.probe or seq >= LOG_PIECES:
                 return

@@ -9,6 +9,7 @@ import type { Run,Task } from './model';
 import { failed } from './model';
 
 const width = 200, height = 78;
+/** 以已發佈的依賴排版，搜尋焦點和層數只改變可見子圖，拖動節點不會改寫任務。 */
 export default function DagCanvas({tasks,runs,open}: {tasks:Task[]; runs:Run[]; open:(task:Task)=>void}) {
   const {t} = useI18n();
   const { isDark } = useTheme();

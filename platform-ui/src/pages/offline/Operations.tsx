@@ -15,6 +15,7 @@ const DagCanvas = lazy(() => import('./DagCanvas'));
 type View = 'overview'|'tasks'|'instances'|'dag'|'batch'|'workers'|'failed';
 const batchOperations = {pause:'off.pause',resume:'off.resume',retry:'off.retryFailed',cancel:'common.cancel'} as const;
 
+/** 集中管理運維分頁、歷史分頁游標與批次操作，使用目前環境授權控制操作入口。 */
 export default function Operations({data}: {data:Workspace}) {
   const { t, formatDateTime } = useI18n();
   const { act,has } = usePermission();

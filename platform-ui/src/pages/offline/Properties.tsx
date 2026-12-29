@@ -5,6 +5,7 @@ import { usePermission } from '../../security/PermissionGate';
 import { engines, putEdge, taskLabel, type Catalog, type Task, type Draft } from './model';
 
 type Props = {cycle:number[];task:Task; catalog:Catalog; editable:boolean; update:(patch:Partial<Draft>)=>void; code:(value:string)=>void};
+/** 編輯草稿的排程、來源和依賴偏移，透過父層更新當前頁籤，已發佈版本不受影響。 */
 export function Properties({cycle,task,catalog,editable,update,code}: Props) {
   const { t } = useI18n();
   const { act } = usePermission();

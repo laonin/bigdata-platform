@@ -52,6 +52,7 @@ public class EndpointPolicy implements ResponseBodyAdvice<Object> {
         return new AuthorizationDecision(false);
     }
 
+    /** 僅對環境的讀取回應套用可見性過濾，變更操作另有治理權限。 */
     @Override
     public boolean supports(MethodParameter method, Class<? extends HttpMessageConverter<?>> converter) {
         return method.hasMethodAnnotation(org.springframework.web.bind.annotation.GetMapping.class);

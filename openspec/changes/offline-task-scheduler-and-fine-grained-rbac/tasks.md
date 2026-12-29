@@ -91,7 +91,7 @@
 
 ## 18. 審查
 
-- [ ] 18.1 逐項核對 JavaDoc、Docstring、TSDoc、SQL 註釋與核心演算法
+- [x] 18.1 逐項核對 JavaDoc、Docstring、TSDoc、SQL 註釋與核心演算法
 
 ## 19. 文件
 
