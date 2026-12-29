@@ -6,7 +6,8 @@ import { TableAddress } from './ReviewDetails';
 import { decisionKeys, type Source, putEdge, taskLabel, type Task, type Lineage, type Dependency } from './model';
 
 /** 解析結果是暫存差異，明確確認後才回填草稿。多個候選只能由使用者選擇。 */
-export function LineageReview({analysis,tasks,apply,close,current,sources}: {
+export function LineageReview({analysis,tasks,apply,close,current,sources,suggestions=[],adopt}: {
+  suggestions?:{label:string;code:string;name:string}[]; adopt?:(code:string,name:string)=>void;
   current:Task; sources:Source[];
   analysis:Lineage; tasks:Task[]; apply?:(edges:Dependency[])=>void; close:()=>void;
 }) {
@@ -18,6 +19,12 @@ export function LineageReview({analysis,tasks,apply,close,current,sources}: {
   const pending=edges.some(e=>e.decision==='AUTO_SUGGESTED');
   return <WorkbenchDrawer title={t('off.lineage')} close={close}>
     <p>{t('off.confidence')} <code className="bd-badge">{analysis.confidence==='AST'?t('ux.parse'):analysis.confidence}</code></p>
+    {!current.id && adopt && current.draft.type.endsWith('_SQL') && (!current.code.trim() || !current.draft.name.trim()) &&
+      <section className="bd-panel p-3 space-y-2 break-all"><h3 className="bd-caption">{t(suggestions.length?'ux.adopt':'ux.manual')}</h3>
+        {suggestions.map(({code,name,label},i)=><div key={i} className="space-y-1">
+          <p>{label} → <strong>{code}</strong> · {name}</p>
+          <button className="bd-btn primary" onClick={()=>adopt(code,name)}>{t('ux.useTarget')} · {label}</button>
+        </div>)}</section>}
     {analysis.warnings.map((message,i) => <p className="bd-error" key={i}>{message}</p>)}
     <div className="bd-grid">
       {(['inputs','outputs','internal'] as const).map(field => <section key={field} className="bd-panel p-3">

@@ -66,6 +66,7 @@ public class TaskService {
                 """,env,edit.code(),store.json(d));
         } else {
             var existing=store.current(env,id,edit.revision());
+            check(existing.code().equals(edit.code()),"INVALID_CODE");
             if (!existing.draft().edges().equals(d.edges())) access.require("scheduler:lineage:manage");
             changed(store.db.update("""
                 update bdp_offline_task set revision=revision+1,code=?,draft=? where id=? and revision=?

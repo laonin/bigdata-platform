@@ -94,6 +94,7 @@ class TaskServiceTest {
         var first=publish(create("t"));
         var changed=draft("select 2",nested,List.of());
         var copy=tx.execute(s -> service.save(0,new Edit("copy",0,changed)));
+        assertThrows(BdpException.class,()->tx.execute(s -> service.save(first.id(),new Edit("renamed",first.revision(),changed))));
         var moved=tx.execute(s -> service.save(first.id(),new Edit("t",first.revision(),changed)));
         assertEquals(2,store.list(1).size());
         assertEquals(nested,moved.draft().folderId());

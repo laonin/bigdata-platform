@@ -12,10 +12,10 @@ import { Properties } from './Properties';
 import { TaskTree } from './TaskTree';
 import { RunLogs } from './RunLogs';
 import { LineageReview } from './LineageReview';
-import { newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
+import { targetNames, newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
 import type { Workspace } from './useOffline';
 
-interface Buffer { key:number; task:Task; dirty:boolean }
+interface Buffer { key:number; task:Task; dirty:boolean; checked?:boolean }
 type Review = {key:number} & (
   {kind:'preview'; script:string; fires:number[]} | {kind:'lineage'; result:Lineage} | {kind:'versions'; list:Version[]}
 );
@@ -45,6 +45,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
 }) {
   const { t,formatDateTime } = useI18n();
   const { act,has } = usePermission();
+  const sequence=useRef(0);
   const [buffers,setBuffers] = useState<Buffer[]>([]);
   const [selected,select] = useState(0);
   const [section,setSection] = useState<'tasks'|'script'|'basic'>('tasks');
@@ -88,7 +89,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
     ? [[d.tableName, Object.keys(d.schemaMetadata ?? {})]] : [])), [datasources]);
 
   function open(task:Task, create=false) {
-    const key = create ? -Date.now() : task.id;
+    const key = create ? -(++sequence.current) : task.id;
     if (!buffers.some(b => b.key === key)) setBuffers(prev => [...prev,{key,task,dirty:create}]);
     if(create){setFocused(false);setSizes(prev=>({...prev,right:true}));}
     setMore(false);
@@ -115,9 +116,16 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
   }
   function save() {
     if (!task || !editable || data.busy || !current?.dirty) return;
-    if (!task.code.trim() || !task.draft.name.trim() || !task.draft.owner.trim() || !task.draft.script.trim()
-      || (task.draft.type.endsWith('_SQL') && !task.draft.datasourceId)) {
-      data.setError(t('off.saveError')); return;
+    const field=Object.keys(errors)[0];
+    if (field) {
+      setBuffers(list=>list.map(b=>b.key===selected?{...b,checked:true}:b));
+      setMore(false);setFocused(false);setSection(field==='script'?'script':'basic');
+      setSizes(prev=>({...prev,right:true}));
+      requestAnimationFrame(()=>{
+        const input=document.querySelector<HTMLElement>(field==='script'?'.bd-studio .cm-content':'.bd-studio [data-field="'+field+'"]');
+        input?.focus();input?.scrollIntoView({block:'center'});
+      });
+      return;
     }
     void data.execute(async () => {
       const saved = await api.save(task);
@@ -189,6 +197,16 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
   const source=task && data.sources.find(s=>s.type===task.draft.type && s.id===task.draft.datasourceId);
   const required=task?.draft.type.endsWith('_SQL') || !!task?.draft.datasourceId;
   const invalidSource=required && (!source || source.availability==='CONFLICT' || source.availability==='UNVERIFIED');
+  const occupied=[...data.tasks.filter(x=>x.id!==task?.id).map(x=>x.code),...buffers.filter(b=>b.key!==selected && !b.task.id).map(b=>b.task.code)];
+  const errors:Record<string,string>={};
+  if(task){
+    if(!/^[A-Za-z0-9_.-]{1,64}$/.test(task.code)) errors.code=t('ux.validCode');
+    else if(!task.id && occupied.some(c=>c.toLowerCase()===task.code.toLowerCase())) errors.code=t('ux.duplicate');
+    if(!task.draft.name.trim() || task.draft.name.length>128) errors.name=t('ux.needName');
+    if(!task.draft.owner.trim()) errors.owner=t('ux.required');
+    if(invalidSource) errors.source=t('ux.noSource');
+    if(!task.draft.script.trim()) errors.script=t('ux.needScript');
+  }
   const unavailable=invalidSource || source?.availability==='UNMAPPED';
   const persisted = !!task?.id && !current?.dirty;
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
@@ -213,7 +231,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
           {buffers.map(item => <div key={item.key} className={'flex shrink-0 items-center px-2 border-b-2 ' + (selected===item.key
             ? 'bg-white dark:bg-slate-900 border-sky-600' : 'border-transparent')}>
             <button className="text-xs font-semibold p-2.5 truncate max-w-44" onClick={() => select(item.key)}>
-              {item.dirty && '● '}{item.task.draft.name || t('off.new')}</button>
+              {item.dirty && '● '}{item.task.draft.name || t('off.new')+' '+Math.abs(item.key)}</button>
             <button aria-label={t('common.close')} onClick={e => stop(e,item)}><X size={13}/></button>
           </div>)}
         </div>
@@ -243,7 +261,9 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
               onClick={() => action(task,task.state === 'PAUSED' ? 'resume':'pause')}>{t(task.state==='PAUSED'?'off.resume':'off.pause')}</button>}
             </div>
           </div>
-          {current?.dirty && <p className="bd-muted px-3 py-1">{t('off.saveHint')}</p>}
+          {current?.dirty && <p className="bd-muted px-3 py-1">{!task.id && task.draft.type.endsWith('_SQL') && act('scheduler:lineage:view') && (!task.code.trim() || !task.draft.name.trim()) &&
+              <button className="font-semibold underline mr-3 underline-offset-2" disabled={data.busy || !task.draft.script.trim()} onClick={()=>inspect(task,'lineage')}>{t('ux.nameFrom')}</button>}
+            {current.checked && errors.script?<span className="bd-error" role="alert">{errors.script}</span>:t('off.saveHint')}</p>}
           <ScriptEditor key={selected} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
             readOnly={!editable || data.busy} schema={schema} report={data.report}/>
           {showResults && <div className="bd-split" role="separator" aria-orientation="horizontal" tabIndex={0}
@@ -281,7 +301,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
       </section>
       <Divider side="right" set={settings => setSizes({...sizes,settings})}/>
       <aside className="bd-side bd-panel" data-active={section==='basic'}>
-        {task ? <Properties cycle={data.cycle.map(x => x.id)} key={selected} task={task} catalog={data} editable={editable && !data.busy}
+        {task ? <Properties errors={current?.checked?errors:{}} cycle={data.cycle.map(x => x.id)} key={selected} task={task} catalog={data} editable={editable && !data.busy}
           update={patch} code={code => change({...task,code})}/> : null}
       </aside>
     </div>
@@ -295,7 +315,9 @@ export default function Studio({data,actor,storageKey,datasources,target,find}:{
       })}>{t('common.save')}</button>
     </WorkbenchDrawer>}
     {task && review?.key === selected && (review.kind === 'lineage'
-      ? <LineageReview current={task} sources={data.sources} tasks={data.tasks} analysis={review.result} close={dismiss}
+      ? <LineageReview suggestions={editable?targetNames(task,review.result,occupied):[]}
+        adopt={(code,name)=>{change({...task,code,draft:{...task.draft,name}});setSection('basic');setFocused(false);setSizes(s=>({...s,right:true}));dismiss();}}
+        current={task} sources={data.sources} tasks={data.tasks} analysis={review.result} close={dismiss}
         apply={editable && act('scheduler:lineage:manage') ? edges => {patch({edges,confirmed:true});dismiss();} : undefined}/>
       : <WorkbenchDrawer title={t(review.kind === 'versions'?'off.versions':'off.preview')} close={dismiss} wide>
         {review.kind === 'preview' ? <>

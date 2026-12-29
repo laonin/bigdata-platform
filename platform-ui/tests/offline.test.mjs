@@ -288,3 +288,18 @@ test('version review catches scheduling-only changes without exposing parameter 
   const after={...before,timeoutSeconds:before.timeoutSeconds+5,params:{foo:'bar'}};
   assert.deepEqual(configChanges(before,after),[{key:'timeoutSeconds',label:'off.timeout',before:before.timeoutSeconds,after:after.timeoutSeconds}]);
 });
+
+test('SQL identity uses trusted outputs only, preserves edits and separates duplicate targets', async()=>{
+  const {targetNames}=await import('../src/pages/offline/model.ts');
+  const item=newTask('qa'),out={database:'bdp_demo',table:'dws_orders_daily'};
+  const analysis={confidence:'AST',inputs:[out],outputs:[out]};
+  for(const confidence of ['HINT','UNKNOWN','LEXER_FALLBACK']) assert.deepEqual(targetNames(item,{...analysis,confidence},[]),[]);
+  assert.deepEqual(targetNames(item,{...analysis,outputs:[]},[]),[]);
+  assert.equal(targetNames(item,analysis,[])[0].code,'bdp_demo.dws_orders_daily');
+  assert.equal(targetNames(item,analysis,['BDP_DEMO.DWS_ORDERS_DAILY'])[0].code,'bdp_demo.dws_orders_daily_2');
+  item.draft.name='手填';
+  const options=targetNames(item,{...analysis,outputs:[out,{database:'業務',table:'金額'},{database:'d',table:'x'.repeat(150)}]},[]);
+  assert.equal(options.length,3);
+  assert.ok(options.every(x=>/^[A-Za-z0-9_.-]{1,64}$/.test(x.code)&&x.name==='手填'));
+  assert.deepEqual(targetNames({...item,id:2},analysis,[]),[]);
+});

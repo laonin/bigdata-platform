@@ -4,11 +4,12 @@ import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
 import { decisionKeys, engines, putEdge, taskLabel, type Catalog, type Task, type Draft } from './model';
 
-type Props = {cycle:number[];task:Task; catalog:Catalog; editable:boolean; update:(patch:Partial<Draft>)=>void; code:(value:string)=>void};
+type Props = {errors?:Record<string,string>;cycle:number[];task:Task; catalog:Catalog; editable:boolean; update:(patch:Partial<Draft>)=>void; code:(value:string)=>void};
 /** 編輯草稿的排程、來源和依賴偏移，透過父層更新當前頁籤，已發佈版本不受影響。 */
-export function Properties({cycle,task,catalog,editable,update,code}: Props) {
+export function Properties({errors={},cycle,task,catalog,editable,update,code}: Props) {
   const { t } = useI18n();
   const { act,has } = usePermission();
+  const note=(field:string)=>errors[field] && <span role="alert" className="bd-error">{errors[field]}</span>;
   const draft = task.draft;
   const [param,setParam] = useState('');
   const [value,setValue] = useState('');
@@ -24,9 +25,9 @@ export function Properties({cycle,task,catalog,editable,update,code}: Props) {
   return <div className="p-3 space-y-3">
     <fieldset disabled={!editable} className="space-y-3">
       <h3 className="bd-caption">{t('off.basic')}</h3>
-      <label className="bd-label">{t('off.code')}<input value={task.code} disabled={!!task.id} maxLength={64} required onChange={e => code(e.target.value)}/></label>
-      <label className="bd-label">{t('off.name')}<input value={draft.name} required onChange={e => update({name:e.target.value})}/></label>
-      <label className="bd-label">{t('off.owner')}<input value={draft.owner} onChange={e => update({owner:e.target.value})}/></label>
+      <label className="bd-label">{t('off.code')}<span className="bd-muted">{t(!task.id && act('scheduler:lineage:view') && draft.type.endsWith('_SQL')?'ux.codeHint':'ux.fixed')}</span>{note('code')}<input data-field="code" aria-invalid={!!errors.code} value={task.code} disabled={!!task.id} maxLength={64} required onChange={e => code(e.target.value)}/></label>
+      <label className="bd-label">{t('off.name')}{note('name')}<input data-field="name" aria-invalid={!!errors.name} value={draft.name} required onChange={e => update({name:e.target.value})}/></label>
+      <label className="bd-label">{t('off.owner')}{note('owner')}<input data-field="owner" aria-invalid={!!errors.owner} value={draft.owner} onChange={e => update({owner:e.target.value})}/></label>
       <label className="bd-label">{t('off.folder')}<select value={draft.folderId} onChange={e => update({folderId:Number(e.target.value)})}>
         <option value={0}>{t('off.root')}</option>{folders.map(f => <option key={f.id} value={f.id}>{f.name} · #{f.id}</option>)}
       </select></label>
@@ -35,7 +36,7 @@ export function Properties({cycle,task,catalog,editable,update,code}: Props) {
         if (type) update({type,datasourceId:null,confirmed:false});
       }}>{engines.filter(x => x !== 'SHELL' || act('scheduler:task:shell')).map(x => <option key={x}>{x}</option>)}</select></label>
       {(draft.type.endsWith('_SQL') || draft.type==='PYTHON') && <label className="bd-label">{t('off.source')}
-        <select className="bd-source" value={draft.datasourceId ?? ''} onChange={e => update({datasourceId:Number(e.target.value) || null,confirmed:false})}>
+        {note('source')}<select data-field="source" aria-invalid={!!errors.source} className="bd-source" value={draft.datasourceId ?? ''} onChange={e => update({datasourceId:Number(e.target.value) || null,confirmed:false})}>
           <option value="">{t(sources.length ? 'off.select' : 'off.empty')}</option>
           {sources.map(s => <option disabled={['CONFLICT','UNVERIFIED'].includes(s.availability??'')} key={s.id} title={s.physicalClusterId} value={s.id}>#{s.id} · {s.name} · {s.database} {s.cluster} {['CONFLICT','UNVERIFIED'].includes(s.availability??'')?' · '+status(s):''}</option>)}
         </select>
