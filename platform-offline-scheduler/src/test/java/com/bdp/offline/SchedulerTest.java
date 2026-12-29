@@ -39,6 +39,32 @@ class SchedulerTest {
         ledger=new DispatchLedger(runs,batches);
     }
 
+    @Test
+    @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+    void timingOnlyFollowsCommittedTransitions(org.springframework.boot.test.system.CapturedOutput out) {
+        due(f.publish(f.create("latency")).id(),3600000);
+        f.tx.executeWithoutResult(s -> {
+            planner.materialize(3600010);
+            planner.release(3600050);
+            ledger.claim("rolledback",1,3600070);
+            s.setRollbackOnly();
+        });
+        assertFalse(out.toString().contains("offline.attempt"));
+        f.tx.executeWithoutResult(s -> {
+            planner.materialize(3600010);
+            planner.release(3600050);
+            ledger.claim("node_1",1,3600070);
+        });
+        var attempt=ledger.outstanding().get(0);
+        f.tx.executeWithoutResult(s -> ledger.accept(attempt,result(attempt,"SUCCESS"),3600100));
+        var log=out.toString();
+        assertTrue(log.contains("from=WAITING_DEPENDENCY to=QUEUED waitMs=40 scheduleLagMs=10"));
+        assertTrue(log.contains("from=QUEUED to=DISPATCHED waitMs=20"));
+        assertTrue(log.contains("traceId=run-"+attempt.run().id()+" "));
+        assertTrue(log.contains("dispatch="+attempt.dispatchId()+" worker=node_1 state=SUCCESS elapsedMs=30"));
+        assertFalse(log.contains("rolledback"));
+    }
+
     private void due(long id,long time) {
         db.update("update bdp_offline_task set next_fire=? where id=?",time,id);
     }

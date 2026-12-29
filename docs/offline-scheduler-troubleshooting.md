@@ -79,6 +79,8 @@ GROUP BY a.attempt_no;
 
 `started_at - created_at` 是首次派發前的總等待，包含依賴等待、排隊與掃描延遲。`finished_at - started_at` 是單次派發至控制面結案的耗時。現有實例表沒有獨立保存所有狀態進出時間，不能從最後更新欄位精確還原每段等待。正式週期可用 `created_at - biz_time` 估算物化延遲，歷史補算不適用。
 
+從控制面日誌依 `traceId=run-實例主鍵` 串聯同一實例的重試。查找 `offline.wait`，按 from 分組讀取 waitMs。WAITING_DEPENDENCY 代表等待上游與探針，QUEUED 代表已就緒等候容量，RETRY_WAIT 代表退避。scheduleLagMs 僅適用正式週期，同一實例取一次，勿跨狀態累加。查找 `offline.attempt` 的 dispatch 即可關聯 Worker，依 attempt 與 worker 核對執行節點。結案時 elapsedMs 為派發至狀態回報的毫秒數。這些事件在交易提交後才輸出，若日誌收集器中斷，應回到資料表核對結果。
+
 ## 保留與恢復
 
 Worker 會分批回收過期終態日誌，持久化派發摘要仍用於去重。控制面目前沒有自動清除歷史實例的排程。請依組織留存期限定期檢查容量，規劃按已結案時間分頁匯出，核對記錄數、還原能力與授權後才進入獨立清理程序。避免刪除仍被歷史依賴、批次重試、稽核或版本對比引用的記錄。若事件涉及授權模型、資料完整性或跨版本回復，依[部署與回滾程序](offline-scheduler-deployment.md)處理。

@@ -62,11 +62,13 @@ public class RunStore {
 
     boolean move(Run run,InstanceState target,String reason,long ready,long now) {
         if (!run.state().allows(target)) return false;
-        return db.update("""
+        boolean moved=db.update("""
             update bdp_offline_task_instance set state=?,reason=?,updated_at=?,ready_at=?,attempt_no=?
             where id=? and state=? and attempt_no=?
             """,target.name(),reason,now,ready,run.attemptNo()+(target==DISPATCHED?1:0),
                 run.id(),run.state().name(),run.attemptNo())==1;
+        if (moved) RunTelemetry.waiting(run,target,now);
+        return moved;
     }
 
     /** 已下發任務必須等 Worker 確認，尚未下發則可直接終止。 */

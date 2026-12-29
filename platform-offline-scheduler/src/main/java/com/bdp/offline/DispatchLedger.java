@@ -48,10 +48,12 @@ public class DispatchLedger {
             int parallel=db.queryForObject("select count(*) from bdp_offline_task_instance where task_id=? and state in "+
                     ACTIVE,Integer.class,run.taskId());
             if (parallel>=runs.draft(run).maxParallel() || !runs.move(run,DISPATCHED,null,now,now)) continue;
+            String dispatch=UUID.randomUUID().toString();
             db.update("""
                 insert into bdp_offline_task_attempt(dispatch_id,instance_id,attempt_no,worker_id,started_at,heartbeat)
                 values(?,?,?,?,?,?)
-                """,UUID.randomUUID().toString(),run.id(),run.attemptNo()+1,worker,now,now);
+                """,dispatch,run.id(),run.attemptNo()+1,worker,now,now);
+            RunTelemetry.attempt(run,run.attemptNo()+1,dispatch,worker,DISPATCHED,0);
             used++;
         }
     }
@@ -109,8 +111,10 @@ public class DispatchLedger {
                 target=RETRY_WAIT;
             }
         }
-        if (runs.move(run,target,reason,ready,now) && target!=RUNNING && target!=CANCEL_REQUESTED)
+        if (runs.move(run,target,reason,ready,now) && target!=RUNNING && target!=CANCEL_REQUESTED) {
             db.update("update bdp_offline_task_attempt set finished_at=?,summary=? where dispatch_id=? and finished_at is null",
                     now,reason,a.dispatchId());
+            RunTelemetry.attempt(run,run.attemptNo(),a.dispatchId(),a.worker(),target,now-a.started());
+        }
     }
 }
