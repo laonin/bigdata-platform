@@ -151,3 +151,9 @@ pwsh -NoProfile -File (Join-Path $release 'roll.ps1') -Round 2
 [產品與同業工作流程](development-workflow-review.md) · [R65 運維與發布](r65/matrix.md) · [R66 集成設計](r66/matrix.md) · [R67 瀏覽器與資料庫驗收](independent-review-r67.md) · [專案產品審查技能](../../.agents/skills/bdp-product-review/SKILL.md)
 
 候選版按同一批次驗收，主站仍按 R64 的連續觀測計畫核對。
+
+## R68 多份實時集成設計
+
+[雙分頁競寫、四語窄屏與候選聯合複驗](r68/matrix.md) · [手機清單](r68/zh-TW-375-list.png) · [修訂衝突](r68/conflict.png)
+
+原單稿可重開，命名後另存。設計清單仍限同一瀏覽器、站點、帳號與環境。

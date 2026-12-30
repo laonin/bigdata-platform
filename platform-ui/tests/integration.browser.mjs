@@ -70,7 +70,8 @@ async function exercise(browser,locale,width){
     await get('input').selectOption('92');await get('output').selectOption('5');
     const mapping=get('design').locator('input[value="channel"]');
     await mapping.press('Space');
-    await get('save').click();
+    await get('name').fill('QA Ledger');
+    await get('save').click();await get('open').waitFor();
     await page.locator('[data-testid=offline-page] header button').first().click();
     await editor.waitFor();assert.match(await editor.innerText(),/SELECT 6655/);
     await page.goBack();

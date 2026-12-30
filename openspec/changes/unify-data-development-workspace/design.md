@@ -202,3 +202,9 @@ R44 手機固定四個平台常用入口與「更多」。先依既有菜單、�
 - 明確儲存於本瀏覽器，按使用者與環境區分，僅資產 ID、版本、叢集 ID、候選維度選擇及修訂。每次開啟重新檢查授權與目前目錄。無跨裝置同步，不在 V6 系統維護表或業務庫建立記錄。
 - 設計檢查不提交。部署交接只帶已驗證的來源與輸出座標，預填既有新建作業表單，規則另由特徵流程確認。失效、無授權、既有未完成表單與未知狀態維持阻擋。
 - 參照 [DataWorks 單表同步](https://help.aliyun.com/zh/dataworks/user-guide/real-time-synchronization-task-configuration/) 的來源、目標與映射核對，不建立目的表。[Glue Studio](https://docs.aws.amazon.com/glue/latest/dg/edit-jobs-transforms.html) 將結構轉換獨立呈現，BDP 只顯示可核准的規則欄位。[Flink CDC](https://nightlies.apache.org/flink/flink-cdc-docs-stable/) 分開來源、目的及變換，現有執行器沒有 binlog 或 DDL 同步，不提供相關開關。
+
+## R68 本機設計清單
+
+- 沿用 [Airbyte 連線列表](https://docs.airbyte.com/platform/cloud/managing-airbyte-cloud/review-connection-status) 按名稱、來源、去向尋找連線的方式。以資產核對結果呈現設計狀態，沒有執行證據時不顯示同步成功。[DataWorks 單表同步](https://help.aliyun.com/zh/dataworks/user-guide/real-time-synchronization-task-configuration/) 將設計和啟動分開，保留 BDP 的準備部署與觀測兩條路徑。
+- 使用 IndexedDB 的讀寫交易，在同一帳號與環境內檢查同名和舊修訂。每份設計有獨立識別。舊版單槽以相容項目讀取，原始鍵保留。使用 sessionStorage 記錄每個分頁最後選擇的識別，不寫入 SQL、連線設定或執行資料。瀏覽器儲存屬本機資料，不提供跨裝置同步。
+- 切換、新增及重開前確認未存變更，跨分頁修改保留正在輸入的內容，另存可避開衝突。撤權時卸載，重開先檢核當前目錄。手機可收合清單，鍵盤可操作。只在獨立回環服務驗收。

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-const origin='http://127.0.0.1:56472';
+const origin='http://127.0.0.1:'+Number(process.env.BDP_JOB_TEST_PORT||56472);
 const jobs=origin+'/api/v1/jobs';
 const pause=page=>page.waitForTimeout(220);
 const focused=locator=>locator.evaluate(node=>node===document.activeElement);
@@ -14,6 +14,13 @@ async function form(page,index=0) {
   },[locale,index%2?'light':'dark']);
   await page.goto(origin+'/offline-tasks',{waitUntil:'domcontentloaded'});
   await page.locator('[data-testid=offline-page] header button').filter({hasText:tab}).click();
+  await get('stream-design').waitFor();
+  assert.equal(page.url(),origin+'/offline-tasks?view=integration');
+  assert.equal(await get('jobs-new-btn').count(),0);
+  await get('stream-monitor').click();
+  await page.waitForURL(origin+'/jobs');
+  await get('jobs-new-btn').waitFor();
+  assert.equal(await page.getByRole('dialog').count(),0);
   const add=get('jobs-new-btn');
   const dialog=page.getByRole('dialog',{name:title,exact:true});
   const code=dialog.locator('#job-code'),name=dialog.locator('#job-name');

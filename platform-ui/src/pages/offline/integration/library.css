@@ -1,0 +1,35 @@
+.stream-design .stream-local {margin:0 0 12px}
+.stream-library {border-block:1px solid var(--ws-stroke);margin:12px 0 18px}
+.stream-find,.stream-name {display:flex;align-items:center;gap:12px}
+.stream-find {padding:8px 0;color:var(--ws-muted);font-size:13px}
+.stream-design :is(.stream-name,.stream-find) input {min-width:0;flex:1;max-width:36rem;padding:7px 10px;background:var(--ws-paper);color:var(--ws-text);border:1px solid var(--ws-stroke);border-radius:5px}
+.stream-design .stream-name label {font-weight:600}
+.stream-design #stream-status {font-size:13px;margin-top:4px;color:var(--ws-muted)}
+.stream-design :is(.stream-problem,[role=alert]) {color:#9e3a0f}
+.dark .stream-design :is(.stream-problem,[role=alert]) {color:#ffbf80}
+.stream-entries {max-height:200px;overflow-y:auto;overscroll-behavior:contain}
+.stream-columns,.stream-entry {display:grid;grid-template-columns:1fr 1.6fr 1fr minmax(166px,auto);align-items:center;gap:10px;text-align:start;border-top:1px solid var(--ws-stroke);padding:9px 12px;width:100%;min-height:44px;line-height:1.45;font-size:13px}
+.stream-columns {position:sticky;top:0;z-index:1;min-height:32px;padding-block:6px;color:var(--ws-muted);background:var(--ws-bg)}
+.stream-columns,.stream-entry {grid-template-columns:1fr 1.6fr 1fr 192px}
+.stream-entry {scroll-margin-top:34px}
+.stream-entry > * {min-width:0;overflow-wrap:anywhere}
+.stream-entry:hover,.stream-entry[aria-current=true] {background:var(--ws-hover)}
+.stream-entry[aria-current=true] {box-shadow:inset 3px 0 0 var(--ws-accent)}
+.stream-design button.stream-entry:focus-visible {outline-offset:-3px}
+.stream-design :is(input,button,summary) {scroll-margin-block:78px 94px}
+@media(max-width:900px){
+ .stream-design {padding:12px}
+ .stream-design>.stream-head .stream-actions {margin-block:0;gap:8px}
+ .stream-columns {display:none}
+ .stream-entry .stream-problem {grid-column:1/-1}
+ .stream-entry {grid-template-columns:minmax(0,1fr) auto;gap:3px 6px;padding:9px 8px}
+ .stream-entry>:is(strong,span:first-of-type) {grid-column:1/-1}
+ .stream-entry small {font-size:12px}
+ .stream-entries {max-height:min(38dvh,315px)}
+ .stream-name {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}
+ .stream-name label {grid-column:1/-1}
+ .stream-name input {width:100%}
+ .stream-find {gap:6px}
+ .stream-find input {width:100px}
+ .stream-design>.stream-head .stream-actions button {font-size:13px}
+}
