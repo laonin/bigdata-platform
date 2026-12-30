@@ -6,7 +6,7 @@ const statusKeys = {
   recent:'ux.beatRecent', stale:'ux.beatStale', ahead:'ux.beatAhead', missing:'ux.beatMissing',
 } as const;
 
-export function WorkerList({workers,enabled,workerState='ready',runtimeState}:Pick<Activity,'workers'|'enabled'|'workerState'|'runtimeState'>) {
+export function WorkerList({workers,enabled,workerState='ready',runtimeState,refreshLabel}:Pick<Activity,'workers'|'enabled'|'workerState'|'runtimeState'> & {refreshLabel?:string}) {
   const {t,formatDateTime} = useI18n();
   const [now,setNow] = useState(Date.now);
   const visible = workerState==='ready' && workers.length>0;
@@ -20,7 +20,7 @@ export function WorkerList({workers,enabled,workerState='ready',runtimeState}:Pi
   const rows = workers.map(worker=>({...worker,signal:heartbeatStatus(worker.heartbeat,now)}));
   const counts = {recent:0,stale:0,ahead:0,missing:0};
   for (const row of rows) counts[row.signal]++;
-  const action = t('common.refresh');
+  const action = refreshLabel??t('common.refresh');
   const runtime = runtimeState==='loading' ? 'ux.dispatchRead' :
     runtimeState==='error' || enabled===undefined ? 'ux.dispatchError' : enabled ? 'ux.dispatchOn' : 'ux.dispatchOff';
 
