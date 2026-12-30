@@ -242,3 +242,10 @@ RunStore.draft 以 versionNo=0 讀取試跑快照，DispatchLedger 記錄異動�
 [七模組操作矩陣](../../../docs/ux-review/r28/matrix.md) · [template-before](../../../docs/ux-review/r28/r28-template-before.png) · [template-after](../../../docs/ux-review/r28/r28-template-after.png) · [draft-before](../../../docs/ux-review/r28/r28-draft-before.png) · [draft-unavailable](../../../docs/ux-review/r28/r28-draft-unavailable.png) · [draft-after](../../../docs/ux-review/r28/r28-draft-after.png) · [review](../../../docs/ux-review/r28/r28-review.png) · [stale](../../../docs/ux-review/r28/r28-stale.png) · [mobile](../../../docs/ux-review/r28/r28-mobile.png) · [global](../../../docs/ux-review/r28/r28-global.png) · [global-phone](../../../docs/ux-review/r28/r28-global-phone.png)
 
 18080 2026-12-30 12:21:45 +08:00 R28 107736 -> 127936 assets/index-hziZQitI.js assets/index-DABP3Fck.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=1015 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+### 第 28 輪獨立驗收完成
+
+獨立複驗另使用內建日環比產稿成功。清點為開發自測 1 份、複驗 1 份，兩份均為 DRAFT_REVIEW。無正式特徵、作業提交或載入確認。明細見[收尾核對表](../../../docs/ux-review/r28/matrix.md)。2026-12-30 12:24 +08:00 收到完成通知後，隔離服務與 Worker 正常結束，56472、51931 已停止監聽，專用資料庫及其合成登入、提示檔和臨時 Python 設定檔均不存在。未停止其他服務。
+
+清理後 18080 PID 127936 仍在，/ops 登入頁可載入、健康 UP、42 份前端資產逐一一致，V4 保留，V6 預設環境、角色和保護檢查通過，兩筆既有身分最近 15 秒內都有心跳。功能提交 f947938，驗收索引 d963f6d。未推送、合併或歸檔。原調度變更 9.4 仍需獨立授權的 Doris、StarRocks、Hive 及 Linux Podman 隔離與出口實測。
