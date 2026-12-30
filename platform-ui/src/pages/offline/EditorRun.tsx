@@ -3,7 +3,7 @@ import {Play} from 'lucide-react';
 import {ApiError, isAbortError, request} from '../../api/client';
 import {WorkbenchDrawer} from '../../components/WorkbenchDrawer';
 import {useI18n} from '../../i18n/I18nContext';
-import {executionTarget, operation, requestKey, runText} from './editorRunPolicy';
+import {executionTarget, operation, requestKey, reviewLines, runText} from './editorRunPolicy';
 import {previewCopy, type QueryResult} from './previewCopy';
 import type {EditorRangeReader} from './ScriptEditor';
 import {candidateKey,dorisCandidates,localDay,startOfDay} from './selectionReview';
@@ -41,6 +41,7 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   useEffect(()=>{alive.current=true;return ()=>{alive.current=false;sequence.current++;};},[]);
   const target=JSON.stringify([task.draft.datasourceId,source?.id,source?.type,source?.physicalClusterId,source?.database,saved?.draft.zone]);
   const available=executionTarget(task,saved,source);
+  const edited=saved?.draft.script!==task.draft.script;
   const bound=useRef(target);
   bound.current=target;
   function matches(r:Review){
@@ -141,7 +142,10 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
     const checkTarget=task.draft.type==='MYSQL_SQL' &&
       (/\bAS\s+BIGINT\b/i.test(original)||Array.from(original.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+`?([\w]+)`?\s*\./gi))
         .some(([,db])=>db.toLowerCase()!==source?.database.toLowerCase()));
-    if(original.includes('${')||query||checkTarget){
+    // A delimiter may be inside a literal. Let the server parse the whole input
+    // before labelling it by its first verb or enabling confirmation.
+    const checkStatements=/;\s*\S/.test(original);
+    if(original.includes('${')||query||checkTarget||checkStatements){
       setReview(plan);
       if(available&&(!query||canQuery&&source?.cluster))void expand(plan);
     }else setReview({...plan,preview:{script:original,write:operation(original)!=='SELECT',limited:false,mysqlCast:false}});
@@ -211,12 +215,16 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   }
   return <>
     <button type="button" className="bd-btn primary" disabled={busy} onClick={()=>open()} title={l.scope} data-testid="editor-run">
-      <Play size={14}/>{selected?l.part:l.full}
+      <Play size={14}/>{selected?l.part:edited?l.edits:l.full}
     </button>
     {review && <WorkbenchDrawer title={l.title} close={close} initialFocusRef={review.adjusting?dayInput:undefined}>
       <section className="space-y-3 text-sm" data-testid="editor-review">
-        <strong className="block break-all">{task.code} · r{task.revision} · {task.draft.type}</strong>
-        <p className="break-all">{l.target}{source&&<> · #{source.id} · {source.name} / <b>{source.database}</b></>}</p>
+        <div data-testid="editor-scope" className="space-y-1">
+          <strong className="block">{review.selected?l.selection+' '+reviewLines(review.task.draft.script,review.from,review.to):l.all}</strong>
+          <p className="break-all">{edited?l.modified:l.same}{available&&!stale && <> · {l.settings} r{task.revision}</>}</p>
+          <p className="bd-muted break-all">{task.code} · {task.draft.type}</p>
+          {!stale && <p className="break-all">{l.target}{source&&<> · #{source.id} · {source.name} / <b>{source.database}</b></>}</p>}
+        </div>
         {parameters && <div className="space-y-1">
           <div className="bd-business">
             <label className="bd-label">{c.calendar} · {saved?.draft.zone}
@@ -247,14 +255,14 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
           {saved && (task.draft.zone!==saved.draft.zone||JSON.stringify(task.draft.params)!==JSON.stringify(saved.draft.params))&&
             <p className="bd-muted">{c.settings}</p>}
         </div>}
-        <div className="flex items-center justify-between"><b>{review.selected?l.part:l.full}</b><code>{op}</code></div>
+        {checked && !stale && op && <code className="block">{op}</code>}
         {loading && <p role="status">{c.loading}</p>}
         {!stale&&checked?.otherDatabase && <p role={checked.limited?'alert':'note'} className={checked.limited?'bd-error':'bd-muted'}>
           {checked.limited?c.mismatch:c.cross} · <b>{checked.otherDatabase}</b></p>}
         {!stale&&checked?.mysqlCast && <p className="bd-error" role="alert">{c.cast}</p>}
         {!stale && checked && <pre aria-label={c.frozen} data-testid="expanded-sql"
           className="max-h-[32dvh] overflow-auto whitespace-pre-wrap break-all rounded-md border border-slate-200 p-3 text-xs leading-5 dark:border-slate-700">{sql}</pre>}
-        <p className="bd-muted">{direct?c.read:l.dirty}</p>
+        {checked && !stale && <p className="bd-muted">{direct?c.read:l.dirty}</p>}
         {write && checked && !issue && !checked.limited && !checked.mysqlCast && !rejected && <div className="space-y-2 rounded-md border border-amber-500/60 p-3">
           <strong>{l.write}</strong>
           <label className="flex min-h-10 items-center gap-2"><input type="checkbox" disabled={sending} checked={ack} onChange={e=>setAck(e.target.checked)}/>{l.ack}</label>
