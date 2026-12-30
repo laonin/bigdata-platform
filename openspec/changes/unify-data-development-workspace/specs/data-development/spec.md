@@ -531,3 +531,32 @@ The knowledge view SHALL display only the latest authorized query and distinguis
 #### Scenario: Maintenance during filtering
 - **WHEN** an authorized rebuild completes
 - **THEN** read only current filters while visible and never retry the write as part of recovery
+
+### Requirement: Independent UI fixture lifecycle
+A UI-only fixture SHALL use a fresh local database and verify zero business rows and submissions without changing the dispatch test.
+
+#### Scenario: Read-only teardown
+- **WHEN** the UI fixture stops
+- **THEN** check business and attempt tables, close temporary listeners and remove only fixture-owned temporary state
+
+### Requirement: Scoped feature return and keyboard continuity
+Job navigation SHALL retain its authorized feature origin independently of any saved form.
+
+#### Scenario: Resume and discard
+- **WHEN** history returns to the jobs entry and a resumed edit is discarded
+- **THEN** preserve the scoped return control without restoring discarded values and distinguish close from keep editing
+
+#### Scenario: Manual update
+- **WHEN** a job list update completes
+- **THEN** indicate its state while preserving focus including a user-selected new focus
+
+### Requirement: Trusted StarRocks probe refusal
+The authenticated worker bridge SHALL preserve HTTP 403 and expose only the fixed identity diagnostic for a matching probe.
+
+#### Scenario: Identity unavailable
+- **WHEN** an authenticated STARROCKS_SQL probe returns 403 with an unambiguous FAILED object and CLUSTER_IDENTITY_UNAVAILABLE
+- **THEN** show localized trusted source guidance and retain SQL without returning driver details
+
+#### Scenario: Other responses
+- **WHEN** any discriminator is absent or different or JSON is ambiguous
+- **THEN** retain the existing generic status mapping without forwarding response content
