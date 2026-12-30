@@ -321,6 +321,8 @@ export interface CoreLogicSummary {
   dimensions: string[];
   filterConditions: string[];
   hbaseLookups: string[];
+  fxTable?: string | null;
+  amountField?: string | null;
   fxQualifier?: string | null;
   metricType: string;
   accumulatorType: string;
@@ -343,6 +345,7 @@ export interface CoreLogicSummary {
 }
 
 export interface FeatureDraftResponse {
+  fxReviewRequired?: boolean;
   draftId: string;
   stage: 'DRAFT_REVIEW' | 'CONFIRMED' | string;
   revision: number;

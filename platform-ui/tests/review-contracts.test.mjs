@@ -1566,3 +1566,20 @@ test('AiModelConfigModal & FeatureStudioPage guard failed config GET, close/reop
     await selectSoleModelPromise;
   });
 });
+
+test('review warns only for the applicable conversion and distinguishes amount from aggregate', async () => {
+  const { fxReviewImpact } = await import('../src/utils/featureConfirmation.ts');
+  const summary = {fxTable:'rates', fxQualifier:'usd_rate', amountField:'amount', metricType:'SUM',
+    formulaDescription:'SUM(BigDecimal(amount) * HBase[rates].usd_rate) [USD/USDT=1; missing non-USD FX rate=0]'};
+  const draft = {groovyScript:'groovy', pythonScript:'python', coreLogicSummary:summary};
+  const impact = (overrides, fields) => fxReviewImpact({...draft,...overrides,coreLogicSummary:{...summary,...fields}},'groovy','python');
+  assert.equal(impact(), 'sum');
+  assert.equal(impact({}, {metricType:'MIN'}), 'metric');
+  assert.equal(impact({}, {metricType:'COUNT'}), null);
+  assert.equal(impact({}, {fxQualifier:'points'}), null);
+  assert.equal(impact({}, {fxTable:undefined}), null);
+  assert.equal(impact({}, {formulaDescription:'unrecognized'}), null);
+  assert.equal(impact({groovyScript:'edited'}), 'edited');
+  assert.equal(impact({scriptOrigin:'ADMIN_CUSTOM'}), 'edited');
+  assert.equal(impact({fxReviewRequired:true}, {fxTable:null}), 'blocked');
+})

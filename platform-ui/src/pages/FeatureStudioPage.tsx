@@ -1,7 +1,7 @@
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import {assetProbeKey} from '../utils/assetStatus';
 import {usableLookup, lookupMissing, lookupFields, selectRate, selectedRate, type RateSelection} from '../utils/featureLookups';
-import {hasScriptEdits} from '../utils/featureConfirmation';
+import {fxReviewImpact, hasScriptEdits} from '../utils/featureConfirmation';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -763,8 +763,17 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   };
 
+  const needsFxReview = (err: unknown, review: FeatureDraftResponse, ai: boolean) => {
+    if (!(err instanceof ApiError) || err.code !== 'FX_REVIEW_REQUIRED') return false;
+    const mark = (current: FeatureDraftResponse | null) => current?.draftId === review.draftId
+      ? {...current, fxReviewRequired:true} : current;
+    (ai ? setAiDraft : setDraft)(mark);
+    requestAnimationFrame(() => document.getElementById('fx-blocked-' + review.draftId)?.focus());
+    return true;
+  };
+
   const handleValidateAiScripts = async () => {
-    if (isViewer) return;
+    if (isViewer || aiDraft?.fxReviewRequired) return;
     setAiValidating(true);
     try {
       const effectivePython = isAdmin ? aiEditedPython : aiDraft?.pythonScript || aiEditedPython;
@@ -779,6 +788,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           setAiDraft(revised);
           onNotify('success', t('feat.toastValidateOk'), t('feat.toastValidateOkDetail', { rev: revised.revision }));
         } catch (revErr) {
+          if (needsFxReview(revErr, aiDraft, true)) return;
           onNotify('error', t('ai.toastReviseFail'), revErr instanceof Error ? revErr.message : String(revErr));
         }
       } else if (!res.valid) {
@@ -802,7 +812,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const confirmReviewedDraft = async (mode: 'ai' | 'manual') => {
     const ai = mode === 'ai';
     const review = ai ? aiDraft : draft;
-    if ((!ai && (staleDraft || generating)) || !review || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
+    if ((!ai && (staleDraft || generating)) || !review || review.fxReviewRequired || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
     const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
     const boundJob = draftJob(review);
     if (!dryRun && (!boundJob || sinkHealth(review.sinkDatasourceId)==='DOWN')) {
@@ -853,7 +863,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       setInspectState({ feature: created, tab: result.kind === 'backfill_failed' ? 'scripts' : 'query' });
       await onRefreshFeatures();
     } catch (err) {
-      if (isAbortError(err)) return;
+      if (isAbortError(err) || needsFxReview(err, review, ai)) return;
       if (err instanceof ApiError && err.details && typeof err.details === 'object') {
         const det = err.details as ScriptValidationResult;
         if (Array.isArray(det.violations)) (ai ? setAiValidation : setValidation)(det);
@@ -939,7 +949,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleValidateScripts = async () => {
-    if (isViewer || staleDraft || generating) return;
+    if (isViewer || draft?.fxReviewRequired || staleDraft || generating) return;
     setValidating(true);
     try {
       const effectivePython = isAdmin ? editedPython : draft?.pythonScript || editedPython;
@@ -956,6 +966,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         onNotify('error', t('feat.toastValidateFail', { count: res.violations.length }), res.violations[0]?.message);
       }
     } catch (err) {
+      if (draft && needsFxReview(err, draft, false)) return;
       if (err instanceof ApiError && err.details && typeof err.details === 'object') {
         const det = err.details as ScriptValidationResult;
         if (Array.isArray(det.violations)) setValidation(det);
@@ -1113,11 +1124,27 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const sum = opts.activeDraft.coreLogicSummary;
     const boundJob = draftJob(opts.activeDraft);
     const isAiCompiled = sum.generationMode === 'AI_STRUCTURED_COMPILER';
+    const impact = fxReviewImpact(opts.activeDraft, opts.groovyVal, opts.pythonVal);
+    const blocked = impact === 'blocked';
+    const editRate = () => {
+      if (isAiCompiled) {
+        setSubTab('studio');
+        returnToInputs();
+        return;
+      }
+      if (blocked) setRate(undefined);
+      setReviewing(false);
+      requestAnimationFrame(() => {
+        const field = document.getElementById('fx-qualifier') ?? document.getElementById('rule-prompt');
+        field?.focus({preventScroll:true});
+        field?.scrollIntoView({block:'center'});
+      });
+    };
     const flowNodes = [
       [t('feat.reviewStep1'), [sum.sourceDatasourceCode,sum.sourceTable].filter(Boolean).join(' · '),sum.filterConditions.join(' && ')],
-      [t('feat.reviewStep2'), sum.hbaseLookups.join(', ')||t('feat.reviewNoLookup'),
+      [t('feat.reviewStep2'), (sum.hbaseLookups ?? []).join(', ')||t('feat.reviewNoLookup'),
         sum.fxQualifier ? t('ux.rateField') + ' · ' + sum.fxQualifier : ''],
-      [t('feat.reviewStep3'), sum.dimensions.join(' + ')+' · '+sum.accumulatorType,sum.formulaDescription],
+      [t('feat.reviewStep3'), sum.dimensions.join(' + ')+' · '+sum.accumulatorType,impact ? '' : sum.formulaDescription],
       [t('feat.reviewStep4'), sum.targetStorage+' → '+sum.targetTable,sum.cutoffStrategy],
     ];
 
@@ -1145,6 +1172,26 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               </div>
 
             </div>
+
+            {impact && <section className="fx-impact" data-testid="fx-impact">
+              {blocked ? <p role="alert" tabIndex={-1} id={'fx-blocked-'+opts.activeDraft.draftId}>{t('ux.fxBlocked')}</p> :
+                <>
+                  <h3>{t('ux.fxReviewTitle')} · {sum.amountField} × <strong>{sum.fxTable}.{sum.fxQualifier}</strong></h3>
+                  {impact === 'edited' ? <p>{t('ux.fxCustom')}</p> : <>
+                    <p>{t('ux.fxConversion')}</p>
+                    <p className="fx-warning">{t(impact === 'sum' ? 'ux.fxZeroSum' : 'ux.fxZeroMetric')}</p>
+                  </>}
+                </>}
+              {sum.formulaDescription && <details>
+                <summary>{t('ux.fxFormula')}</summary>
+                <code>{sum.formulaDescription}</code>
+              </details>}
+              {!isViewer && (!isAiCompiled || blocked) &&
+                <button type="button" className="bd-btn" data-testid="fx-return"
+                  disabled={opts.isValidating || opts.isConfirming} onClick={editRate}>
+                  {t(isAiCompiled ? 'ux.fxManual' : 'ux.fxReturn')}
+                </button>}
+            </section>}
 
             {boundJob ? (
               <div className="text-xs text-slate-600 dark:text-slate-300 break-all">
@@ -1219,7 +1266,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             <button
               type="button"
               onClick={opts.onValidate}
-              disabled={isViewer || opts.disabled || opts.isValidating}
+              disabled={isViewer || blocked || opts.disabled || opts.isValidating}
               data-testid={opts.validateTestId}
               className="min-h-[40px] px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-sm font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-50"
             >
@@ -1288,7 +1335,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             <label className="inline-flex items-center gap-2.5 text-[13px] text-slate-600 dark:text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
-                disabled={isViewer}
+                disabled={isViewer || blocked}
                 checked={opts.dryRun}
                 onChange={(e) => opts.setDryRun(e.target.checked)}
                 className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 accent-sky-500"
@@ -1300,7 +1347,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               disabled={
                 isViewer || !act('features:feature:confirm') ||
                 (!opts.dryRun && (!boundJob || sinkHealth(opts.activeDraft.sinkDatasourceId)==='DOWN')) ||
-              opts.disabled || opts.isValidating ||
+              blocked || opts.disabled || opts.isValidating ||
                 opts.isConfirming ||
                 (opts.activeValidation !== null && !opts.activeValidation.valid)
               }

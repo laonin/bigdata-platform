@@ -1,4 +1,4 @@
-import type { FeatureConfirmation, FeatureMeta, RebackfillRequest } from '../types/api';
+import type { FeatureDraftResponse, FeatureConfirmation, FeatureMeta, RebackfillRequest } from '../types/api';
 
 export const defaultDryRun = false;
 
@@ -60,4 +60,15 @@ export function pythonCheckUnavailable(details:unknown):boolean {
 
 export function hasScriptEdits(draft:{groovyScript:string;pythonScript:string}|null,groovy:string,python:string){
   return !!draft && (draft.groovyScript!==groovy || draft.pythonScript!==python);
+}
+
+/** Describe only the template whose conversion policy is explicitly recorded in the review. */
+export function fxReviewImpact(draft: FeatureDraftResponse, groovy: string, python: string) {
+  const s = draft.coreLogicSummary;
+  if (draft.fxReviewRequired) return 'blocked';
+  if (!s.fxQualifier || !s.fxTable || !s.amountField || s.metricType === 'COUNT' ||
+      !s.formulaDescription?.includes('[USD/USDT=1; missing non-USD FX rate=0]') ||
+      !s.formulaDescription.includes('].' + s.fxQualifier + ')')) return null;
+  if (draft.scriptOrigin === 'ADMIN_CUSTOM' || hasScriptEdits(draft, groovy, python)) return 'edited';
+  return s.metricType === 'SUM' ? 'sum' : 'metric';
 }

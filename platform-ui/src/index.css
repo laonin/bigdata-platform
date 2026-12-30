@@ -893,3 +893,18 @@
  .cluster-form :is(input:not([type=checkbox]),select,textarea) {font-size:16px}
  .cluster-actions button {padding-inline:12px}
 }
+
+
+.fx-impact {border-block:1px solid var(--ws-stroke);padding:12px 0;line-height:1.55;font-size:14px}
+.fx-impact h3 {margin-bottom:4px}
+.fx-impact .fx-warning,.fx-impact [role=alert] {color:#894107;font-weight:600}
+.dark .fx-impact .fx-warning,.dark .fx-impact [role=alert] {color:#fcd08a}
+.fx-impact summary {cursor:pointer;width:fit-content;padding:8px 0;text-decoration:underline;text-underline-offset:3px}
+.fx-impact code {display:block;white-space:pre-wrap;margin-bottom:10px}
+.fx-impact .bd-btn {min-height:40px;white-space:normal}
+.fx-impact [tabindex] {scroll-margin-top:130px}
+@media(min-width:850px){
+  .fx-impact {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:20px}
+  .fx-impact > :not(button) {grid-column:1}
+  .fx-impact .bd-btn {grid-column:2;grid-row:1/3;align-self:center}
+}
