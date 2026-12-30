@@ -410,3 +410,5 @@ R40 後端先驗。獨立 [兩次 FE 實測](../../../docs/ux-review/lab-olap36/
 18080 2026-12-30 14:26:33 +08:00 R40 99524 -> 125780 assets/index-feWEzuLm.js assets/index-DTxE6fhL.css jar=4A50697B60772CAD03A8B802564A42ADEDD97D2189C915CDEA865E9DF5563868 catalog=85,89 gapMs=1023 /ops JS CSS hashes health csrf auth rbac jobs OK
 
 R41 調度修正。R40 的獨立重播測試中 4 組多語句仍會第二次派發。改以同一派發的完整語句完成事件判斷，零列也記為可能已寫入。實例附 SQL_PARTIAL_EXECUTION 與原因，保留原日誌及終態。SchedulerTest 24、BatchTest 9 項通過。
+
+R41 服務端。批次清單依當前環境統計 FAILED 和 TIMEOUT 的數量、最早與最晚業務時間、任務數、已知前序完成與停止未確認的數量，兩種風險可以重疊。預覽提供實際選用版本。送出重試時新介面傳入核對筆數，伺服器重算比對，舊客戶端無 expected 仍沿用原契約。沒有修改 V6 結構。Maven 90 項通過，獨立組另跑 128+8，6 組僅一次、2 組單句維持可重試。

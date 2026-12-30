@@ -47,9 +47,10 @@ public class BatchService {
     public record Request(long taskId, LocalDate from, LocalDate to, boolean cascade, List<Long> selected,
                           int parallel, boolean serial, Long rerunId, String fingerprint) {}
     /** fingerprint 綁定環境、操作者、策略、版本與時間範圍，異動後必須重新預覽。 */
-    public record Preview(List<Long> taskIds, int count, String fingerprint, Long id) {}
+    public record Preview(List<Long> taskIds, int count, String fingerprint, Long id, Map<Long,Integer> versions) {}
     /** waiting 包含尚未物化、等待、排隊及執行中，取消後不再計入未物化數量。 */
-    public record Summary(long id, String state, long createdAt, int total, int success, int failed, int waiting) {}
+    public record Summary(long id, String state, long createdAt, int total, int success, int failed, int waiting,
+                          int retryable, int partial, int unconfirmed, Long firstBiz, Long lastBiz, int retryTasks) {}
 
     // 正常批次只需保存各任務的下一個觸發點，儲存量不隨日期區間線性成長。
     private record Lane(long taskId, int version, int priority, String cron, String zone,
@@ -94,7 +95,7 @@ public class BatchService {
             throw new BdpException("BATCH_PREVIEW_CHANGED", "影響範圍或執行策略已變更，請重新預覽", 409);
         }
         long id = insertPlan(env, plan, request.parallel());
-        return new Preview(result.taskIds, result.count, result.fingerprint, id);
+        return new Preview(result.taskIds, result.count, result.fingerprint, id, result.versions);
     }
 
     private Preview preview(long env, Request request, Plan plan) {
@@ -102,8 +103,10 @@ public class BatchService {
                 request.taskId(), Objects.toString(request.rerunId(), ""), plan));
         try {
             byte[] fingerprint = MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8));
+            Map<Long,Integer> versions=new LinkedHashMap<>();
+            for (Lane lane:plan.lanes) versions.put(lane.taskId,lane.version);
             return new Preview(plan.lanes.stream().map(Lane::taskId).toList(), plan.total,
-                    HexFormat.of().formatHex(fingerprint), null);
+                    HexFormat.of().formatHex(fingerprint), null, versions);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("無法計算補算計畫摘要", e);
         }
@@ -344,11 +347,19 @@ public class BatchService {
     public List<Summary> list() {
         return db.query("""
                 SELECT b.id,b.state,b.created_at,b.plan,
-                       COALESCE(p.success_count,0), COALESCE(p.failed_count,0), b.cursor_no
+                       COALESCE(p.success_count,0), COALESCE(p.failed_count,0), b.cursor_no,
+                       p.retryable,p.partial_count,p.unconfirmed,p.first_biz,p.last_biz,p.retry_tasks
                 FROM bdp_offline_backfill_batch b LEFT JOIN (
                     SELECT i.batch_id,
                            SUM(CASE WHEN i.state='SUCCESS' THEN 1 ELSE 0 END) success_count,
-                           SUM(CASE WHEN i.state IN ('FAILED','TIMEOUT','KILLED','LOST','SKIPPED') THEN 1 ELSE 0 END) failed_count
+                           SUM(CASE WHEN i.state IN ('FAILED','TIMEOUT','KILLED','LOST','SKIPPED') THEN 1 ELSE 0 END) failed_count,
+                           SUM(CASE WHEN i.state IN ('FAILED','TIMEOUT') THEN 1 ELSE 0 END) retryable,
+                           SUM(CASE WHEN i.state IN ('FAILED','TIMEOUT') AND LEFT(i.reason,22)='SQL_PARTIAL_EXECUTION:' THEN 1 ELSE 0 END) partial_count,
+                           SUM(CASE WHEN i.state IN ('FAILED','TIMEOUT') AND i.reason IN
+                               ('SQL_CANCEL_UNCONFIRMED','SQL_PARTIAL_EXECUTION:SQL_CANCEL_UNCONFIRMED') THEN 1 ELSE 0 END) unconfirmed,
+                           MIN(CASE WHEN i.state IN ('FAILED','TIMEOUT') THEN i.biz_time END) first_biz,
+                           MAX(CASE WHEN i.state IN ('FAILED','TIMEOUT') THEN i.biz_time END) last_biz,
+                           COUNT(DISTINCT CASE WHEN i.state IN ('FAILED','TIMEOUT') THEN i.task_id END) retry_tasks
                     FROM bdp_offline_task_instance i JOIN bdp_offline_task t ON t.id=i.task_id
                     WHERE i.batch_id IS NOT NULL AND t.environment_id=? GROUP BY i.batch_id
                 ) p ON p.batch_id=b.id
@@ -359,7 +370,8 @@ public class BatchService {
             int failed = r.getInt(6);
             int remaining = "CANCELLED".equals(r.getString(2)) ? r.getInt(7) : total;
             return new Summary(r.getLong(1), r.getString(2), r.getLong(3), total, success,
-                    failed, remaining - success - failed);
+                    failed, remaining - success - failed,r.getInt(8),r.getInt(9),r.getInt(10),
+                    r.getObject(11,Long.class),r.getObject(12,Long.class),r.getInt(13));
         }, access.environment(), access.environment());
     }
 
@@ -403,6 +415,11 @@ public class BatchService {
      */
     @Transactional
     public long retry(long id) {
+        return retry(id,null);
+    }
+
+    @Transactional
+    public long retry(long id,Integer expected) {
         access.require("scheduler:instance:rerun");
         long env = access.environment();
         store.lock(env);
@@ -431,6 +448,9 @@ public class BatchService {
                     times.get(0), lane.end, times));
             total += times.size();
         }
+        // 終態不可改寫。暫停時仍可能有工作結束，不可悄悄增加確認範圍。
+        if (expected!=null && total!=expected)
+            throw new BdpException("BATCH_PREVIEW_CHANGED","失敗範圍已變更，請重新核對",409);
         long retry = insertPlan(env, new Plan(lanes, total, plan.serial, null, 0, null, id), batch.parallel);
         Plan updated = new Plan(plan.lanes, plan.total, plan.serial, plan.openDay, plan.reviewedFailures, retry, plan.sourceBatch);
         changed(db.update("UPDATE bdp_offline_backfill_batch SET plan=? WHERE id=?", store.json(updated), id));

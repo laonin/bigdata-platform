@@ -247,6 +247,35 @@ class BatchTest {
     }
 
     @Test
+    void retryScopeExcludesOtherTerminalStatesAndOtherEnvironments() {
+        var request=request(true,false,1);
+        assertEquals(Map.of(1L,1,2L,1,3L,1,4L,1),service.preview(request).versions());
+        long id=submit(request);
+        tick();
+        db.update("""
+            update bdp_offline_task_instance set
+            state=case task_id when 1 then 'FAILED' when 2 then 'TIMEOUT' when 3 then 'LOST' else 'KILLED' end,
+            reason=case task_id when 1 then 'SQL_PARTIAL_EXECUTION:SQL_EXECUTION_FAILED'
+                when 2 then 'SQL_PARTIAL_EXECUTION:SQL_CANCEL_UNCONFIRMED' else 'SQL_CANCEL_UNCONFIRMED' end
+            """);
+        tick();
+        denied.add("scheduler:instance:log");
+        var summary=service.list().get(0);
+        assertEquals(4,summary.failed());
+        assertEquals(2,summary.retryable());
+        assertEquals(2,summary.retryTasks());
+        assertEquals(2,summary.partial());
+        assertEquals(1,summary.unconfirmed());
+        assertNotNull(summary.firstBiz());
+        assertEquals(summary.firstBiz(),summary.lastBiz());
+        assertThrows(BdpException.class,()->tx.execute(s->service.retry(id,1)));
+        assertEquals(1,service.list().size());
+        assertNotNull(tx.execute(s->service.retry(id,2)));
+        env=2;
+        assertTrue(service.list().isEmpty());
+    }
+
+    @Test
     void plannedSlotMustWaitWhenOnlyTheCronSuccessExists() {
         long id = submit(request(true, false, 1));
         long biz = Instant.parse("2024-02-28T16:00:00Z").toEpochMilli();

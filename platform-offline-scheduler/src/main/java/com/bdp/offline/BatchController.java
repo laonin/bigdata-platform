@@ -63,7 +63,7 @@ public class BatchController {
 
     @PostMapping("/{id}/retry")
     @RequirePermission("scheduler:backfill:create")
-    ApiResponse<?> retry(@PathVariable long id) {
-        return ApiResponse.ok(service.retry(id));
+    ApiResponse<?> retry(@PathVariable long id,@RequestParam(name="expected",required=false) Integer expected) {
+        return ApiResponse.ok(service.retry(id,expected));
     }
 }
