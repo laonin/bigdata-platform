@@ -425,3 +425,15 @@ SQL 嘗試在已有語句完成跡象後失敗或逾時，調度器 SHALL 保留
 #### Scenario: 字體視窗跨桌面與行動斷點
 - **WHEN** 開啟字體偏好後調整視窗，取消時原入口已隱藏
 - **THEN** 字體預覽還原，焦點返回可見的帳號或更多入口
+
+
+### Requirement: Review the actual FX conversion before accepting a draft
+Draft revision and confirmation SHALL reject ambiguous or drifted FX bindings without rewriting the reviewed selection. The review sheet SHALL surface the actual column and the effect of a missing rate for applicable templates.
+
+#### Scenario: Legacy selection has no proof
+- **WHEN** a legacy draft has no pinned qualifier and the lookup has multiple choices
+- **THEN** editing or confirming requires regeneration even if the first column still matches the summary
+
+#### Scenario: Reordered lookup
+- **WHEN** a pinned column still matches the reviewed table and column after reordering
+- **THEN** preserve that selection and show its impact without substituting a different column

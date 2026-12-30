@@ -93,3 +93,7 @@ R44 從 R43 的行動端實測出發。375px 日文數據源寬度需求 75px，
 
 ## R54 叢集註冊與返回資料瀏覽
 從 HBase 表瀏覽補配置時，首屏被技術欄位擠滿。操作前後需保留引導焦點與原分頁。
+
+
+## R55 Review the actual FX conversion before accepting a draft
+舊稿的首欄推定不能充當人工選擇。讓複查者先看到換算影響，再核對公式。
