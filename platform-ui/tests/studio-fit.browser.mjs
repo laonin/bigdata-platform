@@ -72,6 +72,18 @@ return {height:document.documentElement.scrollHeight,y:scrollY,top:rect('.app-ca
     console.log(w,h,'nav',before.nav[1],'tabs',before.tab[4],'editor',before.edit[2],before.edit[3],'expanded',expanded.edit[3],'max',full.out[3]);
   }
   await size(1366,768);
+  await size(1280,720);
+  for(const locale of ['en','ja','zh-CN','zh-TW']){
+    const account=page.getByTestId('header-user-menu-btn');
+    if(await account.getAttribute('aria-expanded')!=='true')await account.click();
+    await page.getByTestId('locale-selector').selectOption(locale,{timeout:4000});
+    await page.keyboard.press('Escape');
+    await tab.focus();
+    const layout=await check(720);
+    assert.equal(await editor.innerText(),initial);
+    console.log(locale,layout.height,layout.nav[1],layout.tab[4],layout.edit[3]);
+  }
+  await size(1366,768);
   for(const el of await page.locator('.bd-studio > aside').all()){
     assert(await el.evaluate(e=>{e.scrollTop=e.scrollHeight;return e.scrollTop>0}));
     await check(768);
