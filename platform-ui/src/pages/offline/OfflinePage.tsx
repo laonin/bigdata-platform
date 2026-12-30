@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import {ModuleBoundary} from '../../components/ModuleBoundary';
+import { lazy, useEffect, useState } from 'react';
 import { Braces, CircuitBoard, RefreshCw, X } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
@@ -49,10 +50,10 @@ export default function OfflinePage({user,env,datasources,target,find,integrate,
       <button className="bd-btn" onClick={data.refresh} disabled={data.loading}>{t('common.retry')}</button>
       <button aria-label={t('common.close')} onClick={() => data.setError('')}><X size={15}/></button></div>
       : data.message && <p role="status" className="bd-badge ok">{data.message}</p>}
-    <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
-      {studio && <div hidden={!editing}><Studio recovery={recovery} scope={scope} userId={user.id} find={find} target={selection} data={data} actor={user.username}
-        storageKey={env + '/' + user.id} datasources={datasources}/></div>}
-      {ops && (visited || !editing) && <div hidden={editing}><Operations data={data} edit={studio ? id=>{select({id});setEditing(true)} : undefined}/></div>}
-    </Suspense>
+    <>
+      {studio && <div hidden={!editing}><ModuleBoundary><Studio recovery={recovery} scope={scope} userId={user.id} find={find} target={selection} data={data} actor={user.username}
+        storageKey={env + '/' + user.id} datasources={datasources}/></ModuleBoundary></div>}
+      {ops && (visited || !editing) && <div hidden={editing}><ModuleBoundary back={studio?()=>setEditing(true):undefined}><Operations data={data} edit={studio ? id=>{select({id});setEditing(true)} : undefined}/></ModuleBoundary></div>}
+    </>
   </section>;
 }

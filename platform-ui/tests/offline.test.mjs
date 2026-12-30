@@ -377,3 +377,11 @@ test('probe diagnostics expose only allow-listed reasons',async()=>{
   assert.deepEqual(probeSignals('Failed JDBC probe-1234 / username=test / Connection refused'),['JDBC','Connection refused']);
   assert.deepEqual(probeSignals(undefined),[]);
 });
+
+
+test('chunk failures are distinct from ordinary rendering errors',async()=>{
+  const {moduleFailure}=await import('../src/components/ModuleBoundary.tsx');
+  assert.equal(moduleFailure(new TypeError('Failed to fetch dynamically imported module: /assets/View.js')),'asset');
+  assert.equal(moduleFailure(new Error('Unable to preload CSS for /assets/View.css')),'asset');
+  assert.equal(moduleFailure(new Error('error in component')),'render');
+});

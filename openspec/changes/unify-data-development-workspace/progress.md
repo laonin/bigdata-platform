@@ -108,3 +108,16 @@
 [七模組操作矩陣](../../../docs/ux-review/r18/matrix.md) · [drill](../../../docs/ux-review/r18/r18-drill.png) · [edit](../../../docs/ux-review/r18/r18-edit.png) · [back](../../../docs/ux-review/r18/r18-back.png) · [none](../../../docs/ux-review/r18/r18-none.png) · [flow](../../../docs/ux-review/r18/r18-flow.png) · [watch](../../../docs/ux-review/r18/r18-watch.png) · [prefs](../../../docs/ux-review/r18/r18-prefs.png) · [watchphone](../../../docs/ux-review/r18/r18-watchphone.png) · [dark-ops](../../../docs/ux-review/r18/r18-dark-ops.png) · [dark-ops-phone](../../../docs/ux-review/r18/r18-dark-ops-phone.png) · [light-ops](../../../docs/ux-review/r18/r18-light-ops.png) · [light-ops-phone](../../../docs/ux-review/r18/r18-light-ops-phone.png)
 
 18080 2026-12-30 10:44:03 +08:00 R18 125336 -> 117128 assets/index-C3g8h7-E.js assets/index-l4VdC65h.css jar=29DDB5EE3E17783B3F43A0515186CC9260295A6B004E201D42A5EF63969350BB catalog=85,89 gapMs=824 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 19 輪
+
+R18 複驗在舊頁開新路由引發整頁白屏。本輪讓獨立路由、編寫、調度及 DAG 各自攔截錯誤，無自動刷新，明示另開與重載的資料影響。先以瀏覽器中斷指定 JS 請求驗證，未替換業務 API 回應。真實換版另在 R20 交叉核對。前端 55、後端定向 60、建置及七模組通過。
+
+QA 巡檢時間追查：以 MySQL 本地預設值直接新增的合成紀錄，實際建檔 epoch 1798598431；API 卻回 10:40:31Z，晚八小時。應用以 Instant 寫入及 UTC 驅動讀取。只校正該筆測項，API 再讀 02:40:31Z，畫面 10:40:31。未改真實資料、連線時區或前端時間換算，混用 SQL 預設與應用寫入仍需留意。
+
+量表 14/10/14/15/9/9/5/4/5/9＝94。保留真實換版、資產分欄、切庫與跨頁一致性驗收，9.4 未完成。
+
+[七模組操作矩陣](../../../docs/ux-review/r19/matrix.md) · [before](../../../docs/ux-review/r19/r19-before.png) · [after](../../../docs/ux-review/r19/r19-after.png) · [warn](../../../docs/ux-review/r19/r19-warn.png) · [back](../../../docs/ux-review/r19/r19-back.png) · [subview](../../../docs/ux-review/r19/r19-subview.png) · [phone](../../../docs/ux-review/r19/r19-phone.png) · [clock](../../../docs/ux-review/r19/r19-clock.png)
+
+18080 2026-12-30 10:48:49 +08:00 R19 117128 -> 121772 assets/index-CejirA1G.js assets/index-DQXUgPbv.css jar=29DDB5EE3E17783B3F43A0515186CC9260295A6B004E201D42A5EF63969350BB catalog=85,89 gapMs=1276 /ops JS CSS hashes health csrf auth rbac jobs OK

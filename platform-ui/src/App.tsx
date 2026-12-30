@@ -44,6 +44,7 @@ import type {
   OpsProviderInfo,
 } from './types/api';
 import { ToastContainer, type ToastMessage } from './components/Toast';
+import {ModuleBoundary} from './components/ModuleBoundary';
 import { ThemeToggle } from './components/ThemeToggle';
 import { CommandPalette } from './components/CommandPalette';
 import { useModalBehavior } from './hooks/useModalBehavior';
@@ -1007,10 +1008,10 @@ export default function App() {
           ) : <React.Suspense fallback={<p role="status">{t('common.loading')}</p>}>
           {(activeNav === 'scheduler' || visited===envGeneration) && mayOpen(grants,'scheduler') && (
             <div hidden={activeNav!=='scheduler'}>
-              <React.Suspense fallback={<p>{t('common.loading')}</p>}>
+              <ModuleBoundary>
                 <OfflinePage recovery={unsaved} scope={draftScope} integrate={mayOpen(grants,'jobs')?()=>navigate('jobs'):undefined} find={()=>setCommandOpen(true)} user={currentUser} env={activeEnvCode} datasources={datasources}
                   target={target?.generation===envGeneration?target:undefined} />
-              </React.Suspense>
+              </ModuleBoundary>
             </div>
           )}
           {(activeNav==='ops'||overview===envGeneration) && mayOpen(grants,'ops') && (
@@ -1044,6 +1045,7 @@ export default function App() {
             /></div>
           )}
 
+          <ModuleBoundary key={activeNav} back={visited===envGeneration && mayOpen(grants,'scheduler') ? ()=>navigate('scheduler'):undefined}>
           {activeNav === 'datasources' && (
             <DatasourcesPage filters={assetFilters}
               environment={activeEnvCode}
@@ -1117,6 +1119,7 @@ export default function App() {
               onNotify={notify}
             />
           )}
+          </ModuleBoundary>
           </React.Suspense>}
         </main>
       </div>

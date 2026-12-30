@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react';
+import {ModuleBoundary} from '../../components/ModuleBoundary';
+import { lazy, useState } from 'react';
 import { offlineApi as api } from '../../api/offline';
 import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
@@ -69,8 +70,8 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
     {view==='overview' && <Overview {...data} drill={(label,items)=>{switchView('instances');setScope({label,items})}}
       open={r=>{setVersions(undefined);setDetail({taskId:r.taskId,runId:r.id})}}/>}
     {view==='workers' && <WorkerList workers={data.workers} enabled={data.enabled}/>}
-    {view==='dag' && (data.tasks.length ? <Suspense fallback={<p>{t('common.loading')}</p>}>
-      <DagCanvas tasks={data.tasks} runs={all} open={open}/></Suspense> : empty)}
+    {view==='dag' && (data.tasks.length ? <ModuleBoundary>
+      <DagCanvas tasks={data.tasks} runs={all} open={open}/></ModuleBoundary> : empty)}
     {['tasks','instances','failed'].includes(view) && <div className="bd-row">
       <label className="flex-1"><input type="search" placeholder={t('off.search')} value={query} onChange={e => setQuery(e.target.value)}/></label>
       {view!=='tasks' && <label><select aria-label={t('off.status')} value={filter} onChange={e => setFilter(e.target.value)}>
