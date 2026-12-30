@@ -157,6 +157,14 @@ public final class LookupParity {
         if(Boolean.getBoolean("lab.enforce")) Lookup52.check(total==24 && mismatch==0,"FX parity");
     }
     public static void main(String[] args) throws Exception {
+        if (List.of(args).equals(List.of("--export"))) {
+            for (var dims : List.of(List.of("user_id"),List.of("user_id","channel"),List.of("user_id","currency"))) {
+                var b=Lookup52.generate(1,List.of("usd_rate"),dims);
+                System.out.println("FX56 "+new ObjectMapper().writeValueAsString(Map.of(
+                    "dims",dims,"base",Lookup52.sql(b.pythonScript()),"audit",inspection(b,dims))));
+            }
+            return;
+        }
         Lookup52.isolated(LookupParity::run);
     }
 }

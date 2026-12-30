@@ -13,12 +13,16 @@ lab="$HOME/bdp-lab-olap29"
 [[ $UID != 0 && ! -L $lab ]]
 case "${2:-cli}" in
   cli) [[ -d $lab/pins ]]; python=python3 ;;
-  dispatch) python="$lab/venv/bin/python"; [[ -x $python ]] ;;
-  *) echo 'Expected cli or dispatch' >&2; exit 2 ;;
+  dispatch|fx) python="$lab/venv/bin/python"; [[ -x $python ]] ;;
+  *) echo 'Expected cli, dispatch or fx' >&2; exit 2 ;;
 esac
 run=$(mktemp -d "$lab/$1.XXXXXXXX")
-trap 'rm -rf -- "$run"' EXIT
+trap 'cd "$lab" && [[ $(realpath "$run") == "$lab"/"$1".???????? ]] && rm -r --one-file-system -- "$run" && test ! -e "$run" && echo "private OLAP run removed"' EXIT
 cd "$run"
+if [[ ${2:-cli} == fx ]]; then
+  bash "$here/../lab-lookup52/run.sh" --export > fx-export.txt
+  [[ $(grep -c '^FX56 ' fx-export.txt) == 3 ]]
+fi
 mkdir -p tmp {fe,be}/{conf,log,lib,bin,plugins} fe/{meta,webroot} be/{storage,www}
 cp "$dist"/fe/bin/start_fe.sh fe/bin/
 cp "$dist"/be/bin/start_be.sh be/bin/

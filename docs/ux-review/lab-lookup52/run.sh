@@ -2,7 +2,7 @@
 # Run under WSL as a normal user. Only the installed server libraries are on the server classpath.
 set -euo pipefail
 umask 077
-[[ $# -le 1 && ${1:---current} =~ ^--(original|current|compile|parity|parity-check)$ ]] || exit 64
+[[ $# -le 1 && ${1:---current} =~ ^--(original|current|compile|parity|parity-check|export)$ ]] || exit 64
 ulimit -c 0
 here=$(cd "$(dirname "$0")" && pwd -P)
 R=$(cd "$here/../../.." && pwd -P)
@@ -102,7 +102,7 @@ echo mock-maker-subclass > deps/mockito-extensions/org.mockito.plugins.MockMaker
 
 sources=("$F"/service/{FeatureScriptGeneratorService,FeatureOnboardingService,FeatureInspectionService,FeatureBindings,CrossSourceMetadataRetriever}.java
  "$F"/dto/FeatureDraftRequest.java "$F"/ai/service/StructuredIntentValidator.java "$here/$entry.java")
-if [[ $mode == --parity || $mode == --parity-check ]]; then
+if [[ $mode == --parity || $mode == --parity-check || $mode == --export ]]; then
   entry=LookupParity
   sources+=("$here/$entry.java")
 fi
@@ -136,6 +136,10 @@ awk -F/ '{print substr($0,1,64),$NF}' hashes
 javac -J-Xmx384m -parameters --release 17 -encoding UTF-8 -proc:none -sourcepath "${sp%:}" -cp "$cp52" -d classes "${sources[@]}"
 sha256sum -c --quiet hashes
 echo "private javac complete"
+if [[ $mode == --export ]]; then
+  java -Xmx288m -Dlab.fixed=true -cp "$cp52" LookupParity --export
+  exit 0
+fi
 if [[ $fixed == true ]]; then java -Xmx288m -cp "$cp52" RunFxTests; fi
 if [[ $mode == --compile ]]; then exit 0; fi
 python3 -I -B - <<'PY'

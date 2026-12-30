@@ -67,7 +67,8 @@ with closing(sql.connect(source, 20)) as conn, closing(conn.cursor()) as c:
     prefix = sql.ANALYTIC_PREFIX[kind]
     source.update(database="olap29", physicalClusterId=prefix + str(fe["clusterid"]))
     dispatch = os.environ["mode"] == "dispatch"
-    if not dispatch:
+    fx = os.environ["mode"] == "fx"
+    if not dispatch and not fx:
         runner()
         runner(target=dict(source, physicalClusterId=prefix + "0"), expected="CLUSTER_MISMATCH")
         runner("SHOW FRONTENDS; SHOW DATABASES;")
@@ -83,6 +84,10 @@ with closing(sql.connect(source, 20)) as conn, closing(conn.cursor()) as c:
         raise SystemExit("BE readiness timeout")
     print("BE", be["version"], be["heartbeatport"])
     assert int(be["heartbeatport"]) == port + 11
+    if fx:
+        from fx_check import exercise
+        exercise(c, source, doris)
+        sys.exit(0)
     if dispatch:
         from dispatch_check import exercise
 
