@@ -18,3 +18,5 @@
 複驗者回報獨立 Hive 4.2.1 HiveServer2、Derby、local MR 及 TLS 經 dispatcher 建表、寫兩列和讀回 sum=18。兩組錯誤 TLS 測試均取得 HS2_CONNECTION_FAILED。這補充了先前 Spark HS2 協議層的證據，仍未證明 Kerberos、LDAP 與平台端完整分派。
 
 e484755 在 systemd 與無特權 Podman 直測 5 項通過。經本機 mTLS Worker 重新驗證 5 項，成功、非零退出、逾時、取消結果符合預期，取消 7.30 秒回 KILLED，同 ID 重送保持終態，殘留 0。無 cgroup 限制的 Ubuntu 上 Python、Shell 在載入腳本前均回 ISOLATION_LIMITS_UNVERIFIED。第一次滿載測試的非零退出曾因未確認清理回 LOST，保留為負載風險。未替換業務 Worker，9.4 仍開放。
+
+獨立環境第二次 mTLS 回歸 5/5，取消 5.92 秒，無殘留。
