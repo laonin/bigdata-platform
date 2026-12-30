@@ -292,6 +292,36 @@ class SqlExecutor(ProcessExecutor):
             context.log("SQL_CANCEL_UNCONFIRMED")
 
 
+# 在本次容器中先核對核心的實際上限，通過後才由同一進程載入標準輸入。
+# OCI 配置、Podman 的結束碼或另一個容器的探測均無法證明本次配額生效。
+LIMITS_MISSING = "ISOLATION_LIMITS_UNVERIFIED"
+PYTHON_GATE = """
+import os, sys
+def read(name):
+    with open('/sys/fs/cgroup/' + name, encoding='ascii') as field:
+        return field.read().split()
+try:
+    quota, period = map(int, read('cpu.max'))
+    ok = (0 < quota == period and read('memory.max') == ['536870912']
+          and read('memory.swap.max') == ['0'] and read('pids.max') == ['32'])
+except (OSError, ValueError):
+    ok = False
+if not ok:
+    print('ISOLATION_LIMITS_UNVERIFIED', flush=True)
+    sys.exit(125)
+os.execv(sys.executable, [sys.executable, '-I', '-u', '-'])
+"""
+SHELL_GATE = """
+deny() { echo ISOLATION_LIMITS_UNVERIFIED; exit 125; }
+read -r quota period extra < /sys/fs/cgroup/cpu.max &&
+    test -z "$extra" && test "$quota" -gt 0 && test "$quota" = "$period" &&
+    read -r mem < /sys/fs/cgroup/memory.max && test "$mem" = 536870912 &&
+    read -r swap < /sys/fs/cgroup/memory.swap.max && test "$swap" = 0 &&
+    read -r pids < /sys/fs/cgroup/pids.max && test "$pids" = 32 || deny
+exec /bin/sh -s
+"""
+
+
 class ScriptExecutor(ProcessExecutor):
     """只透過固定 OCI 執行器隔離不受信任的程式。不存在本機直跑或開發模式降級。"""
 
@@ -331,7 +361,7 @@ class ScriptExecutor(ProcessExecutor):
         args = [
             self._engine, "run", "--name", self._container, "--pull=never", "-i",
             "--http-proxy=false", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-            "--user=65532:65532", "--pids-limit=32", "--cpus=1", "--memory=512m",
+            "--user=65532:65532", "--cgroupns=private", "--pids-limit=32", "--cpus=1", "--memory=512m",
             "--memory-swap=512m", "--tmpfs=/work:rw,nosuid,nodev,noexec,size=64m,mode=1777",
             "--workdir=/work", "--log-driver=none", "--network=" + self._source.get("network", "none"),
             "--timeout=" + str(context.request.timeout_seconds + 5),
@@ -339,13 +369,16 @@ class ScriptExecutor(ProcessExecutor):
         if self._source:
             args.extend(["--secret", self._source["taskSecret"] + ",target=source,uid=65532,mode=0400"])
         if self.type == "PYTHON":
-            args.extend(["--entrypoint=/usr/local/bin/python3", self._image, "-I", "-u", "-"])
+            args.extend(["--entrypoint=/usr/local/bin/python3", self._image, "-I", "-S", "-c", PYTHON_GATE])
         else:
-            args.extend(["--entrypoint=/bin/sh", self._image, "-s"])
+            args.extend(["--entrypoint=/bin/sh", self._image, "-c", SHELL_GATE])
         self._command = args
         self._input = context.request.script.encode("utf-8")
 
     def _line(self, context: TaskExecutionContext, line: str) -> None:
+        if line == LIMITS_MISSING:
+            self._error = LIMITS_MISSING
+            return
         # 具備資料源憑證的腳本不可透過標準輸出傳回該憑證或業務資料。
         if not self._source:
             context.log(line)
@@ -354,9 +387,25 @@ class ScriptExecutor(ProcessExecutor):
         """Podman 的容器不一定屬於 CLI 進程樹。獨立移除本次唯一容器，失敗回報 LOST。"""
         try:
             if self._container:
-                subprocess.run([self._engine, "rm", "--force", "--ignore", self._container],
-                               env=self._env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=10, check=True)
+                for _ in range(2):
+                    try:
+                        subprocess.run([self._engine, "rm", "--force", "--ignore", "--time", "1",
+                                        self._container], env=self._env, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                       timeout=12, check=True)
+                    except subprocess.SubprocessError:
+                        # CLI 超時未必代表容器仍在。獨立核對，不以命令成功推斷已清除。
+                        pass
+                    try:
+                        result = subprocess.run([self._engine, "container", "exists", self._container],
+                                                env=self._env, stdin=subprocess.DEVNULL,
+                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                                timeout=4, check=False)
+                    except subprocess.TimeoutExpired:
+                        continue
+                    if result.returncode == 1:
+                        return
+                raise RuntimeError("CONTAINER_CLEANUP_UNCONFIRMED")
         finally:
             super().cleanup()
 

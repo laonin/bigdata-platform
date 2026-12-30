@@ -23,6 +23,7 @@ SERVER_ERROR = "SQL_EXECUTION_FAILED"
 ERROR_CODES = frozenset({
     FORBIDDEN, SERVER_ERROR, "QUERY_CANCELLED", "CLUSTER_MISMATCH", "UNSAFE_SQL",
     "TLS_REQUIRED", "SQL_DRIVER_UNAVAILABLE", "SQL_CANCEL_UNCONFIRMED",
+    "HS2_CONNECTION_FAILED", "CLUSTER_IDENTITY_UNAVAILABLE",
 })
 
 
@@ -83,7 +84,13 @@ def verify_connection(cursor: Any, source: dict, metadata: dict) -> None:
         if cursor.fetchone()[0] != source["database"]:
             raise SqlRejected("CLUSTER_MISMATCH")
     else:
-        cursor.execute("SHOW FRONTENDS")
+        try:
+            cursor.execute("SHOW FRONTENDS")
+        except _connection_errors() as exc:
+            # 普通讀取權限不代表可核對物理集群；不能以 SELECT 成功替代此步驟。
+            if kind == "STARROCKS_SQL" and exc.args and exc.args[0] == 5203:
+                raise SqlRejected("CLUSTER_IDENTITY_UNAVAILABLE") from None
+            raise
         fields = [item[0].lower() for item in cursor.description]
         if "clusterid" not in fields:
             raise SqlRejected("CLUSTER_MISMATCH")
@@ -133,8 +140,15 @@ def connect(source: dict, timeout: int) -> Any:
         from thrift.transport.TSSLSocket import TSSLSocket
         from thrift_sasl import TSaslClientTransport
 
-        transport = TSSLSocket(source["host"], source["port"], ssl_context=tls,
-                               server_hostname=source["host"])
+        class SafeTlsSocket(TSSLSocket):
+            """PyHive 在 open 失敗時仍會 close，避免空句柄掩蓋原始握手錯誤。"""
+
+            def close(self) -> None:
+                if self.handle is not None:
+                    super().close()
+
+        transport = SafeTlsSocket(source["host"], source["port"], ssl_context=tls,
+                                  server_hostname=source["host"])
         transport.setTimeout(timeout * 1000)
         auth = source["auth"]
         mechanism = "GSSAPI" if auth == "KERBEROS" else "PLAIN"
@@ -143,8 +157,11 @@ def connect(source: dict, timeout: int) -> Any:
                 source["host"], mechanism, source.get("service", "hive"),
                 source["user"], source.get("password")),
             mechanism, transport)
-        return hive.Connection(username=source["user"], database=source["database"],
-                               thrift_transport=sasl)
+        try:
+            return hive.Connection(username=source["user"], database=source["database"],
+                                   thrift_transport=sasl)
+        except _connection_errors():
+            raise SqlRejected("HS2_CONNECTION_FAILED") from None
 
     import pymysql
     from pymysql.constants import CLIENT
@@ -187,6 +204,9 @@ def _connection_errors() -> tuple[type[Exception], ...]:
         from pymysql import Error as MySqlError
 
         errors += (MySqlError,)
+    except ImportError:
+        pass
+    try:
         from pyhive.exc import Error as HiveError
         from thrift.Thrift import TException
 

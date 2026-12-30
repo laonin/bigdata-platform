@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import secrets
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -113,9 +114,14 @@ class ProcessTest(unittest.TestCase):
                 self.assertIn(argument, executor._command)
             self.assertNotIn(request.script, executor._command)
             with patch("subprocess.run") as remove:
+                remove.return_value.returncode = 1
                 executor.cleanup()
-                self.assertIn(executor._container, remove.call_args.args[0])
-                self.assertTrue(remove.call_args.kwargs["check"])
+                rm, exists = remove.call_args_list
+                self.assertIn(executor._container, rm.args[0])
+                self.assertTrue(rm.kwargs["check"])
+                grace = int(rm.args[0][rm.args[0].index("--time")+1])
+                self.assertGreater(rm.kwargs["timeout"], grace)
+                self.assertEqual(exists.args[0][1:], ["container", "exists", executor._container])
 
     def test_synthetic_shell_only(self) -> None:
         shell = shutil.which("sh")
@@ -132,3 +138,42 @@ class ProcessTest(unittest.TestCase):
             self.assertEqual(["fixture"], self.logs)
         finally:
             executor.cleanup()
+
+
+    def test_container_cleanup_verifies_even_after_timeout(self) -> None:
+        timeout = subprocess.TimeoutExpired("engine", 12)
+        for code in (0, 1, 125):
+            check = subprocess.CompletedProcess([], code)
+            executor = ScriptExecutor("PYTHON", self.runtime)
+            executor._container = "synthetic"
+            executor._input = b"temporary"
+            with self.subTest(code=code), patch("subprocess.run", side_effect=[timeout, check] * 2) as run:
+                if code == 1:
+                    executor.cleanup()
+                    self.assertEqual(run.call_count, 2)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "CLEANUP_UNCONFIRMED"):
+                        executor.cleanup()
+                    self.assertEqual(run.call_count, 4)
+                self.assertEqual(executor._input, b"")
+
+    def test_missing_container_limits_stop_before_stdin(self) -> None:
+        import io
+        from offline_process import PYTHON_GATE, LIMITS_MISSING
+        good = {"cpu.max": "100000 100000", "memory.max": "536870912",
+                "memory.swap.max": "0", "pids.max": "32"}
+        for changed in [None, {}, *({key: "max"} for key in good), {"cpu.max": "200000 100000"}]:
+            def read(path, **kwargs):
+                if changed is None:
+                    raise FileNotFoundError
+                return io.StringIO({**good, **changed}[path.split("/")[-1]])
+            with self.subTest(changed=changed), patch("builtins.open", read), patch("os.execv") as start, \
+                    patch("builtins.print") as report:
+                if changed == {}:
+                    exec(PYTHON_GATE, {})
+                    start.assert_called_once()
+                else:
+                    with self.assertRaises(SystemExit):
+                        exec(PYTHON_GATE, {})
+                    start.assert_not_called()
+                    report.assert_called_once_with(LIMITS_MISSING, flush=True)

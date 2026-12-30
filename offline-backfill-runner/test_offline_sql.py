@@ -105,3 +105,37 @@ class SqlContractTest(unittest.TestCase):
                 patch("builtins.print") as out:
             self.assertEqual(1, sql.main())
             out.assert_called_once_with(sql.SERVER_ERROR)
+
+
+    def test_restricted_olap_identity_is_not_a_query_permission(self) -> None:
+        self.cursor.execute.side_effect = RuntimeError(5203, "private text")
+        with self.assertRaisesRegex(sql.SqlRejected, "^CLUSTER_IDENTITY_UNAVAILABLE$"):
+            sql.verify_connection(self.cursor, {"type": "STARROCKS_SQL"}, {})
+        self.cursor.execute.assert_called_once_with("SHOW FRONTENDS")
+
+    def test_hs2_failed_handshake_close_has_no_handle(self) -> None:
+        class Socket:
+            handle = None
+
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def setTimeout(self, value):
+                pass
+
+            def close(self):
+                raise AttributeError("invalid close")
+
+        def connect(username, database, thrift_transport):
+            try:
+                raise OSError("private text")
+            finally:
+                thrift_transport.close()
+
+        hive = MagicMock()
+        hive.hive.Connection = connect
+        modules = {"pyhive": hive, "thrift.transport.TSSLSocket": MagicMock(TSSLSocket=Socket),
+                   "thrift_sasl": MagicMock(TSaslClientTransport=lambda factory, mechanism, sock: sock)}
+        with patch.dict("sys.modules", modules), patch("ssl.create_default_context"), \
+                self.assertRaisesRegex(sql.SqlRejected, "^HS2_CONNECTION_FAILED$"):
+            sql.connect(dict(self.source, type=sql.HIVE, host="localhost", port=1, caFile="", auth="LDAP"), 1)
