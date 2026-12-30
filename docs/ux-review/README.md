@@ -111,3 +111,17 @@ pwsh -NoProfile -File (Join-Path $release 'roll.ps1') -Round 2
 | [52](r52/matrix.md) | 多欄匯率選擇、草稿與兩端計算 | [舊稿](r52/r52-stale.png) · [金額對照](lab-lookup52/R52.md) |
 | [53](r53/matrix.md) | 開發工作區面板與可用高度 | [1366](r53/r53-1366-after.png) · [375](r53/r53-phone.png) |
 | [54](r54/matrix.md) | 叢集表單、返回焦點與字體預覽 | [手機](r54/r54-375-after.png) · [進階](r54/r54-advanced.png) |
+
+## 第 55 輪起逐頁操作
+
+[重啟核對、獨立複驗和缺口](independent-review-r44.md) · [三路金額比較](lab-lookup52/R56.md) · [兩個實體引擎的 SQL 驗收](lab-lookup52/R57.md)
+
+| 輪次 | 審查重點 | 選讀 |
+| --- | --- | --- |
+| [55](r55/matrix.md) | 舊多欄草稿及人工確認 | [改前](r55/r55-375-before.png) · [改後](r55/r55-375-after.png) · [重新選欄](r55/r55-reselect.png) |
+| [56](r56/matrix.md) | 匯率缺值、維表重複與對帳 | [按幣別](r56/r56-zh-TW.png) · [按渠道](r56/r56-channel.png) · [對帳異常](r56/r56-conflict-zh-TW.png) |
+| [57](r57/matrix.md) | 事件計數與控制字元 | [原稿](r57/r57-before.png) · [出金](r57/r57-zh-TW.png) · [入金](r57/r57-deposit.png) |
+| [58](r58/matrix.md) | 導覽與執行節點 | [桌面](r58/r58-desktop-after.png) · [手機](r58/r58-mobile-after.png) · [混合心跳](r58/r58-mixed.png) |
+| [59](r59/matrix.md) | 新建作業及防重送 | [手機](r59/r59-phone-after.png) · [保留設定](r59/r59-discard.png) · [同碼](r59/r59-collision.png) · [斷線](r59/r59-lost.png) |
+| [60](r60/matrix.md) | 訂閱、作業草稿與重回補 | [改前](r60/r60-phone-before.png) · [改後](r60/r60-phone-after.png) · [繼續新建](r60/r60-resume.png) · [等待部署](r60/r60-deploy.png) |
+| [61](r61/matrix.md) | 知識庫搜尋、延遲與恢復 | [改前](r61/r61-phone-before.png) · [改後](r61/r61-phone-after.png) · [讀取失敗](r61/r61-error-after.png) · [查詢順序](r61/r61-race-after.png) |
