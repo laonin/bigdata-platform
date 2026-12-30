@@ -76,7 +76,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     if(!recovery || !scope || userId===undefined) return;
     if(!initialized.current){
       const pending=recovery.current;
-      if(pending?.scope===scope && (data.loading || data.error || data.sourceError))return;
+      if(pending?.scope===scope && (data.loading || data.error || data.readFailed || data.sourceError))return;
       initialized.current=true;
       if(pending?.scope===scope && pending.actor===actor && pending.id===userId){
         const allowed=pending.buffers.filter(({task})=>
@@ -92,7 +92,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     }
     const dirty=buffers.filter(b=>b.dirty);
     recovery.current=dirty.length?{scope,actor,id:userId,buffers:dirty,selected}:undefined;
-  },[buffers,selected,scope,recovery,userId,actor,data.loading,data.sourceError,data.error,data.tasks,data.sources]);
+  },[buffers,selected,scope,recovery,userId,actor,data.loading,data.sourceError,data.error,data.readFailed,data.tasks,data.sources]);
   const [section,setSection] = useState<'tasks'|'script'|'basic'>('tasks');
   // 只記錄數值版面偏好。按帳戶與環境分隔，絕不保存腳本、狀態或授權。
   const layoutKey='bdp-layout/'+storageKey;
@@ -175,6 +175,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   }
   const current = buffers.find(b => b.key === selected);
   const task = current?.task;
+  useLayoutEffect(()=>{data.selectTask?.(selected)},[selected,data.selectTask]);
   // 新目錄也可能來自斷線復原。永遠不將遠端修訂號套到未儲存的本地腳本。
   const [compareId,setCompareId]=useState<number>();
   const [stalePublish,setStalePublish]=useState<{id:number;revision:number}>();
@@ -414,7 +415,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         setConfirm({title:runLabels.whole,task,ok:launch,trial:true,binding,retry:!!outstanding,
           ignoreSelection,wholeAck:ignoreSelection||reviewWholeScript(task.draft.script)?false:undefined});
       }
-      else void data.execute(launch);
+      else void data.execute(launch,true,true);
       return;
     }
     const origin=viewIdentity.current;
@@ -760,6 +761,6 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       ' · ' + confirm.task.draft.type + ' · ' + confirm.task.draft.cron + ' · ' + confirm.task.draft.zone : ''}
       confirmLabel={confirm?.trial?runLabels.whole:t('common.confirm')} confirmDisabled={trialChanged || confirm?.wholeAck===false}
       cancelLabel={t('common.cancel')} busy={data.busy}
-      onCancel={() => setConfirm(undefined)} onConfirm={() => {if (confirm && !trialChanged && confirm.wholeAck!==false) void data.execute(confirm.ok);setConfirm(undefined);}}/>
+      onCancel={() => setConfirm(undefined)} onConfirm={() => {if (confirm && !trialChanged && confirm.wholeAck!==false) void data.execute(confirm.ok,true,confirm.trial);setConfirm(undefined);}}/>
   </>;
 }

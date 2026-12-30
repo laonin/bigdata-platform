@@ -4,11 +4,12 @@ import { usePermission } from '../../security/PermissionGate';
 import { offlineApi } from '../../api/offline';
 import { isAbortError } from '../../api/client';
 import { TableAddress } from './ReviewDetails';
-import { errorText, type FeatureLink, type Watermark } from './model';
+import {feedback} from './actionFeedback';
+import { type FeatureLink, type Watermark } from './model';
 
 /** 基表水位按發佈版本隔離，歷史版本不會被當前草稿的表清單覆蓋。 */
 export function Readiness({id,version}:{id:number;version:number}) {
-  const { t } = useI18n();
+  const { t,locale } = useI18n();
   const { act,has } = usePermission();
   const editable = act('scheduler:lineage:manage') && act('scheduler:task:schedule');
   const canSeeFeatures = has('features:feature:view') && has('jobs:job:view');
@@ -24,17 +25,17 @@ export function Readiness({id,version}:{id:number;version:number}) {
     Promise.all([offlineApi.readiness(id,version),canSeeFeatures ? offlineApi.features(id) : []])
       .then(([next,related]) => {
         if (!stale) {setMarks(next);setLinks(related);}
-      }).catch(e => {if (!stale && !isAbortError(e)) setError(errorText(e));})
+      }).catch(e => {if (!stale && !isAbortError(e)) setError(feedback[locale].read);})
       .finally(() => { if (!stale) setBusy(false); });
     return () => {stale = true;};
-  },[id,version,revision,canSeeFeatures]);
+  },[id,version,revision,canSeeFeatures,locale]);
   async function confirm() {
     if (!editable || !pending || busy) return;
     setBusy(true);
     try {
       await offlineApi.signal(id,version,pending);
       setPending(undefined);setRevision(x => x+1);
-    } catch(e) {if (!isAbortError(e)) setError(errorText(e));}
+    } catch(e) {if (!isAbortError(e)) setError(feedback[locale].failed);}
     finally {setBusy(false);}
   }
 
