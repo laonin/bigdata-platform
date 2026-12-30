@@ -1,4 +1,6 @@
 import {requestsUsdCheck} from '../utils/featureExamples';
+import {AiWithdrawalReview} from '../components/AiWithdrawalReview';
+import {withdrawalDays} from '../utils/aiWithdrawalReview';
 import {DraftScope,RuleExample} from '../components/RuleExample';
 import {localRule,originalCurrencyOption,matchesRule,requiredFields} from '../utils/featureExamples';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -258,6 +260,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const sendingRef=useRef(false);
   const transcript=useRef<HTMLDivElement>(null);
   const aiEditor=useRef<HTMLTextAreaElement>(null);
+  const reviewTab=useRef<HTMLButtonElement>(null);
+  const revealDraft=useRef<FeatureDraftResponse|null>(null);
   const aiSamples:TranslationKey[]=['ux.aiMax','ux.aiCount','ux.usdExample'];
   const [aiOptionsOpen, setAiOptionsOpen] = useState(false);
   const [aiDetailsOpen, setAiDetailsOpen] = useState(false);
@@ -769,8 +773,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       loadAiSessions(false);
 
       if (resp.status === 'READY_FOR_DRAFT' && resp.draft) {
+        revealDraft.current=resp.draft;
         applyAiDraftState(resp.draft);
-        requestAnimationFrame(openReview);
       } else {
         clearAiDraftState();
         setLocalId(undefined);
@@ -1208,6 +1212,25 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     review?.focus({preventScroll:true});
     review?.scrollIntoView({block:'start'});
   };
+  // A frame callback can run before React commits the new panel, especially when scripts are large.
+  React.useLayoutEffect(()=>{
+    if (!revealDraft.current) return;
+    if (subTab==='ai' && aiDraft===revealDraft.current) openReview();
+    revealDraft.current=null;
+  },[aiDraft,subTab]);
+  const backToChat=()=>{
+    const node=aiEditor.current??transcript.current;
+    node?.focus({preventScroll:true});
+    node?.closest('.ai-session')?.scrollIntoView({block:'nearest'});
+  };
+  const inspectScripts=()=>{
+    const tab=reviewTab.current;
+    tab?.focus({preventScroll:true});
+    tab?.closest('.review-scripts')?.scrollIntoView({block:'start'});
+  };
+  const daysToReview=aiDraft&&!outdated ? withdrawalDays(aiDraft,aiEditedGroovy,aiEditedPython) : null;
+  const directFx=fxPreview && aiDraft?.coreLogicSummary.providerId==='platform-rule';
+
   function reviewLocal(){
     if (!catalogReady || !allowLocal || pending || !aiInput.trim())return;
     if (!aiSource || !aiOutput){openBindings();return}
@@ -1237,9 +1260,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       }
       setLocalId(result.draftId);
       setLocalKey(requestScope);
+      revealDraft.current=result;
       applyAiDraftState(result);
       setLocalCheck(undefined);
-      requestAnimationFrame(openReview);
     }catch(err){
       if(!isAbortError(err))setAiError({code:err instanceof ApiError?err.code:undefined,message:t('feat.toastDraftFail')});
     }finally{
@@ -1304,6 +1327,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     dryRun: boolean;
     setDryRun: (v: boolean) => void;
 
+    withdrawalWindow?:number|null;
     confirmTestId: string;
     validateTestId?: string;
     disabled?: boolean;
@@ -1339,10 +1363,22 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       [t('feat.reviewStep4'), sum.targetStorage+' → '+sum.targetTable,sum.cutoffStrategy],
     ];
 
+    const flow=(
+      <dl className="review-flow" aria-label={t('feat.flowTitle')}>
+        {flowNodes.map(([title,value,detail])=><div key={title}>
+          <dt>{title}</dt><dd>{value}</dd><dd>{detail}</dd>
+        </div>)}
+      </dl>
+    );
     return (
       <div className="space-y-4">
         <div className="review-summary">
           <div className="space-y-3">
+            {opts.withdrawalWindow ?
+              <AiWithdrawalReview key={opts.activeDraft.draftId+':'+opts.activeDraft.revision}
+                draft={opts.activeDraft} days={opts.withdrawalWindow} onBack={backToChat} onScripts={inspectScripts}>
+                {flow}
+              </AiWithdrawalReview> : <>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -1399,6 +1435,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   {t(isAiCompiled ? 'ux.fxManual' : 'ux.fxReturn')}
                 </button>}
             </section>}
+            </>}
 
             <FeatureJob {...jobAccess} mode="review" source={reviewSource(opts.activeDraft)}
               sinkId={opts.activeDraft.sinkDatasourceId} bound={opts.activeDraft.jobId} selected={picks[opts.activeDraft.draftId]}
@@ -1431,11 +1468,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               </div>
             )}
 
-            <dl className="review-flow" aria-label={t('feat.flowTitle')}>
-              {flowNodes.map(([title,value,detail])=><div key={title}>
-                <dt>{title}</dt><dd>{value}</dd><dd>{detail}</dd>
-              </div>)}
-            </dl>
+            {!opts.withdrawalWindow && flow}
           </div>
         </div>
 
@@ -1445,6 +1478,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                ref={opts.withdrawalWindow && opts.activeCodeTab==='groovy' ? reviewTab : undefined}
+                aria-pressed={opts.withdrawalWindow ? opts.activeCodeTab==='groovy' : undefined}
                 onClick={() => opts.setActiveCodeTab('groovy')}
                 className={`min-h-[40px] px-3.5 rounded-xl text-sm font-medium border transition ${
                   opts.activeCodeTab === 'groovy'
@@ -1456,6 +1491,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               </button>
               <button
                 type="button"
+                ref={opts.withdrawalWindow && opts.activeCodeTab==='python' ? reviewTab : undefined}
+                aria-pressed={opts.withdrawalWindow ? opts.activeCodeTab==='python' : undefined}
                 onClick={() => opts.setActiveCodeTab('python')}
                 className={`min-h-[40px] px-3.5 rounded-xl text-sm font-medium border transition ${
                   opts.activeCodeTab === 'python'
@@ -2161,19 +2198,18 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             </div>}
           </section>
 
-          {aiDraft&&<div id="ai-review" data-testid="ai-draft-review-panel" tabIndex={-1}>
-            <button type="button" className="ops-link" onClick={()=>{
-              const node=aiEditor.current??transcript.current;
-              node?.focus({preventScroll:true});node?.closest('.ai-session')?.scrollIntoView({block:'nearest'});
-            }}>← {t('ux.aiBack')}</button>
+          {aiDraft&&<div id="ai-review" data-testid="ai-draft-review-panel" tabIndex={-1}
+            role="region" aria-label={t('feat.reviewHeading')}>
+            {!daysToReview&&<button type="button" className="ops-link" onClick={backToChat}>← {t('ux.aiBack')}</button>}
             {localResult&&<p className="bd-muted">{t('ux.aiLocalNote')}</p>}
             {outdated&&<p role="alert">{t('ux.aiChanged')}</p>}
-            {!outdated&&fxPreview&&!edited&&<p className="ai-fx-warning" data-testid="ai-fx-warning">
-              {t('ux.fxPreview')}
+            {!daysToReview&&!outdated&&fxPreview&&!edited&&!aiDraft.fxReviewRequired&&<p className="ai-fx-warning" data-testid="ai-fx-warning">
+              {t(directFx?'ux.fxUnverified':'ux.fxPreview')}
             </p>}
-            {!outdated&&<DraftScope draft={aiDraft} edited={edited}/>}
+            {!outdated&&!directFx&&<DraftScope draft={aiDraft} edited={edited}/>}
                 {renderDraftReviewPanel({
                   activeDraft: aiDraft,
+                  withdrawalWindow: daysToReview,
                   activeCodeTab: aiCodeTab,
                   setActiveCodeTab: setAiCodeTab,
                   groovyVal: aiEditedGroovy,

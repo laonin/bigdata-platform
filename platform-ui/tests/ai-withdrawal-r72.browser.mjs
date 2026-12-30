@@ -99,7 +99,15 @@ for(const [lang,width,height] of [['zh-TW',375,812],['en',1366,768],['ja',320,56
  if(phase==='after'){
    const warning=get('ai-fx-warning');
    assert.match(await warning.innerText(),/USDT/);
+   if(process.env.R76_REVIEW==='before' && (await warning.boundingBox()).y>=height-60){
+     console.error('R76 baseline required explicit review navigation',lang);
+     await page.locator('.ai-review-jump').click();
+   }
    assert.ok((await warning.boundingBox()).y<height-60);
+   if(process.env.R76_REVIEW){
+     const {inspectReview}=await import('./ai-review-r76.browser.mjs');
+     await inspectReview(page,lang,process.env.R76_REVIEW);
+   }
    const consent=get('ai-fx-consent').locator('input');
    assert.equal(await consent.isChecked(),false);
    await consent.check();

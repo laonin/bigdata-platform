@@ -46,8 +46,10 @@ export async function actual(page,shot){
       ['platform-rule',86,5,[87],'dim_fx_rate','usd_rate','MAX','WITHDRAW',['user_id'],259200]);
     await get('usd-scope').waitFor();
     await page.waitForTimeout(550);
+    await get('ai-review-fields').click();
     const text=await get('ai-draft-review-panel').innerText();
     assert.ok(text.includes(label)&&text.includes('#87 dim_fx_rate.usd_rate')&&text.includes('UTC')&&text.includes('USDT'));
+    await get('ai-review-fields').click();
     await shot('r64-review-'+lang);
     console.log(lang,width,result.providerId,result.latencyMs);
     if(lang==='zh-CN'){
