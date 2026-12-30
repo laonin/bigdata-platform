@@ -8,6 +8,7 @@ import { usePermission } from '../../security/PermissionGate';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
 import { SettingsDiff } from './ReviewDetails';
+import { previewCopy,type QueryResult } from './previewCopy';
 import { runCopy, runTiming } from './runTiming';
 import { ScriptDiff, ScriptEditor, type EditorRangeReader, type ReturnToEditor } from './ScriptEditor';
 import { PublishReview } from './PublishReview';
@@ -107,7 +108,12 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const pointer=useRef(0);
   const resize=(n:number)=>setSizes(prev=>({...prev,result:Math.min(450,Math.max(105,n))}));
   const [maximized,maximize]=useState(false);
-  const [panel,setPanel]=useState<'preview'|'history'>();
+  const [panel,setPanel]=useState<'preview'|'history'|'query'>();
+  const [query,setQuery]=useState<QueryResult>();
+  const queryLabels=previewCopy[locale];
+  const canQuery=act('explorer:doris:sql') && has('menu:explorer') && has('tab:explorer:doris') &&
+    has('explorer:doris:view') && has('datasources:datasource:view') && has('scheduler:instance:view') &&
+    act('scheduler:task:edit') && act('scheduler:task:testrun');
   const cursors=useRef(new Map<number,{anchor:number;head:number}>());
   const showResults=!focused && sizes.output;
   const popup=useRef<HTMLButtonElement>(null);
@@ -133,10 +139,10 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const consoleRoot=useRef<HTMLDivElement>(null);
   const focusResult=useRef<number>();
   // Only the most recent receipt for each open buffer, in this mounted workspace.
-  const receipts=useRef(new Map<number,{id:number;doc:string;sql:string;from?:number;revision:number;target:string}>());
+  const receipts=useRef(new Map<number,{id:number;doc:string;sql:string;from?:number;to?:number;revision:number;target:string}>());
   const words=runCopy[locale];
-  function showRun(id:number,sql?:string,from?:number) {
-    if(task && sql)receipts.current.set(task.id,{id,doc:task.draft.script,sql,from,revision:task.revision,
+  function showRun(id:number,sql?:string,from?:number,to?:number) {
+    if(task && sql)receipts.current.set(task.id,{id,doc:task.draft.script,sql,from,to,revision:task.revision,
       target:'#'+task.draft.datasourceId+' / '+source?.database});
     focusResult.current=id;
     setRunId(id);setPanel('history');setFocused(false);maximize(false);
@@ -176,9 +182,23 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   useEffect(()=>()=>{lookup.current=undefined;},[]);
   const runs=missing && historyAllowed && pinned && pinned.id===runId && pinned.taskId===task?.id ? [pinned,...latestRuns] : latestRuns;
   const run=runId ? runs.find(r=>r.id===runId) : runs[0];
+  const result=canQuery && query && query.taskId===task?.id && query.sourceId===task.draft.datasourceId &&
+    task.draft.type==='DORIS_SQL' && task.revision===query.revision &&
+    data.tasks.some(item=>item.id===query.taskId && item.revision===query.revision) &&
+    data.sources.some(s=>s.id===query.sourceId && s.type==='DORIS_SQL' && s.database===query.database &&
+      s.physicalClusterId===query.physical && s.availability==='MAPPED' && !!s.cluster) ? query:undefined;
+  useLayoutEffect(()=>{if(query&&!result)setQuery(undefined);},[query,result]);
+  useEffect(()=>{
+    if(!result)return;
+    const node=consoleRoot.current;
+    if(!node?.getClientRects().length)return;
+    node.querySelector('.bd-output')?.scrollTo(0,0);
+    node.focus({preventScroll:true});
+    node.scrollIntoView({block:'center'});
+  },[result]);
   const visiblePanel=panel??(run && historyAllowed?'history':undefined);
-  const expanded=showResults && (visiblePanel==='preview'||(visiblePanel==='history' && historyAllowed && !!run));
-  function togglePanel(next:'preview'|'history') {
+  const expanded=showResults && ((visiblePanel==='query' && !!result)||visiblePanel==='preview'||(visiblePanel==='history' && historyAllowed && !!run));
+  function togglePanel(next:'preview'|'history'|'query') {
     maximize(false);
     setPanel(next);
     setSizes(s=>({...s,output:next!==visiblePanel || !showResults}));
@@ -200,7 +220,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const timing=run?runTiming(run,locale):'';
   function backToEditor(){
     maximize(false);setSection('script');
-    const range=unchanged && receipt?.from!==undefined ? {from:receipt.from,to:receipt.from+receipt.sql.length} : undefined;
+    const review=visiblePanel==='query' ? (result?.original===task?.draft.script?result:undefined) : (unchanged?receipt:undefined);
+    const range=review?.from!==undefined?{from:review.from,to:review.to??review.from+review.sql.length}:undefined;
     const original=viewIdentity.current;
     requestAnimationFrame(()=>{if(viewIdentity.current===original)returnToEditor.current?.(range);});
   }
@@ -476,7 +497,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         <div className="bd-layout">
           {([['left','off.tasks',PanelLeft],['right','off.basic',PanelRight],['output','ux.results',PanelBottom]] as const).map(([k,label,Icon])=>
             <button key={k} type="button" aria-label={t(label)} title={t(label)} aria-pressed={k==='output'?expanded:!focused && (k==='right'?settingsVisible:sizes[k])}
-              onClick={()=>{setFocused(false);if(k==='output'){togglePanel(run && historyAllowed ? visiblePanel??'history':'preview');return;}
+              onClick={()=>{setFocused(false);if(k==='output'){togglePanel(result && visiblePanel==='query'?'query':run && historyAllowed ? visiblePanel??'history':'preview');return;}
                 if(k==='right'){reveal(undefined);setSizes(prev=>({...prev,right:focused || !settingsVisible}));return;}
                 setSizes(prev=>({...prev,[k]:focused || !prev[k]}));}}><Icon size={15}/>{k==='right' && <span>{t(label)}</span>}</button>)}
           {task && <button type="button" title={t('ux.focus')} aria-label={t('ux.focus')} aria-pressed={focused}
@@ -526,9 +547,19 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             actions={offerRun ?
               (hasSelection,getSql)=><EditorRun task={task} saved={savedTask}
                 source={source} selected={hasSelection} getSql={getSql} getRange={()=>rangeReader.current?.()} busy={data.busy} uncertain={uncertainRuns.current}
-                blocked={noWorker}
-                onSubmitted={(id,sql,from)=>{
-                  showRun(id,sql,from);void data.refresh();
+                blocked={noWorker} business={business} canQuery={canQuery}
+                copySource={act('scheduler:task:create')?()=>{
+                  const clone=copyLocal(task,actor,[...occupied,task.code],buffers.map(b=>b.task.draft.name),t('ux.copyLabel'));
+                  open({...clone,draft:{...clone.draft,datasourceId:null,edges:[]}},true);
+                  requestAnimationFrame(()=>document.querySelector<HTMLSelectElement>('.bd-source')?.focus());
+                }:undefined}
+                onQueryStart={()=>setQuery(undefined)}
+                onResult={rows=>{
+                  setQuery(rows);setPanel('query');setFocused(false);maximize(false);
+                  setSizes(prev=>({...prev,output:true}));
+                }}
+                onSubmitted={(id,sql,from,to)=>{
+                  showRun(id,sql,from,to);void data.refresh();
                 }}/> : undefined}
             readOnly={!editable || data.busy} schema={schema} report={data.report}/>
           {expanded && !maximized && <div className="bd-split" role="separator" aria-orientation="horizontal" tabIndex={0}
@@ -538,14 +569,39 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             onKeyDown={e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();resize(sizes.result+(e.key==='ArrowUp'?20:-20));}}}/>}
           {!focused && <div className="bd-console" role="region" ref={consoleRoot} tabIndex={-1} aria-label={t('ux.results')}>
             <div className="bd-console-tabs">
+              {result && <button aria-expanded={expanded && visiblePanel==='query'} onClick={()=>togglePanel('query')}>{queryLabels.rows} ({result.response.rowCount})</button>}
               {!!runs.length && historyAllowed && <button aria-expanded={expanded && visiblePanel==='history'} onClick={()=>togglePanel('history')}>{t('off.history')} ({runs.length})</button>}
               <button aria-expanded={expanded && visiblePanel==='preview'} onClick={()=>togglePanel('preview')}>{t('off.preview')}</button>
               {runId>0 && !run && historyAllowed && <span role="status" className="bd-muted">#{runId} · {runLabels.pending}</span>}
-              {!runId && !runs.length && historyAllowed && <span className="bd-muted">{t('ux.noRuns')}</span>}
+              {!result && !runId && !runs.length && historyAllowed && <span className="bd-muted">{t('ux.noRuns')}</span>}
               {expanded && <button className="ml-auto" aria-label={t(maximized?'ux.restoreEditor':'ux.maxOutput')} title={t(maximized?'ux.restoreEditor':'ux.maxOutput')}
                 onClick={()=>maximize(v=>!v)}>{maximized?<Minimize size={15}/>:<Maximize size={15}/>}</button>}
             </div>
           {expanded && <div className="bd-output">
+          {visiblePanel==='query' && result && <div className="bd-query" data-testid="query-result">
+            <div className="bd-query-head">
+              <b>#{result.sourceId} / {result.database} · r{result.revision}</b>
+              <span>{result.response.rowCount} {queryLabels.count} · {queryLabels.duration} {result.response.elapsedMs} ms</span>
+              {result.response.truncated && <strong>{queryLabels.limit}</strong>}
+              <button type="button" className="ops-link" data-testid="return-query" onClick={backToEditor}>
+                {result.original===task.draft.script && result.from!==undefined?words.selection:words.back}</button>
+              <button type="button" aria-label={queryLabels.clear} title={queryLabels.clear} onClick={()=>{
+                setQuery(undefined);setPanel(undefined);backToEditor();
+              }}><X size={16}/></button>
+            </div>
+            <details className="bd-receipt">
+              <summary>{words.sent}{result.business!==undefined?' · '+t('off.biz')+' '+new Date(result.business).toLocaleString(locale,{timeZone:result.zone,hourCycle:'h23'})+' '+result.zone:''}</summary>
+              <pre>{result.sql}</pre>
+            </details>
+            {!result.response.rows.length && <p role="status">{queryLabels.empty}</p>}
+            <div className="bd-query-grid" tabIndex={0} role="region" aria-label={queryLabels.rows}>
+              <table aria-label={queryLabels.rows}>
+                <thead><tr>{result.response.columns.map(column=><th scope="col" key={column}>{column}</th>)}</tr></thead>
+                <tbody>{result.response.rows.map((row,index)=><tr key={index}>{result.response.columns.map(column=>
+                  <td key={column} data-label={column}><span>{row[column]===null?<i className="bd-muted">NULL</i>:row[column]}</span></td>)}</tr>)}</tbody>
+              </table>
+            </div>
+          </div>}
           {visiblePanel==='preview' &&
           <div className="bd-run-options bd-row p-2">
             <label className="bd-label flex-1">{t('off.biz')} · UTC<input type="datetime-local" value={business}

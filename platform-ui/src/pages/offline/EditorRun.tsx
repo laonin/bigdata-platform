@@ -4,106 +4,207 @@ import {ApiError, isAbortError, request} from '../../api/client';
 import {WorkbenchDrawer} from '../../components/WorkbenchDrawer';
 import {useI18n} from '../../i18n/I18nContext';
 import {executionTarget, operation, requestKey, runText} from './editorRunPolicy';
+import {previewCopy, type QueryResult} from './previewCopy';
 import type {EditorRangeReader} from './ScriptEditor';
 import type {Task, Source} from './model';
 
 interface Props {
   uncertain?:Map<string,string>;
   task:Task; saved?:Task; source?:Source; selected:boolean; getSql:()=>string|undefined;
-  getRange?:EditorRangeReader;
-  blocked:boolean; busy:boolean; onSubmitted:(id:number,sql:string,from?:number)=>void;
+  getRange?:EditorRangeReader; business?:string; canQuery?:boolean;
+  onQueryStart?:()=>void; onResult?:(result:QueryResult)=>void; copySource?:()=>void;
+  blocked:boolean; busy:boolean; onSubmitted:(id:number,sql:string,from?:number,to?:number)=>void;
 }
+interface Preview {script:string;write:boolean;otherDatabase?:string;limited:boolean;mysqlCast:boolean}
 interface Review {
-  fingerprint:string;
-  sql:string; from?:number; selected:boolean; task:Task; target:string; requestId:string;
+  original:string; from?:number; to?:number; selected:boolean; task:Task; target:string;
+  business:string; preview?:Preview; fingerprint:string; requestId:string;
 }
 
-/** Execution always requires a review of the frozen statement and mapped destination. */
-export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,busy,onSubmitted,uncertain}:Props) {
+export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,busy,onSubmitted,uncertain,
+  business,canQuery,onQueryStart,onResult,copySource}:Props) {
   const local=useRef(new Map<string,string>());
   const pending=uncertain??local.current;
   const {locale,t}=useI18n();
-  const l=runText[locale];
+  const l=runText[locale], c=previewCopy[locale];
   const [review,setReview]=useState<Review>();
   const [ack,setAck]=useState(false);
   const [sending,setSending]=useState(false);
+  const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
-  const sendingRef=useRef(false);
-  const alive=useRef(true);
-  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;};},[]);
-  // Friendly names can change independently of a submitted write.
-  const target=JSON.stringify([task.draft.datasourceId,source?.id,source?.type,source?.physicalClusterId,source?.database]);
+  const [rejected,setRejected]=useState(false);
+  const sendingRef=useRef(false), sequence=useRef(0),alive=useRef(true);
+  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;sequence.current++;};},[]);
+  const target=JSON.stringify([task.draft.datasourceId,source?.id,source?.type,source?.physicalClusterId,source?.database,saved?.draft.zone]);
   const available=executionTarget(task,saved,source);
-  const stale=!available || review?.task!==task || review.target!==target;
-  const op=operation(review?.sql??'');
+  const bound=useRef(target);
+  bound.current=target;
+  function matches(r:Review){
+    if(!available || r.task!==task || r.target!==target || r.selected!==selected || getSql()!==r.original)return false;
+    if(!getRange)return true;
+    const range=getRange();
+    return selected ? !!range && range.from===r.from && range.to===r.to && range.text===r.original : range===undefined;
+  }
+  const stale=!!review && !matches(review);
+  const parameters=!!review?.original.includes('${');
+  const direct=task.draft.type==='DORIS_SQL' && operation(review?.original??'')==='SELECT';
+  const sql=review?.preview?.script??review?.original??'';
+  const op=operation(sql);
   const write=op==='INSERT'||op==='UPDATE'||op==='DELETE';
-  const problem=!available ? l.saved : blocked ? l.noWorker : '';
-  const cannotRun=stale||!op||(write&&!ack)||blocked||busy||sending;
+  const checked=review?.preview;
+  const issue=!available ? l.saved+' '+c.source : stale ? c.outdated :
+    direct ? (!canQuery || !source?.cluster || !onResult ? c.denied : '') : blocked ? l.noWorker : '';
+  const cannotRun=!!issue||!op||!checked||checked.limited||checked.mysqlCast||rejected||(write&&!ack)||busy||sending||loading;
+  const keyFor=(text:string)=>JSON.stringify([task.id,task.revision,task.draft.type,target,text]);
+  const path='/api/v1/offline-tasks/'+task.id;
+  function input(r:Review){
+    return {revision:task.revision,engine:task.draft.type,datasourceId:task.draft.datasourceId,
+      context:{template:r.original,bizTime:Date.parse(r.business+'Z'),zone:saved?.draft.zone,
+        database:source?.database,physicalClusterId:source?.physicalClusterId}};
+  }
+  function explain(code?:string){
+    switch(code){
+      case 'EDITOR_VARIABLE_INVALID':case 'EDITOR_PREVIEW_REQUIRED':case 'INVALID_EDITOR_CONTEXT':return c.parameter;
+      case 'EDITOR_MYSQL_CAST':return c.cast;
+      case 'EDITOR_DATABASE_LIMIT':return c.mismatch+' '+c.source;
+      case 'EDITOR_READ_ONLY':case 'EDITOR_QUERY_SOURCE':case 'FORBIDDEN':return c.denied;
+      case 'INVALID_SOURCE':case 'SOURCE_CONFLICT':case 'SOURCE_UNMAPPED':case 'SOURCE_NOT_VERIFIED':return c.source;
+      case 'WRITE_FILTER_REQUIRED':return l.filter;
+      case 'INVALID_EDITOR_SQL':case 'UNSUPPORTED_SQL':return l.invalid+' '+l.scope;
+      case 'STALE_REVISION':case 'EDITOR_PREVIEW_CHANGED':case 'EDITOR_REQUEST_CONFLICT':return c.outdated;
+      default:return c.failure;
+    }
+  }
+  async function expand(r:Review){
+    if(!matches(r)||!Number.isFinite(Date.parse(r.business+'Z')))return;
+    const seq=++sequence.current;
+    setLoading(true);setAck(false);setError('');setRejected(false);
+    try{
+      const result=await request<Preview>(path+'/editor-preview',{method:'POST',body:JSON.stringify(input(r))});
+      if(!alive.current||seq!==sequence.current)return;
+      if(typeof result?.script!=='string'||result.script.includes('${')||typeof result.write!=='boolean'||
+         typeof result.limited!=='boolean'||typeof result.mysqlCast!=='boolean'||
+         operation(result.script)!==operation(r.original)||result.write!==(operation(result.script)!=='SELECT')){
+        setError(l.invalid);return;
+      }
+      const fingerprint=keyFor(result.script);
+      const outstanding=pending.get(fingerprint);
+      setReview({...r,preview:result,fingerprint,requestId:outstanding??requestKey()});
+      if(outstanding)setError(l.unknown);
+    }catch(e){
+      if(seq===sequence.current&&!isAbortError(e))setError(explain(e instanceof ApiError?e.code:undefined));
+    }finally{if(seq===sequence.current)setLoading(false);}
+  }
   function open() {
-    const sql=getSql()??'';
-    const fingerprint=JSON.stringify([task.id,task.revision,task.draft.type,target,sql]);
+    const original=getSql()??'',range=getRange?.();
+    const fingerprint=keyFor(original);
     const outstanding=pending.get(fingerprint);
-    setError(outstanding?l.unknown:'');setAck(false);
-    const range=getRange?.();
-    const from=selected && range && range.text===sql ? range.from : undefined;
-    setReview({sql,from,selected,task,target,fingerprint,requestId:outstanding??requestKey()});
+    setError(outstanding?l.unknown:'');setAck(false);setRejected(false);setLoading(false);
+    const plan:Review={original,from:range?.from,to:range?.to,selected,task,target,fingerprint,requestId:outstanding??requestKey(),
+      business:business??new Date().toISOString().slice(0,16)};
+    const query=task.draft.type==='DORIS_SQL'&&operation(original)==='SELECT';
+    // Only request extra review here. The server decides from parsed tables, not from these hints.
+    const checkTarget=task.draft.type==='MYSQL_SQL' &&
+      (/\bAS\s+BIGINT\b/i.test(original)||Array.from(original.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+`?([\w]+)`?\s*\./gi))
+        .some(([,db])=>db.toLowerCase()!==source?.database.toLowerCase()));
+    if(original.includes('${')||query||checkTarget){
+      setReview(plan);
+      if(available&&(!query||canQuery&&source?.cluster))void expand(plan);
+    }else setReview({...plan,preview:{script:original,write:operation(original)!=='SELECT',limited:false,mysqlCast:false}});
   }
   function close() {
-    if(!sendingRef.current)setReview(undefined);
+    if(!sendingRef.current){sequence.current++;setReview(undefined);}
   }
   async function submit() {
-    if (!review||cannotRun||sendingRef.current) return;
+    if(!review||cannotRun||sendingRef.current)return;
+    if(!matches(review)){setRejected(true);setError(c.outdated);return;}
     sendingRef.current=true;setSending(true);setError('');
-    // Keep an unacknowledged submission in memory across drawer and editor remounts.
-    pending.set(review.fingerprint,review.requestId);
     try {
-      const id=await request<number>('/api/v1/offline-tasks/'+task.id+'/editor-runs',{
-        method:'POST',body:JSON.stringify({revision:task.revision,engine:task.draft.type,
-          datasourceId:task.draft.datasourceId,script:review.sql,requestId:review.requestId,confirmWrite:write&&ack})
+      if(direct){
+        onQueryStart?.();
+        const response=await request<QueryResult['response']>(path+'/editor-query',{
+          method:'POST',cache:'no-store',body:JSON.stringify({...input(review),script:sql})});
+        if(!alive.current)return;
+        if(bound.current!==review.target||!source||response?.database!==source.database||!Array.isArray(response.columns)||
+          !Array.isArray(response.rows)||response.rows.length>200||response.rowCount!==response.rows.length){
+          setRejected(true);setError(c.failure);return;
+        }
+        setReview(undefined);
+        onResult?.({response,sql,original:task.draft.script,taskId:task.id,revision:task.revision,
+          sourceId:source.id,database:source.database,physical:source.physicalClusterId,from:review.from,to:review.to,
+          business:parameters?input(review).context.bizTime:undefined,zone:saved!.draft.zone});
+        return;
+      }
+      pending.set(review.fingerprint,review.requestId);
+      const id=await request<number>(path+'/editor-runs',{
+        method:'POST',body:JSON.stringify({revision:task.revision,engine:task.draft.type,datasourceId:task.draft.datasourceId,
+          script:sql,requestId:review.requestId,confirmWrite:write&&ack,...(parameters?{context:input(review).context}:{})})
       });
+      if(!Number.isSafeInteger(id)||id<=0){if(alive.current)setError(l.unknown);return;}
+      if(pending.get(review.fingerprint)===review.requestId)pending.delete(review.fingerprint);
       if(!alive.current)return;
-      if(!Number.isSafeInteger(id)||id<=0){setError(l.unknown);return;}
-      if(pending.get(review.fingerprint)===review.requestId)pending.delete(review.fingerprint);
       setReview(undefined);
-      onSubmitted(id,review.sql,review.from);
+      onSubmitted(id,sql,review.from,review.to);
     } catch(e) {
-      if(!alive.current || isAbortError(e))return;
+      if(isAbortError(e))return;
       const code=e instanceof ApiError ? e.code : undefined;
-      // Only an explicit client rejection settles this request. A gateway error
-      // or timeout may arrive after the server committed the instance.
-      if(!(e instanceof ApiError && e.status && e.status>=400 && e.status<500 && e.status!==408 &&
-           code && code!=='HTTP_ERROR')){setError(l.unknown);return;}
-      if(pending.get(review.fingerprint)===review.requestId)pending.delete(review.fingerprint);
-      setError(code==='WRITE_FILTER_REQUIRED'?l.filter:code==='INVALID_EDITOR_SQL'?l.invalid+' '+l.scope:
-        code==='STALE_REVISION'||code==='EDITOR_REQUEST_CONFLICT'?l.changed:
-        [code,e.message].filter(Boolean).join(' '));
+      if(!direct && !(e instanceof ApiError && e.status && e.status>=400 && e.status<500 && e.status!==408 &&
+         code && code!=='HTTP_ERROR')){if(alive.current)setError(l.unknown);return;}
+      if(!direct&&pending.get(review.fingerprint)===review.requestId)pending.delete(review.fingerprint);
+      if(alive.current){setRejected(true);setError(explain(code));}
     } finally {
       sendingRef.current=false;
       if(alive.current)setSending(false);
     }
   }
   return <>
-    <button type="button" className="bd-btn primary" disabled={busy} onClick={open} title={problem || l.scope} data-testid="editor-run">
+    <button type="button" className="bd-btn primary" disabled={busy} onClick={open} title={l.scope} data-testid="editor-run">
       <Play size={14}/>{selected?l.part:l.full}
     </button>
     {review && <WorkbenchDrawer title={l.title} close={close}>
       <section className="space-y-3 text-sm" data-testid="editor-review">
-        <p className="bd-muted">{l.target}</p>
         <strong className="block break-all">{task.code} · r{task.revision} · {task.draft.type}</strong>
-        <p className="break-all">{source&&<>#{source.id} · {source.name} / <b>{source.database}</b></>}</p>
-        <p>{l.dirty}</p>
+        <p className="break-all">{l.target}{source&&<> · #{source.id} · {source.name} / <b>{source.database}</b></>}</p>
+        {parameters && <div className="space-y-1">
+          <label className="bd-label">{c.when}
+            <input type="datetime-local" data-testid="editor-business" disabled={sending} value={review.business}
+              onChange={e=>{
+                sequence.current++;setLoading(false);setAck(false);setRejected(false);setError('');
+                setReview({...review,business:e.target.value,preview:undefined});
+              }}/>
+          </label>
+          <div>{c.zone} · <b>{saved?.draft.zone}</b></div>
+          {checked && <div>{new Date(input(review).context.bizTime).toLocaleString(locale,{timeZone:saved?.draft.zone,hourCycle:'h23'})}</div>}
+          {!checked && !loading && !issue && <button className="bd-btn" type="button" data-testid="expand-sql"
+            disabled={!Number.isFinite(Date.parse(review.business+'Z'))} onClick={()=>void expand(review)}>{c.expand}</button>}
+          <details><summary className="cursor-pointer">{c.original}</summary><pre className="max-h-[32dvh] overflow-auto whitespace-pre-wrap break-all">{review.original}</pre></details>
+          {saved && (task.draft.zone!==saved.draft.zone||JSON.stringify(task.draft.params)!==JSON.stringify(saved.draft.params))&&
+            <p className="bd-muted">{c.settings}</p>}
+        </div>}
         <div className="flex items-center justify-between"><b>{review.selected?l.part:l.full}</b><code>{op}</code></div>
-        <pre className="max-h-[38dvh] overflow-auto whitespace-pre-wrap break-all rounded-md border border-slate-200 p-3 text-xs leading-5 dark:border-slate-700">{review.sql}</pre>
-        <p className="bd-muted">{l.scope}</p>
-        {write && !problem && !stale && <div className="space-y-2 rounded-md border border-amber-500/60 p-3">
+        {loading && <p role="status">{c.loading}</p>}
+        {!stale&&checked?.otherDatabase && <p role={checked.limited?'alert':'note'} className={checked.limited?'bd-error':'bd-muted'}>
+          {checked.limited?c.mismatch:c.cross} · <b>{checked.otherDatabase}</b></p>}
+        {!stale&&checked?.mysqlCast && <p className="bd-error" role="alert">{c.cast}</p>}
+        {!stale && checked && <pre aria-label={c.frozen} data-testid="expanded-sql"
+          className="max-h-[32dvh] overflow-auto whitespace-pre-wrap break-all rounded-md border border-slate-200 p-3 text-xs leading-5 dark:border-slate-700">{sql}</pre>}
+        <p className="bd-muted">{direct?c.read:l.dirty}</p>
+        {write && checked && !issue && !checked.limited && !checked.mysqlCast && !rejected && <div className="space-y-2 rounded-md border border-amber-500/60 p-3">
           <strong>{l.write}</strong>
           <label className="flex min-h-10 items-center gap-2"><input type="checkbox" disabled={sending} checked={ack} onChange={e=>setAck(e.target.checked)}/>{l.ack}</label>
         </div>}
-        {(problem||stale||!op||error) && <p className="bd-error break-words" role="alert">{problem || (stale?l.changed:!op?l.invalid:error)}</p>}
+        {(issue||!op||error) && <p className="bd-error break-words" role="alert">{issue || (!op?l.invalid:error)}</p>}
+        {!issue && !checked && !error && !loading && <p role="status">{c.refresh}</p>}
+        {(checked?.limited||checked?.mysqlCast||!available) && <div>
+          {available && <p>{c.source}</p>}
+          {copySource && <button className="bd-btn" disabled={sending} type="button" data-testid="copy-source"
+            onClick={()=>{close();copySource();}}>{c.copy}</button>}
+        </div>}
+        <details><summary className="cursor-pointer">{c.rules}</summary><p>{l.scope}</p><p>{c.settings}</p></details>
         <div className="flex flex-wrap justify-end gap-2">
-          <button className="bd-btn" type="button" onClick={close} disabled={sending}>{t('common.cancel')}</button>
-          <button className="bd-btn primary" type="button" onClick={()=>void submit()} disabled={cannotRun}>
-            {sending?l.submitting:l.submit}
+          <button className="bd-btn" type="button" onClick={close} disabled={sending}>{issue||rejected||checked?.limited||checked?.mysqlCast?c.edit:t('common.cancel')}</button>
+          <button className="bd-btn primary" type="button" onClick={()=>void submit()} data-testid="confirm-sql" disabled={cannotRun}>
+            {sending?l.submitting:direct?c.query:l.submit}
           </button>
         </div>
       </section>

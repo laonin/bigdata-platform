@@ -44,7 +44,7 @@ function setup(t,changes={}){
   const confirm=()=>buttons().at(-1).props;
   const check=()=>act(()=>tree.root.findByType('input').props.onChange({target:{checked:true}}));
   const update=extra=>act(()=>tree.update(h(EditorRun,{...props,...extra})));
-  return {open,confirm,check,update,calls,done,buttons};
+  return {open,confirm,check,update,calls,done,buttons,find:props=>tree.root.findByProps(props)};
 }
 
 test('DML review freezes just the selection, suppresses double submit and leaves the saved draft alone',async t=>{
@@ -80,6 +80,7 @@ test('lost acknowledgement preserves request ID when retrying in the same review
   const u=setup(t,{getSql:()=>'SELECT 42'});
   const requests=[];
   globalThis.submit=async(_url,options)=>{
+    if(_url.endsWith('/editor-preview'))return {script:sql,write:true,limited:false,otherDatabase:'lab',mysqlCast:false};
     requests.push(JSON.parse(options.body));
     if(requests.length===1)throw new Error('transport');
     return 42;
@@ -95,6 +96,7 @@ test('reopening an uncertain write renews confirmation, reuses its ID only until
   const u=setup(t,{uncertain:pending});
   const requests=[];
   globalThis.submit=async(_url,options)=>{
+    if(_url.endsWith('/editor-preview'))return {script:sql,write:true,limited:false,otherDatabase:'lab',mysqlCast:false};
     requests.push(JSON.parse(options.body));
     if(requests.length===1)throw new Error('transport');
     return 42;
@@ -126,12 +128,13 @@ test('display rename does not create a second write after transport or 5xx, chan
   const pending=new Map(),u=setup(t,{uncertain:pending});
   const requests=[];
   globalThis.submit=async(_url,options)=>{
+    if(_url.endsWith('/editor-preview'))return {script:sql,write:true,limited:false,otherDatabase:'lab',mysqlCast:false};
     requests.push(JSON.parse(options.body));
     if(requests.length===1)throw new Error('transport');
     throw reject(503,'SERVICE_UNAVAILABLE');
   };
   async function retry(){
-    u.open();assert.equal(u.confirm().disabled,true);
+    await act(async()=>u.buttons()[0].props.onClick());assert.equal(u.confirm().disabled,true);
     u.check();await act(async()=>{u.confirm().onClick();});
     act(()=>u.buttons()[1].props.onClick());
   }
@@ -153,4 +156,75 @@ test('an explicit SQL rejection is not an unknown outcome, transport-like errors
     act(()=>u.buttons()[1].props.onClick());u.open();
     assert.equal(u.buttons()[0].parent.findAllByProps({role:'alert'}).length,Number(keep));
   }
+});
+
+test('dated write previews are frozen, invalidate acknowledgement and recheck unchanged live range',async t=>{
+  const raw="DELETE FROM lab.sales WHERE d='${yyyy-MM-dd}'";
+  let from=4;
+  const plan={...saved,draft:{...saved.draft,zone:'Asia/Taipei'}};
+  const u=setup(t,{saved:plan,getSql:()=>raw,business:'2026-12-25T16:30',
+    getRange:()=>({from,to:from+raw.length,text:raw})});
+  const writes=[];
+  globalThis.submit=async(url,opt)=>{
+    const b=JSON.parse(opt.body);
+    if(url.endsWith('/editor-preview')){
+      assert.equal(b.context.template,raw);
+      const date=new Date(b.context.bizTime+28800000).toISOString().slice(0,10);
+      return {script:raw.replace('${yyyy-MM-dd}',date),write:true,limited:false,mysqlCast:false};
+    }
+    writes.push(b);return 38;
+  };
+  const ack=()=>act(()=>u.find({type:'checkbox'}).props.onChange({target:{checked:true}}));
+  await act(async()=>u.buttons()[0].props.onClick());
+  assert.ok(u.confirm().disabled);ack();assert.ok(!u.confirm().disabled);
+  act(()=>u.find({type:'datetime-local'}).props.onChange({target:{value:'2026-12-29T16:30'}}));
+  assert.ok(u.confirm().disabled);
+  await act(async()=>u.find({'data-testid':'expand-sql'}).props.onClick());
+  assert.ok(u.confirm().disabled);ack();
+  from=8;
+  await act(async()=>u.confirm().onClick());
+  assert.equal(writes.length,0);
+  assert.ok(u.confirm().disabled);
+  await act(async()=>u.buttons()[0].props.onClick());
+  ack();
+  await act(async()=>u.confirm().onClick());
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].script,"DELETE FROM lab.sales WHERE d='2026-12-26'");
+  assert.equal(writes[0].context.template,raw);
+  assert.equal(writes[0].confirmWrite,true);
+});
+
+test('Doris SELECT never falls back to dispatch after denied permission or a lost response',async t=>{
+  const target={...source,type:'DORIS_SQL',cluster:'qa'};
+  const buf={...saved,draft:{...saved.draft,type:target.type,zone:'Asia/Taipei'}};
+  const u=setup(t,{task:buf,saved:buf,source:target,getSql:()=>buf.draft.script,canQuery:false,onResult:()=>assert.fail()});
+  const calls=[];
+  globalThis.submit=async path=>{
+    calls.push(path.split('/').at(-1));
+    if(path.endsWith('/editor-preview'))return {script:buf.draft.script,limited:false,mysqlCast:false,write:false};
+    throw new Error('no response');
+  };
+  u.open();
+  assert.ok(u.confirm().disabled);assert.deepEqual(calls,[]);
+  u.update({canQuery:true});
+  await act(async()=>u.buttons()[0].props.onClick());
+  assert.ok(!u.confirm().disabled);
+  const click=u.confirm().onClick;
+  await act(async()=>{click();click()});
+  assert.deepEqual(calls,['editor-preview','editor-query']);
+  assert.ok(u.confirm().disabled);
+  assert.deepEqual(u.done,[]);
+});
+
+test('static MySQL cross-database and cast hints ask for server review before confirmation',async t=>{
+  const raw='SELECT CAST(x AS BIGINT) FROM external.fixture';
+  const u=setup(t,{getSql:()=>raw});
+  const calls=[];
+  globalThis.submit=async path=>{
+    calls.push(path.split('/').at(-1));
+    return {script:raw,limited:true,otherDatabase:'external',mysqlCast:true,write:false};
+  };
+  await act(async()=>u.buttons()[0].props.onClick());
+  assert.ok(u.confirm().disabled);
+  assert.deepEqual(calls,['editor-preview']);
 });
