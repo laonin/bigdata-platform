@@ -149,3 +149,7 @@ R44 手機固定四個平台常用入口與「更多」。先依既有菜單、�
 
 ## R57 Describe qualifying event counts and trim both currency boundaries
 產生器保留穩定代碼、手填名稱、既有條件、維表及衝突檢查。手動和結構化意圖共用 COUNT(1) 和正金額篩選說明。離線與對帳 SQL 分開清理首尾，對齊 Java trim 的控制字元範圍，不改引擎支援。
+
+
+## R58 Keep navigation readable and distinguish local dispatch from worker reports
+維持側欄展開 216 與收合 64 像素，採登入頁 Layers 和 BDP 字標，唯一完整本地化名稱，導覽項允許自然換行。概覽和節點共用狀態，分別讀取 runtime 及 workers 並處理過期回應。後端僅取平台最近 100 筆，心跳時間依瀏覽器判讀，60 秒及超前 5 秒僅作顯示界線，不宣稱連線存活。

@@ -105,3 +105,7 @@ R44 從 R43 的行動端實測出發。375px 日文數據源寬度需求 75px，
 
 ## R57 Describe qualifying event counts and trim both currency boundaries
 COUNT 草稿應明示通過條件的交易筆數，不得用匯率換算金額描述筆數。幣別的兩端空白皆須移除。
+
+
+## R58 Keep navigation readable and distinguish local dispatch from worker reports
+側欄需完整識別產品及所在頁。值班時能分清本機調度設定、平台節點記錄與資料是否讀取成功。

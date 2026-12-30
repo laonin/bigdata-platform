@@ -461,3 +461,19 @@ New COUNT definitions SHALL describe one count per retained event and preserve t
 #### Scenario: Both ends padded
 - **WHEN** fact and lookup currency values contain spaces and tabs on both ends
 - **THEN** match equivalent keys and flag differing rates even on engines that replace only the first match
+
+
+### Requirement: Keep navigation readable and distinguish local dispatch from worker reports
+Navigation SHALL retain its width, keyboard focus and stored state while exposing a full accessible product name. Operations SHALL distinguish local scheduling from platform reports, failed reads, stale records and clock skew.
+
+#### Scenario: Local scheduling disabled
+- **WHEN** this server is disabled but the platform supplies worker records
+- **THEN** retain the records and describe heartbeat age and concurrency limits without implying remaining capacity
+
+#### Scenario: No reliable records
+- **WHEN** worker data is loading, unavailable or empty
+- **THEN** distinguish each state without an empty table or fabricated counts
+
+#### Scenario: Sidebar language or font changes
+- **WHEN** using a long label or a non-default font
+- **THEN** keep the full navigation name readable and preserve editor space

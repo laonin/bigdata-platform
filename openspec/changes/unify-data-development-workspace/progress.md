@@ -620,3 +620,16 @@ R57 已完成。163b18a 將幣別首尾的正規式替換拆開，控制字元�
 [七模組操作矩陣](../../../docs/ux-review/r57/matrix.md) · [before](../../../docs/ux-review/r57/r57-before.png) · [desktop-before](../../../docs/ux-review/r57/r57-desktop-before.png) · [desktop-after](../../../docs/ux-review/r57/r57-desktop-after.png) · [zh-TW](../../../docs/ux-review/r57/r57-zh-TW.png) · [zh-CN](../../../docs/ux-review/r57/r57-zh-CN.png) · [en](../../../docs/ux-review/r57/r57-en.png) · [ja](../../../docs/ux-review/r57/r57-ja.png) · [deposit](../../../docs/ux-review/r57/r57-deposit.png)
 
 18080 2026-12-30 16:56:04 +08:00 R57 99324 -> 8452 assets/index-B2epaC6C.js assets/index-DU2PzOlI.css jar=EACFF3932800B6B33F3CF5814D8CF44D96C8119613E60015F4C927ED4DC66A09 catalog=85,89 gapMs=1018 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 58 輪
+
+側欄使用登入頁的 BDP 字標及完整本地化產品名。舊繁中、英文標題 135、180px 原只分得 99px，現在獨立名稱列 149px。四語、兩種配色、Segoe UI、微軟雅黑、Noto Sans JP 與 Consolas 的 Edge 實測保留 216/64px 收放、重載偏好與焦點。1366×768、1280×720 的 SQL 編輯區前後各維持 552×462、466×414。初驗發現日文管理入口末字掉行及手機更新只留圖示，調整圖文間距與操作列後重拍。
+
+概覽與節點頁共用本機調度及平台心跳，分別讀取與處理失敗。56472 真實狀態為停用且無回報，無空表。Edge 受控回應驗證 60 秒、超前 5 秒及跨界 1 毫秒、混合記錄、長識別碼、遲到輪詢、讀取失敗後刷新及 375px 末列。僅為相對瀏覽器的顯示提示，不推定連線健康或可用槽位。第一次建置發現分類型別過寬，改成明確聯合型別後 86 項前端測試及建置通過。實作提交 4ca3cde、4061e70。主站重啟一次，38 份資產相符，沿用 R57 JAR 及 V6，#13、#14 於 17:11:08 均 RUNNING 且心跳新鮮。原 V4、業務 Worker、授權及調度設定未變。保留 56472 和原合成身分供獨立複驗。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/10/5/4/4/9。長名仍需多行，判讀依據需展開，無真實混合節點與跨時區長時間輪詢量測，故保留效能及異常驗收缺口。下一步等待隔離站獨立複驗。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r58/matrix.md) · [desktop-before](../../../docs/ux-review/r58/r58-desktop-before.png) · [desktop-after](../../../docs/ux-review/r58/r58-desktop-after.png) · [en-before](../../../docs/ux-review/r58/r58-en-before.png) · [en-after](../../../docs/ux-review/r58/r58-en-after.png) · [zh-CN-after](../../../docs/ux-review/r58/r58-zh-CN-after.png) · [ja-after](../../../docs/ux-review/r58/r58-ja-after.png) · [overview-before](../../../docs/ux-review/r58/r58-overview-before.png) · [overview-after](../../../docs/ux-review/r58/r58-overview-after.png) · [nodes-before](../../../docs/ux-review/r58/r58-nodes-before.png) · [nodes-after](../../../docs/ux-review/r58/r58-nodes-after.png) · [mobile-before](../../../docs/ux-review/r58/r58-mobile-before.png) · [mobile-after](../../../docs/ux-review/r58/r58-mobile-after.png) · [mobile-en-after](../../../docs/ux-review/r58/r58-mobile-en-after.png) · [mobile-zh-CN-after](../../../docs/ux-review/r58/r58-mobile-zh-CN-after.png) · [mobile-ja-after](../../../docs/ux-review/r58/r58-mobile-ja-after.png) · [loading](../../../docs/ux-review/r58/r58-loading.png) · [mixed](../../../docs/ux-review/r58/r58-mixed.png) · [mixed-phone](../../../docs/ux-review/r58/r58-mixed-phone.png) · [long](../../../docs/ux-review/r58/r58-long.png) · [error](../../../docs/ux-review/r58/r58-error.png) · [empty-on](../../../docs/ux-review/r58/r58-empty-on.png) · [runtime-error](../../../docs/ux-review/r58/r58-runtime-error.png)
+
+18080 2026-12-30 17:10:52 +08:00 R58 8452 -> 122020 assets/index-laU_B_6z.js assets/index-CgYsM00S.css jar=EACFF3932800B6B33F3CF5814D8CF44D96C8119613E60015F4C927ED4DC66A09 catalog=85,89 gapMs=1408 /ops JS CSS hashes health csrf auth rbac jobs OK
