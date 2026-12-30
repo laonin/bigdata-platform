@@ -1,10 +1,11 @@
-"""Provision one isolated Doris lab. Only the Java bean sends offline requests."""
+"""Provision isolated Doris or StarRocks. Only the Java bean sends offline requests."""
 import http.client
 import json
 import os
 from pathlib import Path
 import secrets
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
@@ -14,6 +15,24 @@ from contextlib import closing, contextmanager
 import offline_sql as sql
 import pymysql
 import sqlparse
+
+
+STARROCKS = os.environ.get("engine") == "starrocks"
+
+
+def restricted_read(source, stage):
+    with closing(sql.connect(source, 15)) as db, closing(db.cursor()) as cur:
+        assert isinstance(db._sock, ssl.SSLSocket) and db._sock.context.check_hostname
+        assert db._sock.context.verify_mode == ssl.CERT_REQUIRED
+        cur.execute("SELECT id,n FROM events41 ORDER BY id")
+        assert list(cur.fetchall()) == [(1, 14), (2, 27)]
+        try:
+            sql.verify_connection(cur, source, {})
+        except sql.SqlRejected as err:
+            assert str(err) == "CLUSTER_IDENTITY_UNAVAILABLE"
+            print(stage, "table read OK", db._sock.version(), str(err))
+        else:
+            raise AssertionError("unexpected identity check success")
 
 
 def rows(cur, statement):
@@ -74,7 +93,8 @@ def worker(source, secret):
         json.dump([source], f)
     assert mapping.stat().st_mode & 0o777 == 0o600
     env = {k: os.environ[k] for k in ("HOME", "LANG", "PATH", "TMPDIR")}
-    env.update(BDP_OFFLINE_STATE_DIR=str(Path("state").resolve()), BDP_OFFLINE_WORKER_ID="doris41",
+    env.update(BDP_OFFLINE_STATE_DIR=str(Path("state").resolve()),
+               BDP_OFFLINE_WORKER_ID=("starrocks41" if STARROCKS else "doris41"),
                BDP_OFFLINE_CAPACITY="1", BDP_OFFLINE_SOURCES_FILE=str(mapping),
                BDP_WORKER_SHARED_SECRET=secret)
     cmd = [sys.executable, "-I", "-B", "-u", str(Path(sql.__file__).with_name("worker_server.py")),
@@ -96,7 +116,11 @@ def worker(source, secret):
     logs = Path("keys/worker.log").read_text()
     hits = [line for line in logs.splitlines() if "POST /api/v1/worker/offline " in line]
     print("Worker offline POSTs", len(hits))
-    assert len(hits) >= 6 and all('" 200 ' in line for line in hits)
+    if STARROCKS:
+        assert len(hits) == 2 and all('" 403 ' in line for line in hits)
+        print("mTLS preflight HTTP 403 x2")
+    else:
+        assert len(hits) >= 6 and all('" 200 ' in line for line in hits)
     assert secret not in logs and source["password"] not in logs
 
 
@@ -109,20 +133,36 @@ def gateway(source, cluster, admin):
                               text=True, bufsize=1) as client:
             print(cluster, secret, sep="\n", file=client.stdin, flush=True)
             seen = {}
+            ledger = set()
             for line in client.stdout:
                 message = line.strip()
                 if message.startswith("READBACK "):
                     stage = message.split()[1]
                     seen[stage] = readback(source, stage)
                     print("verified", file=client.stdin, flush=True)
+                elif message.startswith("LEDGER "):
+                    ledger.add(message.split()[1])
                 else:
                     print("Java", message)
             assert client.wait(timeout=10) == 0
-            assert list(seen) == ["success", "partial-first", "partial-final",
-                                  "zero-final", "control-final"]
-            assert seen["control-final"] == seen["partial-final"]
+            if STARROCKS:
+                assert not seen
+            else:
+                assert list(seen) == ["success", "partial-first", "partial-final",
+                                      "zero-final", "control-final"]
+                assert seen["control-final"] == seen["partial-final"]
         assert not list(Path("state").glob("attempt-*"))
         assert Path("state/dispatch.sqlite").is_file()
+    # Compare the two independent records after the Worker closes its database.
+    with closing(sqlite3.connect("file:state/dispatch.sqlite?mode=ro", uri=True)) as db:
+        attempts = db.execute("SELECT id, status, finished FROM attempt").fetchall()
+        assert {entry[0] for entry in attempts} == ledger
+        assert all(entry[2] for entry in attempts)
+        if STARROCKS:
+            assert not attempts and db.execute("SELECT COUNT(*) FROM log").fetchone() == (0,)
+        else:
+            assert sorted(entry[1] for entry in attempts) == ["FAILED"] * 4 + ["SUCCESS"]
+        print("Worker/Java ledger matched", len(attempts))
     for _ in range(30):
         if not processes(admin):
             break
@@ -152,7 +192,8 @@ def main():
             time.sleep(.5)
     else:
         raise TimeoutError("FE readiness")
-    owner = dict(type="DORIS_SQL", host="127.0.0.1", port=34100, user="root", password="",
+    owner = dict(type=("STARROCKS_SQL" if STARROCKS else "DORIS_SQL"),
+                 host="127.0.0.1", port=34100, user="root", password="",
                  database="", caFile=str(Path("keys/fe-ca.crt").resolve()))
     with closing(sql.connect(owner, 20)) as db, closing(db.cursor()) as cur:
         sock = db._sock
@@ -180,15 +221,23 @@ def main():
                     DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1
                     PROPERTIES ("replication_num"="1")""")
         source = dict(owner, user="task41", password=secrets.token_hex(20), database="olap41",
-                      environmentId=41, datasourceId=1, physicalClusterId="doris-cluster-" + cluster)
+                      environmentId=41, datasourceId=1,
+                      physicalClusterId=sql.ANALYTIC_PREFIX[owner["type"]] + cluster)
         cur.execute("CREATE USER 'task41'@'%%' IDENTIFIED BY %s", (source["password"],))
         try:
-            cur.execute("GRANT SELECT_PRIV, LOAD_PRIV ON olap41.* TO 'task41'@'%'")
+            if STARROCKS:
+                cur.execute("INSERT INTO events41 VALUES (1,14),(2,27)")
+                cur.execute("GRANT SELECT ON ALL TABLES IN DATABASE olap41 TO USER 'task41'@'%'")
+                restricted_read(source, "before")
+            else:
+                cur.execute("GRANT SELECT_PRIV, LOAD_PRIV ON olap41.* TO 'task41'@'%'")
             gateway(source, cluster, cur)
+            if STARROCKS:
+                restricted_read(source, "after")
         finally:
             cur.execute("DROP USER 'task41'@'%'")
             cur.execute("DROP DATABASE olap41")
-            assert "olap41" not in [r["database"] for r in rows(cur, "SHOW DATABASES")]
+            assert "olap41" not in [next(iter(r.values())) for r in rows(cur, "SHOW DATABASES")]
             print("task41 dropped and olap41 absent")
 
 

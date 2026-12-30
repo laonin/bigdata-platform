@@ -1,6 +1,7 @@
 package com.bdp.offline;
 
 import com.bdp.offline.engine.LeaderLease;
+import com.bdp.common.exception.BdpException;
 import com.bdp.server.config.OfflineWorkerConfiguration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.*;
@@ -18,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** Isolated V6 scheduler exercise. No automatic timer and no fake WorkerGateway. */
 public class Gateway41 {
+    private static final boolean STARROCKS = "starrocks".equals(System.getenv("engine"));
     @Configuration(proxyBeanMethods=false)
     @EnableTransactionManagement(proxyTargetClass=true)
     static class Transactions {}
@@ -38,8 +40,10 @@ public class Gateway41 {
         tasks = c.getBean(TaskService.class);
         runs = c.getBean(RunStore.class);
         var catalog = c.getBean(SourceCatalog.class);
+        String engine = STARROCKS ? "starrocks" : "doris";
         catalog.setSources(Map.of(41L, List.of(new Tasks.Source(
-            1L, "Doris41", "DORIS_SQL", "olap41", "doris-cluster-" + cluster))));
+            1L, engine + "41", STARROCKS ? "STARROCKS_SQL" : "DORIS_SQL", "olap41",
+            engine + "-cluster-" + cluster))));
         var lease = c.getBean(LeaderLease.class);
         var batch = c.getBean(BatchService.class);
         var gateway = c.getBean(WorkerGateway.class);
@@ -54,6 +58,30 @@ public class Gateway41 {
     void readback(String stage) throws IOException {
         System.out.println("READBACK " + stage);
         check("verified".equals(input.readLine()), "readback");
+    }
+
+    // A real catalog and signed mTLS request. The fixture user has table access only.
+    void restrictedPreflight() throws Exception {
+        var draft = new Tasks.Draft("reader", 0, "lab41", "STARROCKS_SQL", 1L,
+            "SELECT n FROM events41;", "0 0 0 * * *", "UTC", 5, 35, 1, 2, false, 1, true,
+            Map.of(), "", "", List.of(), true);
+        var task = tasks.save(0, new Tasks.Edit("reader", 0, draft));
+        for (int i = 1; i <= 2; i++) {
+            try {
+                tasks.preflight(task.id(), task.revision());
+                throw new AssertionError("unexpected verification success");
+            } catch (BdpException e) {
+                System.out.println("restricted preflight " + i + " http=" + e.getHttpStatus()
+                    + " code=" + e.getErrorCode());
+                check(e.getHttpStatus() == 403 && "CLUSTER_IDENTITY_UNAVAILABLE".equals(e.getErrorCode()),
+                    "unexpected error");
+            }
+        }
+        for (String table : List.of("version", "instance", "attempt")) {
+            int count = db.queryForObject("SELECT COUNT(*) FROM bdp_offline_task_" + table, Integer.class);
+            check(count == 0, table + " created after rejection");
+        }
+        System.out.println("restricted versions=0 instances=0 attempts=0");
     }
 
     void exercise(String name, String script) throws Exception {
@@ -187,6 +215,12 @@ public class Gateway41 {
                 BatchService.class, SlotPlanner.class, DispatchLedger.class, TableReadiness.class);
             context.refresh();
             var lab = new Gateway41(context, input, id);
+            if (STARROCKS) {
+                lab.restrictedPreflight();
+                jdbc.execute("SHUTDOWN");
+                System.out.println("H2 shutdown");
+                return;
+            }
             lab.exercise("success", "INSERT INTO events41 VALUES (1,14),(2,27); SELECT n FROM events41;");
             lab.exercise("partial", "INSERT INTO events41 VALUES (3,99); SELECT n FROM absent41;"
                 + " INSERT INTO events41 VALUES (4,98);");
@@ -194,6 +228,10 @@ public class Gateway41 {
             lab.exercise("control", "SELECT n FROM absent41;");
             check(jdbc.queryForObject("select count(*) from bdp_offline_task_attempt", Integer.class) == 5,
                 "total attempts");
+            for (String dispatch : jdbc.queryForList(
+                    "SELECT dispatch_id FROM bdp_offline_task_attempt", String.class)) {
+                System.out.println("LEDGER " + dispatch);
+            }
             jdbc.execute("SHUTDOWN");
             System.out.println("H2 shutdown");
         }

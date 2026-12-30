@@ -125,3 +125,11 @@ pwsh -NoProfile -File (Join-Path $release 'roll.ps1') -Round 2
 | [59](r59/matrix.md) | 新建作業及防重送 | [手機](r59/r59-phone-after.png) · [保留設定](r59/r59-discard.png) · [同碼](r59/r59-collision.png) · [斷線](r59/r59-lost.png) |
 | [60](r60/matrix.md) | 訂閱、作業草稿與重回補 | [改前](r60/r60-phone-before.png) · [改後](r60/r60-phone-after.png) · [繼續新建](r60/r60-resume.png) · [等待部署](r60/r60-deploy.png) |
 | [61](r61/matrix.md) | 知識庫搜尋、延遲與恢復 | [改前](r61/r61-phone-before.png) · [改後](r61/r61-phone-after.png) · [讀取失敗](r61/r61-error-after.png) · [查詢順序](r61/r61-race-after.png) |
+
+## 第 62 輪 · 草稿往返與來源預檢
+
+[獨立驗收與下一輪待辦](independent-review-r62.md) · [七模組、四語及回收矩陣](r62/matrix.md) · [實體引擎重現方法](lab-olap41/README.md)
+
+更新作業保留焦點，明確捨棄新建設定仍可返回特徵草稿。從 #85 進入開發，識別 INSERT 的寫入表並採用後可填入任務編碼。獨立 StarRocks 預檢兩次保留 403 和專用診斷。Doris 四個 CRON 實例的五筆派發識別相符。純 UI 站五項零寫入檢查與原本的單筆寫入驗收各自通過。StarRocks 成功派發與生產負載尚未完成。
+
+[更新完成](r62/r62-update-phone.png) · [捨棄確認](r62/r62-dialog-phone.png) · [返回草稿](r62/r62-discard-phone.png) · [預檢提示](r62/r62-identity-phone.png)

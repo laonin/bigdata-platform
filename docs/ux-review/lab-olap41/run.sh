@@ -5,19 +5,29 @@ umask 077
 ulimit -c 0
 here=$(cd "$(dirname "$0")" && pwd -P)
 R=$(cd "$here/../../.." && pwd -P)
-lab=/home/qilin/bdp-lab-olap41
-dist=/home/qilin/bigdata/apache-doris-4.2.0-bin-x64
-[[ $(id -un) == qilin && ! -L $lab && -x $lab/venv/bin/python ]]
+lab=${OLAP_LAB:-/home/qilin/bdp-lab-olap41}
+engine=${1:-doris}
+case "$engine" in
+  doris) dist=/home/qilin/bigdata/apache-doris-4.2.0-bin-x64 ;;
+  starrocks) dist=/home/qilin/starrocks/StarRocks-4.1.2-ubuntu-amd64 ;;
+  *) echo "Use doris or starrocks" >&2; exit 2 ;;
+esac
+[[ $lab == /home/qilin/bdp-lab-olap41 || $lab =~ ^/home/qilin/bdp-olap62\.[a-zA-Z0-9_-]+$ ]]
+[[ $(id -un) == qilin && $(realpath "$lab") == "$lab" && -O $lab && -x $lab/venv/bin/python ]]
 run=$(mktemp -d "$lab/run.XXXXXXXX")
 trap 'cd "$lab" && [[ $(realpath "$run") == "$lab"/run.* ]] && rm -r --one-file-system -- "$run"' EXIT
 cd "$run"
 mkdir -p tmp classes keys {fe,be}/{conf,log,lib,bin,plugins} fe/{meta,webroot} be/{storage,www}
 cp "$dist/fe/bin/start_fe.sh" fe/bin/
 cp "$dist/be/bin/start_be.sh" be/bin/
+if [[ $engine == starrocks ]]; then
+  cp "$dist/fe/bin/common.sh" fe/bin/
+  cp "$dist/be/bin/"{common.sh,start_backend.sh} be/bin/
+fi
 env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$run" TMPDIR="$run/tmp" \
   JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 M=/mnt/d/service/maven/repo \
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$R/offline-backfill-runner" \
-  R="$R" here="$here" dist="$dist" python="$lab/venv/bin/python" \
+  R="$R" here="$here" engine="$engine" dist="$dist" python="$lab/venv/bin/python" \
   nice -n 15 taskset -c 2,3 timeout -k 5 225 \
   unshare --map-current-user --keep-caps -nmpf --mount-proc --kill-child bash -eu <<'NS'
 mount --bind "$PWD/tmp" /tmp
@@ -107,6 +117,7 @@ keytool -importcert -alias lab41 -file fe-ca.crt -keystore trust.p12 \
   -storetype PKCS12 -storepass:file pass -noprompt
 pass=$(cat pass)
 cd ..
+if [[ $engine == doris ]]; then
 cat >fe/conf/fe.conf <<EOF
 JAVA_OPTS_FOR_JDK_17="-Xms128m -Xmx768m -Xss768k -XX:MaxDirectMemorySize=160m -XX:ReservedCodeCacheSize=96m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
 meta_dir = $PWD/fe/meta
@@ -139,6 +150,41 @@ num_cores = 2
 mem_limit = 1856M
 JAVA_OPTS_FOR_JDK_17="-Xmx192m -Xms32m -XX:+UseSerialGC"
 EOF
+else
+cp "$dist/fe/conf/udf_security.policy" fe/conf/
+cat >fe/conf/fe.conf <<EOF
+JAVA_OPTS="-Xms128m -Xmx768m -Xss768k -XX:MaxDirectMemorySize=160m -XX:ReservedCodeCacheSize=96m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -Djava.security.policy=$PWD/fe/conf/udf_security.policy --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED"
+meta_dir = $PWD/fe/meta
+priority_networks = 10.241.0.0/24
+query_port = 34100
+edit_log_port = 34101
+http_port = 34102
+rpc_port = 34103
+https_port = 34104
+arrow_flight_port = 34105
+cloud_native_meta_port = 34106
+ssl_keystore_location = $PWD/keys/server.p12
+ssl_keystore_password = $pass
+ssl_key_password = $pass
+ssl_truststore_location = $PWD/keys/trust.p12
+ssl_truststore_password = $pass
+ssl_force_secure_transport = true
+EOF
+unset pass
+cat >be/conf/be.conf <<EOF
+priority_networks = 10.241.0.0/24
+be_port = 34110
+heartbeat_service_port = 34111
+brpc_port = 34112
+webserver_port = 34113
+storage_root_path = $PWD/be/storage
+num_cores = 2
+JAVA_OPTS="-Xmx192m -Xms32m -XX:+UseSerialGC"
+mem_limit = 1568M
+starlet_port = 34114
+arrow_flight_port = 34115
+EOF
+fi
 
 (cd fe && exec bash bin/start_fe.sh) >fe-start.log 2>&1 &
 LAB41=1 "$python" -B -u "$here/verify.py" &
