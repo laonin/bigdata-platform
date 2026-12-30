@@ -817,6 +817,7 @@ export interface KafkaMessageItem {
   key: KafkaDecodedValue;
   value: KafkaDecodedValue;
   headers: Record<string, string | null>;
+  headerEntries?: Array<{ key: string; value: string | null }>;
 }
 
 export interface KafkaMessageBrowseResponse {

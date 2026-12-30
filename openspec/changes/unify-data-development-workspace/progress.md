@@ -532,3 +532,14 @@ HBase 工作區改為分欄與窄屏折疊，修正綠色懸停、桌面跨欄�
 [七模組操作矩陣](../../../docs/ux-review/r50/matrix.md) · [none-before](../../../docs/ux-review/r50/r50-none-before.png) · [none-after](../../../docs/ux-review/r50/r50-none-after.png) · [view](../../../docs/ux-review/r50/r50-view.png) · [registry](../../../docs/ux-review/r50/r50-registry.png) · [work-before](../../../docs/ux-review/r50/r50-work-before.png) · [work-after](../../../docs/ux-review/r50/r50-work-after.png) · [phone-before](../../../docs/ux-review/r50/r50-phone-before.png) · [phone-after](../../../docs/ux-review/r50/r50-phone-after.png) · [page2](../../../docs/ux-review/r50/r50-page2.png) · [key](../../../docs/ux-review/r50/r50-key.png) · [failed](../../../docs/ux-review/r50/r50-failed.png) · [light](../../../docs/ux-review/r50/r50-light.png)
 
 18080 2026-12-30 15:37:45 +08:00 R50 124900 -> 117344 assets/index-DA7KnBOo.js assets/index-C3Zl4ZKJ.css jar=CA5301F71AB698F131E9D6F0534334DD68A8423A5322AA79077D6EBE20B67EDB catalog=85,89 gapMs=1003 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 51 輪
+
+整合 a291fd3，鎖定平台 JAR ADBF94B0，核對 3 主類及 kafka 套件所有 class 與編譯結果相符，含 headerEntries。前端 80/80 與建置通過，Maven 323 通過、3 跳過。真實隔離 Kafka 502 不再顯示假 0、建立或錯位的選擇指引，鍵盤重試返回焦點。讀取、消費組與查詢各自防止晚到回應，重複標頭與 null 保序，標示 4 秒及 5,000／200 的取樣界線和標頭截斷可能。隔離瀏覽器受控測試補足空結果、亂序及新舊格式。獨立驗收方另以 KRaft 通過 51 項斷言，見 [真實引擎紀錄](../../../docs/ux-review/lab-kafka49/R51.md)。R50 複驗另記管理跳入返回焦點及註冊術語待改善。下一輪處理金額換算欄位。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。合計 91。標頭仍用 JSON，行動版多欄檢索及大資料量未全測，健康叢集的瀏覽器與 KRaft 分層驗證，未測正式發送。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r51/matrix.md) · [1366-before](../../../docs/ux-review/r51/r51-1366-before.png) · [1366-after](../../../docs/ux-review/r51/r51-1366-after.png) · [1366-error-before](../../../docs/ux-review/r51/r51-1366-error-before.png) · [1366-error-after](../../../docs/ux-review/r51/r51-1366-error-after.png) · [375-before](../../../docs/ux-review/r51/r51-375-before.png) · [375-after](../../../docs/ux-review/r51/r51-375-after.png) · [375-error-before](../../../docs/ux-review/r51/r51-375-error-before.png) · [375-error-after](../../../docs/ux-review/r51/r51-375-error-after.png) · [empty](../../../docs/ux-review/r51/r51-empty.png) · [headers](../../../docs/ux-review/r51/r51-headers.png) · [groups](../../../docs/ux-review/r51/r51-groups.png)
+
+18080 2026-12-30 15:47:40 +08:00 R51 117344 -> 125928 assets/index-BV_uNNiD.js assets/index-DDkohZiS.css jar=ADBF94B0F423F141C057CEBDDB3C9B3738A465F5AF29C06C14D99C21C4A5ADCA catalog=85,89 gapMs=1077 /ops JS CSS hashes health csrf auth rbac jobs OK

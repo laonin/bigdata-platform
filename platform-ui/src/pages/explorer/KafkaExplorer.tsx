@@ -17,7 +17,7 @@ import {
   Square,
   ShieldCheck,
 } from 'lucide-react';
-import { bdpApi, isAbortError } from '../../api/client';
+import { bdpApi } from '../../api/client';
 import type {
   KafkaConsumerGroupDetail,
   KafkaConsumerGroupSummary,
@@ -55,7 +55,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
   const [selectedTopic, setSelectedTopic] = useState<string>('');
   const [topicDetail, setTopicDetail] = useState<KafkaTopicDetail | null>(null);
   const [detailTab, setDetailTab] = useState<TopicDetailTab>('messages');
-  const [loadingList, setLoadingList] = useState(false);
+  const [loadingList, setLoadingList] = useState(true);
 
   // Messages state
   const [seekMode, setSeekMode] = useState<'LATEST' | 'EARLIEST' | 'OFFSET' | 'TIMESTAMP'>('LATEST');
@@ -90,105 +90,162 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [groupDetail, setGroupDetail] = useState<KafkaConsumerGroupDetail | null>(null);
 
-  const [topicsFailed,setTopicsFailed]=useState(false);
+  const [topicsFailed, setTopicsFailed] = useState(false);
+  const [groupState, setGroupState] = useState<'loading' | 'failed' | 'ready'>('loading');
+  const [messageError, setMessageError] = useState(false);
+  const [detailFailed, setDetailFailed] = useState(false);
+  const seq = useRef({ list: 0, messages: 0, detail: 0, groups: 0, group: 0 });
+  const retry = useRef<HTMLButtonElement>(null);
+  const filter = useRef<HTMLInputElement>(null);
+  const restore = useRef(false);
+  const ready = !loadingList && !topicsFailed && !!overview;
+  const showingGroups = subView === 'groups';
+  const pending = showingGroups ? groupState === 'loading' : loadingList;
+  const failed = showingGroups ? groupState === 'failed' : topicsFailed;
+
+  useEffect(() => {
+    const ids = seq.current;
+    return () => {
+      ids.list++;
+      ids.messages++;
+      ids.detail++;
+      ids.groups++;
+      ids.group++;
+    };
+  }, []);
+
   const loadTopics = useCallback(async () => {
+    const id = ++seq.current.list;
     setLoadingList(true);
+    setTopicsFailed(false);
     try {
       const [ov, ts] = await Promise.all([
         bdpApi.kafkaOverview(clusterId),
         bdpApi.kafkaTopics(clusterId, includeInternal),
       ]);
-      setTopicsFailed(false);
+      if (id !== seq.current.list) return;
       setOverview(ov);
       setTopics(ts);
-      setSelectedTopic((prev) => {
-        if (prev && ts.some((item) => item.name === prev)) return prev;
-        return ts[0]?.name || '';
-      });
-    } catch (err) {
-      if (!isAbortError(err)) {
-        setTopicsFailed(true);
-      }
+      setSelectedTopic(prev => ts.some(item => item.name === prev) ? prev : ts[0]?.name || '');
+      return ts;
+    } catch {
+      if (id !== seq.current.list) return;
+      setTopicsFailed(true);
+      setOverview(null);
+      setTopics([]);
+      setSelectedTopic('');
     } finally {
-      setLoadingList(false);
+      if (id === seq.current.list) setLoadingList(false);
     }
   }, [clusterId, includeInternal]);
 
   const loadGroups = useCallback(async () => {
+    const id = ++seq.current.groups;
+    seq.current.group++;
+    setGroupState('loading');
+    setGroupDetail(null);
+    setSelectedGroupId(null);
     try {
-      setGroups(await bdpApi.kafkaConsumerGroups(clusterId));
-    } catch (err) {
-      onNotify('error', 'Kafka Groups', err instanceof Error ? err.message : String(err));
+      const rows = await bdpApi.kafkaConsumerGroups(clusterId);
+      if (id !== seq.current.groups) return;
+      setGroups(rows);
+      setGroupState('ready');
+    } catch {
+      if (id === seq.current.groups) setGroupState('failed');
     }
-  }, [clusterId, onNotify]);
+  }, [clusterId]);
+
+  useEffect(() => { void loadTopics(); }, [loadTopics]);
+  useEffect(() => {
+    if (showingGroups) void loadGroups();
+    return () => { seq.current.groups++; seq.current.group++; };
+  }, [showingGroups, loadGroups]);
 
   useEffect(() => {
-    loadTopics();
-  }, [loadTopics]);
-
-  useEffect(() => {
-    if (subView === 'groups') {
-      loadGroups();
+    if (!pending && restore.current) {
+      restore.current = false;
+      (failed ? retry.current : subView === 'topics' ? filter.current :
+        document.querySelector<HTMLButtonElement>('[data-testid="kafka-sub-' + subView + '"]'))?.focus();
     }
-  }, [subView, loadGroups]);
+  }, [pending, failed, subView]);
 
-  const loadTopicDetail = useCallback(
-    async (name: string) => {
-      if (!name) {
-        setTopicDetail(null);
-        return;
-      }
-      try {
-        setTopicDetail(await bdpApi.kafkaTopicDetail(clusterId, name));
-      } catch (err) {
-        onNotify('error', name, err instanceof Error ? err.message : String(err));
-      }
-    },
-    [clusterId, onNotify],
-  );
+  const loadTopicDetail = useCallback(async (name: string) => {
+    const id = ++seq.current.detail;
+    setDetailFailed(false);
+    try {
+      const detail = await bdpApi.kafkaTopicDetail(clusterId, name);
+      if (id === seq.current.detail) setTopicDetail(detail);
+    } catch {
+      if (id === seq.current.detail) setDetailFailed(true);
+    }
+  }, [clusterId]);
 
+  const inFlight = useRef(false);
   const fetchMessages = useCallback(
     async (silent = false) => {
-      if (!selectedTopic) return;
-      if (!silent) setLoadingMsgs(true);
+      if (!selectedTopic || !ready || (silent && inFlight.current)) return;
+      const id = ++seq.current.messages;
+      inFlight.current = true;
+      setMessageError(false);
+      if (!silent) {
+        setLoadingMsgs(true);
+        setMsgMeta(null);
+        setMessages([]);
+      }
       try {
         const res = await bdpApi.kafkaBrowseMessages(clusterId, selectedTopic, {
-          partition,
-          seek: seekMode,
+          partition, seek: seekMode,
           offset: seekMode === 'OFFSET' && seekOffset !== '' ? Number(seekOffset) : undefined,
           timestamp: seekMode === 'TIMESTAMP' && seekTs !== '' ? Number(seekTs) : undefined,
-          limit,
-          keyword,
+          limit, keyword,
         });
+        if (id !== seq.current.messages) return;
         setMessages(res.messages);
         setMsgMeta({ scanned: res.scannedCount, truncated: res.truncated, elapsedMs: res.elapsedMs });
-      } catch (err) {
-        if (!silent) onNotify('error', selectedTopic, err instanceof Error ? err.message : String(err));
+      } catch {
+        if (id !== seq.current.messages) return;
+        setMessages([]);
+        setMsgMeta(null);
+        setMessageError(true);
+        setLiveTail(false);
       } finally {
-        if (!silent) setLoadingMsgs(false);
+        if (id === seq.current.messages) {
+          inFlight.current = false;
+          setLoadingMsgs(false);
+        }
       }
     },
-    [clusterId, selectedTopic, partition, seekMode, seekOffset, seekTs, limit, keyword, onNotify],
+    [ready, clusterId, selectedTopic, partition, seekMode, seekOffset, seekTs, limit, keyword],
   );
+
+  useEffect(() => {
+    seq.current.messages++;
+    inFlight.current = false;
+    setMessages([]);
+    setMsgMeta(null);
+    setMessageError(false);
+    setLoadingMsgs(false);
+    setExpandedMsg(new Set());
+  }, [fetchMessages]);
 
   useEffect(() => {
     setLiveTail(false);
-    setExpandedMsg(new Set());
-    if (selectedTopic) {
-      loadTopicDetail(selectedTopic);
-      fetchMessages();
+    setTopicDetail(null);
+    if (ready && selectedTopic) {
+      void loadTopicDetail(selectedTopic);
+      void fetchMessages();
     }
-  }, [selectedTopic, clusterId]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { seq.current.detail++; };
+    // Query edits invalidate results but only the Query button or live mode should execute them.
+  }, [selectedTopic, ready, loadTopicDetail]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!liveTail || !selectedTopic || detailTab !== 'messages') return;
+    if (!liveTail || !ready || !selectedTopic || subView !== 'topics' || detailTab !== 'messages') return;
     const id = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        fetchMessages(true);
-      }
+      if (document.visibilityState === 'visible') void fetchMessages(true);
     }, 3000);
     return () => clearInterval(id);
-  }, [liveTail, selectedTopic, detailTab, fetchMessages]);
+  }, [liveTail, ready, selectedTopic, subView, detailTab, fetchMessages]);
 
   const handleProduce = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -236,8 +293,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
       onNotify('success', t('exp.k.topicCreated', { name: created.name }));
       setCreateOpen(false);
       setNewTopicName('');
-      await loadTopics();
-      setSelectedTopic(created.name);
+      const refreshed = await loadTopics();
+      if (refreshed?.some(item => item.name === created.name)) setSelectedTopic(created.name);
       setSubView('topics');
     } catch (err) {
       onNotify('error', t('exp.k.createTopic'), err instanceof Error ? err.message : String(err));
@@ -247,6 +304,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
   };
 
   const handleToggleGroup = async (gid: string) => {
+    const id = ++seq.current.group;
+    setGroupDetail(null);
     if (selectedGroupId === gid) {
       setSelectedGroupId(null);
       setGroupDetail(null);
@@ -254,9 +313,10 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
     }
     setSelectedGroupId(gid);
     try {
-      setGroupDetail(await bdpApi.kafkaConsumerGroupDetail(clusterId, gid));
+      const result = await bdpApi.kafkaConsumerGroupDetail(clusterId, gid);
+      if (id === seq.current.group) setGroupDetail(result);
     } catch (err) {
-      onNotify('error', gid, err instanceof Error ? err.message : String(err));
+      if (id === seq.current.group) onNotify('error', gid, err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -276,23 +336,27 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
 
   return (
     <div className="space-y-4">
-      {topicsFailed && <div role="alert" className="explorer-warning">
-        <span>{t('ux.kafkaTopicsFailed')}</span><button type="button" className="bd-btn" aria-busy={loadingList} onClick={()=>{if(!loadingList)void loadTopics();}}>{t('common.retry')}</button>
-      </div>}
       {/* Sub-navigation & safety badge */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 p-1 gap-1">
+        <div className="inline-flex flex-wrap rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 p-1 gap-1">
           {([
             ['overview', t('exp.k.overview'), Radio],
-            ['topics', `${t('exp.k.topics')} (${topics.length})`, Layers],
+            ['topics', ready ? `${t('exp.k.topics')} (${topics.length})` : t('exp.k.topics'), Layers],
             ['groups', t('exp.k.groups'), Users],
           ] as Array<[KafkaSubView, string, React.FC<{ className?: string }>]>).map(([id, label, Icon]) => (
             <button
               key={id}
               type="button"
-              onClick={() => setSubView(id)}
+              aria-pressed={subView === id}
+              onClick={() => {
+                if (subView === id) return;
+                restore.current = false;
+                if (id === 'groups') setGroupState('loading');
+                setLiveTail(false);
+                setSubView(id);
+              }}
               data-testid={`kafka-sub-${id}`}
-              className={`min-h-[34px] px-3 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium transition ${
+              className={`min-h-[36px] px-2 sm:px-3 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium transition ${
                 subView === id
                   ? 'bg-sky-500/15 text-sky-700 dark:text-cyan-300'
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -305,11 +369,11 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/25">
+          {ready && subView === 'topics' && <span className="hidden lg:inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
             <ShieldCheck className="w-3.5 h-3.5" />
             {canMutate ? t('exp.k.readOnlyNotice') : t('rbac.viewerReadOnly')}
-          </span>
-          {canCreate && (
+          </span>}
+          {canCreate && ready && subView === 'topics' && (
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
@@ -323,8 +387,18 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
         </div>
       </div>
 
+      {pending ? <div role="status" className="p-3" data-testid="kafka-loading">{t('common.loading')}</div>
+        : failed && <div role="alert" className="explorer-warning" data-testid="kafka-failure">
+          <span>{t(showingGroups ? 'ux.groupsFailed' : 'ux.kafkaTopicsFailed')}</span>
+          <button type="button" ref={retry} className="bd-btn" onClick={() => {
+            restore.current = true;
+            if (showingGroups) void loadGroups();
+            else void loadTopics();
+          }}>{t('common.retry')}</button>
+        </div>}
+
       {/* Overview */}
-      {subView === 'overview' && overview && (
+      {subView === 'overview' && ready && overview && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {[
@@ -378,7 +452,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
       )}
 
       {/* Topics Master-Detail */}
-      {subView === 'topics' && (
+      {subView === 'topics' && ready && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Topic List */}
           <div className="lg:col-span-4 xl:col-span-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-3 space-y-2.5">
@@ -387,6 +461,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
+                  ref={filter}
+                  aria-label={t('exp.k.searchTopic')}
                   value={topicFilter}
                   onChange={(e) => setTopicFilter(e.target.value)}
                   placeholder={t('exp.k.searchTopic')}
@@ -395,7 +471,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
               </div>
               <button
                 type="button"
-                onClick={loadTopics}
+                aria-label={t('common.refresh')}
+                onClick={() => { restore.current = true; void loadTopics(); }}
                 className="min-h-[36px] min-w-[36px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingList ? 'animate-spin' : ''}`} />
@@ -410,14 +487,20 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
               />
               <span>{t('exp.k.includeInternal')}</span>
             </label>
-            <div className="max-h-[520px] overflow-y-auto space-y-1 pr-0.5">
+            <div className="max-h-[155px] lg:max-h-[520px] overflow-y-auto space-y-1 pr-0.5">
               {filteredTopics.map((item) => {
                 const active = item.name === selectedTopic;
                 return (
                   <button
                     key={item.name}
                     type="button"
-                    onClick={() => setSelectedTopic(item.name)}
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (!active) {
+                        setPartition(-1);
+                        setSelectedTopic(item.name);
+                      }
+                    }}
                     data-testid={`kafka-topic-${item.name}`}
                     className={`w-full text-left px-3 py-2.5 rounded-xl border transition ${
                       active
@@ -448,8 +531,15 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
 
           {/* Topic Detail */}
           <div className="lg:col-span-8 xl:col-span-9 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-4 space-y-4 min-w-0">
-            {!selectedTopic ? (
-              <div className="py-16 text-center text-sm text-slate-500">{t('exp.k.selectTopic')}</div>
+            {!topics.length ? (
+              <p role="status">{t('ux.noKafkaTopics')}</p>
+            ) : !filteredTopics.length ? (
+              <div role="status">{t('ux.noMatch')} <button type="button" className="bd-btn" onClick={() => {
+                setTopicFilter('');
+                filter.current?.focus();
+              }}>{t('ux.clearSearch')}</button></div>
+            ) : !filteredTopics.some(row => row.name === selectedTopic) ? (
+              <p>{t('ux.chooseTopic')}</p>
             ) : (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-slate-800">
@@ -492,6 +582,10 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                   </div>
                 </div>
 
+                {detailFailed && <div role="alert" className="explorer-warning">
+                  {t('ux.detailFailed')}
+                  <button type="button" className="bd-btn" onClick={() => void loadTopicDetail(selectedTopic)}>{t('common.retry')}</button>
+                </div>}
                 {/* Messages Tab */}
                 {detailTab === 'messages' && (
                   <div className="space-y-3">
@@ -580,7 +674,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                           className="min-h-[36px] px-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${loadingMsgs ? 'animate-spin' : ''}`} />
-                          {t('exp.k.fetch')}
+                          {messageError ? t('common.retry') : t('exp.k.fetch')}
                         </button>
                         <button
                           type="button"
@@ -598,12 +692,15 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                       {msgMeta && (
                         <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                           {messages.length} msgs · {t('exp.k.scanned', { count: msgMeta.scanned })} · {msgMeta.elapsedMs} ms
-                          {msgMeta.truncated ? ` · ${t('exp.k.truncated')}` : ''}
+                          {msgMeta.truncated ? ` · ${t('ux.kafkaIncomplete')}` : ''}
                         </div>
                       )}
                     </div>
 
-                    {messages.length === 0 ? (
+                    <p className="text-xs" data-testid="kafka-budget">{t('ux.kafkaBudget')}</p>
+                    {loadingMsgs ? <p role="status">{t('common.loading')}</p>
+                      : messageError ? <p role="alert">{t('ux.messagesFailed')}</p>
+                      : !msgMeta ? null : messages.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-10 text-center text-sm text-slate-500">
                         {t('exp.k.noMessages')}
                       </div>
@@ -612,6 +709,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                         {messages.map((m) => {
                           const rowKey = `${m.partition}:${m.offset}`;
                           const open = expandedMsg.has(rowKey);
+                          const entries = m.headerEntries ?? Object.entries(m.headers ?? {}).map(([key, value]) => ({ key, value }));
                           return (
                             <div
                               key={rowKey}
@@ -619,6 +717,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                             >
                               <button
                                 type="button"
+                                aria-expanded={open}
                                 onClick={() => toggleExpandMsg(rowKey)}
                                 className="w-full px-3 py-2 flex items-center gap-2 text-left text-xs hover:bg-slate-100/80 dark:hover:bg-slate-800/50 transition"
                               >
@@ -656,8 +755,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                                     <div>
                                       <div className="text-[10px] font-semibold uppercase text-slate-400 mb-1">{t('exp.k.headers')}</div>
                                       <ValueViewer
-                                        text={Object.keys(m.headers).length ? JSON.stringify(m.headers) : null}
-                                        format={Object.keys(m.headers).length ? 'JSON' : 'NULL'}
+                                        text={entries.length ? JSON.stringify(entries) : null}
+                                        format={entries.length ? 'JSON' : 'NULL'}
                                       />
                                     </div>
                                   </div>
@@ -842,7 +941,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
       )}
 
       {/* Consumer Groups Sub-view */}
-      {subView === 'groups' && (
+      {showingGroups && groupState === 'ready' && (
         <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 overflow-hidden">
           {groups.length === 0 ? (
             <div className="py-12 text-center text-sm text-slate-500">{t('exp.k.noGroups')}</div>

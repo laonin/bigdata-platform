@@ -238,7 +238,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
       {!ready && held && <HeldQuery note={held} active={active} switchRef={switchRef}/>}
 
       {ready && tab === 'kafka' && selectedKafkaId && (
-        <KafkaExplorer clusterId={selectedKafkaId} userRole={userRole} onNotify={onNotify} />
+        <KafkaExplorer key={selectedKafkaId} clusterId={selectedKafkaId} userRole={userRole} onNotify={onNotify} />
       )}
       {ready && tab === 'hbase' && selectedHBaseId && (
         <HBaseExplorer key={selectedHBaseId} clusterId={selectedHBaseId} onOpenInSql={handleOpenInSql} onNotify={onNotify} />
