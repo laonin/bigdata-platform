@@ -99,14 +99,31 @@ public class DispatchLedger {
         finish(attempt,target,reason,now);
     }
 
+    // 舊版 QUERY_CANCELLED 可能只代表本機程序停止。只採用同一派發、按序且無矛盾的完整證據。
+    private boolean uncertainCancellation(Attempt a,InstanceState target,String reason) {
+        var signals=db.queryForList("""
+            select message from bdp_offline_task_log where dispatch_id=?
+            and message in ('QUERY_CANCELLED','SQL_CANCEL_CONFIRMED','SQL_CANCEL_UNCONFIRMED','SQL_EXECUTION_FAILED')
+            order by seq
+            """,String.class,a.dispatchId());
+        boolean interrupted=target==TIMEOUT || "TIMEOUT".equals(reason) || "QUERY_CANCELLED".equals(reason)
+                || signals.contains("QUERY_CANCELLED") || signals.contains("SQL_CANCEL_CONFIRMED");
+        return "SQL_CANCEL_UNCONFIRMED".equals(reason) || signals.contains("SQL_CANCEL_UNCONFIRMED")
+                || (interrupted && (!signals.equals(List.of("QUERY_CANCELLED","SQL_CANCEL_CONFIRMED"))
+                    || !(reason.isEmpty() || reason.equals("TIMEOUT") || reason.equals("QUERY_CANCELLED"))));
+    }
+
     void finish(Attempt a,InstanceState target,String reason,long now) {
         var run=a.run();
         long ready=now;
         // 只有已聲明冪等且收到明確失敗的正式版本才重試。失聯時外部提交狀態未知。
-        if ((target==FAILED || target==TIMEOUT) && run.versionNo()>0 && run.state()!=CANCEL_REQUESTED &&
-                !Set.of("WORKER_FORBIDDEN","INVALID_SOURCE","SHELL_DISABLED","CONTROL_PLANE_DB_FORBIDDEN").contains(reason)) {
+        if (target==FAILED || target==TIMEOUT) {
             var d=runs.draft(run);
-            if (d.idempotent() && run.attemptNo()<=d.maxRetries()) {
+            if (d.type().endsWith("_SQL") && uncertainCancellation(a,target,reason)) {
+                reason="SQL_CANCEL_UNCONFIRMED";
+            } else if (run.versionNo()>0 && run.state()!=CANCEL_REQUESTED && d.idempotent()
+                    && run.attemptNo()<=d.maxRetries()
+                    && !Set.of("WORKER_FORBIDDEN","INVALID_SOURCE","SHELL_DISABLED","CONTROL_PLANE_DB_FORBIDDEN").contains(reason)) {
                 ready+=InstanceState.retryDelay(d.retrySeconds(),d.exponential(),run.attemptNo());
                 target=RETRY_WAIT;
             }

@@ -108,6 +108,85 @@ class SchedulerTest {
         assertEquals(b.id(),ledger.outstanding().get(0).run().taskId());
     }
 
+    private JsonNode report(DispatchLedger.Attempt a,String state,String reason,int first,boolean more,String... lines) {
+        var result=(com.fasterxml.jackson.databind.node.ObjectNode)result(a,state);
+        result.put("errorCode",reason).put("hasMore",more);
+        var logs=result.putArray("logs");
+        for (String line:lines) logs.addObject().put("seq",first++).put("message",line);
+        return result;
+    }
+
+    private DispatchLedger.Attempt dispatch(String type,boolean idempotent,int retries) {
+        var draft=new Draft("測試",0,"tester",type,type.endsWith("_SQL")?3L:null,
+                type.endsWith("_SQL")?"select 1":"print(1)","0 0 * * * *","UTC",
+                5,60,retries,5,true,1,idempotent,Map.of(),"","",List.of(),true);
+        due(f.publish(f.tx.execute(s->f.service.save(0,new Edit("retry",0,draft)))).id(),3600000);
+        f.tx.executeWithoutResult(s->{
+            planner.materialize(3600000);
+            planner.release(3600000);
+            ledger.claim("one",1,3600000);
+        });
+        return ledger.outstanding().get(0);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "TIMEOUT,'',''",
+        "TIMEOUT,TIMEOUT,QUERY_CANCELLED",
+        "TIMEOUT,TIMEOUT,SQL_CANCEL_CONFIRMED",
+        "TIMEOUT,TIMEOUT,SQL_CANCEL_CONFIRMED QUERY_CANCELLED",
+        "TIMEOUT,TIMEOUT,QUERY_CANCELLED SQL_CANCEL_UNCONFIRMED SQL_CANCEL_CONFIRMED",
+        "TIMEOUT,TIMEOUT,SQL_EXECUTION_FAILED QUERY_CANCELLED SQL_CANCEL_CONFIRMED",
+        "TIMEOUT,SQL_CANCEL_UNCONFIRMED,QUERY_CANCELLED SQL_CANCEL_CONFIRMED",
+        "FAILED,SQL_CANCEL_UNCONFIRMED,''",
+        "FAILED,FAILED,SQL_CANCEL_UNCONFIRMED"
+    })
+    void noReplayWithoutEngineEvidence(String state,String reason,String lines) {
+        var a=dispatch("DORIS_SQL",true,1);
+        var reply=report(a,state,reason,1,false,lines.isEmpty()?new String[0]:lines.split(" "));
+        f.tx.executeWithoutResult(s->{
+            ledger.accept(a,reply,3600001);
+            planner.release(3610000);
+            ledger.claim("one",1,3610000);
+        });
+        var run=runs.get(1,a.run().id());
+        assertEquals(InstanceState.valueOf(state),run.state());
+        assertEquals("SQL_CANCEL_UNCONFIRMED",run.reason());
+        assertEquals(1,run.attemptNo());
+        assertTrue(ledger.outstanding().isEmpty());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "PYTHON,true,1,TIMEOUT,RETRY_WAIT",
+        "DORIS_SQL,true,1,FAILED,RETRY_WAIT",
+        "DORIS_SQL,false,0,TIMEOUT,TIMEOUT",
+        "DORIS_SQL,true,0,TIMEOUT,TIMEOUT"
+    })
+    void retryPolicyStillApplies(String type,boolean idempotent,int retries,String status,String expected) {
+        var a=dispatch(type,idempotent,retries);
+        String[] lines=type.equals("PYTHON") ? new String[0] : status.equals("FAILED")
+                ? new String[]{"SQL_EXECUTION_FAILED"} : new String[]{"QUERY_CANCELLED","SQL_CANCEL_CONFIRMED"};
+        f.tx.executeWithoutResult(s->ledger.accept(a,report(a,status,status,1,false,lines),3600001));
+        assertEquals(InstanceState.valueOf(expected),runs.get(1,a.run().id()).state());
+    }
+
+    @Test
+    void priorAttemptCannotConfirmNextTimeout() {
+        var a=dispatch("DORIS_SQL",true,2);
+        f.tx.executeWithoutResult(s->ledger.accept(a,report(a,"TIMEOUT","TIMEOUT",1,true,"QUERY_CANCELLED"),3600001));
+        assertEquals(DISPATCHED,runs.get(1,a.run().id()).state());
+        f.tx.executeWithoutResult(s->{
+            ledger.accept(a,report(a,"TIMEOUT","TIMEOUT",2,false,"SQL_CANCEL_CONFIRMED"),3600002);
+            planner.release(3605003);
+            ledger.claim("one",1,3605003);
+        });
+        var b=ledger.outstanding().get(0);
+        assertEquals(2,b.run().attemptNo());
+        f.tx.executeWithoutResult(s->ledger.accept(b,result(b,"TIMEOUT"),3605004));
+        assertEquals(TIMEOUT,runs.get(1,b.run().id()).state());
+    }
+
     @Test
     void duplicateStaleTimeoutRetryAndCancel() {
         due(f.publish(f.create("retry")).id(),3600000);
@@ -119,12 +198,12 @@ class SchedulerTest {
         var a=ledger.outstanding().get(0);
         long id=a.run().id();
         f.tx.executeWithoutResult(s->{
-            ledger.accept(a,result(a,"TIMEOUT"),3600001);
+            ledger.accept(a,report(a,"TIMEOUT","TIMEOUT",1,false,"QUERY_CANCELLED","SQL_CANCEL_CONFIRMED"),3600001);
             ledger.accept(a,result(a,"SUCCESS"),3600002);
             planner.release(3605000);
         });
         assertEquals(RETRY_WAIT,runs.get(1,id).state());
-        assertEquals(1,runs.logs(1,id,1,0).size());
+        assertEquals(2,runs.logs(1,id,1,0).size());
         f.tx.executeWithoutResult(s->{
             planner.release(3605001);
             ledger.claim("one",1,3605001);
