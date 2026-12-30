@@ -17,6 +17,7 @@ import { EditorRun } from './EditorRun';
 import { executionTarget, requestKey, runText } from './editorRunPolicy';
 import { Properties } from './Properties';
 import { TaskTree } from './TaskTree';
+import { HiveCheck } from './ReplayRisk';
 import { RunLogs } from './RunLogs';
 import { LineageReview } from './LineageReview';
 import { sameSource, copyLocal, availableCode, targetNames, newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
@@ -640,6 +641,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
               <pre>{receipt.sql}</pre>
               <p className="bd-muted">{words.note}</p>
             </details>}
+            {!act('scheduler:instance:log') && run.hiveInterrupted && <HiveCheck run={run}/>}
             {run && act('scheduler:instance:log') && <RunLogs key={run.id} run={run} compact={!!receipt} locate={!current?.dirty && !run.versionNo && !run.slot?.startsWith('E') && (!receipt||unchanged)}/>}
           </div>}
           </div>}</div>}

@@ -247,6 +247,31 @@ class BatchTest {
     }
 
     @Test
+    void hiveRiskUsesOriginalVersionAndOnlyCountsInterruptedRetryTargets() {
+        String hive=snapshot("0 0 0 * * *","Asia/Taipei","HIVE_SQL");
+        db.update("UPDATE bdp_offline_task_version SET snapshot=? WHERE task_id in (1,2,3)",hive);
+        db.update("UPDATE bdp_offline_task SET draft=? WHERE id=4",hive);
+        submit(request(true,false,1));tick();
+        db.update("""
+            UPDATE bdp_offline_task_instance SET attempt_no=1,
+             state=CASE task_id WHEN 1 THEN 'FAILED' WHEN 2 THEN 'TIMEOUT' WHEN 3 THEN 'KILLED' ELSE 'TIMEOUT' END,
+             reason=CASE task_id WHEN 1 THEN 'SQL_PARTIAL_EXECUTION:SQL_CANCEL_UNCONFIRMED' ELSE 'TIMEOUT' END
+            """);
+        denied.add("scheduler:instance:log");
+        assertEquals(2,service.list().get(0).hiveInterruptions());
+        var runs=new RunStore(store);
+        for(var run:runs.list(1,Long.MAX_VALUE))assertEquals(run.taskId()!=4,run.hiveInterrupted());
+        db.update("UPDATE bdp_offline_task_instance SET state='SUCCESS' WHERE task_id=1");
+        db.update("UPDATE bdp_offline_task_instance SET attempt_no=0 WHERE task_id=3");
+        db.update("UPDATE bdp_offline_task_instance SET trial=?,version_no=0 WHERE task_id=4",hive);
+        for(var run:runs.list(1,Long.MAX_VALUE))assertEquals(run.taskId()==2||run.taskId()==4,run.hiveInterrupted());
+        assertEquals(1,service.list().get(0).hiveInterruptions());
+        env=2;
+        assertTrue(service.list().isEmpty());
+        assertTrue(runs.list(2,Long.MAX_VALUE).isEmpty());
+    }
+
+    @Test
     void retryScopeExcludesOtherTerminalStatesAndOtherEnvironments() {
         var request=request(true,false,1);
         assertEquals(Map.of(1L,1,2L,1,3L,1,4L,1),service.preview(request).versions());

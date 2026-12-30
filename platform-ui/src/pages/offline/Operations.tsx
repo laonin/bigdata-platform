@@ -193,7 +193,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
         <div className="bd-row">
           {current && !!current.publishedNo && canBackfill && failed(run.state) && !!run.versionNo && current.publishedNo!==run.versionNo &&
             <button className="bd-btn primary" onClick={()=>{
-              setDetail(undefined);setWizard({taskId:run.taskId,businessTime:run.bizTime});
+              setDetail(undefined);setWizard({taskId:run.taskId,businessTime:run.bizTime,previous:run});
             }}>{t('ux.latest')} · v{current.publishedNo}</button>}
           {canBackfill && !!run.versionNo && ended(run.state) && act('scheduler:instance:rerun') &&
             [false,true].filter(cascade => !cascade || act('scheduler:instance:cascade')).map(cascade =>

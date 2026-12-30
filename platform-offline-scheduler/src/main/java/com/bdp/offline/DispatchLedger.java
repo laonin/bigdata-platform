@@ -180,7 +180,7 @@ public class DispatchLedger {
     }
 
     // 舊版 QUERY_CANCELLED 可能只代表本機程序停止。只採用同一派發、按序且無矛盾的完整證據。
-    private String replayBlock(Attempt a,InstanceState target,String reason) {
+    private String replayBlock(Attempt a,InstanceState target,String reason,boolean hive) {
         var events=db.queryForList("""
             select message from bdp_offline_task_log where dispatch_id=?
             and (message like 'statement % affected %' or
@@ -191,25 +191,32 @@ public class DispatchLedger {
         var signals=events.stream().filter(line->!line.startsWith("statement ")).toList();
         boolean completed=events.stream().anyMatch(line->line.matches("statement [1-9][0-9]* affected [0-9]+"));
         boolean interrupted=target==TIMEOUT || "TIMEOUT".equals(reason) || "QUERY_CANCELLED".equals(reason)
+                || (hive && (target==KILLED || "SQL_CANCEL_CONFIRMED".equals(reason)))
                 || signals.contains("QUERY_CANCELLED") || signals.contains("SQL_CANCEL_CONFIRMED");
         boolean uncertain="SQL_CANCEL_UNCONFIRMED".equals(reason) || signals.contains("SQL_CANCEL_UNCONFIRMED")
                 || (interrupted && (!signals.equals(List.of("QUERY_CANCELLED","SQL_CANCEL_CONFIRMED"))
-                    || !(reason.isEmpty() || reason.equals("TIMEOUT") || reason.equals("QUERY_CANCELLED"))));
+                    || !(reason.isEmpty() || reason.equals("TIMEOUT") || reason.equals("QUERY_CANCELLED")
+                         || (hive && (reason.equals("KILLED") || reason.equals("SQL_CANCEL_CONFIRMED"))))));
         String cause=uncertain?"SQL_CANCEL_UNCONFIRMED":reason;
+        // HS2 acknowledges the operation, not the lifetime of the underlying compute job.
+        boolean hold=uncertain || (hive && interrupted);
+        if (hold && cause.isEmpty()) cause="SQL_CANCEL_CONFIRMED";
         if (completed) return "SQL_PARTIAL_EXECUTION:"+cause;
-        return uncertain?cause:null;
+        return hold?cause:null;
     }
 
     void finish(Attempt a,InstanceState target,String reason,long now) {
         var run=a.run();
         long ready=now;
         // 只有已聲明冪等且收到明確失敗的正式版本才重試。失聯時外部提交狀態未知。
-        if (target==FAILED || target==TIMEOUT) {
+        if (target==FAILED || target==TIMEOUT || target==KILLED) {
             var d=runs.draft(run);
-            String block=d.type().endsWith("_SQL")?replayBlock(a,target,reason):null;
+            boolean hive="HIVE_SQL".equals(d.type());
+            String block=d.type().endsWith("_SQL") && (target!=KILLED || hive)
+                    ?replayBlock(a,target,reason,hive):null;
             if (block!=null) {
                 reason=block;
-            } else if (run.versionNo()>0 && run.state()!=CANCEL_REQUESTED && d.idempotent()
+            } else if (target!=KILLED && run.versionNo()>0 && run.state()!=CANCEL_REQUESTED && d.idempotent()
                     && run.attemptNo()<=d.maxRetries()
                     && !Set.of("WORKER_FORBIDDEN","INVALID_SOURCE","SHELL_DISABLED","CONTROL_PLANE_DB_FORBIDDEN").contains(reason)) {
                 ready+=InstanceState.retryDelay(d.retrySeconds(),d.exponential(),run.attemptNo());

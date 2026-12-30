@@ -15,7 +15,7 @@ const fixtures={
   'security/PermissionGate':"export const usePermission=()=>({act:()=>true,has:()=>true})",
 };
 const stubs=['ConfirmDialog','WorkbenchDrawer','SettingsDiff','ScriptDiff','ScriptEditor',
-  'PublishReview','ScriptAssistant','EditorRun','Properties','TaskTree','RunLogs','LineageReview'];
+  'PublishReview','ScriptAssistant','EditorRun','Properties','TaskTree','RunLogs','HiveCheck','LineageReview'];
 const hook=registerHooks({
   resolve(n,ctx,next){
     if(n.startsWith('.'))for(const ext of ['.ts','.tsx']){

@@ -50,7 +50,7 @@ public class BatchService {
     public record Preview(List<Long> taskIds, int count, String fingerprint, Long id, Map<Long,Integer> versions) {}
     /** waiting 包含尚未物化、等待、排隊及執行中，取消後不再計入未物化數量。 */
     public record Summary(long id, String state, long createdAt, int total, int success, int failed, int waiting,
-                          int retryable, int partial, int unconfirmed, Long firstBiz, Long lastBiz, int retryTasks) {}
+                          int retryable, int partial, int unconfirmed, Long firstBiz, Long lastBiz, int retryTasks, int hiveInterruptions) {}
 
     // 正常批次只需保存各任務的下一個觸發點，儲存量不隨日期區間線性成長。
     private record Lane(long taskId, int version, int priority, String cron, String zone,
@@ -345,6 +345,21 @@ public class BatchService {
     /** 以單一分頁聚合最近批次，等待數包含游標尚未物化的週期。 */
     @Transactional(readOnly = true)
     public List<Summary> list() {
+        long env=access.environment();
+        // Match the same 100-batch window, grouping before reading a version. A retry may span many dates.
+        Map<Long,Integer> hive=new HashMap<>();
+        db.query("""
+                SELECT risk.batch_id,risk.n,v.snapshot FROM (
+                  SELECT i.batch_id,i.task_id,i.version_no,COUNT(*) AS n
+                  FROM (SELECT id FROM bdp_offline_backfill_batch WHERE environment_id=? ORDER BY id DESC LIMIT 100) recent
+                  JOIN bdp_offline_task_instance i ON i.batch_id=recent.id
+                  JOIN bdp_offline_task t ON t.id=i.task_id AND t.environment_id=?
+                  WHERE i.state IN ('FAILED','TIMEOUT') AND %s
+                  GROUP BY i.batch_id,i.task_id,i.version_no
+                ) risk JOIN bdp_offline_task_version v ON v.task_id=risk.task_id AND v.version_no=risk.version_no
+                """.formatted(RunStore.INTERRUPTED),r->{
+            if(store.hiveSnapshot(r.getString(3)))hive.merge(r.getLong(1),r.getInt(2),Integer::sum);
+        },env,env);
         return db.query("""
                 SELECT b.id,b.state,b.created_at,b.plan,
                        COALESCE(p.success_count,0), COALESCE(p.failed_count,0), b.cursor_no,
@@ -371,8 +386,8 @@ public class BatchService {
             int remaining = "CANCELLED".equals(r.getString(2)) ? r.getInt(7) : total;
             return new Summary(r.getLong(1), r.getString(2), r.getLong(3), total, success,
                     failed, remaining - success - failed,r.getInt(8),r.getInt(9),r.getInt(10),
-                    r.getObject(11,Long.class),r.getObject(12,Long.class),r.getInt(13));
-        }, access.environment(), access.environment());
+                    r.getObject(11,Long.class),r.getObject(12,Long.class),r.getInt(13),hive.getOrDefault(r.getLong(1),0));
+        },env,env);
     }
 
     /** 暫停只停止新增及派發，已執行的嘗試保留真實結果。 */

@@ -25,7 +25,15 @@ public class RunStore {
         """;
     record Run(long id,long taskId,int versionNo,String slot,Long batchId,long bizTime,InstanceState state,
                int attemptNo,long createdAt,long updatedAt,String reason,long environmentId,
-               Long firstDispatchAt,Long attemptStartedAt,Long attemptFinishedAt) {}
+               Long firstDispatchAt,Long attemptStartedAt,Long attemptFinishedAt,boolean hiveInterrupted) {}
+    // Only the last attempt can determine the current outcome. No warning for undispatched cancellations.
+    static final String INTERRUPTED="""
+        (i.state='TIMEOUT' OR (i.state='KILLED' AND i.attempt_no>0)
+         OR (i.state IN ('FAILED','LOST') AND i.reason IN
+            ('TIMEOUT','QUERY_CANCELLED','SQL_CANCEL_CONFIRMED','SQL_CANCEL_UNCONFIRMED',
+             'SQL_PARTIAL_EXECUTION:TIMEOUT','SQL_PARTIAL_EXECUTION:QUERY_CANCELLED',
+             'SQL_PARTIAL_EXECUTION:SQL_CANCEL_CONFIRMED','SQL_PARTIAL_EXECUTION:SQL_CANCEL_UNCONFIRMED')))
+        """;
     record Log(long seq,String message) {}
     record Worker(String workerId,long heartbeat,int capacity) {}
     private final TaskStore tasks;
@@ -40,14 +48,14 @@ public class RunStore {
     }
 
     Run map(java.sql.ResultSet r,int i) throws java.sql.SQLException {
-        return mapWithTimes(r,null,null,null);
+        return mapWithTimes(r,null,null,null,false);
     }
 
-    private Run mapWithTimes(java.sql.ResultSet r,Long first,Long started,Long finished) throws java.sql.SQLException {
+    private Run mapWithTimes(java.sql.ResultSet r,Long first,Long started,Long finished,boolean hiveInterrupted) throws java.sql.SQLException {
         return new Run(r.getLong("id"),r.getLong("task_id"),r.getInt("version_no"),r.getString("slot"),
                 r.getObject("batch_id",Long.class),r.getLong("biz_time"),valueOf(r.getString("state")),
                 r.getInt("attempt_no"),r.getLong("created_at"),r.getLong("updated_at"),
-                r.getString("reason"),r.getLong("environment_id"),first,started,finished);
+                r.getString("reason"),r.getLong("environment_id"),first,started,finished,hiveInterrupted);
     }
 
     List<Run> list(long env,long before) {
@@ -55,13 +63,16 @@ public class RunStore {
         // the scheduler's locking queries or expose any worker identifiers here.
         return db.query("""
                 select i.*,t.environment_id,a1.started_at as first_dispatch,
-                       a.started_at as attempt_start,a.finished_at as attempt_finish
+                       a.started_at as attempt_start,a.finished_at as attempt_finish,
+                       case when %s then case when i.version_no=0 then i.trial else v.snapshot end end as interrupted_snapshot
                 from bdp_offline_task_instance i join bdp_offline_task t on t.id=i.task_id
+                left join bdp_offline_task_version v on v.task_id=i.task_id and v.version_no=i.version_no
                 left join bdp_offline_task_attempt a1 on a1.instance_id=i.id and a1.attempt_no=1 and i.attempt_no>0
                 left join bdp_offline_task_attempt a on a.instance_id=i.id and a.attempt_no=i.attempt_no
                 where t.environment_id=? and i.id<? order by i.id desc limit 500
-                """,(r,n)->mapWithTimes(r,r.getObject("first_dispatch",Long.class),
-                        r.getObject("attempt_start",Long.class),r.getObject("attempt_finish",Long.class)),env,before);
+                """.formatted(INTERRUPTED),(r,n)->mapWithTimes(r,r.getObject("first_dispatch",Long.class),
+                        r.getObject("attempt_start",Long.class),r.getObject("attempt_finish",Long.class),
+                        tasks.hiveSnapshot(r.getString("interrupted_snapshot"))),env,before);
     }
 
     Run get(long env,long id) {

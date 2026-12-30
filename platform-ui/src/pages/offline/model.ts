@@ -30,11 +30,11 @@ export interface Lineage {
 export interface Run {
   id:number; taskId:number; versionNo:number; slot:string; batchId:number|null; bizTime:number;
   state:string; attemptNo:number; createdAt:number; updatedAt:number; reason:string|null;
-  firstDispatchAt?:number|null; attemptStartedAt?:number|null; attemptFinishedAt?:number|null;
+  hiveInterrupted?:boolean; firstDispatchAt?:number|null; attemptStartedAt?:number|null; attemptFinishedAt?:number|null;
 }
 export interface Worker {workerId:string; heartbeat:number; capacity:number}
 export interface Batch {id:number; state:string; createdAt:number; total:number; success:number; failed:number; waiting:number;
-  retryable?:number; partial?:number; unconfirmed?:number; firstBiz?:number|null; lastBiz?:number|null; retryTasks?:number}
+  hiveInterruptions?:number; retryable?:number; partial?:number; unconfirmed?:number; firstBiz?:number|null; lastBiz?:number|null; retryTasks?:number}
 export interface Plan {
   taskId:number; from:string; to:string; cascade:boolean; selected:number[];
   parallel:number; serial:boolean; rerunId:number|null;

@@ -7,7 +7,7 @@ import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
 import { errorText,taskLabel,type Impact,type Plan,type Run,type Task } from './model';
 import { isAbortError } from '../../api/client';
 
-export interface WizardTarget {taskId:number; businessTime?:number; run?:Run; cascade?:boolean}
+export interface WizardTarget {taskId:number; businessTime?:number; previous?:Run; run?:Run; cascade?:boolean}
 const steps = ['scope','range','strategy','impact','submit'] as const;
 
 /** 所有日期均為業務日期字串。正式重跑交由伺服器依原實例重建版本和時間。 */
@@ -107,7 +107,8 @@ export function BackfillWizard({target,tasks,close,done}: {
         <p>{t('off.parallel')} · {plan.parallel} {plan.serial && t('off.serial')}</p>
         <p>{t('off.impact')} · {impact.taskIds.length} {plan.cascade && ' · '+t('off.scope')}</p>
         {impact.taskIds.map(id => <span key={id} className="block break-all">#{id} {taskLabel(tasks,id)} {impact.versions?.[id] && '· v'+impact.versions[id]}</span>)}
-        <ReplayRisk run={target.run}/>
+        {target.previous?.hiveInterrupted && <p>{t('ux.original')} · #{target.previous.id} · v{target.previous.versionNo}</p>}
+        <ReplayRisk run={target.run??target.previous}/>
         {step===4 && <label className="bd-row cursor-pointer">
           <input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>
           <span className="flex-1">{t('ux.verifyReplay')}</span>

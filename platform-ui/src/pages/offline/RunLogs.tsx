@@ -1,3 +1,4 @@
+import {HiveCheck} from './ReplayRisk';
 import {RunSummary} from './RunSummary';
 import { useEffect, useRef, useState } from 'react';
 import { usePermission } from '../../security/PermissionGate';
@@ -86,6 +87,7 @@ export function RunLogs({run,locate=false,engine,compact=false}:{run:Run;locate?
     </select>}
     {changes && <p>{t('ux.runBrief')} · {t('ux.affected',{count:changes[1]})} · {t('ux.noResultSet')}</p>}
     {changes && <p className="bd-muted">{browseDoris?'Doris SQL · '+t('ux.browseHint'):t('ux.queryTool')}</p>}
+    {latest && <HiveCheck run={run}/>}
     {partial && <p className="bd-error">{t('ux.partialSql')}</p>}
     {uncertain ? <p role="alert" className="bd-error">{t('ux.sqlUnconfirmed')}</p>
       : cancelled && <p role="status" className="bd-muted">{t('ux.sqlInterrupted')}</p>}

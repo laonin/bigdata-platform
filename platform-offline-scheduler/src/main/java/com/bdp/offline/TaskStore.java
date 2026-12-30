@@ -36,6 +36,23 @@ public class TaskStore {
         }
     }
 
+    /** Only the immutable top-level engine is used. Never return the snapshot to an instance viewer. */
+    boolean hiveSnapshot(String json) {
+        if (json==null) return false;
+        try (var parser=mapper.createParser(json)) {
+            if (parser.nextToken()!=com.fasterxml.jackson.core.JsonToken.START_OBJECT) return false;
+            while (parser.nextToken()==com.fasterxml.jackson.core.JsonToken.FIELD_NAME) {
+                String key=parser.currentName();
+                parser.nextToken();
+                if ("type".equals(key)) return "HIVE_SQL".equals(parser.getValueAsString());
+                parser.skipChildren();
+            }
+        } catch (java.io.IOException ignored) {
+            // A malformed historical record must not be attributed to the current draft's engine.
+        }
+        return false;
+    }
+
     void lock(long env) {
         check(db.queryForList("select id from bdp_environment where id=? and status='ACTIVE' for update",
                 Long.class,env).size()==1,"INVALID_ENVIRONMENT");

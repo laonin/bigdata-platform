@@ -202,6 +202,34 @@ class SchedulerTest {
         assertTrue(ledger.outstanding().isEmpty());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "TIMEOUT,TIMEOUT", "FAILED,QUERY_CANCELLED", "KILLED,KILLED"
+    })
+    void hiveInterruptedDoesNotResend(String state,String reason) {
+        f.sources.setSources(Map.of(1L,List.of(new Source(3,"engine","HIVE_SQL","dw","test"))));
+        var a=dispatch("HIVE_SQL",true,1);
+        f.tx.executeWithoutResult(s->{
+            ledger.accept(a,report(a,state,reason,1,false,"QUERY_CANCELLED","SQL_CANCEL_CONFIRMED"),3600001);
+            planner.release(3620000);
+            ledger.claim("one",1,3620000);
+        });
+        var row=runs.list(1,Long.MAX_VALUE).get(0);
+        assertEquals(InstanceState.valueOf(state),row.state());
+        assertTrue(row.hiveInterrupted());
+        assertEquals(1,row.attemptNo());
+        assertTrue(ledger.outstanding().isEmpty());
+    }
+
+    @Test
+    void unrelatedHiveFailureRetainsRetryPolicy() {
+        f.sources.setSources(Map.of(1L,List.of(new Source(3,"engine","HIVE_SQL","dw","test"))));
+        var a=dispatch("HIVE_SQL",true,1);
+        f.tx.executeWithoutResult(s->ledger.accept(a,report(a,"FAILED","SQL_EXECUTION_FAILED",1,false,"SQL_EXECUTION_FAILED"),3600001));
+        var row=runs.list(1,Long.MAX_VALUE).get(0);
+        assertEquals(RETRY_WAIT,row.state());assertFalse(row.hiveInterrupted());
+    }
+
     @Test
     void scriptOutputCannotTriggerSqlPolicy() {
         var a=dispatch("PYTHON",true,1);
