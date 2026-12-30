@@ -12,6 +12,7 @@ const FOCUSABLE_SELECTOR = [
 export interface UseModalBehaviorOptions {
   initialFocusRef?: React.RefObject<HTMLElement | null>;
   closeOnEscape?: boolean;
+  returnFocusSelector?: string;
 }
 
 /**
@@ -31,6 +32,7 @@ export function useModalBehavior(
   const onCloseRef = useRef(onClose);
   const closeOnEscape = opts?.closeOnEscape !== false;
   const initialFocusRef = opts?.initialFocusRef;
+  const returnFocusSelector = opts?.returnFocusSelector;
 
   onCloseRef.current = onClose;
 
@@ -106,11 +108,17 @@ export function useModalBehavior(
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = prevOverflow;
-      if (prevActive && typeof prevActive.focus === 'function' && document.contains(prevActive)) {
+      // A responsive navigation change can hide the original trigger while the modal is open.
+      const available = (el: HTMLElement) => el.isConnected && el !== document.body &&
+        !el.closest('[inert], [hidden]') && !el.matches(':disabled') &&
+        el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
+      if (prevActive && available(prevActive)) {
         prevActive.focus();
+      } else if (returnFocusSelector) {
+        Array.from(document.querySelectorAll<HTMLElement>(returnFocusSelector)).find(available)?.focus();
       }
     };
-  }, [open, closeOnEscape, initialFocusRef]);
+  }, [open, closeOnEscape, initialFocusRef, returnFocusSelector]);
 
   return containerRef;
 }

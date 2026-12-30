@@ -36,7 +36,10 @@ export function FontSettings({open, close}: {open:boolean; close:()=>void}) {
   const [temporary,setTemporary]=useState(false);
   const first=useRef<HTMLSelectElement>(null);
   const cancel=()=>{setTemporary(false);setDraft(undefined);close();};
-  const modal=useModalBehavior(open,cancel,{initialFocusRef:first});
+  const modal=useModalBehavior(open,cancel,{
+    initialFocusRef:first,
+    returnFocusSelector:'[data-testid="mobile-menu-btn"], [data-testid="header-user-menu-btn"], [data-testid="font-settings"]',
+  });
   const current=open && draft ? draft : saved;
 
   useLayoutEffect(()=>{
