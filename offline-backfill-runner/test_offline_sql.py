@@ -89,9 +89,76 @@ class SqlContractTest(unittest.TestCase):
                 conn.close.assert_called_once()
 
     def test_hive_operation_cancel(self) -> None:
+        from TCLIService.ttypes import TOperationState as State
+        self.cursor.poll.return_value.operationState = State.CANCELED_STATE
         with self.assertRaisesRegex(sql.SqlRejected, "QUERY_CANCELLED"):
             sql._hive_query(self.cursor, "SELECT 1", lambda: True)
         self.cursor.cancel.assert_called_once()
+
+    def test_hive_cancel_ack_does_not_confirm_remote_stop(self):
+        from TCLIService.ttypes import TOperationState as State
+        for state in (State.RUNNING_STATE, State.FINISHED_STATE, State.ERROR_STATE):
+            self.cursor.poll.return_value.operationState = state
+            with self.assertRaisesRegex(sql.SqlRejected, "^SQL_CANCEL_UNCONFIRMED$"):
+                sql._hive_query(self.cursor, "SELECT 1", lambda: True)
+
+    def test_only_correlated_kill_and_interrupted_driver_error_are_confirmed(self):
+        import threading
+        from pymysql.err import OperationalError
+        interrupted = OperationalError(1105, "errCode = 2, detailMessage = [CANCELLED]cancel query by user")
+        payload = dict(source={"type": "DORIS_SQL"}, metadata={}, timeout=4,
+                       script="SELECT 1", probe=False)
+        for issued, ack, requested, err, expected in (
+                (True, True, True, interrupted, True),
+                (False, True, True, interrupted, False),
+                (True, False, True, interrupted, False),
+                (True, True, False, interrupted, False),
+                (True, True, True, OperationalError(1105, "schema mismatch"), False),
+                (True, True, True, OperationalError(1105, "parse failed: cancel query by user"), False),
+                (True, True, True, OperationalError(1317, "cancel query by user"), False),
+                (True, True, True, RuntimeError(1105, "cancel query by user"), False)):
+            with self.subTest(issued=issued, ack=ack, requested=requested, expected=expected):
+                ready = threading.Event()
+                def watch(*args):
+                    if issued:
+                        args[-2].set()
+                    if ack:
+                        args[-1].set()
+                    ready.set()
+                def fail(_):
+                    self.assertTrue(ready.wait(1))
+                    raise err
+                conn = MagicMock()
+                conn.cursor.return_value.execute.side_effect = fail
+                with (
+                    patch.object(sql, "_cancel_query", watch),
+                    patch.object(sql, "connect", return_value=conn),
+                    patch.object(sql, "verify_connection"),
+                    patch.object(sql, "statements", return_value=["SELECT 1"]),
+                ):
+                    check = self.assertRaisesRegex(sql.SqlRejected, "^QUERY_CANCELLED$") if expected else self.assertRaises(type(err))
+                    with check:
+                        sql.execute(payload, MagicMock(side_effect=[False, requested]))
+                conn.commit.assert_not_called()
+
+    def test_sql_interruption_keeps_status_and_unconfirmed_evidence(self):
+        from offline_process import SqlExecutor, Status
+        for status in (Status.KILLED, Status.TIMEOUT):
+            for lines, failed, confirmed in (
+                    (["QUERY_CANCELLED"], False, True),
+                    (["QUERY_CANCELLED"], True, False),
+                    (["SQL_CANCEL_UNCONFIRMED", "QUERY_CANCELLED"], False, False),
+                    (["SQL_EXECUTION_FAILED"], False, False), ([], False, False)):
+                executor = SqlExecutor("DORIS_SQL", MagicMock())
+                context = MagicMock()
+                for line in lines:
+                    executor._line(context, line)
+                result = executor._interruption_result(context, status, failed)
+                self.assertEqual(status, result.status)
+                self.assertEqual(status.value if confirmed else "SQL_CANCEL_UNCONFIRMED", result.error_code)
+                self.assertEqual(confirmed, "SQL_CANCEL_CONFIRMED" in [x.args[0] for x in context.log.call_args_list])
+                if not confirmed:
+                    self.assertIn("SQL_CANCEL_UNCONFIRMED", [x.args[0] for x in context.log.call_args_list])
 
     def test_no_connection_or_script_leak_on_driver_error(self) -> None:
         import io

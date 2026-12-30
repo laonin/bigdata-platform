@@ -128,6 +128,10 @@ class ProcessExecutor:
         self._input = b""
         self._env: dict[str, str] = {}
 
+    def _interruption_result(self, context: TaskExecutionContext, status: Status,
+                             pipe_failed: bool) -> TaskExecutionResult:
+        return TaskExecutionResult(status, error_code=status.value)
+
     def cancel(self) -> None:
         """通知執行緒，避免 HTTP 執行緒與正常退出競爭回收同一進程。"""
         self._stop.set()
@@ -217,7 +221,7 @@ class ProcessExecutor:
                 raise TimeoutError("PIPE_CLEANUP_FAILED")
 
         if interrupted is not None:
-            return TaskExecutionResult(interrupted, error_code=interrupted.value)
+            return self._interruption_result(context, interrupted, bool(errors))
         if errors:
             return TaskExecutionResult(Status.LOST, error_code=errors[0])
         if proc.returncode:
@@ -232,6 +236,20 @@ class SqlExecutor(ProcessExecutor):
         super().__init__(kind, runtime)
         self.capabilities = frozenset({"probe", "multi", "cancel", "timeout", kind})
         self._metadata: dict = {}
+        self._unconfirmed = False
+
+    def _interruption_result(self, context: TaskExecutionContext, status: Status,
+                             pipe_failed: bool) -> TaskExecutionResult:
+        # Reader and writer have both stopped. Never turn a local terminal state
+        # into proof that the remote query stopped or prior statements rolled back.
+        if self._error == "QUERY_CANCELLED" and not self._unconfirmed and not pipe_failed:
+            # Legacy QUERY_CANCELLED could be local only. This marker is emitted
+            # by the supervisor after draining a verified engine response.
+            context.log("SQL_CANCEL_CONFIRMED")
+            return super()._interruption_result(context, status, pipe_failed)
+        if not self._unconfirmed:
+            context.log("SQL_CANCEL_UNCONFIRMED")
+        return TaskExecutionResult(status, error_code="SQL_CANCEL_UNCONFIRMED")
 
     def validate(self, request: TaskExecutionRequest) -> None:
         """派發及探針使用相同的身份圍欄。MySQL 需另有獨立的控制面參考身份。"""
@@ -278,6 +296,8 @@ class SqlExecutor(ProcessExecutor):
         if re.fullmatch(r"rows [0-9]{1,18}", line):
             self._rows = int(line.split()[1])
         elif line in offline_sql.ERROR_CODES:
+            if line == "SQL_CANCEL_UNCONFIRMED":
+                self._unconfirmed = True
             self._error = line
             context.log(line)
         elif re.fullmatch(r"statement [0-9]+ affected [0-9]+", line):
@@ -289,6 +309,7 @@ class SqlExecutor(ProcessExecutor):
         try:
             proc.wait(timeout=CANCEL_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
+            self._unconfirmed = True
             context.log("SQL_CANCEL_UNCONFIRMED")
 
 

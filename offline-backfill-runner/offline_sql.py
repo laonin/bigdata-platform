@@ -188,7 +188,10 @@ def _hive_query(cursor: Any, sql: str, cancelled: Callable[[], bool]) -> int:
     while True:
         if cancelled():
             cursor.cancel()
-            raise SqlRejected("QUERY_CANCELLED")
+            # CancelOperation acknowledges a request, not the remote operation's state.
+            if cursor.poll().operationState == State.CANCELED_STATE:
+                raise SqlRejected("QUERY_CANCELLED")
+            raise SqlRejected("SQL_CANCEL_UNCONFIRMED")
         state = cursor.poll().operationState
         if state == State.FINISHED_STATE:
             return max(cursor.rowcount or 0, 0)
@@ -216,8 +219,25 @@ def _connection_errors() -> tuple[type[Exception], ...]:
     return errors
 
 
+def _engine_interrupted(kind: str, exc: Exception) -> bool:
+    """Only the target driver's interrupt response, never a generic server error."""
+    from pymysql import MySQLError
+
+    if not isinstance(exc, MySQLError) or len(exc.args) < 2:
+        return False
+    code, detail = exc.args[:2]
+    if not isinstance(detail, str):
+        return False
+    if kind == MYSQL:
+        return code == 1317
+    return (kind == "DORIS_SQL" and code == 1105 and
+            re.search(r"(?:^|\[CANCELLED\]\s*|detailMessage\s*=\s*)cancel query by user\s*[.!]?\s*$",
+                      detail, re.IGNORECASE) is not None)
+
+
 def _cancel_query(stopped: threading.Event, cancelled: Callable[[], bool], source: dict,
-                  connection_id: int, metadata: dict) -> None:
+                  connection_id: int, metadata: dict, issued: threading.Event,
+                  acknowledged: threading.Event) -> None:
     """僅取消同一帳號、同一實體上的本次查詢。若無法確認，外層仍會清理本地進程。"""
     while not stopped.wait(0.05):
         if cancelled():
@@ -225,7 +245,9 @@ def _cancel_query(stopped: threading.Event, cancelled: Callable[[], bool], sourc
                 with closing(connect(source, 2)) as connection, closing(connection.cursor()) as cursor:
                     verify_connection(cursor, source, metadata)
                     if not stopped.is_set():
+                        issued.set()
                         cursor.execute("KILL QUERY %s", (connection_id,))
+                        acknowledged.set()
             except _connection_errors():
                 # 此執行緒不得將含連線資訊的 traceback 寫至 stderr。
                 print("SQL_CANCEL_UNCONFIRMED", flush=True)
@@ -243,27 +265,36 @@ def execute(payload: dict, cancelled: Callable[[], bool]) -> int:
         if not queries:
             return 0
         stopped = threading.Event()
+        issued, acknowledged = threading.Event(), threading.Event()
         if not hive:
             threading.Thread(target=_cancel_query, daemon=True, args=(
-                stopped, cancelled, source, connection.thread_id(), metadata)).start()
+                stopped, cancelled, source, connection.thread_id(), metadata, issued, acknowledged)).start()
         try:
             for index, sql in enumerate(queries, start=1):
                 if cancelled():
-                    raise SqlRejected("QUERY_CANCELLED")
+                    raise SqlRejected("SQL_CANCEL_UNCONFIRMED")
                 if hive:
                     affected += _hive_query(cursor, sql, cancelled)
                 else:
-                    count = cursor.execute(sql)
-                    # SSCursor 逐批排空讀取結果，不在 Worker 累積整張表。
-                    if cursor.description:
-                        while cursor.fetchmany(512):
-                            if cancelled():
-                                raise SqlRejected("QUERY_CANCELLED")
-                    else:
-                        affected += max(count or 0, 0)
+                    try:
+                        count = cursor.execute(sql)
+                        # SSCursor drains the result without collecting the entire table.
+                        if cursor.description:
+                            while cursor.fetchmany(512):
+                                if cancelled():
+                                    raise SqlRejected("SQL_CANCEL_UNCONFIRMED")
+                        else:
+                            affected += max(count or 0, 0)
+                    except _connection_errors() as exc:
+                        # The interrupted query may return just before the KILL acknowledgement.
+                        # A late cancel cannot reclassify an independent failure.
+                        if (issued.is_set() and cancelled() and _engine_interrupted(source["type"], exc)
+                                and acknowledged.wait(0.5)):
+                            raise SqlRejected("QUERY_CANCELLED") from None
+                        raise
                 print("statement", index, "affected", affected, flush=True)
             if cancelled():
-                raise SqlRejected("QUERY_CANCELLED")
+                raise SqlRejected("SQL_CANCEL_UNCONFIRMED")
             if not hive:
                 connection.commit()
             return affected

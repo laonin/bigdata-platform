@@ -378,3 +378,16 @@ R37 獨立複驗通過。R38 依角色檢視直接授權、角色是否啟用與
 [七模組操作矩陣](../../../docs/ux-review/r38/matrix.md) · [375-before](../../../docs/ux-review/r38/r38-375-before.png) · [375-after](../../../docs/ux-review/r38/r38-375-after.png) · [390-before](../../../docs/ux-review/r38/r38-390-before.png) · [390-after](../../../docs/ux-review/r38/r38-390-after.png) · [wide-before](../../../docs/ux-review/r38/r38-wide-before.png) · [wide-after](../../../docs/ux-review/r38/r38-wide-after.png) · [super](../../../docs/ux-review/r38/r38-super.png) · [global](../../../docs/ux-review/r38/r38-global.png) · [zh-TW-375](../../../docs/ux-review/r38/r38-zh-TW-375.png) · [zh-TW-390](../../../docs/ux-review/r38/r38-zh-TW-390.png) · [zh-CN-375](../../../docs/ux-review/r38/r38-zh-CN-375.png) · [zh-CN-390](../../../docs/ux-review/r38/r38-zh-CN-390.png) · [en-375](../../../docs/ux-review/r38/r38-en-375.png) · [en-390](../../../docs/ux-review/r38/r38-en-390.png) · [ja-375](../../../docs/ux-review/r38/r38-ja-375.png) · [ja-390](../../../docs/ux-review/r38/r38-ja-390.png)
 
 18080 2026-12-30 14:08:05 +08:00 R38 123464 -> 88740 assets/index-tSllkXFW.js assets/index-DTxE6fhL.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=1012 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 39 輪
+
+R38 獨立複驗通過。R39 重建隔離站及臨時 Worker，終態不等同遠端停止。SQL 子程序需取消請求、控制連線送出及確認、目標查詢驅動中斷回報，Hive 另查操作狀態。監督程序不確定時保留 KILLED 或 TIMEOUT 及 SQL_CANCEL_UNCONFIRMED。本機隔離 MySQL #3 驗到前句及未確認警告。
+
+Worker 55、前端 73、Maven 60 項通過。獨立真 Doris 兩次未通過，來源位址尾碼需另修，不能以測試數取代。獨立 Spark Thrift 曾於 KILLED 後仍執行 448ms。已將新舊節點重試保護列入 R40。原業務 Worker 未替換。38 份資產、健康及雙心跳通過。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/10/14/13/7/9/5/4/3/8。真機分類仍漏報，取消不能證明先前寫入已回滾，9.4 尚未結案。
+
+[七模組操作矩陣](../../../docs/ux-review/r39/matrix.md) · [run-before](../../../docs/ux-review/r39/r39-run-before.png) · [run-after](../../../docs/ux-review/r39/r39-run-after.png) · [studio-before](../../../docs/ux-review/r39/r39-studio-before.png) · [studio-after](../../../docs/ux-review/r39/r39-studio-after.png) · [pair](../../../docs/ux-review/r39/r39-pair.png)
+
+18080 2026-12-30 14:15:36 +08:00 R39 88740 -> 99524 assets/index-DKkIbeT7.js assets/index-DTxE6fhL.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=977 /ops JS CSS hashes health csrf auth rbac jobs OK

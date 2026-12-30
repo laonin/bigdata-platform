@@ -222,6 +222,7 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
             <article key={selectedRole.code+'/'+code} data-resource={code}>
               <h3>{label(code)}</h3>
               {both!==undefined && <p data-paired={both}>BUTTON + API · {t(both?'ux.pairYes':'ux.pairNo')}</p>}
+              {both!==undefined && rows.length===1 && <p className="bd-muted">{t('ux.pairExplanation')}</p>}
               {rows.map(({resource:p,assigned})=><div className="grant-row" key={p.code}>
                 <div><strong>{p.kind}</strong> · {t(assigned?'ux.assignedYes':'ux.assignedNo')}</div>
                 <span>{t('ux.globalResource')} · {t(p.enabled?'perm.active':'perm.inactive')}</span>
