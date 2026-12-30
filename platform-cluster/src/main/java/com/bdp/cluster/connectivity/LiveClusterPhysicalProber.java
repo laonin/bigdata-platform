@@ -201,12 +201,22 @@ public class LiveClusterPhysicalProber implements ClusterPhysicalProber {
                     true,
                     "UP",
                     physicalClusterId,
-                    versionComment,
+                    dorisVersion(versionComment),
                     "Doris FE reachable",
                     latency,
                     metrics
             );
         }
+    }
+
+    // Doris can return a full build banner in @@version_comment. Keep that in metrics,
+    // but never persist a banner longer than the cluster registry's version column.
+    static String dorisVersion(String comment) {
+        if (comment == null || comment.isBlank()) return null;
+        String version = comment.strip().replaceFirst("(?i)^(?:doris\\s+version\\s+)?doris-(?=\\d)", "");
+        if (version.length() <= 32) return version;
+        var release = java.util.regex.Pattern.compile("^(\\d+\\.\\d+\\.\\d+)(?:[-+\\s].*)?$").matcher(version);
+        return release.matches() && release.group(1).length() <= 32 ? release.group(1) : null;
     }
 
     private String resolveDorisPhysicalId(Statement stmt,
