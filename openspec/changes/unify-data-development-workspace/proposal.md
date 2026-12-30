@@ -117,3 +117,7 @@ COUNT 草稿應明示通過條件的交易筆數，不得用匯率換算金額�
 
 ## R60 Protect draft activation and distinguish waiting from online
 特徵草稿與回補須使用可核對的作業，將來源相符、可確認、可重建基線與已上線分開。
+
+
+## R61 Knowledge search and recovery
+搜尋結果只對應目前搜尋文字及狀態。查詢失敗與重建索引失敗必須可分辨。無權維護或單純查無結果時，使用者仍能靠調整搜尋及清除條件恢復。

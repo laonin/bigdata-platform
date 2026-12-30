@@ -663,3 +663,20 @@ R57 已完成。163b18a 將幣別首尾的正規式替換拆開，控制字元�
 [七模組操作矩陣](../../../docs/ux-review/r60/matrix.md) · [desktop-before](../../../docs/ux-review/r60/r60-desktop-before.png) · [desktop-after](../../../docs/ux-review/r60/r60-desktop-after.png) · [phone-before](../../../docs/ux-review/r60/r60-phone-before.png) · [phone-after](../../../docs/ux-review/r60/r60-phone-after.png) · [en](../../../docs/ux-review/r60/r60-en.png) · [cn](../../../docs/ux-review/r60/r60-cn.png) · [ja](../../../docs/ux-review/r60/r60-ja.png) · [seed](../../../docs/ux-review/r60/r60-seed.png) · [resume](../../../docs/ux-review/r60/r60-resume.png) · [direct](../../../docs/ux-review/r60/r60-direct.png) · [changed-assets](../../../docs/ux-review/r60/r60-changed-assets.png) · [no-launch](../../../docs/ux-review/r60/r60-no-launch.png) · [missing](../../../docs/ux-review/r60/r60-missing.png) · [denied](../../../docs/ux-review/r60/r60-denied.png) · [submitting](../../../docs/ux-review/r60/r60-submitting.png) · [recheck](../../../docs/ux-review/r60/r60-recheck.png) · [redeploy](../../../docs/ux-review/r60/r60-redeploy.png) · [active](../../../docs/ux-review/r60/r60-active.png) · [terminal](../../../docs/ux-review/r60/r60-terminal.png) · [deploy](../../../docs/ux-review/r60/r60-deploy.png) · [ai](../../../docs/ux-review/r60/r60-ai.png)
 
 18080 2026-12-30 17:47:20 +08:00 R60 34968 -> 80620 assets/index-6MFsp-Iw.js assets/index-BiBX7jPB.css jar=4D8E1D76551B0CD8708DDDFC6E2F22EE00F516B52358C5294B89D29A8D17FC52 catalog=85,89 gapMs=836 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 61 輪
+
+核過交接補丁 SHA-256 66aa1724a655c45f10a6e42124388ce743623bc668f2cdaf0efb28f14437df47，正反向檢查通過，只移除該傳遞檔。主站換版前用 R60 的 Edge 隔離站重現三項問題。搜尋 fx_multi_no_match 且篩選載入失敗會建議重建。攔截測試裡 A 晚到覆蓋 B，503 留下 A 且誤報重建失敗。
+
+8f9814a 在條件提交時淘汰前次讀取，含 220ms 輸入等待期間與離開頁籤。重新整理使用當下搜尋文字和狀態。四語欄名、清除後回焦、失敗重試與空狀態分開，無權或單純無結果不引導維護。搜尋列固定位置，另列同步時狀態和傳回筆數。保留介面原有 50 筆預設上限。
+
+前端 104/104，含 15 項知識庫 React 測試。TypeScript 與 Vite 通過。本輪只變更前端，沿用 R60 已驗證的 JAR，未重跑後端測試。Edge 四語各 375×812、1366×768，實際空清單和篩選無結果、恢復、切換共 8 組。受控回應驗證延遲成功或失敗、狀態 0、重建後篩選、隱藏分頁、權限及鍵盤焦點。重建請求由瀏覽器直接攔截，沒有真實重建、發送 AI 訊息或啟動作業。
+
+17:57:53 +08:00 依原入口單次更新 18080，V6、健康 UP、授權檢查與 36 份 JS/CSS 位元組一致。#13、#14 在 09:58:29 UTC 都是 RUNNING 且心跳更新。保留上一版與 127.0.0.1:56472 的原複驗身分，兩站 HTML 一致。待獨立複驗後另行通知回收。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。索引只代表同步當時的狀態，每次仍只顯示前 50 筆，未驗真實重建或高流量索引效能。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r61/matrix.md) · [phone-before](../../../docs/ux-review/r61/r61-phone-before.png) · [phone-after](../../../docs/ux-review/r61/r61-phone-after.png) · [desktop-before](../../../docs/ux-review/r61/r61-desktop-before.png) · [desktop-after](../../../docs/ux-review/r61/r61-desktop-after.png) · [zh-CN-375](../../../docs/ux-review/r61/r61-zh-CN-375.png) · [zh-CN-1366](../../../docs/ux-review/r61/r61-zh-CN-1366.png) · [en-375](../../../docs/ux-review/r61/r61-en-375.png) · [en-1366](../../../docs/ux-review/r61/r61-en-1366.png) · [ja-375](../../../docs/ux-review/r61/r61-ja-375.png) · [ja-1366](../../../docs/ux-review/r61/r61-ja-1366.png) · [empty](../../../docs/ux-review/r61/r61-empty.png) · [first-error](../../../docs/ux-review/r61/r61-first-error.png) · [loading](../../../docs/ux-review/r61/r61-loading.png) · [race-before](../../../docs/ux-review/r61/r61-race-before.png) · [race-after](../../../docs/ux-review/r61/r61-race-after.png) · [error-before](../../../docs/ux-review/r61/r61-error-before.png) · [error-after](../../../docs/ux-review/r61/r61-error-after.png) · [rebuilt](../../../docs/ux-review/r61/r61-rebuilt.png) · [reader](../../../docs/ux-review/r61/r61-reader.png) · [race-desktop](../../../docs/ux-review/r61/r61-race-desktop.png) · [error-desktop](../../../docs/ux-review/r61/r61-error-desktop.png)
+
+18080 2026-12-30 17:57:53 +08:00 R61 80620 -> 125816 assets/index-CRiNlWAJ.js assets/index-CmO7rO7M.css jar=4D8E1D76551B0CD8708DDDFC6E2F22EE00F516B52358C5294B89D29A8D17FC52 catalog=85,89 gapMs=826 /ops JS CSS hashes health csrf auth rbac jobs OK

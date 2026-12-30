@@ -515,3 +515,19 @@ Feature confirmation SHALL validate a known incompatible attempt before consumin
 - **WHEN** an operator returns to a new job after navigating away inside this tab
 - **THEN** offer explicit recovery only in the same authenticated environment and permission scope
 - **AND** drop selections that cannot be verified, discard the draft on explicit abandon or accepted or uncertain submission, and never initiate a job automatically
+
+
+### Requirement: Knowledge search reflects current filters and permissions
+The knowledge view SHALL display only the latest authorized query and distinguish loading, read failure, empty knowledge and no matching rows.
+
+#### Scenario: Superseded request
+- **WHEN** input, status, membership or the visible tab changes
+- **THEN** invalidate prior results immediately and ignore stale success and failure including during debounce
+
+#### Scenario: Reader recovery
+- **WHEN** a search fails or returns no matches
+- **THEN** offer read retry or clearing the filters with predictable keyboard focus and no index maintenance suggestion
+
+#### Scenario: Maintenance during filtering
+- **WHEN** an authorized rebuild completes
+- **THEN** read only current filters while visible and never retry the write as part of recovery
