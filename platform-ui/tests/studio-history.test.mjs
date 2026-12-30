@@ -28,7 +28,7 @@ const hook=registerHooks({
     const mock=source=>({format:'module',source,shortCircuit:true});
     for(const [k,src] of Object.entries(fixtures))if(url.endsWith('/'+k+'.ts')||url.endsWith('/'+k+'.tsx'))return mock(src);
     if(!url.endsWith('.tsx'))return next(url,ctx);
-    if(!url.endsWith('/Studio.tsx')){
+    if(!url.endsWith('/Studio.tsx')&&!url.endsWith('/RunSummary.tsx')){
       return mock(stubs.map(name=>'export function '+name+'(){return null}').join('\n'));
     }
     return mock(ts.transpileModule(readFileSync(new URL(url),'utf8'),{compilerOptions:{

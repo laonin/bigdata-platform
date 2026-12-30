@@ -331,9 +331,9 @@ test('Doris results require coherent preview counts, preserving exact cap vs ser
   const target={...source,type:'DORIS_SQL',cluster:'qa'};
   const buf={...saved,draft:{...saved.draft,type:target.type,zone:'Asia/Taipei'}};
   const results=[];
-  for(const [size,truncated,valid] of [[0,false,true],[199,false,true],[200,false,true],[200,true,true],[201,true,false],[0,true,false],[1,undefined,false]]){
+  for(const [size,truncated,valid,columns=['id']] of [[0,false,true,[]],[1,false,false,[]],[0,false,true],[199,false,true],[200,false,true],[200,true,true],[201,true,false],[0,true,false],[1,undefined,false]]){
     const u=setup(t,{task:buf,saved:buf,source:target,getSql:()=>buf.draft.script,canQuery:true,onResult:r=>results.push(r.response)});
-    const response={columns:['id'],database:target.database,rows:Array.from({length:size},()=>({id:'1'})),rowCount:size,truncated};
+    const response={columns,database:target.database,rows:Array.from({length:size},()=>({id:'1'})),rowCount:size,truncated};
     globalThis.submit=async path=>path.endsWith('/editor-preview')?{script:buf.draft.script,limited:false,mysqlCast:false,write:false}:response;
     const prior=results.length;
     await act(async()=>u.buttons()[0].props.onClick());

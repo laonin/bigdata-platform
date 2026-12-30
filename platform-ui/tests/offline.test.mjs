@@ -852,3 +852,24 @@ test('Only rejected publish POSTs have a sanitized task-specific receipt, no aut
   await assert.rejects(offlineApi.tasks(),err=>!(err instanceof PublishDenied));
   assert.equal(calls,3);
 });
+
+test('scheduled success separates the recorded counter from result-set cardinality',async t=>{
+  const {RunSummary,recordedAffected}=await import('../src/pages/offline/RunSummary.tsx');
+  const run={id:105,versionNo:3,state:'SUCCESS',attemptNo:2};
+  for(const raw of [null,undefined,'affectedRows=','affectedRows=-1','affectedRows=1.0',
+    'affectedRows=9223372036854775808','rowCount=0','synthetic raw message']){
+    const invalid={...run,reason:raw};
+    assert.equal(recordedAffected(invalid),undefined);
+    const ui=await render(t,RunSummary,{run:invalid,compact:true});
+    assert.equal(content(ui.root),'Row counts unavailable');
+  }
+  for(const value of ['0','12','9223372036854775807']){
+    const item={...run,reason:'affectedRows='+value};
+    assert.equal(recordedAffected(item),value);
+    const ui=await render(t,RunSummary,{run:item});
+    assert.ok(content(ui.root).includes('Affected rows '+value));
+    assert.match(content(ui.root),/Query row count unknown/);
+    assert.equal(content(ui.root).includes('default to zero'),value==='0');
+    assert.equal(recordedAffected({...item,state:'FAILED'}),undefined);
+  }
+});

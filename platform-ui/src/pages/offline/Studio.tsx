@@ -18,6 +18,7 @@ import { executionTarget, requestKey, reviewWholeScript, runText } from './edito
 import { Properties } from './Properties';
 import { TaskTree } from './TaskTree';
 import { HiveCheck } from './ReplayRisk';
+import {RunSummary} from './RunSummary';
 import { RunLogs } from './RunLogs';
 import { LineageReview } from './LineageReview';
 import { sameSource, copyLocal, availableCode, targetNames, newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
@@ -215,6 +216,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     data.tasks.some(item=>item.id===query.taskId && item.revision===query.revision) &&
     data.sources.some(s=>s.id===query.sourceId && s.type==='DORIS_SQL' && s.database===query.database &&
       s.physicalClusterId===query.physical && s.availability==='MAPPED' && !!s.cluster) ? query:undefined;
+  // The explorer also returns [] / [] / 0 when JDBC provided no ResultSet.
+  const hasResultSet=!!result?.response.columns.length;
   const marked=useMemo(()=>result?.response.rows.some(row=>result.response.columns.some(col=>markedValue(row[col]))),[result]);
   useLayoutEffect(()=>{if(query&&!result)setQuery(undefined);},[query,result]);
   useEffect(()=>{
@@ -620,7 +623,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             onKeyDown={e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();resize(outputHeight+(e.key==='ArrowUp'?20:-20));}}}/>}
           {!focused && <div className="bd-console" role="region" ref={consoleRoot} tabIndex={-1} aria-label={t('ux.results')}>
             <div className="bd-console-tabs">
-              {result && <button aria-expanded={expanded && visiblePanel==='query'} onClick={()=>togglePanel('query')}>{queryLabels.rows} ({result.response.rowCount})</button>}
+              {result && <button aria-expanded={expanded && visiblePanel==='query'} onClick={()=>togglePanel('query')}>{queryLabels.rows} ({hasResultSet?result.response.rowCount:'—'}{result.response.truncated?'+' : ''})</button>}
               {!!runs.length && historyAllowed && <button aria-expanded={expanded && visiblePanel==='history'} onClick={()=>togglePanel('history')}>{t('off.history')} ({runs.length})</button>}
               <button aria-expanded={expanded && visiblePanel==='preview'} onClick={()=>togglePanel('preview')}>{t('off.preview')}</button>
               {runId>0 && !run && historyAllowed && <span role="status" className="bd-muted">#{runId} · {runLabels.pending}</span>}
@@ -632,7 +635,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
           {visiblePanel==='query' && result && <div className="bd-query" data-testid="query-result">
             <div className="bd-query-head">
               <b>#{result.sourceId} / {result.database} · r{result.revision}</b>
-              <span>{result.response.rowCount} {queryLabels.count} · {queryLabels.duration} {result.response.elapsedMs} ms</span>
+              <span>{hasResultSet?result.response.rowCount+' '+queryLabels.count:queryLabels.unknown} · {queryLabels.duration} {result.response.elapsedMs} ms</span>
               {result.response.truncated ? <strong role="status" data-testid="row-limit">{queryLabels.limit}</strong>
                 : result.response.rowCount===200 && <strong role="status" data-testid="row-exact">{queryLabels.exact}</strong>}
               {marked && <strong data-testid="cell-marker">{queryLabels.shortValue}</strong>}
@@ -646,19 +649,20 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
               <summary>{words.sent}{result.business!==undefined?' · '+t('off.biz')+' '+new Date(result.business).toLocaleString(locale,{timeZone:result.zone,hourCycle:'h23'})+' '+result.zone:''}</summary>
               <pre>{result.sql}</pre>
             </details>
-            {!result.response.rows.length && <div className="bd-query-empty">
+            {!hasResultSet && <p role="status" data-testid="no-row-count" className="text-sm">{queryLabels.noSet}</p>}
+            {hasResultSet && !result.response.rows.length && <div className="bd-query-empty">
               <span role="status">{queryLabels.empty}</span>
               {result.business!==undefined && <button className="bd-btn" data-testid="adjust-date" type="button" disabled={data.busy}
                 onClick={()=>setSelectionExpired(!adjustDate.current?.(result))}>{queryLabels.adjust}</button>}
               {selectionExpired && <p role="alert">{queryLabels.reselect}</p>}
             </div>}
-            <div className="bd-query-grid" data-compact={result.response.columns.length<=4 && result.response.rowCount>=3 && result.response.rowCount<=4} tabIndex={0} role="region" aria-label={queryLabels.rows}>
+            {hasResultSet && <div className="bd-query-grid" data-compact={result.response.columns.length<=4 && result.response.rowCount>=3 && result.response.rowCount<=4} tabIndex={0} role="region" aria-label={queryLabels.rows}>
               <table aria-label={queryLabels.rows}>
                 <thead><tr>{result.response.columns.map(column=><th scope="col" key={column}>{column}</th>)}</tr></thead>
                 <tbody>{result.response.rows.map((row,index)=><tr key={index}>{result.response.columns.map(column=>
                   <td key={column} data-label={column}><QueryValue value={row[column]} labels={queryLabels}/></td>)}</tr>)}</tbody>
               </table>
-            </div>
+            </div>}
           </div>}
           {visiblePanel==='preview' &&
           <div className="bd-run-options bd-row p-2">
@@ -683,6 +687,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
               <p className="bd-muted">{words.note}</p>
             </details>}
             {!act('scheduler:instance:log') && run.hiveInterrupted && <HiveCheck run={run}/>}
+            {run.state==='SUCCESS' && !act('scheduler:instance:log') && <RunSummary run={run}/>}
             {run && act('scheduler:instance:log') && <RunLogs key={run.id} run={run} compact={!!receipt} locate={!current?.dirty && !run.versionNo && !run.slot?.startsWith('E') && (!receipt||unchanged)}/>}
           </div>}
           </div>}</div>}

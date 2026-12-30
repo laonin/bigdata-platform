@@ -1,5 +1,5 @@
 import {HiveCheck} from './ReplayRisk';
-import {RunSummary} from './RunSummary';
+import {RunSummary,recordedAffected} from './RunSummary';
 import { useEffect, useRef, useState } from 'react';
 import { usePermission } from '../../security/PermissionGate';
 import { mayOpen } from '../../security/policy';
@@ -76,7 +76,7 @@ export function RunLogs({run,locate=false,engine,compact=false}:{run:Run;locate?
   const partial=reason?.startsWith('SQL_PARTIAL_EXECUTION:');
   const uncertain=reason?.endsWith('SQL_CANCEL_UNCONFIRMED')||chunks.some(c=>c.message==='SQL_CANCEL_UNCONFIRMED');
   const cancelled=chunks.some(c=>c.message==='SQL_CANCEL_CONFIRMED');
-  const changes=latest && run.state==='SUCCESS' && run.reason?.match(/^affectedRows=(\d+)$/);
+  const changes=latest && recordedAffected(run)!==undefined;
   const line=locate && failed(run.state) && [reason,...chunks.map(c=>c.message)].join(' ').match(/\bline\s+(\d+)\b/i);
   return <div className="space-y-2">
     {line && <button className="bd-btn" onClick={()=>window.dispatchEvent(new CustomEvent('bdp-studio-line',{detail:line[1]}))}>
@@ -86,14 +86,13 @@ export function RunLogs({run,locate=false,engine,compact=false}:{run:Run;locate?
       <option value={0}>{t('off.logs')} · {attemptLabel(run.attemptNo)}</option>
       {Array.from({length:run.attemptNo-1},(_,i) => <option key={i} value={i+1}>{attemptLabel(i+1)}</option>)}
     </select>}
-    {changes && <p>{t('ux.runBrief')} · {t('ux.affected',{count:changes[1]})} · {t('ux.noResultSet')}</p>}
+    {latest && <RunSummary run={run}/>}
     {changes && <p className="bd-muted">{browseDoris?'Doris SQL · '+t('ux.browseHint'):t('ux.queryTool')}</p>}
     {latest && <HiveCheck run={run}/>}
     {partial && <p className="bd-error">{t('ux.partialSql')}</p>}
     {uncertain ? <p role="alert" className="bd-error">{t('ux.sqlUnconfirmed')}</p>
       : cancelled && <p role="status" className="bd-muted">{t('ux.sqlInterrupted')}</p>}
     {hint && <p role="alert" className="bd-error">{t(hint)}</p>}
-    {latest && !changes && <RunSummary run={run}/>}
     {error && <p role="alert" className="bd-error">{feedback[locale].log} <button className="ops-link" onClick={()=>setRetry(x=>x+1)}>{feedback[locale].readLog}</button></p>}
     {(!compact || displayed>0) && <details open={!changes || undefined}>
       <summary className="cursor-pointer">{t('off.logs')} · {attemptLabel(attempt||run.attemptNo)} · {matches.length} / {chunks.length}</summary>
