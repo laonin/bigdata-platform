@@ -493,3 +493,25 @@ Creating a compute job SHALL reject a reused environment-scoped code without mod
 #### Scenario: Legacy launch
 - **WHEN** an authorized legacy client omits createOnly
 - **THEN** retain the guarded inactive-job relaunch contract and reject active attempts
+
+
+### Requirement: Protect draft activation and distinguish waiting from online
+Feature confirmation SHALL validate a known incompatible attempt before consuming the draft and recheck after backfill. The UI SHALL preserve the chosen job identity and distinguish preview, initial activation and rebuilding.
+
+#### Scenario: Selection disappears
+- **WHEN** a chosen or bound job disappears or changes state
+- **THEN** do not substitute another job or report an unverified online state
+
+#### Scenario: Initial activation and rebuild
+- **WHEN** an attachable active attempt exists
+- **THEN** allow initial activation while blocking baseline replacement and show the server lifecycle
+
+#### Scenario: Unavailable jobs
+- **WHEN** the job list is unavailable or the attempt is uncertain
+- **THEN** prevent formal submission and preserve permitted drafting and dry-run paths
+
+
+#### Scenario: In-app history and unsent job configuration
+- **WHEN** an operator returns to a new job after navigating away inside this tab
+- **THEN** offer explicit recovery only in the same authenticated environment and permission scope
+- **AND** drop selections that cannot be verified, discard the draft on explicit abandon or accepted or uncertain submission, and never initiate a job automatically

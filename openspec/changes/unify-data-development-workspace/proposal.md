@@ -113,3 +113,7 @@ COUNT 草稿應明示通過條件的交易筆數，不得用匯率換算金額�
 
 ## R59 Prevent implicit reuse of compute jobs
 新建特徵計算作業不應因同碼而改動既有作業。保護未送出的表單並保留舊版 API 相容性。
+
+
+## R60 Protect draft activation and distinguish waiting from online
+特徵草稿與回補須使用可核對的作業，將來源相符、可確認、可重建基線與已上線分開。
