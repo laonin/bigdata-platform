@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import {isolated} from './ai-isolated.browser.mjs';
+const phase=process.argv[2]||'after';
+const before=phase==='before';
+await isolated('r82',phase,async({open,page,get,shot,input,send})=>{
+  const turn=(text,index=1)=>({turnIndex:index,unsupportedConstraints:[],modelName:'fixture',latencyMs:42,status:'NEEDS_CLARIFICATION',userMessage:text,assistantReply:'reply '+text,providerId:'fixture'});
+  const sessions=['A','B','C'].map(sessionId=>({sessionId,title:'session '+sessionId,turnCount:1,
+    defaultDatasourceId:sessionId==='B'?9001:11,defaultSinkDatasourceId:22,turns:[turn('history '+sessionId)]}));
+  let delayB,release,failCheck=false;
+  const posts=[];
+  const thread=get('ai-chat-thread');
+  const history=async sid=>{await get('ai-history-btn').click();await get('ai-history-item-'+sid).click()};
+  const visible=text=>thread.getByText('reply '+text,{exact:true}).waitFor();
+  // Accelerate only the client deadline. Long POSTs stay pending until explicitly released.
+  await page.addInitScript(()=>{
+    const timer=window.setTimeout.bind(window);
+    window.setTimeout=(f,ms,...args)=>timer(f,ms===90000?1200:ms,...args);
+  });
+  await open(async({path,req,route,ok})=>{
+    const s=sessions.find(item=>path.split('/')[3]===item.sessionId);
+    if(req.method()==='GET'){
+      if(!s)return ok(sessions);
+      if(s.sessionId==='B'&&delayB===true)await new Promise(r=>delayB=r);
+      if(failCheck)return route.fulfill({status:503,json:{code:'TEMPORARY'}});
+      return ok(s);
+    }
+    const body=req.postDataJSON();
+    posts.push({...body,sid:s.sessionId});
+    if(posts.length<=2)await new Promise(r=>release=r);
+    const answer=turn(body.message,s.turnCount+1);
+    if(posts.length>2)s.turns.push(answer);
+    return ok(answer);
+  });
+  await visible('history A');
+  await input.fill('A unsent');
+  delayB=true;
+  await history('B');
+  await page.waitForTimeout(200);
+  assert.equal(typeof delayB,'function');
+  await get('ai-history-item-C').click();
+  await visible('history C');
+  delayB();
+  await page.waitForTimeout(300);
+  if(before){
+    await shot('late');
+    assert.match(await thread.innerText(),/history B/);
+    assert.equal(await input.inputValue(),'A unsent');
+    await send.click();await get('ai-waiting').waitFor();
+    assert.equal(await get('ai-stop').count(),0);
+    await shot('waiting');release();return;
+  }
+  await visible('history C');
+  assert.equal(await input.inputValue(),'');
+  await history('A');await visible('history A');
+  assert.equal(await input.inputValue(),'A unsent');
+  await input.press('Control+Enter');
+  await input.press('Control+Enter');
+  await get('ai-stop').click();
+  assert.equal(posts.length,1);
+  assert.ok(await send.isDisabled());
+  await shot('stopped');
+  await history('B');await visible('history B');
+  assert.equal(await input.inputValue(),'');
+  sessions[0].turns.push(turn('A unsent',2));sessions[0].turnCount++;
+  release();
+  await input.fill('B unsent');
+  await history('A');await visible('A unsent');
+  assert.equal(await input.inputValue(),'');
+  assert.equal(posts.length,1);
+  await history('B');await visible('history B');
+  assert.equal(await input.inputValue(),'B unsent');
+  await send.click();await get('ai-waiting').waitFor();
+  await get('ai-reconcile').waitFor();
+  assert.equal(await input.inputValue(),'B unsent');
+  assert.ok(await send.isDisabled());
+  await shot('timeout');
+  release();failCheck=true;
+  await get('ai-reconcile').click();
+  await get('ai-check-failed').waitFor();
+  await input.press('Control+Enter');
+  assert.equal(posts.length,2);
+  failCheck=false;
+  await get('ai-reconcile').click();
+  await get('ai-retry').click();
+  await visible('B unsent');
+  assert.equal(posts.length,3);
+  assert.equal(posts[1].expectedTurnCount,1);
+  assert.equal(posts[1].datasourceId,9001);
+  assert.deepEqual(posts[2],posts[1]);
+  await shot('recovered');
+  delayB=true;
+  await history('B');
+  await page.waitForTimeout(150);
+  await page.keyboard.press('Escape');
+  await get('ai-history-drawer').waitFor({state:'hidden'});
+  await input.fill('do not replace');
+  delayB();
+  await page.waitForTimeout(250);
+  assert.equal(await input.inputValue(),'do not replace');
+});

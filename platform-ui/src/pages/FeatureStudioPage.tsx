@@ -92,9 +92,17 @@ interface RuleMemory {
   validation:ScriptValidationResult|null;
   dryRunBackfill:boolean;
 }
+type PendingReply = {
+  message:string; count:number; reason:'ux.aiTimeout'|'ux.aiStopped'|'ux.aiInterrupted';
+  checked?:boolean; failed?:boolean;
+};
+type ChatNote = {
+  text:string; source?:number; sink?:number; job?:number; scope?:string; reply?:PendingReply;
+};
+
 interface FeatureStudioPageProps {
   clusters?: import('../types/api').ClusterItem[];
-  notes?: {manual?:string;chat?:string;review?:RuleMemory;resumeManual?:boolean;returnToLookup?:boolean;returnToJob?:boolean};
+  notes?: {manual?:string;chat?:string;chats?:Map<string,ChatNote>;review?:RuleMemory;resumeManual?:boolean;returnToLookup?:boolean;returnToJob?:boolean};
   lookupPage?:()=>void;
   sourcesPage?:()=>void;
   jobsPage?:()=>void;
@@ -224,18 +232,36 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const aiStatusAbortRef = useRef<AbortController | null>(null);
   const [aiSessions, setAiSessions] = useState<AiSessionSummary[]>([]);
   const [aiHistoryOpen, setAiHistoryOpen] = useState(false);
-  const aiHistoryRef = useModalBehavior(aiHistoryOpen, () => setAiHistoryOpen(false));
+  const aiHistoryRef = useModalBehavior(aiHistoryOpen, closeHistory);
   const [aiHistoryLoading, setAiHistoryLoading] = useState(false);
-  const [aiSessionId, setAiSessionId] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(AI_LAST_SESSION_KEY);
-    } catch {
-      return null;
-    }
+  const [aiSessionId, setAiSessionId] = useState<string | null>(null);
+  const [lastSession] = useState(()=>{
+    try{return localStorage.getItem(AI_LAST_SESSION_KEY)}catch{return null}
   });
+  const [chats]=useState(()=>notes?.chats??new Map<string,ChatNote>());
+  const [reply,setReply]=useState<PendingReply>();
+  const [checkingReply,setCheckingReply]=useState(false);
+  const detailRequest=useRef<AbortController|null>(null);
+  const listRequest=useRef<AbortController|null>(null);
+  const turnRequest=useRef<AbortController|null>(null);
+  function cancelDetail(){
+    detailRequest.current?.abort();
+    detailRequest.current=null;
+    setCheckingReply(false);
+  }
+  function closeHistory(){
+    cancelDetail();
+    setAiHistoryOpen(false);
+  }
+  React.useLayoutEffect(()=>()=> {
+    listRequest.current?.abort();
+    detailRequest.current?.abort();
+    turnRequest.current?.abort();
+    listRequest.current=detailRequest.current=turnRequest.current=null;
+  },[]);
   const [aiTurns, setAiTurns] = useState<AiDialogueTurnRecord[]>([]);
   const [aiMaxTurns, setAiMaxTurns] = useState(0);
-  const [aiInput, setAiInput] = useState(notes?.chat??'');
+  const [aiInput, setAiInput] = useState(chats.get('')?.text??(chats.size?'':notes?.chat??''));
   const [inFlight,setInFlight]=useState<{text:string;started:number}>();
   const [aiSending, setAiSending] = useState(false);
   const [aiError, setAiError] = useState<{ code?: string; message: string } | null>(null);
@@ -249,11 +275,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [fxAccepted,setFxAccepted]=useState(false);
   const [aiDryRunBackfill, setAiDryRunBackfill] = useState(defaultDryRun);
   const [conversationJob,setConversationJob]=useState<number>();
-  const [aiJobPick,setAiJobPick]=useState<number>();
+  const [aiJobPick,setAiJobPick]=useState<number|undefined>(chats.get('')?.job);
   const [retryingCatalog,setRetryingCatalog]=useState(false);
   const catalogReady=aiCatalog==='ready'&&!retryingCatalog;
-  const [aiSourcePick,setAiSourcePick]=useState<number>();
-  const [aiSinkPick,setAiSinkPick]=useState<number>();
+  const [aiSourcePick,setAiSourcePick]=useState<number|undefined>(chats.get('')?.source);
+  const [aiSinkPick,setAiSinkPick]=useState<number|undefined>(chats.get('')?.sink);
   const [aiScopeAtSend,setAiScopeAtSend]=useState<string>();
   const [localCheck,setLocalCheck]=useState<string>();
   const [localId,setLocalId]=useState<string>();
@@ -403,52 +429,83 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   };
 
-  const loadAiSessionDetail = async (sid: string, silent = false) => {
+  function restoreNote(note?:ChatNote){
+    setAiInput(note?.text??'');
+    setReply(note?.reply);
+    setAiScopeAtSend(note?.scope);
+    setAiSourcePick(note?.source);
+    setAiSinkPick(note?.sink);
+    setAiJobPick(note?.job);
+    setAiError(null);
+    setLocalCheck(undefined);
+    setAiOptionsOpen(false);
+    setAiDetailsOpen(false);
+    setAiExamplesOpen(false);
+  }
+
+  const loadAiSessionDetail = async (sid:string, silent=false, check=false) => {
+    cancelDetail();
+    const request=new AbortController();
+    detailRequest.current=request;
+    if(check)setCheckingReply(true);
+    const timer=window.setTimeout(()=>request.abort(),15000);
     try {
-      const detail = await bdpApi.getAiSession(sid);
-      setAiSessionId(detail.sessionId);
-      persistLastSessionId(detail.sessionId);
-      setAiTurns(detail.turns || []);
-      // Restore only this conversation's IDs. A removed asset must not fall through to the first available one.
-      setAiSourcePick(detail.defaultDatasourceId??detail.currentDraft?.datasourceId??undefined);
-      setAiSinkPick(detail.defaultSinkDatasourceId??detail.currentDraft?.sinkDatasourceId??undefined);
+      const detail = await bdpApi.getAiSession(sid,request.signal);
+      if(detailRequest.current!==request || detail.sessionId!==sid)return false;
+      const turns=detail.turns??[];
+      const note=chats.get(sid);
+      const previous=note?.reply;
+      const arrived=previous && turns.find(turn=>turn.turnIndex===previous.count+1);
+      const matches=arrived && arrived.userMessage===previous?.message;
+      restoreNote({
+        text:matches && note?.text.trim()===previous?.message?'':note?.text??'',
+        source:note?.source??detail.defaultDatasourceId??detail.currentDraft?.datasourceId??undefined,
+        sink:note?.sink??detail.defaultSinkDatasourceId??detail.currentDraft?.sinkDatasourceId??undefined,
+        job:note?.job??detail.defaultJobId??detail.currentDraft?.jobId??undefined,
+        scope:note?.scope,
+        reply:previous && !arrived?{...previous,checked:turns.length===previous.count,failed:false}:undefined,
+      });
+      if(arrived&&!matches)setAiError({message:t('ux.aiOtherReply')});
+      setAiSessionId(sid);
+      persistLastSessionId(sid);
+      setAiTurns(turns);
       setConversationJob(detail.defaultJobId??undefined);
-      setAiJobPick(detail.defaultJobId??detail.currentDraft?.jobId??undefined);
       setAiMaxTurns(detail.maxTurns ?? 0);
-      setAiError(null);
-      setAiScopeAtSend(undefined);
-      setLocalCheck(undefined);
       applyAiDraftState(detail.currentDraft);
       return true;
     } catch (err) {
-      if (!silent) {
-        onNotify('error', t('ai.toastLoadSessionFail'), err instanceof Error ? err.message : String(err));
-      }
+      if(detailRequest.current!==request)return false;
+      if(check)setReply(prev=>prev&&{...prev,failed:true});
+      else if(!silent)onNotify('error',t('ai.toastLoadSessionFail'));
       return false;
+    } finally {
+      window.clearTimeout(timer);
+      if(detailRequest.current===request){
+        detailRequest.current=null;
+        setCheckingReply(false);
+      }
     }
   };
 
   const loadAiSessions = async (autoRestore = false) => {
+    listRequest.current?.abort();
+    const request=new AbortController();
+    listRequest.current=request;
+    const timer=window.setTimeout(()=>request.abort(),15000);
     setAiHistoryLoading(true);
     try {
-      const list = await bdpApi.listAiSessions();
+      const list = await bdpApi.listAiSessions(request.signal);
+      if(listRequest.current!==request)return;
       setAiSessions(list);
-      if (autoRestore) {
-        const preferred =
-          aiSessionId && list.some((s) => s.sessionId === aiSessionId)
-            ? aiSessionId
-            : list[0]?.sessionId || null;
-        if (preferred) {
-          await loadAiSessionDetail(preferred, true);
-        } else {
-          setAiSessionId(null);
-          persistLastSessionId(null);
-        }
+      if(autoRestore && !chats.has('')){
+        const preferred=lastSession?list.find(s=>s.sessionId===lastSession):list[0];
+        if(preferred)await loadAiSessionDetail(preferred.sessionId,true);
       }
     } catch {
-      // Non-fatal
+      // Session discovery must not discard the current input.
     } finally {
-      setAiHistoryLoading(false);
+      window.clearTimeout(timer);
+      if(listRequest.current===request)setAiHistoryLoading(false);
     }
   };
 
@@ -626,7 +683,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   useEffect(() => {
     if (subTab === 'ai' && ai) {
       loadAiStatus();
-      loadAiSessions(aiTurns.length === 0 && !aiDraft && !aiSending);
+      loadAiSessions(!aiSessionId && !aiDraft && !aiSending && !aiInput.trim());
     } else if (subTab === 'knowledge' && knowledge) {
       if (dialogue) loadAiStatus();
     }
@@ -709,12 +766,18 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const availableSink=(id?:number|null)=>!!verifiedSinks.some(s=>s.id===id) && sinkHealth(id)!=='DOWN';
 
   // ==================== AI Multi-Turn Handlers ====================
-  const ensureAiSession = async (): Promise<string> => {
+  const ensureAiSession = async (signal:AbortSignal): Promise<string> => {
     if (aiSessionId && !needsFreshSession) return aiSessionId;
     const created = await bdpApi.createAiSession({
       ...aiBindings(),
-    });
-    if(needsFreshSession)setAiTurns([]);
+    },signal);
+    signal.throwIfAborted();
+    if(!aiSessionId)chats.delete('');
+    if(needsFreshSession){
+      setAiTurns([]);
+      applyAiDraftState(null);
+      setAiScopeAtSend(undefined);
+    }
     setConversationJob(aiJob?.id);
     setAiSessionId(created.sessionId);
     persistLastSessionId(created.sessionId);
@@ -737,6 +800,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     if ((!aiSource || !aiOutput) && trimmed!==t('ai.quickKbList')) {
       openBindings();return;
     }
+    if(reply&&!reply.checked)return;
+    cancelDetail();
+    const request=new AbortController();
+    turnRequest.current=request;
+    let timedOut=false;
+    const timer=window.setTimeout(()=>{timedOut=true;request.abort()},90000);
+    let posted=false;
+    const count=needsFreshSession?0:aiTurns.length;
+    setReply(undefined);
     sendingRef.current=true;
     setInFlight({text:trimmed,started:Date.now()});
     setAiSending(true);
@@ -744,12 +816,18 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     setLocalCheck(undefined);
     setAiDetailsOpen(false);setAiOptionsOpen(false);setAiExamplesOpen(false);
     try {
-      const sid = await ensureAiSession();
+      const sid = await ensureAiSession(request.signal);
+      request.signal.throwIfAborted();
+      posted=true;
+      setReply({message:trimmed,count,reason:'ux.aiInterrupted'});
       const resp = await bdpApi.sendAiTurn(sid, {
         message: trimmed,
         ...aiBindings(),
         rulesOnly: !canChat,
-      });
+        expectedTurnCount:count,
+      },request.signal);
+      request.signal.throwIfAborted();
+      setReply(undefined);
 
       const turnRec: AiDialogueTurnRecord = {
         turnIndex: resp.turnIndex,
@@ -781,13 +859,21 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         setLocalId(undefined);
       }
     } catch (err) {
-      const code = err instanceof ApiError ? err.code : 'LLM_ERROR';
-      if (!isAbortError(err)) {
+      if(turnRequest.current!==request)return;
+      const code=err instanceof ApiError?err.code:undefined;
+      const reason=timedOut?'ux.aiTimeout':request.signal.aborted?'ux.aiStopped':'ux.aiInterrupted';
+      if(posted && (!(err instanceof ApiError) || !err.status || err.status>=500 || [408,409].includes(err.status))){
+        setReply({message:trimmed,count,reason});
+      }else{
+        setReply(undefined);
         const message = code==='INVALID_TARGET_TABLE_OVERRIDE'||code==='SINK_DATASOURCE_REQUIRED' ? 'ux.aiNeedsSink'
           : usdHint ? 'ux.fxFailed' : 'ux.aiFailed';
-        setAiError({code,message:t(message)});
+        setAiError({code,message:posted?t(message):t(reason)+' '+t('ux.aiUnsent')});
       }
     } finally {
+      window.clearTimeout(timer);
+      if(turnRequest.current!==request)return;
+      turnRequest.current=null;
       sendingRef.current=false;
       setInFlight(undefined);
       setAiSending(false);
@@ -796,13 +882,19 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   const handleNewAiSession = async () => {
     if ((!canChat&&!allowLocal)||edited||sendingRef.current||pending) return;
+    cancelDetail();
+    const request=new AbortController();
+    turnRequest.current=request;
+    const timer=window.setTimeout(()=>request.abort(),15000);
     sendingRef.current=true;
     setAiSending(true);
     setAiError(null);
     try {
       const created = await bdpApi.createAiSession({
         ...aiBindings(),
-      });
+      },request.signal);
+      request.signal.throwIfAborted();
+      restoreNote();
       setConversationJob(aiJob?.id);
       setAiSessionId(created.sessionId);
       persistLastSessionId(created.sessionId);
@@ -813,11 +905,14 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       setAiExamplesOpen(false);
       clearAiDraftState();
       setAiHistoryOpen(false);
-      await loadAiSessions(false);
+      void loadAiSessions(false);
       onNotify('info', t('ai.toastNewSession'));
     } catch (err) {
-      onNotify('error', t('ai.toastTurnError'), t('ux.aiFailed'));
+      if(turnRequest.current===request)onNotify('error', t('ai.toastTurnError'), t('ux.aiFailed'));
     } finally {
+      window.clearTimeout(timer);
+      if(turnRequest.current!==request)return;
+      turnRequest.current=null;
       sendingRef.current=false;
       setInFlight(undefined);
       setAiSending(false);
@@ -825,6 +920,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleSelectAiSession = async (sid: string) => {
+    if(sendingRef.current)return;
     const ok = await loadAiSessionDetail(sid, false);
     if (ok) {
       setAiHistoryOpen(false);
@@ -1175,6 +1271,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   },[aiJobPick,aiJob?.id]);
   // Omitting jobId on an existing session means "reuse the old job" on the server.
   const aiScope=JSON.stringify([aiSource?.id,aiSource?.version,aiOutput?.id,aiOutput?.version,aiTable,aiJob?.id]);
+  // Same lifetime and environment boundary as the existing feature scratchpad.
+  React.useLayoutEffect(()=>{
+    if(notes)notes.chats=chats;
+    if(!aiSessionId && !aiInput && !aiSourcePick && !aiSinkPick && !aiJobPick){chats.delete('');return}
+    chats.set(aiSessionId??'',{text:aiInput,source:aiSource?.id??aiSourcePick,sink:aiOutput?.id??aiSinkPick,
+      job:aiJob?.id??aiJobPick,scope:aiScopeAtSend,reply});
+  },[aiSessionId,aiInput,aiSourcePick,aiSinkPick,aiJobPick,aiScope,aiScopeAtSend,reply,notes,chats]);
   const latestTurn=aiTurns[aiTurns.length-1];
   const bindingChanged=aiScopeAtSend!=null && aiScopeAtSend!==aiScope;
   const needsFreshSession=!!aiSessionId && ((conversationJob!=null && !aiJob) || bindingChanged);
@@ -1183,6 +1286,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     setFxAccepted(false);
   },[aiDraft,aiScope,aiInput,aiEditedGroovy,aiEditedPython,aiDryRunBackfill,catalogReady,aiError]);
   function invalidateBinding(){
+    cancelDetail();
     if (aiTurns.length || aiDraft) setAiScopeAtSend('');
     setFxAccepted(false);
     setLocalCheck(undefined);
@@ -1199,10 +1303,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const missing = exampleRule && aiSource ? requiredFields(exampleRule,aiSource) : [];
   const edited = hasScriptEdits(aiDraft,aiEditedGroovy,aiEditedPython);
   const localResult = !!aiDraft && localId===aiDraft.draftId;
-  const outdated = !!aiDraft && (!catalogReady || (localResult ? localKey!==requestScope :
+  const outdated = !!aiDraft && (!!reply || !catalogReady || (localResult ? localKey!==requestScope :
     aiDraft.datasourceId!==aiSource?.id || aiDraft.sinkDatasourceId!==aiOutput?.id ||
     aiDraft.coreLogicSummary.targetTable!==aiTable || !!aiInput.trim() || !!aiError || (aiScopeAtSend!=null && aiScopeAtSend!==aiScope)));
-  const pending = aiSending || aiConfirming || aiValidating || aiHistoryLoading;
+  const pending = checkingReply || aiSending || aiConfirming || aiValidating || aiHistoryLoading;
   const openBindings=()=>{
     setAiOptionsOpen(true);
     setAiDetailsOpen(false);
@@ -1233,7 +1337,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const directFx=fxPreview && aiDraft?.coreLogicSummary.providerId==='platform-rule';
 
   function reviewLocal(){
-    if (!catalogReady || !allowLocal || pending || !aiInput.trim())return;
+    if (reply || !catalogReady || !allowLocal || pending || !aiInput.trim())return;
     if (!aiSource || !aiOutput){openBindings();return}
     setLocalCheck(requestScope);
     setAiError(null);
@@ -1273,7 +1377,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   }
   function submitMessage(){
-    if(!aiInput.trim()||pending || edited||(!catalogReady&&aiInput.trim()!==t('ai.quickKbList')))return;
+    if((reply&&(!reply.checked||(!canChat&&!localUsd)))||!aiInput.trim()||pending || edited||(!catalogReady&&aiInput.trim()!==t('ai.quickKbList')))return;
     if(canChat || localUsd)void handleSendAiTurn();
     else reviewLocal();
   }
@@ -1283,10 +1387,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     if(!list)return;
     const latest=aiExamplesOpen ? null : list.querySelector<HTMLElement>('[data-ai-latest]');
     list.scrollTop=latest ? Math.max(0,latest.offsetTop-8) : 0;
-    if (latest && aiError && window.innerHeight<=650) {
+    if (latest && (aiError||reply) && window.innerHeight<=650) {
       list.closest('.ai-session')?.scrollIntoView({block:'center'});
     }
-  },[subTab,aiTurns,aiError,aiOptionsOpen,aiDetailsOpen,checked,aiExamplesOpen,inFlight]);
+  },[subTab,aiTurns,aiError,reply,aiOptionsOpen,aiDetailsOpen,checked,aiExamplesOpen,inFlight]);
   useEffect(()=>{
     if(subTab!=='ai')return;
     const viewport=window.visualViewport;
@@ -1844,7 +1948,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   try{await retryAiCatalog()}finally{setRetryingCatalog(false)}
                 }}>{t('common.retry')}</button>}
             </div>}
-            {dialogue&&catalogReady&&<button type="button" disabled={aiSending} className="ai-binding" data-testid="ai-binding" aria-expanded={aiOptionsOpen}
+            {dialogue&&catalogReady&&<button type="button" disabled={aiSending||checkingReply} className="ai-binding" data-testid="ai-binding" aria-expanded={aiOptionsOpen}
               onClick={()=>{setAiOptionsOpen(!aiOptionsOpen);setAiDetailsOpen(false)}}>
               <span>{aiSource?'#'+aiSource.id+' '+aiSource.datasourceCode:t('ux.aiPickSource')}</span>
               <ArrowRight size={14}/>
@@ -1985,7 +2089,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   selected={aiJobPick??aiJob?.id} change={id=>{invalidateBinding();setAiJobPick(id)}} disabled={isViewer||checkingJobs||pending}/>}
                 <button type="button" className="bd-btn" onClick={()=>{setAiOptionsOpen(false);aiEditor.current?.focus()}}>{t('ux.aiBack')}</button>
               </div>}
-              {inFlight&&<AiTurnProgress {...inFlight}/>}
+              {inFlight&&<AiTurnProgress {...inFlight} stop={()=>turnRequest.current?.abort()}/>}
               {!inFlight&&(!aiOptionsOpen||!catalogReady)&&!aiDetailsOpen&&<>
                 {!aiTurns.length&&!aiError&&!checked&&!aiDraft&&!aiExamplesOpen&&<section className="ai-start">
                   <h2>{t(dialogue?'ux.aiPrompt':'ai.examplesToggle')}</h2>
@@ -2027,7 +2131,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                               };
 
                     return (
-                      <div key={turn.turnIndex} data-ai-latest={index===aiTurns.length-1&&!checked&&!aiError?'':undefined} className="space-y-2" data-testid={`ai-turn-${turn.turnIndex}`}>
+                      <div key={turn.turnIndex} data-ai-latest={index===aiTurns.length-1&&!checked&&!aiError&&!reply?'':undefined} className="space-y-2" data-testid={`ai-turn-${turn.turnIndex}`}>
                         {/* User Bubble */}
                         <div className="rounded-2xl bg-gradient-to-br from-sky-50 to-indigo-50/80 dark:from-sky-500/15 dark:to-indigo-500/15 border border-sky-200/80 dark:border-sky-500/30 px-3.5 py-2.5">
                           <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-sky-700 dark:text-cyan-300 mb-0.5">
@@ -2157,6 +2261,16 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     setAiExamplesOpen(false);
                     requestAnimationFrame(()=>document.getElementById('rule-check')?.focus());
                   }}>{t('ux.aiOriginalAction')}</button>}
+                {reply&&<div role="alert" data-testid="ai-error-card" data-ai-latest="" className="ai-problem">
+                  {reply.checked?<p>{t('ux.aiNoReply')}</p>:<>
+                    <p><strong>{t(reply.reason)}</strong> {t('ux.aiUnknown')}</p>
+                    {reply.failed&&<p data-testid="ai-check-failed">{t('ux.aiCheckFailed')}</p>}
+                    <button type="button" className="bd-btn primary" data-testid="ai-reconcile" disabled={pending}
+                      onClick={()=>aiSessionId&&loadAiSessionDetail(aiSessionId,false,true)}>
+                      {t(checkingReply?'common.loading':'ux.aiReconcile')}
+                    </button>
+                  </>}
+                </div>}
                 {aiError && <div role="alert" data-testid="ai-error-card" data-ai-latest="" className="ai-problem">
                   <p>{aiError.message}</p>
                   {aiError.code&&<small>{aiError.code}</small>}
@@ -2184,16 +2298,17 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             {(canChat||allowLocal)&&<div className="ai-compose">
               {needsFreshSession&&<p className="bd-muted" role="status">{t(bindingChanged?'ux.fxBindingChanged':'ux.aiSessionChange')}</p>}
               <textarea ref={aiEditor} data-testid="ai-input" rows={2} aria-label={t('ux.aiPrompt')} placeholder={t(latestTurn?.providerId==='platform-rule'&&!needsFreshSession?'ux.aiFollowUp':'ux.aiInput')}
-                readOnly={aiSending} value={aiInput} onChange={e=>{setAiInput(e.target.value);setLocalCheck(undefined);setAiError(null)}}
+                readOnly={aiSending||checkingReply} value={aiInput} onChange={e=>{cancelDetail();setAiInput(e.target.value);setLocalCheck(undefined);setAiError(null)}}
                 onKeyDown={e=>{if(!e.nativeEvent.isComposing&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();submitMessage()}}}/>
               <div className="ai-tools">
                 <button type="button" className="ops-link" data-testid="ai-examples-toggle" disabled={pending} aria-expanded={aiExamplesOpen}
                   onClick={()=>{setAiExamplesOpen(!aiExamplesOpen);setAiDetailsOpen(false);setAiOptionsOpen(false)}}>{t('ai.examplesToggle')}</button>
-                {catalogReady&&canChat&&allowLocal&&!usdHint&&<button type="button" className="ops-link" disabled={pending||!aiInput.trim()||edited}
+                {!reply&&catalogReady&&canChat&&allowLocal&&!usdHint&&<button type="button" className="ops-link" disabled={pending||!aiInput.trim()||edited}
                   onClick={reviewLocal}>{t('ux.aiLocal')}</button>}
                 <button type="button" className="bd-btn primary" data-testid="ai-send-btn"
-                  disabled={pending||!aiInput.trim()||edited||aiStatusLoading||aiModelSwitching||(!catalogReady&&aiInput.trim()!==t('ai.quickKbList'))} onClick={submitMessage}>
-                  {canChat&&<Send size={15}/>} {t(aiSending?'ux.aiWait':canChat?'ux.aiSend':localUsd?'ux.usdCheck':'ux.aiCheck')}
+                  disabled={!!(reply&&(!reply.checked||(!canChat&&!localUsd)))||pending||!aiInput.trim()||edited||aiStatusLoading||aiModelSwitching||(!catalogReady&&aiInput.trim()!==t('ai.quickKbList'))} onClick={submitMessage}>
+                  {canChat&&<Send size={15}/>} {reply?.checked&&reply.message===aiInput.trim()&&!needsFreshSession?
+                    <span data-testid="ai-retry">{t('ux.aiRetry')}</span>:t(aiSending?'ux.aiWait':canChat?'ux.aiSend':localUsd?'ux.usdCheck':'ux.aiCheck')}
                 </button>
               </div>
             </div>}
@@ -2530,7 +2645,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             role="dialog"
             aria-modal="true"
             className="fixed inset-0 !mt-0 z-50 bg-slate-900/50 dark:bg-black/70 backdrop-blur-sm flex justify-end"
-            onClick={() => setAiHistoryOpen(false)}
+            onClick={closeHistory}
           >
             <div
               ref={aiHistoryRef}
@@ -2556,7 +2671,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   </button>}
                   <button
                     type="button"
-                    onClick={() => setAiHistoryOpen(false)}
+                    onClick={closeHistory}
                     className="min-h-[34px] min-w-[34px] rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 inline-flex items-center justify-center"
                     aria-label={t('common.close')}
                   >
@@ -2566,6 +2681,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               </div>
 
               <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                {aiSessionId&&chats.get('')?.text&&<button type="button" className="bd-btn" data-testid="ai-scratch"
+                  onClick={()=>{
+                    closeHistory();restoreNote(chats.get(''));setAiSessionId(null);persistLastSessionId(null);
+                    setAiTurns([]);setConversationJob(undefined);clearAiDraftState();
+                  }}>{t('ux.aiScratch')}</button>}
                 {aiHistoryLoading && aiSessions.length === 0 ? (
                   <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
                     {t('common.loading')}
@@ -2642,7 +2762,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   );
 };
 
-function AiTurnProgress({text,started}:{text:string;started:number}){
+function AiTurnProgress({text,started,stop}:{text:string;started:number;stop:()=>void}){
   const {t}=useI18n();
   const [seconds,setSeconds]=useState(()=>Math.floor((Date.now()-started)/1000));
   useEffect(()=>{
@@ -2653,6 +2773,7 @@ function AiTurnProgress({text,started}:{text:string;started:number}){
     <div role="status"><strong>{t('ux.aiWorking')}</strong>
       {seconds>=8&&<p>{t('ux.aiDelayed')}</p>}
     </div>
+    <button type="button" className="bd-btn" data-testid="ai-stop" onClick={stop}>{t('ux.aiStop')}</button>
     <span role="timer">{t('ux.aiElapsed',{n:seconds})}</span>
     <p><span className="bd-muted">{t('ux.aiSubmitted')}</span> {text}</p>
   </section>;
