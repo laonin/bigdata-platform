@@ -214,6 +214,7 @@ export interface OpsProviderInfo {
 export type DatasourceType = 'KAFKA' | 'HBASE_LOOKUP' | 'DORIS' | 'HBASE_SINK' | 'DORIS_SINK';
 
 export interface DatasourceAsset {
+  catalogIssue?: 'DORIS_USERNAME_REQUIRED';
   id: number;
   environmentId?: number;
   environmentCode?: string;

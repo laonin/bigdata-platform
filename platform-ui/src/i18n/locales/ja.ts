@@ -885,6 +885,7 @@ export const ja: Record<TranslationKey, string> = {
   'ds.hotLoadTag': '無停止反映',
   'ds.emptyTitle': '該当するデータソースがありません',
   'ds.emptyHint': '「データソース追加」から最初のデータソースを登録してください。',
+  'ds.dorisUsernameRequired': '利用できません。Doris クラスターの username が未設定です。管理者に設定を依頼し、再読み込みしてください。',
   'ds.emptyReadOnly': 'データソースの登録または登録権限の付与を管理者に依頼してください。',
   'ds.editHotUpgrade': '編集 / 更新',
   'ds.fieldFormat': '形式',

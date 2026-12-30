@@ -58,7 +58,7 @@ public class DatasourceController {
             @RequestParam(value = EnvironmentContextResolver.QUERY_PARAM_NAME, required = false) String queryEnv,
             @RequestParam(value = "type", required = false) DatasourceType type) {
         EnvironmentContext ctx = environmentContextResolver.resolveForRead(headerEnv, queryEnv);
-        return withContext(ctx, () -> ApiResponse.ok(datasourceService.list(ctx.environmentId(), type)));
+        return withContext(ctx, () -> ApiResponse.ok(datasourceService.listCatalog(ctx.environmentId(), type)));
     }
 
     @RequirePermission("datasources:datasource:view")

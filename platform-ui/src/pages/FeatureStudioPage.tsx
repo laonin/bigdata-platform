@@ -1,3 +1,4 @@
+import { UnavailableSinks } from '../components/CatalogIssue';
 import {requestsUsdCheck} from '../utils/featureExamples';
 import {AiWithdrawalReview} from '../components/AiWithdrawalReview';
 import {withdrawalDays} from '../utils/aiWithdrawalReview';
@@ -205,7 +206,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const verifiedSinks = datasources.filter(
     (d) =>
       (d.datasourceType === 'HBASE_SINK' || d.datasourceType === 'DORIS_SINK') &&
-      d.status === 'ACTIVE' &&
+      !d.catalogIssue && d.status === 'ACTIVE' &&
       d.physicalVerified !== false,
   );
 
@@ -2407,6 +2408,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     <label className="block text-[13px] font-semibold text-slate-700 dark:text-slate-200">
                       {t('feat.formSinkDatasource')}
                     </label>
+                    <UnavailableSinks assets={datasources} />
                     {verifiedSinks.length === 0 ? (
                       <div className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-xl px-3 py-2">
                         {t('feat.formNoVerifiedSinks')}

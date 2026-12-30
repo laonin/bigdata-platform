@@ -1,3 +1,4 @@
+import { CatalogIssue } from '../components/CatalogIssue';
 import { assetProbeKey,registrationKey } from '../utils/assetStatus';
 import { offlineApi } from '../api/offline';
 import { developmentSource,type Source } from './offline/model';
@@ -784,11 +785,11 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
           </div>
           {filtered.map(ds=>{
             const cluster=clusterById.get(ds.clusterId??0);
-            const source=develop && developmentSource(ds,environment,cluster,options);
+            const source=!ds.catalogIssue && develop && developmentSource(ds,environment,cluster,options);
             const isDoris=ds.datasourceType==='DORIS';
             const db=ds.datasourceType.startsWith('DORIS')?String(ds.connectionConfig?.database||''):'';
             const object=String(ds.tableName||ds.connectionConfig?.topic||ds.connectionConfig?.tableName||ds.connectionConfig?.table||'—');
-            const state=source?t(source.availability==='UNMAPPED'?'ux.designOnly':'ux.probeAtRun'):
+            const state=ds.catalogIssue?t('ux.regUnavailable'):source?t(source.availability==='UNMAPPED'?'ux.designOnly':'ux.probeAtRun'):
               ds.datasourceType.endsWith('_SINK')?t('ux.outputOnly'):!isDoris?'—':pending?t('common.loading'):optionsFailed?t('common.loadFailed'):
               !ds.physicalVerified||(cluster && !cluster.physicalClusterId)?t('ux.notVerified'):t('ux.noDev');
             const expanded=detail===ds.id;
@@ -804,19 +805,24 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
               <span>{typeLabel(ds.datasourceType)}</span>
               <code className="asset-purpose">{db && <>{db}.<wbr/></>}{object}</code>
               <div><code>{ds.clusterCode||cluster?.clusterCode||'—'}</code>
+                {ds.catalogIssue ? <CatalogIssue asset={ds} /> :
                 <small className="asset-health" data-state={cluster?.healthStatus} title={cluster?.healthStatus}>
                   {ds.clusterId==null && !ds.clusterCode?t('ux.noClusterBinding'):
                     t('ux.regProbe')+' · '+t(assetProbeKey(cluster?.healthStatus))}
-                </small>
+                </small>}
               </div>
               {develop && <div className="asset-eligibility">
                 <span>{state}</span>
               </div>}
               <div className="asset-actions">
                 {source && <button type="button" className="asset-start" onClick={()=>develop?.(source)}>{t('ux.startSql')}</button>}
-                {(edit||remove) && <button type="button" aria-label={t('common.more')+' · '+ds.datasourceName} aria-expanded={expanded} onClick={toggle}>•••</button>}
+                {!ds.catalogIssue && (edit||remove) && <button type="button" aria-label={t('common.more')+' · '+ds.datasourceName} aria-expanded={expanded} onClick={toggle}>•••</button>}
               </div>
-              {expanded && <section className="asset-detail" aria-label={ds.datasourceName}>
+              {expanded && ds.catalogIssue && <section className="asset-detail" aria-label={ds.datasourceName}>
+                <code>{environment} / #{ds.id} / {ds.clusterCode} (#{ds.clusterId})</code>
+                <button className="ops-link" type="button" onClick={onRefresh}>{t('common.retry')}</button>
+              </section>}
+              {expanded && !ds.catalogIssue && <section className="asset-detail" aria-label={ds.datasourceName}>
                 <div><h3>{t('ds.colPurpose')}</h3>{renderPurposeSummary(ds)}</div>
                 <div><h3 title={ds.status}>v{ds.version} · {t('ux.registration')} · {t(registrationKey(ds.status))}{ds.physicalVerified?' · '+t('badge.physicalVerified'):''}</h3>
                   {develop && isDoris && <div className="source-coordinate">

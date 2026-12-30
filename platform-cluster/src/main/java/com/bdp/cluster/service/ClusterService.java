@@ -903,6 +903,18 @@ public class ClusterService {
         entity.setLastHealthJson(writeJson(snapshot));
     }
 
+    /** Diagnostic only. A missing required field contributes exactly one violation, including blank strings. */
+    public boolean isSoleMissingRequiredField(BdpClusterEntity entity, String field) {
+        Map<String, Object> schema = requireRegisteredDescriptor(entity.getClusterType()).getConnectionSchema();
+        if (!(schema.get("required") instanceof java.util.Collection<?> required) || !required.contains(field)) {
+            return false;
+        }
+        Map<String, Object> connection = readMap(entity.getConnectionConfig());
+        Object value = connection.get(field);
+        return (value == null || value instanceof String text && text.isBlank())
+                && PluginJsonSchemaValidator.validate(schema, connection).size() == 1;
+    }
+
     public Map<String, Object> validatedConnection(BdpClusterEntity entity) {
         Map<String, Object> connection = readMap(entity.getConnectionConfig());
         ComponentPluginDescriptor descriptor = requireRegisteredDescriptor(entity.getClusterType());

@@ -382,10 +382,65 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
     public List<DatasourceResponse> list(Long environmentId, DatasourceType type) {
         Objects.requireNonNull(environmentId, "environmentId must not be null");
         String envCode = resolveEnvCode(environmentId);
-        List<BdpDatasourceEntity> entities = type == null
+        return catalogRows(environmentId, type).stream().map(e -> toResponse(e, envCode, null)).toList();
+    }
+
+    private List<BdpDatasourceEntity> catalogRows(Long environmentId, DatasourceType type) {
+        return type == null
                 ? repository.findByEnvironmentIdOrderByIdAsc(environmentId)
                 : repository.findByEnvironmentIdAndDatasourceTypeOrderByIdAsc(environmentId, type.name());
-        return entities.stream().map(e -> toResponse(e, envCode, null)).toList();
+    }
+
+    /** Public inventory only. Internal consumers, single reads and writes retain strict resolution. */
+    public List<DatasourceResponse> listCatalog(Long environmentId, DatasourceType type) {
+        Objects.requireNonNull(environmentId, "environmentId must not be null");
+        String envCode = resolveEnvCode(environmentId);
+        return catalogRows(environmentId, type).stream().map(row -> catalogEntry(row, envCode)).toList();
+    }
+
+    private DatasourceResponse catalogEntry(BdpDatasourceEntity row, String envCode) {
+        if (row.getClusterId() == null) {
+            return toResponse(row, envCode, null);
+        }
+        BdpClusterEntity cluster = clusterService.requireClusterEntity(row.getClusterId());
+        environmentContextResolver.requireSameEnvironment(row.getEnvironmentId(), cluster.getEnvironmentId(),
+                "CLUSTER", row.getClusterId());
+        try {
+            return toResponse(row, envCode, cluster);
+        } catch (BdpException error) {
+            if (!"PLUGIN_SCHEMA_VALIDATION_FAILED".equals(error.getErrorCode()) || error.getHttpStatus() != 400) {
+                throw error;
+            }
+            DatasourceType type = DatasourceType.valueOf(row.getDatasourceType());
+            if ((type != DatasourceType.DORIS && type != DatasourceType.DORIS_SINK)
+                    || !BuiltInComponentPlugins.TYPE_DORIS.equals(cluster.getClusterType())
+                    || !clusterService.isSoleMissingRequiredField(cluster, "username")) {
+                // Validation details may include arbitrary configuration keys.
+                throw new BdpException(error.getErrorCode(), "Invalid cluster connection settings", 400);
+            }
+            clusterService.requirePluginCapability(cluster.getClusterType(), requiredCapabilityFor(type));
+            return unavailableDorisEntry(row, envCode, cluster);
+        }
+    }
+
+    private static DatasourceResponse unavailableDorisEntry(BdpDatasourceEntity row, String envCode,
+                                                             BdpClusterEntity cluster) {
+        // Build from identifiers only. Never reuse a partial response or merge unvalidated settings.
+        DatasourceResponse entry = new DatasourceResponse();
+        entry.setId(row.getId());
+        entry.setEnvironmentId(row.getEnvironmentId());
+        entry.setEnvironmentCode(envCode);
+        entry.setDatasourceCode(row.getDatasourceCode());
+        entry.setDatasourceName(row.getDatasourceName());
+        entry.setDatasourceType(DatasourceType.valueOf(row.getDatasourceType()));
+        entry.setClusterId(cluster.getId());
+        entry.setClusterCode(cluster.getClusterCode());
+        entry.setVersion(row.getVersion());
+        entry.setStatus(BdpDatasourceEntity.STATUS_DISABLED.equals(row.getStatus())
+                ? BdpDatasourceEntity.STATUS_DISABLED : BdpDatasourceEntity.STATUS_PENDING_VERIFICATION);
+        entry.setPhysicalVerified(false);
+        entry.setCatalogIssue(DatasourceResponse.CatalogIssue.DORIS_USERNAME_REQUIRED);
+        return entry;
     }
 
     @Transactional

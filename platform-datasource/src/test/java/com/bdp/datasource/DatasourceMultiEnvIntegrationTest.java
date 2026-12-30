@@ -676,6 +676,109 @@ class DatasourceMultiEnvIntegrationTest {
     }
 
     @Test
+    void catalogIsolatesOnlyMissingDorisUsername() throws Exception {
+        var method = com.bdp.datasource.controller.DatasourceController.class
+                .getMethod("list", String.class, String.class, DatasourceType.class);
+        assertEquals("datasources:datasource:view",
+                method.getAnnotation(com.bdp.common.security.RequirePermission.class).value());
+        Long env = ensureEnv("catalog78", "Catalog").getId();
+        Long other = ensureEnv("other78", "Other").getId();
+        var kafka = createVerifiedCluster(env, "input78", "KAFKA", "p-input78", Map.of("bootstrapServers", "stub.invalid:9092"));
+        var hbase = createVerifiedCluster(env, "output78", "HBASE", "p-output78", Map.of("zkQuorum", "stub.invalid"));
+        var valid = Map.<String, Object>of("feHost", "hidden78.invalid", "username", "stub", "database", "hidden78");
+        var doris = createVerifiedCluster(env, "warehouse78", "DORIS", "p-doris78", valid);
+        var input = datasourceService.create(env, binding(kafka.getId(), "input78", DatasourceType.KAFKA, "events78"));
+        var req = binding(doris.getId(), "broken78", DatasourceType.DORIS_SINK, "private78");
+        req.setSecretConfig(Map.of("password", "synthetic78"));
+        req.setSchemaMetadata(Map.of("note", "private78"));
+        var broken = datasourceService.create(env, req);
+        var sink = binding(hbase.getId(), "output78", DatasourceType.HBASE_SINK, "sink78");
+        sink.setSchemaMetadata(Map.of("columnFamily", "cf"));
+        var output = datasourceService.create(env, sink);
+        var source = datasourceService.create(env, binding(doris.getId(), "source78", DatasourceType.DORIS, "source78"));
+        String update = "UPDATE bdp_cluster SET connection_config=? WHERE id=?";
+        String url = "/api/v1/datasources";
+        String header = EnvironmentContextResolver.HEADER_NAME;
+        jdbcTemplate.update(update, "{\"feHost\":\"hidden78.invalid\",\"database\":\"hidden78\"}", doris.getId());
+
+        String json = mockMvc.perform(get(url).header(header, "catalog78"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(4))
+                .andExpect(jsonPath("$.data[0].id").value(input.getId()))
+                .andExpect(jsonPath("$.data[0].physicalVerified").value(true))
+                .andExpect(jsonPath("$.data[0].catalogIssue").doesNotExist())
+                .andExpect(jsonPath("$.data[1].id").value(broken.getId()))
+                .andExpect(jsonPath("$.data[1].clusterCode").value("warehouse78"))
+                .andExpect(jsonPath("$.data[1].catalogIssue").value("DORIS_USERNAME_REQUIRED"))
+                .andExpect(jsonPath("$.data[1].connectionConfig").isEmpty())
+                .andExpect(jsonPath("$.data[1].secretConfig").isEmpty())
+                .andExpect(jsonPath("$.data[1].secretKeys").isEmpty())
+                .andExpect(jsonPath("$.data[1].storageBinding").isEmpty())
+                .andExpect(jsonPath("$.data[1].schemaMetadata").isEmpty())
+                .andExpect(jsonPath("$.data[1].candidateDimensions").isEmpty())
+                .andExpect(jsonPath("$.data[1].physicalVerified").value(false))
+                .andExpect(jsonPath("$.data[1].status").value("PENDING_VERIFICATION"))
+                .andExpect(jsonPath("$.data[2].id").value(output.getId()))
+                .andExpect(jsonPath("$.data[2].physicalVerified").value(true))
+                .andExpect(jsonPath("$.data[3].id").value(source.getId()))
+                .andExpect(jsonPath("$.data[3].catalogIssue").value("DORIS_USERNAME_REQUIRED"))
+                .andReturn().getResponse().getContentAsString();
+        for (String forbidden : List.of("hidden78", "synthetic78", "private78", "password", "Missing required",
+                "PLUGIN_SCHEMA", "Exception", "******")) assertFalse(json.contains(forbidden), forbidden);
+        mockMvc.perform(get(url).header(header, "other78")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+        mockMvc.perform(get(url).header(header, "catalog78").param("type", "KAFKA"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1));
+        mockMvc.perform(get(url + "/" + broken.getId()).header(header, "catalog78"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PLUGIN_SCHEMA_VALIDATION_FAILED"));
+        assertThrows(BdpException.class, () -> datasourceService.list(env, null));
+        assertThrows(BdpException.class, () -> datasourceService.requireActiveVerifiedDatasource(env, broken.getId()));
+        assertThrows(BdpException.class, () -> datasourceService.resolveDatasourceFullSpec(env, source.getId()));
+        var patch = new DatasourceRequest();
+        var rejected = binding(doris.getId(), "rejected78", DatasourceType.DORIS_SINK, "rejected78");
+        assertEquals("PLUGIN_SCHEMA_VALIDATION_FAILED",
+                assertThrows(BdpException.class, () -> datasourceService.create(env, rejected)).getErrorCode());
+        assertFalse(datasourceRepository.existsByEnvironmentIdAndDatasourceCode(env, "rejected78"));
+        patch.setDatasourceName("must_not_persist");
+        assertThrows(BdpException.class, () -> datasourceService.update(env, broken.getId(), patch));
+        var stored = datasourceRepository.findById(broken.getId()).orElseThrow();
+        assertEquals(broken.getVersion(), stored.getVersion());
+        assertEquals("broken78", stored.getDatasourceName());
+        assertTrue(stored.isPhysicalVerified());
+        assertEquals("ACTIVE", stored.getStatus());
+
+        jdbcTemplate.update(update, "{\"feHost\":\"stub.invalid\",\"username\":\"   \"}", doris.getId());
+        mockMvc.perform(get(url).header(header, "catalog78").param("type", "DORIS_SINK"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].catalogIssue").value("DORIS_USERNAME_REQUIRED"));
+        for (String invalid : List.of("{}", "{\"feHost\":\"stub.invalid\",\"username\":12}",
+                "{\"feHost\":\"stub.invalid\",\"queryPort\":0}", "{\"feHost\":\"stub.invalid\",\"private78\":true}")) {
+            jdbcTemplate.update(update, invalid, doris.getId());
+            mockMvc.perform(get(url).header(header, "catalog78")).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("PLUGIN_SCHEMA_VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.data").isEmpty())
+                    .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("private78"))));
+        }
+        jdbcTemplate.update(update, "{", doris.getId());
+        mockMvc.perform(get(url).header(header, "catalog78")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_CONNECTION_CONFIG"));
+        jdbcTemplate.update(update, objectMapper.writeValueAsString(valid), doris.getId());
+        mockMvc.perform(get(url).header(header, "catalog78"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[1].catalogIssue").doesNotExist())
+                .andExpect(jsonPath("$.data[1].physicalVerified").value(true))
+                .andExpect(jsonPath("$.data[1].status").value("ACTIVE"));
+        assertNotNull(datasourceService.requireActiveVerifiedDatasource(env, broken.getId()));
+        jdbcTemplate.update(update, "{\"feHost\":\"private78.invalid\",\"username\":null}", doris.getId());
+        mockMvc.perform(get(url).header(header, "catalog78").param("type", "DORIS"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].catalogIssue").value("DORIS_USERNAME_REQUIRED"));
+        jdbcTemplate.update("UPDATE bdp_cluster SET environment_id=? WHERE id=?", other, doris.getId());
+        mockMvc.perform(get(url).header(header, "catalog78")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CROSS_ENV_REFERENCE_DENIED"));
+        jdbcTemplate.update("UPDATE bdp_cluster SET environment_id=?, connection_config=? WHERE id=?",
+                env, objectMapper.writeValueAsString(valid), doris.getId());
+    }
+
+    @Test
     void maximumKafkaTopicFitsAndFailedDecryptionPreservesCiphertextAndVersion() {
         Long env = ensureEnv("topic_limit", "Topic limit").getId();
         String physical = "p".repeat(256);

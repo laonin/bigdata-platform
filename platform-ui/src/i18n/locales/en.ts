@@ -885,6 +885,7 @@ export const en: Record<TranslationKey, string> = {
   'ds.hotLoadTag': 'Hot-load',
   'ds.emptyTitle': 'No matching data sources',
   'ds.emptyHint': 'Select “Add Data Source” to register the first asset.',
+  'ds.dorisUsernameRequired': 'Unavailable. The Doris cluster needs a username. Ask an administrator to set it, then refresh.',
   'ds.emptyReadOnly': 'Ask an administrator to register a data source or grant you permission to do so.',
   'ds.editHotUpgrade': 'Edit / Upgrade',
   'ds.fieldFormat': 'Format',

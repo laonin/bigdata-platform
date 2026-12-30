@@ -17,6 +17,9 @@ import java.util.Set;
  * or raw AES-GCM ciphertext, and {@code connectionConfig} is scrubbed of any legacy secret keys.
  */
 public class DatasourceResponse {
+    public enum CatalogIssue { DORIS_USERNAME_REQUIRED }
+
+    private CatalogIssue catalogIssue;
     private Long id;
     private Long environmentId;
     private String environmentCode;
@@ -39,6 +42,15 @@ public class DatasourceResponse {
     private String status;
     private Instant createdAt;
     private Instant updatedAt;
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public CatalogIssue getCatalogIssue() {
+        return catalogIssue;
+    }
+
+    public void setCatalogIssue(CatalogIssue catalogIssue) {
+        this.catalogIssue = catalogIssue;
+    }
 
     public Long getId() {
         return id;

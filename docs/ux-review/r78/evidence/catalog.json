@@ -1,0 +1,126 @@
+{
+  "entry": "index-bh3ecNXP.js",
+  "sha256": "aba5018571b3b757601414d965c369bc188398a40223cf95e4415e0e4dc649ee",
+  "cases": [
+    {
+      "width": 1366,
+      "locale": "zh-TW",
+      "path": "/datasources",
+      "reads": [
+        "a78",
+        "a78",
+        "b78"
+      ],
+      "passed": true,
+      "warning": "無法使用。Doris 叢集缺少 username，請聯絡管理員補齊後重新整理。"
+    },
+    {
+      "width": 1366,
+      "locale": "zh-TW",
+      "path": "/jobs",
+      "reads": [
+        "a78"
+      ],
+      "passed": true,
+      "warning": "無法使用。Doris 叢集缺少 username，請聯絡管理員補齊後重新整理。"
+    },
+    {
+      "width": 1366,
+      "locale": "zh-TW",
+      "path": "/features",
+      "reads": [
+        "a78",
+        "a78",
+        "a78"
+      ],
+      "passed": true,
+      "warning": "無法使用。Doris 叢集缺少 username，請聯絡管理員補齊後重新整理。",
+      "sinkSequence": [
+        "3",
+        "3",
+        "2",
+        "",
+        "3"
+      ]
+    },
+    {
+      "width": 375,
+      "locale": "zh-TW",
+      "path": "/datasources",
+      "reads": [
+        "a78",
+        "a78",
+        "b78"
+      ],
+      "passed": true,
+      "warning": "無法使用。Doris 叢集缺少 username，請聯絡管理員補齊後重新整理。"
+    },
+    {
+      "width": 375,
+      "locale": "zh-TW",
+      "path": "/jobs",
+      "reads": [
+        "a78"
+      ],
+      "passed": true,
+      "warning": "無法使用。Doris 叢集缺少 username，請聯絡管理員補齊後重新整理。"
+    },
+    {
+      "width": 375,
+      "locale": "zh-TW",
+      "path": "/features",
+      "reads": [
+        "a78",
+        "a78",
+        "a78"
+      ],
+      "passed": true,
+      "warning": "無法使用。Doris 叢集缺少 username，請聯絡管理員補齊後重新整理。",
+      "sinkSequence": [
+        "3",
+        "3",
+        "2",
+        "",
+        "3"
+      ]
+    },
+    {
+      "width": 375,
+      "locale": "zh-CN",
+      "path": "/datasources",
+      "reads": [
+        "a78",
+        "a78",
+        "b78"
+      ],
+      "passed": true,
+      "warning": "无法使用。Doris 集群缺少 username，请联系管理员补齐后刷新。"
+    },
+    {
+      "width": 375,
+      "locale": "en",
+      "path": "/datasources",
+      "reads": [
+        "a78",
+        "a78",
+        "b78"
+      ],
+      "passed": true,
+      "warning": "Unavailable. The Doris cluster needs a username. Ask an administrator to set it, then refresh."
+    },
+    {
+      "width": 375,
+      "locale": "ja",
+      "path": "/datasources",
+      "reads": [
+        "a78",
+        "a78",
+        "b78"
+      ],
+      "passed": true,
+      "warning": "利用できません。Doris クラスターの username が未設定です。管理者に設定を依頼し、再読み込みしてください。"
+    }
+  ],
+  "errors": [],
+  "chrome": "159.0.8154.113"
+}

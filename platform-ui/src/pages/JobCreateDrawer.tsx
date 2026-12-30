@@ -1,3 +1,4 @@
+import { UnavailableSinks } from '../components/CatalogIssue';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Play, CheckSquare, Square, X } from 'lucide-react';
@@ -108,7 +109,7 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
   const verifiedSinkSources = datasources.filter(
     (d) =>
       (d.datasourceType === 'HBASE_SINK' || d.datasourceType === 'DORIS_SINK') &&
-      d.status === 'ACTIVE' &&
+      !d.catalogIssue && d.status === 'ACTIVE' &&
       d.physicalVerified !== false,
   );
   const selectedFlinkCluster = useMemo(
@@ -356,6 +357,7 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
               <div className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
                 {t('ux.sinks')}
               </div>
+              <UnavailableSinks assets={datasources} />
               {verifiedSinkSources.length === 0 ? (
                 <div className="text-[13px] text-slate-500 dark:text-slate-400">
                   {t('jobs.noSinks')}

@@ -883,6 +883,7 @@ export const zhTW = {
   'ds.hotLoadTag': '免重啟熱加載',
   'ds.emptyTitle': '查無符合條件的數據源資產',
   'ds.emptyHint': '點擊「新增數據源」登記第一筆資產。',
+  'ds.dorisUsernameRequired': '無法使用。Doris 叢集缺少 username，請聯絡管理員補齊後重新整理。',
   'ds.emptyReadOnly': '請聯絡管理員登記數據源或開通新增權限。',
   'ds.editHotUpgrade': '編輯 / 升級',
   'ds.fieldFormat': '消息格式',

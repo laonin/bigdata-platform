@@ -885,6 +885,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'ds.hotLoadTag': '免重启热加载',
   'ds.emptyTitle': '暂无符合条件的数据源资产',
   'ds.emptyHint': '点击「新增数据源」登记第一条资产。',
+  'ds.dorisUsernameRequired': '无法使用。Doris 集群缺少 username，请联系管理员补齐后刷新。',
   'ds.emptyReadOnly': '请联系管理员登记数据源或开通新增权限。',
   'ds.editHotUpgrade': '编辑 / 升级',
   'ds.fieldFormat': '消息格式',
