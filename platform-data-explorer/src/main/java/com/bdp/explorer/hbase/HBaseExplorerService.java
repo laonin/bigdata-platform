@@ -9,7 +9,6 @@ import org.apache.hadoop.hbase.NamespaceDescriptor;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.TableNotFoundException;
 import org.apache.hadoop.hbase.client.*;
-import org.apache.hadoop.hbase.util.Bytes;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -192,7 +191,19 @@ public class HBaseExplorerService {
             String startRow,
             String prefix,
             int limitRaw) {
+        return browseRows(environmentId, clusterId, rawTableName, startRow, prefix, limitRaw, null);
+    }
+
+    public RowPageResponse browseRows(
+            Long environmentId,
+            String clusterId,
+            String rawTableName,
+            String startRow,
+            String prefix,
+            int limitRaw,
+            String cursor) {
         long startMs = System.currentTimeMillis();
+        HBaseRowRange range = HBaseRowRange.browse(prefix, HBaseRowCursor.start(startRow, cursor));
         long deadline = startMs + BROWSE_BUDGET_MS;
         int limit = Math.max(1, Math.min(limitRaw <= 0 ? 50 : limitRaw, 200));
         TableName tn = HBaseCellCodec.parseTableName(rawTableName);
@@ -210,37 +221,29 @@ public class HBaseExplorerService {
                 throw handleError(target, "browseRows.exists", ex);
             }
 
+            if (range.isEmpty()) {
+                return new RowPageResponse(HBaseCellCodec.displayTableName(tn), List.of(), List.of(),
+                        null, null, false, System.currentTimeMillis() - startMs);
+            }
             Scan scan = new Scan();
+            range.applyTo(scan);
             scan.setCaching(Math.min(limit + 1, 100));
             scan.setLimit(limit + 1);
             scan.readVersions(1);
 
-            boolean hasPrefix = prefix != null && !prefix.isEmpty();
-            boolean hasStart = startRow != null && !startRow.isEmpty();
-            if (hasPrefix) {
-                byte[] prefixBytes = Bytes.toBytes(prefix);
-                scan.setRowPrefixFilter(prefixBytes);
-                if (hasStart) {
-                    scan.withStartRow(Bytes.toBytes(startRow), true);
-                }
-            } else if (hasStart) {
-                scan.withStartRow(Bytes.toBytes(startRow), true);
-            }
-
             Set<String> columns = new TreeSet<>();
             List<RowItem> rows = new ArrayList<>();
-            boolean hasMore = false;
+            String nextCursor = null;
             String nextStartRow = null;
 
             try (Table table = conn.getTable(tn); ResultScanner scanner = table.getScanner(scan)) {
                 for (Result r : scanner) {
-                    if (System.currentTimeMillis() >= deadline) {
-                        hasMore = true;
-                        break;
-                    }
-                    if (rows.size() >= limit) {
-                        hasMore = true;
-                        nextStartRow = HBaseCellCodec.decode(r.getRow()).text();
+                    // Always deliver the first row so a slow first RPC cannot stall the cursor.
+                    if (rows.size() >= limit || (!rows.isEmpty() && System.currentTimeMillis() >= deadline)) {
+                        byte[] key = r.getRow();
+                        nextCursor = HBaseRowCursor.encode(key);
+                        var decoded = HBaseCellCodec.decode(key);
+                        if (!decoded.binary() && !decoded.truncated()) nextStartRow = decoded.text();
                         break;
                     }
                     rows.add(HBaseCellCodec.toRowItem(r, columns));
@@ -257,7 +260,8 @@ public class HBaseExplorerService {
                     new ArrayList<>(columns),
                     rows,
                     nextStartRow,
-                    hasMore,
+                    nextCursor,
+                    nextCursor != null,
                     System.currentTimeMillis() - startMs
             );
         });

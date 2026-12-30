@@ -69,10 +69,11 @@ public class HBaseExplorerController {
             @PathVariable String table,
             @RequestParam(required = false) String startRow,
             @RequestParam(required = false) String prefix,
+            @RequestParam(value = "cursor", required = false) String cursor,
             @RequestParam(defaultValue = "50") int limit) {
         EnvironmentContext ctx = environmentContextResolver.resolveForRead(headerEnv, queryEnv);
         return withContext(ctx, () -> ApiResponse.ok(
-                service.browseRows(ctx.environmentId(), clusterId, table, startRow, prefix, limit)));
+                service.browseRows(ctx.environmentId(), clusterId, table, startRow, prefix, limit, cursor)));
     }
 
     private static <T> T withContext(EnvironmentContext ctx, Supplier<T> action) {

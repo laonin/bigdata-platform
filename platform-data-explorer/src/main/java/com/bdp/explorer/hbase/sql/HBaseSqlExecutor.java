@@ -126,6 +126,12 @@ public class HBaseSqlExecutor {
         return clientCache.executeHBase(target, (conn, conf) -> {
             ensureTableExists(conn, target, tn);
 
+            String alias = plan.countAlias() != null ? plan.countAlias() : "count";
+            if (plan.emptyResult()) {
+                return new SqlQueryResponse("COUNT", List.of(alias), List.of(Map.of(alias, "0")),
+                        plan.toSummaryMap(), 1, false, System.currentTimeMillis() - startMs);
+            }
+
             long deadline = startMs + COUNT_BUDGET_MS;
             long count = 0;
             boolean truncated = false;
@@ -152,7 +158,7 @@ public class HBaseSqlExecutor {
                     Scan scan = new Scan();
                     scan.readVersions(1);
                     scan.setCaching(500);
-                    applyRangeAndPrefix(scan, plan);
+                    plan.rowRange().applyTo(scan);
 
                     FilterList fl = new FilterList(FilterList.Operator.MUST_PASS_ALL);
                     Filter userFilter = buildFilter(plan.filter());
@@ -181,7 +187,6 @@ public class HBaseSqlExecutor {
                 throw handleError(target, "COUNT", ex);
             }
 
-            String alias = plan.countAlias() != null ? plan.countAlias() : "count";
             Map<String, String> row = new LinkedHashMap<>();
             row.put(alias, String.valueOf(count));
             return new SqlQueryResponse("COUNT", List.of(alias), List.of(row), plan.toSummaryMap(),
@@ -196,6 +201,10 @@ public class HBaseSqlExecutor {
         return clientCache.executeHBase(target, (conn, conf) -> {
             ensureTableExists(conn, target, tn);
 
+            if (plan.emptyResult()) {
+                return new SqlQueryResponse("SELECT", buildOutputColumns(plan, Set.of()), List.of(),
+                        plan.toSummaryMap(), 0, false, System.currentTimeMillis() - startMs);
+            }
             Filter filter = buildFilter(plan.filter());
             Set<String> discoveredCols = new TreeSet<>();
             List<RowItem> rawItems = new ArrayList<>();
@@ -233,7 +242,7 @@ public class HBaseSqlExecutor {
                     scan.setCaching(Math.min(plan.limit() + 1, 200));
                     scan.setLimit(plan.limit() + 1);
                     applyScanProjection(scan, plan);
-                    applyRangeAndPrefix(scan, plan);
+                    plan.rowRange().applyTo(scan);
                     if (filter != null) {
                         scan.setFilter(filter);
                     }
@@ -363,18 +372,6 @@ public class HBaseSqlExecutor {
             if (!plan.fetchFamilies().contains(cr.family())) {
                 get.addColumn(Bytes.toBytes(cr.family()), Bytes.toBytes(cr.qualifier()));
             }
-        }
-    }
-
-    private void applyRangeAndPrefix(Scan scan, HBaseQueryPlan plan) {
-        if (plan.rowPrefix() != null) {
-            scan.setRowPrefixFilter(Bytes.toBytes(plan.rowPrefix()));
-        }
-        if (plan.startRow() != null) {
-            scan.withStartRow(Bytes.toBytes(plan.startRow()), plan.startInclusive());
-        }
-        if (plan.stopRow() != null) {
-            scan.withStopRow(Bytes.toBytes(plan.stopRow()), plan.stopInclusive());
         }
     }
 

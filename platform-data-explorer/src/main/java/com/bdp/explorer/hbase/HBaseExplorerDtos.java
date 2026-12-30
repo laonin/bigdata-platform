@@ -80,6 +80,7 @@ public final class HBaseExplorerDtos {
             List<String> columns,
             List<RowItem> rows,
             String nextStartRow,
+            String nextCursor,
             boolean hasMore,
             long elapsedMs
     ) {

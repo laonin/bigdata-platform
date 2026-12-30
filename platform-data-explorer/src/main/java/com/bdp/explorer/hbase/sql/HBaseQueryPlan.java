@@ -1,5 +1,7 @@
 package com.bdp.explorer.hbase.sql;
 
+import com.bdp.explorer.hbase.HBaseRowRange;
+
 import java.util.*;
 
 /**
@@ -19,6 +21,7 @@ public record HBaseQueryPlan(
         Set<String> fetchFamilies,
         String countAlias,
         List<String> exactRowkeys,
+        boolean emptyResult,
         String rowPrefix,
         String startRow,
         boolean startInclusive,
@@ -99,10 +102,15 @@ public record HBaseQueryPlan(
         }
     }
 
+    HBaseRowRange rowRange() {
+        return HBaseRowRange.text(rowPrefix, startRow, startInclusive, stopRow, stopInclusive);
+    }
+
     public Map<String, Object> toSummaryMap() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("statementType", statementType.name());
         m.put("operation", operationType.name());
+        if (emptyResult) m.put("emptyResult", true);
         if (tableName != null) {
             m.put("table", tableName);
         }

@@ -1,6 +1,7 @@
 package com.bdp.explorer.hbase.sql;
 
 import com.bdp.common.exception.BdpException;
+import com.bdp.explorer.hbase.HBaseRowRange;
 import com.bdp.explorer.hbase.sql.HBaseQueryPlan.*;
 import net.sf.jsqlparser.JSQLParserException;
 import net.sf.jsqlparser.expression.*;
@@ -52,7 +53,7 @@ public final class HBaseSqlTranslator {
             return new HBaseQueryPlan(
                     StatementType.SHOW_TABLES, OperationType.METADATA, null, ns,
                     false, false, Set.of(), List.of(), Set.of(), Set.of(), null,
-                    List.of(), null, null, true, null, true, null, MAX_LIMIT, false
+                    List.of(), false, null, null, true, null, true, null, MAX_LIMIT, false
             );
         }
 
@@ -62,7 +63,7 @@ public final class HBaseSqlTranslator {
             return new HBaseQueryPlan(
                     StatementType.DESCRIBE, OperationType.METADATA, table, null,
                     false, false, Set.of(), List.of(), Set.of(), Set.of(), null,
-                    List.of(), null, null, true, null, true, null, MAX_LIMIT, false
+                    List.of(), false, null, null, true, null, true, null, MAX_LIMIT, false
             );
         }
 
@@ -179,6 +180,7 @@ public final class HBaseSqlTranslator {
             }
         }
 
+        boolean emptyResult = where.intersectBounds();
         OperationType op = determineOperation(isCount, where);
         FilterNode combinedFilter = where.buildResidualFilter();
 
@@ -194,7 +196,8 @@ public final class HBaseSqlTranslator {
                 Collections.unmodifiableSet(fetchColumns),
                 Collections.unmodifiableSet(fetchFamilies),
                 isCount ? countAlias : null,
-                Collections.unmodifiableList(where.exactRowkeys),
+                List.copyOf(where.exactRowkeys),
+                emptyResult,
                 where.rowPrefix,
                 where.startRow,
                 where.startInclusive,
@@ -271,102 +274,28 @@ public final class HBaseSqlTranslator {
         splitTopLevelAnd(expr, conjuncts);
 
         for (Expression c : conjuncts) {
-            Expression unwrapped = unwrapParens(c);
-            if (containsOr(unwrapped)) {
-                out.residualFilters.add(translateFilter(unwrapped, out.filterColumns));
-                continue;
-            }
-            if (tryExtractRowkeyAccess(unwrapped, out)) {
-                continue;
-            }
-            out.residualFilters.add(translateFilter(unwrapped, out.filterColumns));
-        }
-    }
-
-    private static boolean tryExtractRowkeyAccess(Expression expr, WhereAnalysis out) {
-        if (expr instanceof EqualsTo eq) {
-            Target t = tryTarget(eq.getLeftExpression());
-            String val = tryLiteral(eq.getRightExpression());
-            if (t != null && t.isRowkey() && val != null) {
-                out.intersectExactRowkeys(List.of(val));
-                return true;
-            }
-            // Also support flipped 'val' = rowkey
-            t = tryTarget(eq.getRightExpression());
-            val = tryLiteral(eq.getLeftExpression());
-            if (t != null && t.isRowkey() && val != null) {
-                out.intersectExactRowkeys(List.of(val));
-                return true;
-            }
-            return false;
-        }
-        if (expr instanceof InExpression in && !in.isNot()) {
-            Target t = tryTarget(in.getLeftExpression());
-            if (t != null && t.isRowkey()) {
-                List<String> vals = extractInLiterals(in);
-                out.intersectExactRowkeys(vals);
-                return true;
-            }
-            return false;
-        }
-        if (expr instanceof LikeExpression like && !like.isNot()) {
-            Target t = tryTarget(like.getLeftExpression());
-            String pattern = tryLiteral(like.getRightExpression());
-            if (t != null && t.isRowkey() && pattern != null && isTrailingOnlyLikePrefix(pattern)) {
-                String prefix = pattern.substring(0, pattern.length() - 1);
-                if (out.rowPrefix == null) {
-                    out.rowPrefix = prefix;
-                    return true;
+            // Normalize literal-on-left comparisons once. Never pull a predicate out of an OR.
+            FilterNode node = translateFilter(c, out.filterColumns);
+            if (node instanceof FilterNode.Compare cmp && cmp.target().isRowkey()) {
+                switch (cmp.op()) {
+                    case EQ -> out.intersectExactRowkeys(List.of(cmp.value()));
+                    case GT, GTE -> out.narrowStart(cmp.value(), cmp.op() == CompareOp.GTE);
+                    case LT, LTE -> out.narrowStop(cmp.value(), cmp.op() == CompareOp.LTE);
+                    case NEQ -> out.residualFilters.add(node);
                 }
-                // Additional prefix constraint stays as residual RowFilter
-                return false;
-            }
-            return false;
-        }
-        if (expr instanceof Between between && !between.isNot()) {
-            Target t = tryTarget(between.getLeftExpression());
-            String low = tryLiteral(between.getBetweenExpressionStart());
-            String high = tryLiteral(between.getBetweenExpressionEnd());
-            if (t != null && t.isRowkey() && low != null && high != null) {
-                out.narrowStart(low, true);
-                out.narrowStop(high, true);
-                return true;
-            }
-            return false;
-        }
-        if (expr instanceof GreaterThanEquals gte) {
-            Target t = tryTarget(gte.getLeftExpression());
-            String val = tryLiteral(gte.getRightExpression());
-            if (t != null && t.isRowkey() && val != null) {
-                out.narrowStart(val, true);
-                return true;
+            } else if (node instanceof FilterNode.In in && in.target().isRowkey() && !in.negated()) {
+                out.intersectExactRowkeys(in.values());
+            } else if (node instanceof FilterNode.Between between && between.target().isRowkey()
+                    && !between.negated()) {
+                out.narrowStart(between.low(), true);
+                out.narrowStop(between.high(), true);
+            } else if (node instanceof FilterNode.Like like && like.target().isRowkey()
+                    && !like.negated() && isTrailingOnlyLikePrefix(like.pattern())) {
+                out.intersectPrefix(like.pattern().substring(0, like.pattern().length() - 1));
+            } else {
+                out.residualFilters.add(node);
             }
         }
-        if (expr instanceof GreaterThan gt) {
-            Target t = tryTarget(gt.getLeftExpression());
-            String val = tryLiteral(gt.getRightExpression());
-            if (t != null && t.isRowkey() && val != null) {
-                out.narrowStart(val, false);
-                return true;
-            }
-        }
-        if (expr instanceof MinorThanEquals lte) {
-            Target t = tryTarget(lte.getLeftExpression());
-            String val = tryLiteral(lte.getRightExpression());
-            if (t != null && t.isRowkey() && val != null) {
-                out.narrowStop(val, true);
-                return true;
-            }
-        }
-        if (expr instanceof MinorThan lt) {
-            Target t = tryTarget(lt.getLeftExpression());
-            String val = tryLiteral(lt.getRightExpression());
-            if (t != null && t.isRowkey() && val != null) {
-                out.narrowStop(val, false);
-                return true;
-            }
-        }
-        return false;
     }
 
     private static FilterNode translateFilter(Expression expr, Set<ColRef> filterColumns) {
@@ -502,19 +431,6 @@ public final class HBaseSqlTranslator {
             cur = p.getExpression();
         }
         return cur;
-    }
-
-    private static boolean containsOr(Expression expr) {
-        if (expr instanceof OrExpression) {
-            return true;
-        }
-        if (expr instanceof Parenthesis p) {
-            return containsOr(p.getExpression());
-        }
-        if (expr instanceof AndExpression a) {
-            return containsOr(a.getLeftExpression()) || containsOr(a.getRightExpression());
-        }
-        return false;
     }
 
     private static Target tryTarget(Expression expr) {
@@ -701,6 +617,7 @@ public final class HBaseSqlTranslator {
     private static final class WhereAnalysis {
         final List<String> exactRowkeys = new ArrayList<>();
         boolean exactRowkeysSet = false;
+        boolean conflictingPrefixes = false;
         String rowPrefix = null;
         String startRow = null;
         boolean startInclusive = true;
@@ -708,6 +625,25 @@ public final class HBaseSqlTranslator {
         boolean stopInclusive = true;
         final List<FilterNode> residualFilters = new ArrayList<>();
         final Set<ColRef> filterColumns = new LinkedHashSet<>();
+
+        void intersectPrefix(String prefix) {
+            if (rowPrefix == null || prefix.startsWith(rowPrefix)) {
+                rowPrefix = prefix;
+            } else if (!rowPrefix.startsWith(prefix)) {
+                conflictingPrefixes = true;
+            }
+        }
+
+        // Perform this once after collecting all conjuncts, independent of their order.
+        boolean intersectBounds() {
+            HBaseRowRange range = HBaseRowRange.text(rowPrefix, startRow, startInclusive, stopRow, stopInclusive);
+            if (conflictingPrefixes || range.isEmpty()) {
+                exactRowkeys.clear();
+                return true;
+            }
+            exactRowkeys.removeIf(key -> !range.contains(key));
+            return exactRowkeysSet && exactRowkeys.isEmpty();
+        }
 
         void intersectExactRowkeys(List<String> incoming) {
             if (!exactRowkeysSet) {
@@ -727,7 +663,7 @@ public final class HBaseSqlTranslator {
                 startInclusive = inclusive;
                 return;
             }
-            int cmp = candidate.compareTo(startRow);
+            int cmp = HBaseRowRange.compare(candidate, startRow);
             if (cmp > 0 || (cmp == 0 && !inclusive)) {
                 startRow = candidate;
                 startInclusive = inclusive;
@@ -740,7 +676,7 @@ public final class HBaseSqlTranslator {
                 stopInclusive = inclusive;
                 return;
             }
-            int cmp = candidate.compareTo(stopRow);
+            int cmp = HBaseRowRange.compare(candidate, stopRow);
             if (cmp < 0 || (cmp == 0 && !inclusive)) {
                 stopRow = candidate;
                 stopInclusive = inclusive;
