@@ -179,7 +179,7 @@ test('job binding filters by environment and Kafka subscription and resolves onl
   const source = { id: 7, environmentId: 2 };
   const wrongEnv = { id: 1, environmentId: 3, datasourceIds: [7] };
   const wrongSource = { id: 2, environmentId: 2, datasourceIds: [4] };
-  const a = { id: 3, environmentId: 2, datasourceIds: [4, 7] };
+  const a = { id: 3, environmentId: 2, datasourceIds: [4, 7], status:'RUNNING' };
   const b = { id: 4, environmentId: 2, datasourceIds: [7] };
   const jobs = [wrongEnv, wrongSource, a, b];
   assert.deepEqual(matchSourceJobs(jobs, source, wrongSource.id), { matches: [a, b], job: undefined });
@@ -1618,4 +1618,51 @@ test('new job codes have no clock cycle and validation follows trimmed Java fiel
   for (const c of ['','-foo','_x','.x','新作業 123','job 1','a'.repeat(65)]) assert.ok(jobIdentityErrors(c,'ok').code);
   assert.equal(jobIdentityErrors('a','  '+'😀'.repeat(64)+' ').name,false);
   for(const name of ['   ','\u001f','x'.repeat(129),'😀'.repeat(65)])assert.ok(jobIdentityErrors('a',name).name);
+});
+
+test('source selection stays pinned and uses the attempt over the job status',async()=>{
+  const {attemptState,canUseJob,jobPhase,sameJobAttempt}=await import('../src/utils/jobContracts.ts');
+  const source={id:92,environmentId:1};
+  const job={id:12,environmentId:1,jobCode:'job12',datasourceIds:[92],sinkIds:[],status:'RUNNING',activeAttemptId:123};
+  const other={...job,id:99,attemptStatus:'RUNNING'};
+  assert.equal(matchSourceJobs([other],source,12).job,undefined);
+  assert.equal(matchSourceJobs([other],source,0).job,undefined);
+  for(const attemptStatus of ['UNKNOWN','CANCEL_REQUESTED','UNRECOGNIZED',undefined]){
+    const uncertain={...job,attemptStatus};
+    assert.equal(matchSourceJobs([uncertain],source).job,undefined);
+    assert.equal(jobPhase(uncertain),'uncertain');
+    assert.equal(canUseJob(uncertain,true),false);
+    assert.equal(canUseJob(uncertain),false);
+  }
+  for(const attemptStatus of ['SUBMITTING','RUNNING','ONLINE','WARMING_UP','REPLAYING']){
+    const active={...job,attemptStatus};
+    assert.equal(matchSourceJobs([active],source).job,active);
+    assert.equal(canUseJob(active),true);
+    assert.equal(canUseJob(active,true),false);
+    assert.ok(sameJobAttempt(active,[active],source));
+    for(const changed of [other,{...active,activeAttemptId:124},{...active,attemptStatus:'FAILED'},{...active,environmentId:2},{...active,datasourceIds:[]}])
+      assert.equal(sameJobAttempt(active,[changed],source),false);
+  }
+  for(const attemptStatus of ['CANCELED','FAILED','FINISHED','LEGACY_MIGRATED']){
+    const terminal={...job,attemptStatus};
+    assert.equal(matchSourceJobs([terminal],source).job,undefined);
+    assert.equal(attemptState(terminal),attemptStatus);
+    assert.ok(canUseJob(terminal)&&canUseJob(terminal,true));
+  }
+  const idle={...job,activeAttemptId:null,status:'CREATED'};
+  assert.ok(canUseJob(idle,true));
+  assert.equal(matchSourceJobs([{...other,activeAttemptId:undefined,attemptStatus:undefined,status:undefined}],source).job,undefined);
+});
+
+test('feature handoff requires exact verified coordinates and carries no connection configuration',async()=>{
+  const {featureJobSeed}=await import('../src/utils/jobContracts.ts');
+  const source={id:92,environmentId:1,clusterId:2,version:3,datasourceType:'KAFKA',status:'ACTIVE',physicalVerified:true,connectionConfig:{host:'internal'}};
+  const sink={...source,id:5,datasourceType:'DORIS_SINK'};
+  const seed=featureJobSeed(source,sink,1);
+  assert.equal(seed.output,5);
+  assert.doesNotMatch(JSON.stringify(seed),/internal/);
+  for(const change of [{physicalVerified:false},{physicalVerified:undefined},{environmentId:2},{clusterId:null},{status:'DISABLED'},{datasourceType:'DORIS'}])
+    assert.equal(featureJobSeed(source,{...sink,...change},1),undefined);
+  for(const change of [{version:4},{clusterId:4},{id:9},{tableName:'different'}])
+    assert.notEqual(featureJobSeed(source,{...sink,...change},1).key,seed.key);
 });

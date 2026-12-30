@@ -1,17 +1,47 @@
 import type { ComputeJob, ComputeJobLaunchRequest, DatasourceAsset, JsonSchemaObject } from '../types/api';
 
-export function matchSourceJobs(
-  jobs: ComputeJob[], source: Pick<DatasourceAsset, 'id' | 'environmentId'> | undefined, selectedId?: number,
-) {
-  // Older responses can omit environmentId. Both lists are already scoped by X-BDP-Environment.
+export type JobRead = 'loading'|'error'|'denied'|'ready';
+export type JobScope = Pick<DatasourceAsset, 'id' | 'environmentId'>;
+
+export function attemptState(job:ComputeJob) {
+  if (job.attemptStatus) return job.attemptStatus;
+  if (job.activeAttemptId!=null) return 'UNKNOWN'; // dangling or incomplete attempt
+  if (job.status==='UNKNOWN' || job.status==='CANCEL_REQUESTED') return job.status;
+  if (job.activeAttemptId===null) return 'NONE';
+  return job.status || 'UNKNOWN'; // older responses can omit the attempt fields
+}
+
+export function jobPhase(job:ComputeJob) {
+  switch (attemptState(job)) {
+    case 'SUBMITTING': case 'REPLAYING': case 'RUNNING': case 'WARMING_UP': case 'ONLINE': return 'active';
+    case 'NONE': case 'CANCELED': case 'CANCELLED': case 'FINISHED': case 'FAILED': case 'LEGACY_MIGRATED': return 'idle';
+    default: return 'uncertain';
+  }
+}
+
+export function matchSourceJobs(jobs:ComputeJob[],source:JobScope|undefined,selectedId?:number) {
+  // Legacy records may omit environmentId. Both lists are already scoped by X-BDP-Environment.
   const matches = source ? jobs.filter(job =>
     (job.environmentId == null || source.environmentId == null || job.environmentId === source.environmentId) &&
     job.datasourceIds?.includes(source.id)
   ) : [];
-  const selected = matches.find(job => job.id === selectedId);
-  const only=matches.length===1?matches[0]:undefined;
-  const automatic=only && !['FAILED','CANCELED','CANCELLED','STOPPED','FINISHED','TERMINATED'].includes(only.status)?only:undefined;
-  return {matches,job:selected??automatic};
+  const only=matches.length===1 ? matches[0] : undefined;
+  const job=selectedId!==undefined ? matches.find(job=>job.id===selectedId)
+    : only && jobPhase(only)==='active' ? only : undefined;
+  return {matches,job};
+}
+
+export function canUseJob(job:ComputeJob|undefined,rebuild=false) {
+  if(!job)return false;
+  const phase=jobPhase(job);
+  return phase==='idle'||(!rebuild && phase==='active');
+}
+
+// Recheck the exact reviewed identity. A new attempt requires another operator review.
+export function sameJobAttempt(before:ComputeJob,latest:ComputeJob[],source:JobScope,rebuild=false) {
+  const {job}=matchSourceJobs(latest,source,before.id);
+  return !!job && canUseJob(job,rebuild) && job.jobCode===before.jobCode &&
+    job.activeAttemptId===before.activeAttemptId && attemptState(job)===attemptState(before);
 }
 
 export function launchRequest(input: Pick<ComputeJobLaunchRequest,
@@ -65,3 +95,14 @@ export function jobIdentityErrors(code:string,name:string) {
     name: !trimmed || trimmed.length>128 || !/[^\s\u001c-\u001f]/.test(trimmed),
   };
 }
+
+// Carry only stable, non-sensitive asset coordinates, never connection settings.
+export function featureJobSeed(source:DatasourceAsset,sink:DatasourceAsset,env:number|null) {
+  const eligible=(d:DatasourceAsset)=>env!=null && d.environmentId===env && !!d.clusterId &&
+    d.status==='ACTIVE' && d.physicalVerified===true && Number.isSafeInteger(d.version);
+  if(!eligible(source)||!eligible(sink)||source.datasourceType!=='KAFKA'||
+    !['DORIS_SINK','HBASE_SINK'].includes(sink.datasourceType)) return undefined;
+  const key=(d:DatasourceAsset)=>[d.id,d.clusterId,d.version,d.datasourceCode,d.datasourceType,d.tableName];
+  return {input:source.id,output:sink.id,key:JSON.stringify([env,key(source),key(sink)])};
+}
+export type FeatureJobSeed=NonNullable<ReturnType<typeof featureJobSeed>>;

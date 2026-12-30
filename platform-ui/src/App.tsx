@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PermissionContext, useScopedPermissions } from './security/PermissionGate';
+import {featureJobSeed} from './utils/jobContracts';
 import { canAct, loginDestination, mayOpen, mobileItems } from './security/policy';
 import { Workflow } from 'lucide-react';
 import { createPortal } from 'react-dom';
@@ -520,20 +521,31 @@ export default function App() {
     }
   }, [grants]);
 
-  const refreshJobs = useCallback(async () => {
+  const jobSequence=useRef(0);
+  const readJobs = useCallback(async () => {
     if (!grants.has('jobs:job:view')) return;
+    const seq=++jobSequence.current;
     const epoch = envEpochRef.current;
     try {
       const list = await bdpApi.listJobs();
-      if (epoch !== envEpochRef.current) return;
+      if (seq!==jobSequence.current || epoch !== envEpochRef.current) return;
+      if(!Array.isArray(list))throw new Error('Invalid job list');
       setJobs(list);
       setLoadState((prev) => ({ ...prev, jobs: { initialized: true, error: null } }));
+      return list;
     } catch (err) {
-      if (isAbortError(err) || epoch !== envEpochRef.current) return;
+      if (seq!==jobSequence.current || isAbortError(err) || epoch !== envEpochRef.current) return;
       const msg = err instanceof Error ? err.message : String(err);
       setLoadState((prev) => ({ ...prev, jobs: { initialized: true, error: msg } }));
     }
   }, [grants]);
+
+  const refreshJobs = useCallback(async()=>{await readJobs()},[readJobs]);
+  const previousModule=useRef(activeNav);
+  useEffect(()=>{
+    if(previousModule.current==='jobs' && activeNav==='features' && envReady && currentUser)void refreshJobs();
+    previousModule.current=activeNav;
+  },[activeNav,refreshJobs,envReady,currentUser]);
 
   const refreshFeatures = useCallback(async () => {
     if (!grants.has('features:feature:view')) return;
@@ -1088,7 +1100,7 @@ export default function App() {
 
           {activeNav === 'jobs' && (
             <ComputeJobsPage
-              key={queryScope} view={jobView}
+              key={queryScope} view={jobView} environmentId={activeEnvId.current}
               inspectAsset={mayOpen(grants,'datasources') && loadState.datasources.initialized &&
                 !loadState.datasources.error && !loadState.jobs.error ? (code,id)=>{
                   setAssetTarget({code,id,generation:envGeneration,origin:'jobs',scope:queryScope});
@@ -1117,8 +1129,15 @@ export default function App() {
               }:undefined}
               sourcesPage={mayOpen(grants,'datasources')?()=>navigate('datasources'):undefined}
               jobsPage={mayOpen(grants,'jobs')?()=>navigate('jobs'):undefined}
+              prepareJob={mayOpen(grants,'jobs') && mayOpen(grants,'datasources') && canAct(grants,'jobs:job:launch') &&
+                loadState.datasources.initialized && !loadState.datasources.error && !jobView.gate?.sending && !jobView.gate?.draft ? (source,sink)=>{
+                  const seed=featureJobSeed(source,sink,activeEnvId.current);
+                  return seed?()=>{jobView.seed=seed;navigate('jobs')}:undefined;
+                }:undefined}
               datasources={datasources}
               jobs={jobs}
+              jobRead={!grants.has('jobs:job:view')?'denied':loadState.jobs.error?'error':loadState.jobs.initialized?'ready':'loading'}
+              readJobs={grants.has('jobs:job:view')?readJobs:undefined}
               features={features}
               userRole={currentUser.role}
               initialized={loadState.features.initialized}

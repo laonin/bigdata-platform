@@ -1,19 +1,24 @@
+import {useState} from 'react';
+import {FeatureJob,lifecycleHint,type JobAccess} from './FeatureJob';
 import { LoaderCircle, RotateCcw } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
-import type { ComputeJob, FeatureMeta, RebackfillRequest } from '../types/api';
+import type { FeatureMeta, RebackfillRequest } from '../types/api';
 import { backfillErrorDetail, hasFeatureFailure, needsBackfillRetry, rebackfillRequest } from '../utils/featureConfirmation';
-import { matchSourceJobs } from '../utils/jobContracts';
+import { canUseJob, matchSourceJobs } from '../utils/jobContracts';
 
-export interface BackfillActions {
-  jobs: ComputeJob[];
+export interface BackfillActions extends JobAccess {
   retryingId: number | null;
   onRetry?: (feature: FeatureMeta, request: RebackfillRequest) => void;
 }
 
 type Props = BackfillActions & { feature: FeatureMeta; inDrawer?: boolean };
 
-export function FeatureBackfillNotice({ feature, jobs, retryingId, onRetry, inDrawer }: Props) {
+export function FeatureBackfillNotice({ feature, jobs, jobRead='ready', changedJob, refreshJobs, retryingId, onRetry, inDrawer }: Props) {
   const { t } = useI18n();
+  const [selected,select]=useState(0);
+  const source={id:feature.datasourceId,environmentId:feature.environmentId};
+  const {job}=matchSourceJobs(jobRead==='ready'?jobs:[],source,feature.jobId??selected);
+  const eligible=canUseJob(job,true);
   if (feature.backfillStatus === 'RUNNING') {
     return (
       <p role="status" className="flex items-center gap-2 text-sm text-sky-700 dark:text-sky-300">
@@ -23,15 +28,15 @@ export function FeatureBackfillNotice({ feature, jobs, retryingId, onRetry, inDr
     );
   }
   if (!needsBackfillRetry(feature)) {
-    return feature.errorMessage === 'REDEPLOY_REQUIRED'
-      ? <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{t('feat.redeployRequired')}</p>
-      : null;
+    if(feature.status===3 || (feature.status===1 && feature.lifecycleStage==='ONLINE' && !feature.errorMessage))return null;
+    return <p className="feature-phase" data-testid="feature-phase" role="status">
+      {feature.jobId && jobRead==='ready' && '#'+feature.jobId+' · '}{t(lifecycleHint(feature,jobRead==='ready'?jobs:[]))}
+    </p>;
   }
 
   const failed = hasFeatureFailure(feature);
   const busy = retryingId === feature.id;
   const detail = failed ? backfillErrorDetail(feature) : feature.baselineInvalidReason;
-  const { matches, job } = matchSourceJobs(jobs, { id: feature.datasourceId, environmentId: feature.environmentId });
   return (
     <div
       role={failed && inDrawer ? 'alert' : 'status'}
@@ -50,23 +55,12 @@ export function FeatureBackfillNotice({ feature, jobs, retryingId, onRetry, inDr
             event.preventDefault();
             const form = new FormData(event.currentTarget);
             const cutoff = form.get('cutoffTs');
-            const jobId = feature.jobId ?? Number(form.get('jobId'));
-            if (!jobId) return;
-            onRetry(feature, rebackfillRequest(feature, jobId, cutoff ? Number(cutoff) : undefined));
+            if (!eligible || !job || retryingId!==null) return;
+            onRetry(feature, rebackfillRequest(feature,job.id,cutoff ? Number(cutoff) : undefined));
           }}
         >
-          {feature.jobId == null && (
-            <label className="w-full text-xs">
-              {t('feat.formJob')}
-              <select
-                name="jobId" required disabled={busy || !matches.length} defaultValue={job?.id ?? ''}
-                className="mt-1 block w-full min-h-[40px] px-3 rounded-lg border border-current bg-white dark:bg-slate-950 text-sm"
-              >
-                <option value="" disabled>{t(matches.length ? 'feat.formJobChoose' : 'feat.formJobNone')}</option>
-                {matches.map(j => <option key={j.id} value={j.id}>#{j.id} {j.jobCode}</option>)}
-              </select>
-            </label>
-          )}
+          <FeatureJob mode="rebuild" changedJob={changedJob} jobs={jobs} jobRead={jobRead} refreshJobs={refreshJobs} disabled={busy}
+            source={source} sinkId={feature.sinkDatasourceId} bound={feature.jobId} selected={selected} change={select}/>
           {inDrawer && (
             <label className="min-w-0 text-xs">
               {t('feat.retryCutoff')}
@@ -80,7 +74,7 @@ export function FeatureBackfillNotice({ feature, jobs, retryingId, onRetry, inDr
           )}
           <button
             type="submit"
-            disabled={retryingId !== null || (feature.jobId == null && !matches.length)}
+            disabled={retryingId !== null || !eligible}
             data-testid={`${inDrawer ? 'inspect' : 'feature'}-rebackfill-btn-${feature.id}`}
             className="min-h-[40px] px-3 rounded-lg border border-current inline-flex items-center gap-2 font-medium hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-60"
           >

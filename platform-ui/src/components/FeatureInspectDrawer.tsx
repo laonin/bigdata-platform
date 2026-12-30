@@ -190,6 +190,7 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
     }
   };
 
+  const online=feature.status===1 && feature.lifecycleStage==='ONLINE' && !isFailed && feature.errorMessage!=='REDEPLOY_REQUIRED';
   const statusMeta = isFailed
     ? {
         text: t('feat.statusFailed'),
@@ -205,22 +206,22 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
             text: t('feat.lifecycleWarmingUp'),
             cls: 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/40',
           }
-        : feature.status === 1 || feature.lifecycleStage === 'ONLINE'
+        : online
           ? {
               text: t('feat.statusOnline'),
               cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35',
             }
           : {
-              text: t('feat.statusPending'),
+              text: t(feature.status===3 || feature.lifecycleStage==='DISABLED'?'feat.statusDisabled':'feat.statusPending'),
               cls: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35',
             };
 
   const step1Done = true;
   const step2Done = !isFailed &&
-    (feature.backfillStatus === 'READY' || feature.backfillStatus === 'NONE' || feature.status === 1);
+    (feature.backfillStatus === 'READY' || feature.backfillStatus === 'NONE' || online);
   const step3Done = !isFailed &&
-    (feature.status === 1 || (feature.ackedSubtasks > 0 && feature.ackedSubtasks >= feature.totalSubtasks));
-  const step4Done = !isFailed && feature.status === 1;
+    (online || (feature.totalSubtasks>0 && feature.ackedSubtasks > 0 && feature.ackedSubtasks >= feature.totalSubtasks));
+  const step4Done = online;
 
   const steps = [
     { idx: 1, title: t('inspect.step1'), sub: t('inspect.step1Sub'), done: step1Done, active: false },
@@ -249,7 +250,7 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
     {
       idx: 4,
       title: t('inspect.step4'),
-      sub: step4Done ? t('feat.statusOnline') : isFailed ? t('feat.statusFailed') : t('feat.statusPending'),
+      sub: statusMeta.text,
       done: step4Done,
       active: false,
     },

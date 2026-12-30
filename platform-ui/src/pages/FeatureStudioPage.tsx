@@ -56,7 +56,8 @@ import type {
 import {
   pythonCheckUnavailable, backfillErrorDetail, classifyConfirmationResult, defaultDryRun, hasFeatureFailure, needsBackfillRetry,
 } from '../utils/featureConfirmation';
-import { matchSourceJobs } from '../utils/jobContracts';
+import { canUseJob, matchSourceJobs, sameJobAttempt, type JobRead } from '../utils/jobContracts';
+import { FeatureJob, lifecycleHint } from '../components/FeatureJob';
 import { CodeViewer } from '../components/CodeViewer';
 import { FeatureBackfillNotice } from '../components/FeatureBackfillNotice';
 import { FeatureInspectDrawer, type InspectTab } from '../components/FeatureInspectDrawer';
@@ -73,6 +74,7 @@ interface RuleMemory {
   selectedKafkaId?:number;
   selectedSinkId?:number;
   selectedJobId?:number;
+  picks?:Record<string,number>;
   selectedDims:string[];
   selectedLookups:number[];
   rate?: RateSelection;
@@ -86,12 +88,15 @@ interface RuleMemory {
 }
 interface FeatureStudioPageProps {
   clusters?: import('../types/api').ClusterItem[];
-  notes?: {manual?:string;chat?:string;review?:RuleMemory;resumeManual?:boolean;returnToLookup?:boolean};
+  notes?: {manual?:string;chat?:string;review?:RuleMemory;resumeManual?:boolean;returnToLookup?:boolean;returnToJob?:boolean};
   lookupPage?:()=>void;
   sourcesPage?:()=>void;
   jobsPage?:()=>void;
+  prepareJob?:(source:DatasourceAsset,sink:DatasourceAsset)=>(()=>void)|undefined;
   datasources: DatasourceAsset[];
   jobs: ComputeJob[];
+  jobRead:JobRead;
+  readJobs?:()=>Promise<ComputeJob[]|undefined>;
   features: FeatureMeta[];
   userRole?: UserRole;
   initialized?: boolean;
@@ -161,9 +166,9 @@ const AI_QUICK_PROMPTS: TranslationKey[] = [
 const AI_LAST_SESSION_KEY = 'bdp_ai_last_session_id';
 
 export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
-  clusters=[],notes,sourcesPage,lookupPage,jobsPage,
+  clusters=[],notes,sourcesPage,lookupPage,jobsPage,prepareJob,
   datasources,
-  jobs,
+  jobs,jobRead,readJobs,
   features,
   userRole = 'ADMIN',
   initialized = true,
@@ -262,6 +267,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [selectedLookups, setSelectedLookups] = useState<number[]>(saved?.selectedLookups ?? []);
   const [rate, setRate] = useState<RateSelection | undefined>(saved?.rate);
   const [rateError, setRateError] = useState(false);
+  const [picks,setPicks]=useState<Record<string,number>>(saved?.picks??{});
+  const [checkingJobs,setCheckingJobs]=useState(false);
   const [selectedJobId, setSelectedJobId] = useState<number|undefined>(saved?.selectedJobId);
   const [metricOverride, setMetricOverride] = useState(saved?.metricOverride ?? '');
   const [windowOverride, setWindowOverride] = useState(saved?.windowOverride ?? '');
@@ -283,10 +290,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const codeEdited=hasScriptEdits(draft,editedGroovy,editedPython);
   useEffect(()=>{
     if(!notes||subTab!=='studio')return;
-    notes.resumeManual=!!draft||promptDirty||!!selectedLookups.length;
-    notes.review={prompt, draft, reviewedRequest, reviewing, selectedKafkaId, selectedSinkId, selectedJobId,
+    notes.resumeManual=!!draft||promptDirty||!!selectedLookups.length||!!selectedJobId;
+    notes.review={prompt, draft, reviewedRequest, reviewing, selectedKafkaId, selectedSinkId, selectedJobId, picks,
       selectedDims, selectedLookups, rate, metricOverride, windowOverride, editedGroovy, editedPython, codeTab, validation, dryRunBackfill};
-  },[notes,subTab,prompt,promptDirty,draft,reviewedRequest,reviewing,selectedKafkaId,selectedSinkId,selectedJobId,
+  },[notes,subTab,prompt,promptDirty,draft,reviewedRequest,reviewing,selectedKafkaId,selectedSinkId,selectedJobId,picks,
     selectedDims,selectedLookups,rate,metricOverride,windowOverride,editedGroovy,editedPython,codeTab,validation,dryRunBackfill]);
   const returnToInputs=()=>{
     setReviewing(false);
@@ -302,17 +309,26 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   }, [t, promptDirty]);
 
   useEffect(() => {
-    if ((!selectedKafkaId || !kafkaSources.some((k) => k.id === selectedKafkaId)) && kafkaSources.length > 0) {
+    if (!selectedKafkaId && kafkaSources.length > 0) {
       setSelectedKafkaId(kafkaSources[0].id);
     }
   }, [kafkaSources, selectedKafkaId]);
 
   useEffect(() => {
-    if ((!selectedSinkId || !verifiedSinks.some((s) => s.id === selectedSinkId)) && verifiedSinks.length > 0) {
+    if (!selectedSinkId && verifiedSinks.length > 0) {
       setSelectedSinkId(verifiedSinks[0].id);
     }
   }, [verifiedSinks, selectedSinkId]);
 
+  useEffect(()=>{
+    if(!notes?.returnToJob || subTab!=='studio')return;
+    const frame=requestAnimationFrame(()=>{
+      const link=document.querySelector<HTMLElement>('[data-testid=prepare-feature-job], [data-testid=feature-jobs-link]');
+      (link??document.getElementById('rule-prompt'))?.focus();
+      notes.returnToJob=false;
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[notes,subTab]);
   const lookupLink = useRef<HTMLButtonElement>(null);
   useEffect(()=>{
     if (!notes?.returnToLookup || subTab!=='studio') return;
@@ -323,7 +339,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     return ()=>cancelAnimationFrame(frame);
   },[notes,subTab]);
 
-  const activeSink = verifiedSinks.find((s) => s.id === selectedSinkId) || verifiedSinks[0];
+  const activeSink = verifiedSinks.find((s) => s.id === selectedSinkId) || (selectedSinkId==null ? verifiedSinks[0] : undefined);
   const derivedStorageType: 'HBASE' | 'DORIS' =
     activeSink?.datasourceType === 'DORIS_SINK' ? 'DORIS' : 'HBASE';
   const derivedTargetTable = activeSink
@@ -601,7 +617,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     return () => window.clearTimeout(timer);
   }, [kbQuery, kbStatusFilter]);
 
-  const activeKafka = kafkaSources.find((k) => k.id === selectedKafkaId) || kafkaSources[0];
+  const activeKafka = kafkaSources.find((k) => k.id === selectedKafkaId) || (selectedKafkaId==null ? kafkaSources[0] : undefined);
   const candidateDimensions = activeKafka?.candidateDimensions ?? [];
   const template = TEMPLATE_PRESETS.find(p => t(p.promptKey) === prompt);
   const templateDims = template?.dimensions;
@@ -620,8 +636,39 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const asset=verifiedSinks.find(s=>s.id===id);
     return clusters.find(c=>c.id===asset?.clusterId)?.healthStatus||'UNKNOWN';
   };
-  const { matches: matchingJobs, job: targetJob } = matchSourceJobs(jobs, activeKafka, selectedJobId);
-  const jobHint = matchingJobs.length === 0 ? t('feat.formJobNone') : t('feat.formJobChoose');
+  const visibleJobs=jobRead==='ready'?jobs:[];
+  const {job: candidate}=matchSourceJobs(visibleJobs,activeKafka,selectedJobId);
+  // Pin even a unique suggestion once seen. A disappearing subscription is not consent to switch.
+  useEffect(()=>{
+    if(selectedJobId===undefined && candidate)setSelectedJobId(candidate.id);
+  },[candidate,selectedJobId]);
+  const targetJob=canUseJob(candidate)?candidate:undefined;
+  const [changedJob,setChangedJob]=useState<number>();
+  const attached=useRef(true);
+  useEffect(()=>{attached.current=true;return ()=>{attached.current=false}},[]);
+  const jobAccess={jobs:visibleJobs,jobRead,changedJob,refreshJobs:readJobs?async()=>{
+    if(checkingJobs||checking.current)return;
+    setChangedJob(undefined);
+    setCheckingJobs(true);
+    try{await readJobs()}finally{setCheckingJobs(false)}
+  }:undefined};
+  const checking=useRef(false);
+  const recheck=async(job:ComputeJob,sourceId:number,rebuild=false)=>{
+    const host=(document.activeElement as HTMLElement|null)?.closest('form, #manual-review, [data-testid="ai-draft-review-panel"]');
+    setChangedJob(undefined);
+    const latest=await readJobs?.();
+    if (!attached.current)return false;
+    if(!latest || !sameJobAttempt(job,latest,{id:sourceId,environmentId:job.environmentId},rebuild)){
+      setChangedJob(job.id);
+      requestAnimationFrame(()=>{
+        const panel=host?.querySelector<HTMLElement>('.feature-job');
+        panel?.focus({preventScroll:true});
+        panel?.scrollIntoView({block:'center'});
+      });
+      return false;
+    }
+    return true;
+  };
 
   const manualRequest={
     prompt:prompt.trim(),datasourceId:activeKafka?.id,sinkDatasourceId:activeSink?.id,
@@ -629,23 +676,22 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     lookupDatasourceIds:selectedLookups,fxQualifier,metricType:metricOverride||undefined,windowType:windowOverride||undefined,
     storageType:derivedStorageType,targetTable:derivedTargetTable||undefined,
   } as const;
-  const requestKey=JSON.stringify(manualRequest);
+  // Adding a job to an unbound review does not change the compiled rule.
+  const requestKey=JSON.stringify({...manualRequest,jobId:undefined});
   const rateMismatch = !!draft && !!fxQualifier &&
     (draft.coreLogicSummary.fxQualifier !== fxQualifier || draft.lookupDatasourceIds?.[0] !== lookup?.id);
-  const staleDraft = !!draft && (requestKey !== reviewedRequest || rateMismatch || missingFx);
+  const staleDraft = !!draft && (requestKey !== reviewedRequest || rateMismatch || missingFx ||
+    (draft.jobId!=null && selectedJobId!==undefined && selectedJobId!==draft.jobId));
   useEffect(()=>{
     if(!draft||!reviewing||subTab!=='studio')return;
     const review=document.getElementById('manual-review');
     review?.focus({preventScroll:true});
     review?.scrollIntoView({block:'start'});
   },[draft?.draftId,reviewing,subTab]);
-  const draftJob = (review: FeatureDraftResponse) => {
-    const source = kafkaSources.find(k => k.id === review.datasourceId);
-    const selection = source?.id === activeKafka?.id ? selectedJobId : undefined;
-    const { matches, job } = matchSourceJobs(jobs, source, selection);
-    // A saved binding cannot be changed by editing the form after generating the draft.
-    return review.jobId == null ? job : matches.find(candidate => candidate.id === review.jobId);
-  };
+  const reviewSource=(review:FeatureDraftResponse)=>kafkaSources.find(k=>k.id===review.datasourceId);
+  const draftJob=(review:FeatureDraftResponse)=>matchSourceJobs(visibleJobs,reviewSource(review),
+    review.jobId??picks[review.draftId]??0).job;
+  const availableSink=(id?:number|null)=>!!verifiedSinks.some(s=>s.id===id) && sinkHealth(id)!=='DOWN';
 
   // ==================== AI Multi-Turn Handlers ====================
   const ensureAiSession = async (): Promise<string> => {
@@ -815,13 +861,16 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     if ((!ai && (staleDraft || generating)) || !review || review.fxReviewRequired || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
     const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
     const boundJob = draftJob(review);
-    if (!dryRun && (!boundJob || sinkHealth(review.sinkDatasourceId)==='DOWN')) {
+    if (checking.current || checkingJobs)return;
+    if (!dryRun && (!canUseJob(boundJob) || !availableSink(review.sinkDatasourceId))) {
       onNotify('error', t('feat.draftJobMismatch'));
       return;
     }
     const setBusy = ai ? setAiConfirming : setConfirming;
+    checking.current=true;
     setBusy(true);
     try {
+      if(!dryRun && (!boundJob || !await recheck(boundJob,review.datasourceId)))return;
       const groovy = ai ? aiEditedGroovy : editedGroovy;
       const python = ai ? aiEditedPython : editedPython;
       const groovyChanged = groovy !== review.groovyScript;
@@ -832,6 +881,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           editedPythonScript: pythonChanged ? python : undefined,
         });
       }
+      if(!attached.current)return;
       const response = await bdpApi.confirmDraft(review.draftId, {
         confirmedBy: 'platform-engineer',
         jobId: dryRun ? undefined : boundJob?.id,
@@ -854,8 +904,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       if (result.kind === 'backfill_failed') {
         notifyBackfillFailure(created);
       } else {
-        onNotify('success', t('feat.toastConfirmOk', { code: created.featureCode }),
-          t('feat.toastConfirmDetail', { backfill: created.backfillStatus, job: boundJob?.jobCode ?? created.jobId ?? '—' }));
+        onNotify('success', t('ux.ajRegistered', { code: created.featureCode }), t(lifecycleHint(created,visibleJobs)));
       }
       if (ai) clearAiDraftState();
       else {setDraft(null);setReviewing(false);if(notes)delete notes.review;}
@@ -868,8 +917,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         const det = err.details as ScriptValidationResult;
         if (Array.isArray(det.violations)) (ai ? setAiValidation : setValidation)(det);
       }
-      onNotify('error', t('feat.toastConfirmFail'), err instanceof Error ? err.message : String(err));
+      if(err instanceof ApiError && err.code==='STALE_ATTEMPT_OR_VERSION_ACK'){
+        onNotify('error',t('ux.ajConflict'));
+        await Promise.all([onRefreshFeatures(),readJobs?.()]);
+      }else onNotify('error', t('feat.toastConfirmFail'), err instanceof Error ? err.message : String(err));
     } finally {
+      checking.current=false;
       setBusy(false);
     }
   };
@@ -901,7 +954,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const preferredSink =
       verifiedSinks.find((s) =>
         preset.storageType === 'HBASE' ? s.datasourceType === 'HBASE_SINK' : s.datasourceType === 'DORIS_SINK',
-      ) || verifiedSinks[0];
+      ) || (selectedSinkId==null ? verifiedSinks[0] : undefined);
     if (preferredSink) {
       setSelectedSinkId(preferredSink.id);
     }
@@ -979,8 +1032,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   const retryBackfill = async (feature: FeatureMeta, request: RebackfillRequest) => {
     if (!act('features:feature:backfill') || retryingId !== null || !needsBackfillRetry(feature)) return;
+    const job=matchSourceJobs(visibleJobs,{id:feature.datasourceId,environmentId:feature.environmentId},feature.jobId??request.jobId??0).job;
+    if(!job || !canUseJob(job,true) || checking.current || checkingJobs)return;
+    checking.current=true;
     setRetryingId(feature.id);
     try {
+      if(!await recheck(job,feature.datasourceId,true))return;
       const updated = await bdpApi.rebackfillFeature(feature.id, request);
       const result = classifyConfirmationResult(updated);
       if (updated.id !== feature.id || result.kind === 'preview' || result.kind === 'failed') {
@@ -993,20 +1050,23 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       } else if (needsBackfillRetry(updated)) {
         onNotify('error', t(updated.baselineValid === false ? 'feat.baselineInvalid' : 'feat.baselineMissing'), updated.baselineInvalidReason ?? backfillErrorDetail(updated));
       } else {
-        onNotify('success', t('feat.retryBackfillDone', { code: updated.featureCode }));
+        onNotify('success',t('feat.retryBackfillDone',{code:updated.featureCode}),t(lifecycleHint(updated,visibleJobs)));
       }
       await onRefreshFeatures();
     } catch (err) {
-      if (!isAbortError(err)) {
+      if(err instanceof ApiError && err.code==='JOB_ACTIVE_ATTEMPT_EXISTS'){
+        onNotify('error',t('ux.ajStop'));await readJobs?.();
+      }else if (!isAbortError(err)) {
         onNotify('error', t('feat.backfillFailed', { code: feature.featureCode }),
           err instanceof Error ? err.message : String(err));
       }
     } finally {
+      checking.current=false;
       setRetryingId(null);
     }
   };
 
-  const backfillActions = { jobs, retryingId, onRetry: !act('features:feature:backfill') ? undefined : retryBackfill };
+  const backfillActions = { ...jobAccess, retryingId, onRetry: !act('features:feature:backfill') ? undefined : retryBackfill };
 
   const featureStatusMeta = (status: number, lifecycleStage?: string | null) => {
     if (lifecycleStage === 'REPLAYING') {
@@ -1025,7 +1085,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         pulse: true,
       };
     }
-    if (status === 1 || lifecycleStage === 'ONLINE')
+    if (status === 1 && lifecycleStage === 'ONLINE')
       return {
         text: t('feat.statusOnline'),
         cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35',
@@ -1081,24 +1141,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const inputClass =
     'min-h-[42px] w-full px-3 rounded-xl bg-white dark:bg-slate-950/75 border border-slate-300/80 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500';
 
-  const jobSelector = (
-    <label className="block min-w-0 text-[13px] text-slate-600 dark:text-slate-300">
-      {t('feat.formJob')} · {t('ux.forLaunch')}
-      <select
-        value={targetJob?.id ?? ''}
-        onChange={e => setSelectedJobId(Number(e.target.value))}
-        disabled={!matchingJobs.length || isViewer}
-        className={`${inputClass} mt-1`}
-        data-testid="feature-job-select"
-      >
-        {!targetJob && <option value="" disabled>{jobHint}</option>}
-        {matchingJobs.map(job => (
-          <option key={job.id} value={job.id}>#{job.id} {job.jobCode} · {job.status}</option>
-        ))}
-      </select>
-      {targetJob && <span className="block mt-1 text-xs">{t('ux.jobBound')}</span>}
-    </label>
-  );
+  const startJob=activeKafka && activeSink && jobRead==='ready' && !targetJob ? prepareJob?.(activeKafka,activeSink) : undefined;
+  const jobSelector=<FeatureJob {...jobAccess} mode="draft" source={activeKafka} sinkId={activeSink?.id}
+    selected={selectedJobId??candidate?.id} change={setSelectedJobId} disabled={isViewer||checkingJobs||generating||aiSending}/>;
 
   const renderDraftReviewPanel = (opts: {
     activeDraft: FeatureDraftResponse;
@@ -1212,17 +1257,14 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 </button>}
             </section>}
 
-            {boundJob ? (
-              <div className="text-xs text-slate-600 dark:text-slate-300 break-all">
-                {t('feat.formJob')} · #{boundJob.id} {boundJob.jobCode}
-              </div>
-            ) : opts.activeDraft.jobId == null && opts.activeDraft.datasourceId === activeKafka?.id ? (
-              <div className="bd-muted">{t('feat.draftJobRequired')}</div>
-            ) : (
-              <div role="alert" className="text-sm text-rose-700 dark:text-rose-300">{t('feat.draftJobMismatch')}</div>
-            )}
-
-            <p className="bd-muted">{t('ux.sinkCheck')} · {t(assetProbeKey(sinkHealth(opts.activeDraft.sinkDatasourceId)))}{boundJob && ' · '+boundJob.status}</p>
+            <FeatureJob {...jobAccess} mode="review" source={reviewSource(opts.activeDraft)}
+              sinkId={opts.activeDraft.sinkDatasourceId} bound={opts.activeDraft.jobId} selected={picks[opts.activeDraft.draftId]}
+              change={id=>setPicks(prev=>({...prev,[opts.activeDraft.draftId]:id}))}
+              lifetime={sum.requiresOfflineBackfill ?? sum.windowType==='LIFETIME'} preview={opts.dryRun} disabled={isViewer || checkingJobs || opts.isConfirming}/>
+            {jobsPage && !canUseJob(boundJob) && <a className="ops-link" href="/jobs" target="_blank" rel="noopener noreferrer">{t('ux.ajCheckTab')} ↗</a>}
+            <p className="bd-muted">{t('ux.sinkCheck')} · {t(assetProbeKey(sinkHealth(opts.activeDraft.sinkDatasourceId)))}</p>
+            {!opts.dryRun && !availableSink(opts.activeDraft.sinkDatasourceId) &&
+              <p role="alert">{t(sinkHealth(opts.activeDraft.sinkDatasourceId)==='DOWN'?'ux.ajHealth':'feat.formNoVerifiedSinks')}</p>}
             {/* Model & Skill Traceability Strip */}
             {isAiCompiled && (
               <div
@@ -1354,7 +1396,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             <label className="inline-flex items-center gap-2.5 text-[13px] text-slate-600 dark:text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
-                disabled={isViewer || blocked}
+                disabled={isViewer || blocked || opts.isConfirming}
                 checked={opts.dryRun}
                 onChange={(e) => opts.setDryRun(e.target.checked)}
                 className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 accent-sky-500"
@@ -1365,7 +1407,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               type="button"
               disabled={
                 isViewer || !act('features:feature:confirm') ||
-                (!opts.dryRun && (!boundJob || sinkHealth(opts.activeDraft.sinkDatasourceId)==='DOWN')) ||
+                (!opts.dryRun && (!canUseJob(boundJob) || checkingJobs || !availableSink(opts.activeDraft.sinkDatasourceId))) ||
               blocked || opts.disabled || opts.isValidating ||
                 opts.isConfirming ||
                 (opts.activeValidation !== null && !opts.activeValidation.valid)
@@ -1375,7 +1417,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               className="bd-btn primary"
             >
               <Rocket className="w-4 h-4" />
-              <span>{opts.isConfirming ? t('feat.confirmingBtn') : opts.dryRun ? t('ux.onlyPreview') : t('feat.confirmOnboardBtn')}</span>
+              <span>{opts.isConfirming ? t('feat.confirmingBtn') : opts.dryRun ? t('ux.onlyPreview') : t((sum.requiresOfflineBackfill ?? sum.windowType==='LIFETIME')?'ux.ajConfirmBase':'ux.ajConfirm')}</span>
             </button>
           </div>
         </div>
@@ -1487,7 +1529,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {features.map((f) => {
-                const statusBadge = hasFeatureFailure(f) ? featureStatusMeta(2) : featureStatusMeta(f.status, f.lifecycleStage);
+                const statusBadge = hasFeatureFailure(f) ? featureStatusMeta(2) : featureStatusMeta(f.status, f.errorMessage==='REDEPLOY_REQUIRED'?null:f.lifecycleStage);
                 const verifyBadge = verifyStatusMeta(f.latestVerifyStatus);
                 return (
                   <div
@@ -2096,9 +2138,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     </div>
                   )}
 
-                  {!aiOptionsOpen && !targetJob && (
-                    <p className="text-xs text-amber-700 dark:text-amber-300">{jobHint}</p>
-                  )}
+                  {!aiOptionsOpen && !aiDraft && !targetJob && jobSelector}
                   {aiOptionsOpen && (
                     <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
@@ -2114,7 +2154,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                           }}
                           className={`${inputClass} min-h-[38px] text-xs font-mono`}
                         >
-                          {kafkaSources.map((k) => (
+                          {!activeKafka && <option value="" disabled>{t('ux.noStream')}</option>}
+                      {kafkaSources.map((k) => (
                             <option key={k.id} value={k.id}>
                               #{k.id} {k.datasourceCode}
                             </option>
@@ -2134,7 +2175,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                             data-testid="ai-sink-datasource-select"
                             className={`${inputClass} min-h-[38px] text-xs font-mono`}
                           >
-                            {verifiedSinks.map((s) => (
+                            {!activeSink && <option value="" disabled>{t('feat.formNoVerifiedSinks')}</option>}
+                      {verifiedSinks.map((s) => (
                               <option key={s.id} value={s.id}>
                                 #{s.id} {s.datasourceCode} ({s.datasourceType} →{' '}
                                 {s.tableName || String(s.connectionConfig?.tableName || s.connectionConfig?.table || '')})
@@ -2423,6 +2465,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                       }}
                       className={`${inputClass} font-mono`}
                     >
+                      {!activeKafka && <option value="" disabled>{t('ux.noStream')}</option>}
                       {kafkaSources.map((k) => (
                         <option key={k.id} value={k.id}>
                           #{k.id} {k.datasourceCode} ({k.eventFormat})
@@ -2525,7 +2568,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                           data-testid="studio-sink-datasource-select"
                           className={`${inputClass} font-mono`}
                         >
-                          {verifiedSinks.map((s) => (
+                          {!activeSink && <option value="" disabled>{t('feat.formNoVerifiedSinks')}</option>}
+                      {verifiedSinks.map((s) => (
                             <option key={s.id} value={s.id}>
                               #{s.id} {s.datasourceCode} ({s.datasourceType})
                             </option>
@@ -2573,9 +2617,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   </section>
                   <section><h3>{t('ux.deployStep')}</h3>
                     <p>{t('ux.sinkCheck')} · {activeSink?t(assetProbeKey(sinkHealth(activeSink.id))):'—'}</p>
-                    <p>{targetJob?.status==='RUNNING' && activeSink && targetJob.sinkIds.includes(activeSink.id) ?
-                      '#'+targetJob.id+' · '+targetJob.status:t('ux.needRun')}</p>
-                    {jobsPage && <button type="button" className="ops-link" onClick={jobsPage}>{t('nav.jobsFull')}</button>}
+                    {startJob && <button type="button" data-testid="prepare-feature-job" className="ops-link" onClick={()=>{
+                      if(notes){notes.resumeManual=true;notes.returnToJob=true;}
+                      startJob();
+                    }}>{t('ux.ajStart')} · #{activeKafka?.id} → #{activeSink?.id}</button>}
+                    {jobsPage && <button type="button" data-testid="feature-jobs-link" className="ops-link" onClick={()=>{if(notes){notes.resumeManual=true;notes.returnToJob=true;}jobsPage()}}>{t('nav.jobsFull')}</button>}
                   </section>
                 </div>
                 <div className="rule-footer">

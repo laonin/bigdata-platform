@@ -21,37 +21,71 @@ function resolveKafkaClusterIdentity(ds: DatasourceAsset): string {
 function resolveKafkaTopic(ds: DatasourceAsset): string {
   return String(ds.connectionConfig?.topic || ds.tableName || '').trim();
 }
-// Only submission identifiers survive route changes in the same App.queryScope.
+// Scoped to App.queryScope, in this tab. Store identifiers and versions, never connection details.
+interface FormDraft {
+  initial:{code:string;name:string};
+  code:string;name:string;parallelism:number;
+  sources:number[];sinks:number[];flink:number|null;
+  coordinates:string;fromFeature:boolean;collision:string;
+}
 export interface LaunchGate {
   sending?: string;
   submitted: Set<string>;
+  draft?:FormDraft;
 }
 
 type Receipt = {code:string; id?:number; status:string};
 type Props = {
   jobs:ComputeJob[]; datasources:DatasourceAsset[]; clusters?:ClusterItem[];
+  seed?:import('../utils/jobContracts').FeatureJobSeed;
   flinkClusters:ClusterItem[]; gate:LaunchGate; close:()=>void;
   inspect:(code:string,id?:number)=>void; refresh:()=>Promise<void>;
 };
 
-export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,close,inspect,refresh}:Props) {
+export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,close,inspect,refresh,seed}:Props) {
   const {t}=useI18n();
   const {act}=usePermission();
   const allowed=act('jobs:job:launch');
-  const [initial]=useState(()=>({code:newJobCode(),name:t('ux.jobLabel')}));
-  const [jobCode,setJobCode]=useState(initial.code);
-  const [jobName,setJobName]=useState(initial.name);
-  const [parallelism,setParallelism]=useState(2);
-  const [selectedFlinkClusterId,setSelectedFlinkClusterId]=useState<number|null>(null);
-  const [selectedSources,setSelectedSources]=useState<number[]>([]);
-  const [selectedSinkIds,setSelectedSinkIds]=useState<number[]>([]);
+  const [saved]=useState(()=>gate.draft);
+  const [initial]=useState(()=>saved?.initial??{code:newJobCode(),name:t('ux.jobLabel')});
+  const clusterKey=(id?:number|null)=>{
+    const c=flinkClusters.find(row=>row.id===id)??clusters?.find(row=>row.id===id);
+    return c && [c.id,c.environmentId,c.clusterCode,c.configVersion,c.physicalClusterId,c.status];
+  };
+  const stamp=(sources:number[],sinks:number[],flink:number|null)=>
+    JSON.stringify([clusterKey(flink),[...sources,...sinks].map(id=>{
+      const d=datasources.find(row=>row.id===id);
+      return d && [id,d.environmentId,d.datasourceType,d.datasourceCode,d.version,d.status,d.physicalVerified,d.clusterId,clusterKey(d.clusterId)];
+    })]);
+  const [restore]=useState(()=>saved && stamp(saved.sources,saved.sinks,saved.flink)===saved.coordinates ? saved : undefined);
+  const [changed,setChanged]=useState(!!saved && !restore);
+  const [jobCode,setJobCode]=useState(saved?.code??initial.code);
+  const [jobName,setJobName]=useState(saved?.name??initial.name);
+  const [parallelism,setParallelism]=useState(saved?.parallelism??2);
+  const [selectedFlinkClusterId,setSelectedFlinkClusterId]=useState<number|null>(restore?.flink??null);
+  const [selectedSources,setSelectedSources]=useState<number[]>(()=>restore?.sources??(seed?[seed.input]:[]));
+  const [selectedSinkIds,setSelectedSinkIds]=useState<number[]>(()=>restore?.sinks??(seed?[seed.output]:[]));
   const [launching,setLaunching]=useState(false);
   const [receipt,setReceipt]=useState<Receipt>();
   const [discard,setDiscard]=useState(false);
   const [rejected,setRejected]=useState('');
-  const [collision,setCollision]=useState('');
+  const [collision,setCollision]=useState(saved?.collision??'');
   const dirty=jobCode!==initial.code || jobName!==initial.name || parallelism!==2 ||
     selectedFlinkClusterId!==null || selectedSources.length>0 || selectedSinkIds.length>0;
+  const fingerprint=stamp(selectedSources,selectedSinkIds,selectedFlinkClusterId);
+  const selection=JSON.stringify([selectedSources,selectedSinkIds,selectedFlinkClusterId]);
+  const prior=useRef({selection,fingerprint});
+  const invalidated=selection===prior.current.selection && fingerprint!==prior.current.fingerprint;
+  React.useLayoutEffect(()=>{
+    prior.current={selection,fingerprint};
+    if(invalidated){
+      setSelectedSources([]);setSelectedSinkIds([]);setSelectedFlinkClusterId(null);
+      setChanged(true);
+    }
+    if(!allowed || !dirty || launching || receipt || gate.sending){delete gate.draft;return}
+    gate.draft={initial,code:jobCode,name:jobName,parallelism,sources:selectedSources,sinks:selectedSinkIds,
+      flink:selectedFlinkClusterId,coordinates:fingerprint,fromFeature:saved?.fromFeature??!!seed,collision};
+  });
   const mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[]);
   useEffect(()=>{
@@ -163,6 +197,8 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
   const handleLaunch=async(e:React.FormEvent)=>{
     e.preventDefault();
     if (!allowed || gate.sending || launching || receipt || discard || rejected || missing.length) return;
+    if(invalidated)return;
+    delete gate.draft;
     gate.sending=code;
     setLaunching(true);
     focusArea('pending');
@@ -208,6 +244,8 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
           <fieldset className="job-body" disabled={launching || !!receipt} onChange={()=>setRejected('')} onClick={e=>{
             if((e.target as HTMLElement).closest('button[aria-pressed]'))setRejected('');
           }}>
+            {saved && !changed && <p role="status">{t('ux.ajRestored')}</p>}
+            {changed && <p role="alert">{t('ux.ajRecheckAssets')}</p>}
             <p>{t('ux.jobPurpose')}</p>
             <div data-area="cluster" tabIndex={-1}>
               <label htmlFor="job-cluster">{t('jobs.formSelectFlinkCluster')}</label>
