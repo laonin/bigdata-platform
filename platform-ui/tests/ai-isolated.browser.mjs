@@ -7,14 +7,14 @@ const permissions=['menu:features','tab:features:feature','features:feature:view
   'datasources:datasource:view','features:feature:draft','button:features:feature:draft','features:feature:confirm','button:features:feature:confirm','features:ai:dialogue','button:features:ai:dialogue'];
 
 export async function startIsolatedUi(round,phase){
-  assert.match(round,/^r[0-9]+$/);
+  assert.match(round,/^(?:r[0-9]+|dist)$/);
   const server=createServer(async(req,res)=>{
     const file=req.url==='/features'?'/index.html':req.url;
     const type=file==='/index.html'?'text/html':/^\/assets\/[\w.-]+\.(css|js)$/.test(file)?
       file.endsWith('.css')?'text/css':'text/javascript':null;
     if(!type||req.method!=='GET')return res.writeHead(404).end();
     try{
-      const body=await readFile('dist-'+round+file);
+      const body=await readFile((round==='dist'?'dist':'dist-'+round)+file);
       res.writeHead(200,{'Content-Type':type}).end(body);
     }catch{res.writeHead(404).end()}
   });
@@ -30,7 +30,7 @@ export async function startIsolatedUi(round,phase){
   return {origin,close(){server.close();server.closeAllConnections()}};
 }
 
-export async function isolated(round,phase,test,staticPort){
+export async function isolated(round,phase,test,staticPort,views){
   if(staticPort!==undefined){
     assert.match(staticPort,/^[1-9][0-9]{0,4}$/);
     assert.ok(+staticPort<=65535 && +staticPort!==18080);
@@ -46,7 +46,7 @@ export async function isolated(round,phase,test,staticPort){
   try{
     browser=await chromium.launch({executablePath:process.env.R72_CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',
       args:['--disable-background-networking','--disable-component-update','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
-    for(const [lang,width,height] of [['zh-TW',375,812],['en',1366,768],['zh-CN',375,812],['ja',320,568]]){
+    for(const [lang,width,height] of views??[['zh-TW',375,812],['en',1366,768],['zh-CN',375,812],['ja',320,568]]){
       const page=await browser.newPage({viewport:{width,height},hasTouch:width<=375,serviceWorkers:'block'});
       const errors=[];
       page.on('pageerror',e=>errors.push(e.message));
@@ -54,7 +54,7 @@ export async function isolated(round,phase,test,staticPort){
       const get=id=>page.getByTestId(id);
       const shot=async name=>{
         await page.waitForTimeout(250);
-        await page.screenshot({path:out+phase+'-'+lang+'-'+name+'.png'});
+        await page.screenshot({path:out+phase+'-'+lang+'-'+(views?width+'-':'')+name+'.png'});
       };
       async function open(api,source=11,sink=22,enabled=true,fixtures={}){
         const items=[{id:+source,datasourceCode:'kafka_fin_ledger_rt',datasourceType:'KAFKA',candidateDimensions:['user_id']},
@@ -74,7 +74,21 @@ export async function isolated(round,phase,test,staticPort){
           return ok(({'/auth/me':{id:1,username:round,role:'ADMIN',permissions:fixtures.permissions?.(permissions)??permissions},'/environments':[{id:1,envCode:'default',envName:'QA',status:'ACTIVE'}],
             '/datasources':items,'/ai/status':{environmentId:1,enabled,reachable:enabled,modelAvailable:enabled,modelName:'fixture',localOnly:true,modelDestination:'LOCAL_ONLY'}})[path]??[]);
         });
-        await page.addInitScript(l=>localStorage.setItem('bdp.console.locale',l),lang);
+        await page.addInitScript(l=>{
+          // This fixture never touches the browser's storage, even on the baseline build.
+          for(const key of ['localStorage','sessionStorage']){
+            const values=new Map();
+            Object.defineProperty(window,key,{value:{
+              get length(){return values.size},
+              key:index=>Array.from(values.keys())[index]??null,
+              getItem:k=>values.get(k)??null,
+              setItem:(k,v)=>values.set(k,String(v)),
+              removeItem:k=>values.delete(k),
+              clear:()=>values.clear(),
+            }});
+          }
+          localStorage.setItem('bdp.console.locale',l);
+        },lang);
         await page.goto(origin+'/features');
         await get('features-tab-ai')[width<=375?'tap':'click']();
       }

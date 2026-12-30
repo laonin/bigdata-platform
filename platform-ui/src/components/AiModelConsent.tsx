@@ -1,3 +1,4 @@
+import {useLayoutEffect} from 'react';
 import {createPortal} from 'react-dom';
 import {useModalBehavior} from '../hooks/useModalBehavior';
 import {useI18n} from '../i18n/I18nContext';
@@ -69,10 +70,26 @@ export function ModelConsent({status,source,onCancel,onAllow}:{
   const {locale}=useI18n();
   const m=disclosure[locale];
   const dialog=useModalBehavior(true,onCancel);
+  useLayoutEffect(()=>{
+    const viewport=window.visualViewport;
+    const overlay=dialog.current?.parentElement;
+    if(!viewport||!overlay)return;
+    const fit=()=>{
+      overlay.style.top=viewport.offsetTop+'px';
+      overlay.style.height=viewport.height+'px';
+    };
+    fit();
+    viewport.addEventListener('resize',fit);
+    viewport.addEventListener('scroll',fit);
+    return ()=>{
+      viewport.removeEventListener('resize',fit);
+      viewport.removeEventListener('scroll',fit);
+    };
+  },[dialog]);
   return createPortal(<div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 sm:p-4"
     onClick={onCancel}>
     <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="model-consent-title" aria-describedby="model-consent-scope"
-      className="flex flex-col w-full max-w-lg max-h-[95dvh] bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 rounded-t-xl sm:rounded-xl text-sm leading-5 safe-bottom"
+      className="flex flex-col w-full max-w-lg max-h-[min(95dvh,100%)] bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 rounded-t-xl sm:rounded-xl text-sm leading-5 safe-bottom"
       data-testid="ai-model-consent" onClick={e=>e.stopPropagation()}>
       <h2 id="model-consent-title" className="px-5 pt-5 pb-3 text-lg font-semibold">{m.title}</h2>
       <div id="model-consent-scope" className="overflow-y-auto px-5 pb-2 space-y-3 [overflow-wrap:anywhere]">

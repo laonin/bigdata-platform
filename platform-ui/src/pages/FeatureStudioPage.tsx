@@ -105,7 +105,7 @@ type ChatNote = {
 
 interface FeatureStudioPageProps {
   clusters?: import('../types/api').ClusterItem[];
-  notes?: {manual?:string;chat?:string;chats?:Map<string,ChatNote>;review?:RuleMemory;resumeManual?:boolean;returnToLookup?:boolean;returnToJob?:boolean};
+  notes?: {manual?:string;chat?:string;lastSession?:string;chats?:Map<string,ChatNote>;review?:RuleMemory;resumeManual?:boolean;returnToLookup?:boolean;returnToJob?:boolean};
   lookupPage?:()=>void;
   sourcesPage?:()=>void;
   jobsPage?:()=>void;
@@ -184,8 +184,6 @@ const AI_QUICK_PROMPTS: TranslationKey[] = [
   'ai.quickKbList',
 ];
 
-const AI_LAST_SESSION_KEY = 'bdp_ai_last_session_id';
-
 export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   clusters=[],notes,sourcesPage,lookupPage,jobsPage,prepareJob,
   datasources,
@@ -244,9 +242,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const aiHistoryRef = useModalBehavior(aiHistoryOpen, closeHistory);
   const [aiHistoryLoading, setAiHistoryLoading] = useState(false);
   const [aiSessionId, setAiSessionId] = useState<string | null>(null);
-  const [lastSession] = useState(()=>{
-    try{return localStorage.getItem(AI_LAST_SESSION_KEY)}catch{return null}
-  });
+  const [newChat,setNewChat]=useState(false);
+  const composing=useRef(false);
   const [chats]=useState(()=>notes?.chats??new Map<string,ChatNote>());
   const [reply,setReply]=useState<PendingReply>();
   // An undo offer lives only in the tab that reviewed this unmodified draft.
@@ -426,15 +423,6 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       ).trim()
     : '';
 
-  const persistLastSessionId = (sid: string | null) => {
-    try {
-      if (sid) localStorage.setItem(AI_LAST_SESSION_KEY, sid);
-      else localStorage.removeItem(AI_LAST_SESSION_KEY);
-    } catch {
-      // Ignore storage quota / private mode restrictions
-    }
-  };
-
   const applyAiDraftState = (nextDraft: FeatureDraftResponse | null | undefined) => {
     if (nextDraft && nextDraft.stage !== 'CONFIRMED') {
       setAiDraft(nextDraft);
@@ -450,6 +438,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   function restoreNote(note?:ChatNote){
+    setNewChat(false);
     resetUndo();
     setAiInput(note?.text??'');
     setReply(note?.reply);
@@ -488,7 +477,6 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       });
       if(arrived&&!matches)setAiError({message:t('ux.aiOtherReply')});
       setAiSessionId(sid);
-      persistLastSessionId(sid);
       setAiTurns(turns);
       setConversationJob(detail.defaultJobId??undefined);
       setAiMaxTurns(detail.maxTurns ?? 0);
@@ -519,7 +507,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       if(listRequest.current!==request)return;
       setAiSessions(list);
       if(autoRestore && !chats.has('')){
-        const preferred=lastSession?list.find(s=>s.sessionId===lastSession):list[0];
+        const preferred=notes?.lastSession?list.find(s=>s.sessionId===notes.lastSession):list[0];
         if(preferred)await loadAiSessionDetail(preferred.sessionId,true);
       }
     } catch {
@@ -801,7 +789,6 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
     setConversationJob(aiJob?.id);
     setAiSessionId(created.sessionId);
-    persistLastSessionId(created.sessionId);
     setAiMaxTurns(created.maxTurns ?? 0);
     loadAiSessions(false);
     return created.sessionId;
@@ -941,10 +928,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         ...aiBindings(),
       },request.signal);
       request.signal.throwIfAborted();
-      restoreNote();
+      restoreNote({text:'',source:aiSource?.id,sink:aiOutput?.id,job:aiJob?.id});
+      setNewChat(true);
       setConversationJob(aiJob?.id);
       setAiSessionId(created.sessionId);
-      persistLastSessionId(created.sessionId);
       setAiMaxTurns(created.maxTurns ?? 0);
       setAiTurns([]);
       setAiScopeAtSend(undefined);
@@ -953,7 +940,6 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       clearAiDraftState();
       setAiHistoryOpen(false);
       void loadAiSessions(false);
-      onNotify('info', t('ai.toastNewSession'));
     } catch (err) {
       if(turnRequest.current===request)onNotify('error', t('ai.toastTurnError'), t('ux.aiFailed'));
     } finally {
@@ -1327,7 +1313,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const aiScope=JSON.stringify([aiSource?.id,aiSource?.version,aiOutput?.id,aiOutput?.version,aiTable,aiJob?.id]);
   // Same lifetime and environment boundary as the existing feature scratchpad.
   React.useLayoutEffect(()=>{
-    if(notes)notes.chats=chats;
+    if(notes){
+      notes.chats=chats;
+      if(aiSessionId)notes.lastSession=aiSessionId;
+      else if(aiInput)notes.lastSession=undefined;
+    }
     if(!aiSessionId && !aiInput && !aiSourcePick && !aiSinkPick && !aiJobPick){chats.delete('');return}
     chats.set(aiSessionId??'',{text:aiInput,source:aiSource?.id??aiSourcePick,sink:aiOutput?.id??aiSinkPick,
       job:aiJob?.id??aiJobPick,scope:aiScopeAtSend,reply});
@@ -1458,6 +1448,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   }
   function submitMessage(){
+    if(composing.current)return;
     if((reply&&(!reply.checked||(!canChat&&!localUsd)))||!aiInput.trim()||pending || edited||(!catalogReady&&aiInput.trim()!==t('ai.quickKbList')))return;
     if(canChat || localUsd)void handleSendAiTurn();
     else reviewLocal();
@@ -1468,6 +1459,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     if(!list)return;
     const latest=aiExamplesOpen ? null : list.querySelector<HTMLElement>('[data-ai-latest]');
     list.scrollTop=latest ? Math.max(0,latest.offsetTop-8) : 0;
+    if(aiOptionsOpen && list.clientHeight<200){
+      const field=list.querySelector('select');
+      if(field)list.scrollTop=Math.max(0,field.offsetTop+field.offsetHeight-list.clientHeight+4);
+    }
     if (latest && (aiError||reply) && window.innerHeight<=650) {
       list.closest('.ai-session')?.scrollIntoView({block:'center'});
     }
@@ -1475,16 +1470,33 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   useEffect(()=>{
     if(subTab!=='ai')return;
     const viewport=window.visualViewport;
+    const session=transcript.current?.closest?.<HTMLElement>('.ai-session');
+    if(!session)return;
+    // Overlay keyboards can resize only the visual viewport. On resize-layout
+    // keyboards the app scroll container already excludes the bottom navigation.
     const adjust=()=>{
       const editor=aiEditor.current;
-      if(!editor || document.activeElement!==editor)return;
-      const bounds=editor.parentElement!.getBoundingClientRect();
-      if(bounds.bottom>(viewport?.height??window.innerHeight)+(viewport?.offsetTop??0))
-        editor.parentElement!.scrollIntoView({block:'center'});
+      if(viewport && viewport.scale===1 && viewport.height<window.innerHeight-80 && window.innerWidth<768){
+        const available=viewport.height+viewport.offsetTop-session.getBoundingClientRect().top;
+        session.style.height=Math.max(220,available-8)+'px';
+      }else if(window.innerWidth<768 && window.innerHeight<360){
+        // Keep the history and new-chat buttons below the sticky header.
+        session.style.height='max(220px, calc(100dvh - 120px - env(safe-area-inset-bottom)))';
+      }else session.style.removeProperty('height');
+      if(editor && window.innerWidth<768 && (document.activeElement===editor ||
+          (!aiHistoryOpen && window.innerHeight<430 && editor.value)))
+        editor.parentElement?.scrollIntoView({block:'nearest'});
     };
+    const focus=(e:FocusEvent)=>{if(e.target===aiEditor.current)adjust()};
+    session.addEventListener('focusin',focus);
     viewport?.addEventListener('resize',adjust);
-    return ()=>viewport?.removeEventListener('resize',adjust);
-  },[subTab]);
+    adjust();
+    return ()=>{
+      session.removeEventListener('focusin',focus);
+      viewport?.removeEventListener('resize',adjust);
+      session.style.removeProperty('height');
+    };
+  },[subTab,aiHistoryOpen]);
 
   const manualLabel = t(isViewer?'ux.templateExamples':'ai.switchManualBtn');
   const violations: ScriptViolation[] = validation?.violations || [];
@@ -2199,6 +2211,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               </div>}
               {inFlight&&<AiTurnProgress {...inFlight} stop={()=>turnRequest.current?.abort()}/>}
               {!inFlight&&(!aiOptionsOpen||!catalogReady)&&!aiDetailsOpen&&<>
+                {newChat&&!aiTurns.length&&!aiError&&!checked&&!aiDraft&&!aiExamplesOpen&&
+                  <p role="status" data-testid="ai-new-chat-status" className="text-sm text-sky-800 dark:text-sky-200">{t('ai.toastNewSession')}</p>}
                 {!aiTurns.length&&!aiError&&!checked&&!aiDraft&&!aiExamplesOpen&&<section className="ai-start">
                   <h2>{t(dialogue?'ux.aiPrompt':'ai.examplesToggle')}</h2>
                   {!canChat&&!aiStatusLoading&&<p>{t(allowLocal?'ux.aiLocalHelp':'ux.readChat')}</p>}
@@ -2417,7 +2431,17 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               {needsFreshSession&&<p className="bd-muted" role="status">{t(bindingChanged?'ux.fxBindingChanged':'ux.aiSessionChange')}</p>}
               <textarea ref={aiEditor} data-testid="ai-input" rows={2} aria-label={t('ux.aiPrompt')} placeholder={statusPending?'':t(latestTurn?.providerId==='platform-rule'&&!needsFreshSession?'ux.aiFollowUp':'ux.aiInput')}
                 readOnly={aiSending||checkingReply} value={aiInput} onChange={e=>{cancelDetail();setAiInput(e.target.value);setLocalCheck(undefined);setAiError(null)}}
-                onKeyDown={e=>{if(!e.nativeEvent.isComposing&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();submitMessage()}}}/>
+                onCompositionStart={()=>{composing.current=true}}
+                onCompositionEnd={()=>{composing.current=false}}
+                onBlur={()=>{composing.current=false}}
+                onKeyDown={e=>{
+                  // Some IMEs clear isComposing on the Enter that accepts a candidate.
+                  if(composing.current||e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)return;
+                  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){
+                    e.preventDefault();
+                    if(!e.repeat)submitMessage();
+                  }
+                }}/>
               <div className="ai-tools">
                 <button type="button" className="ops-link" data-testid="ai-examples-toggle" disabled={pending} aria-expanded={aiExamplesOpen}
                   onClick={()=>{setAiExamplesOpen(!aiExamplesOpen);setAiDetailsOpen(false);setAiOptionsOpen(false)}}>{t('ai.examplesToggle')}</button>
@@ -2802,7 +2826,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               <div className="flex-1 overflow-y-auto p-3 space-y-2">
                 {aiSessionId&&chats.get('')?.text&&<button type="button" className="bd-btn" data-testid="ai-scratch"
                   onClick={()=>{
-                    closeHistory();restoreNote(chats.get(''));setAiSessionId(null);persistLastSessionId(null);
+                    closeHistory();restoreNote(chats.get(''));setAiSessionId(null);
                     setAiTurns([]);setConversationJob(undefined);clearAiDraftState();
                   }}>{t('ux.aiScratch')}</button>}
                 {aiHistoryLoading && aiSessions.length === 0 ? (
