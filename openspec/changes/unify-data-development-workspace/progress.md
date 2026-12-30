@@ -64,3 +64,12 @@
 獨立複驗者另回報亮色簡中 #89 命名存稿、重啟後原分頁復原與其他分頁不可見，18080 的 36 份資產均相符。複驗結束後關閉隔離站，確認 56472 無監聽、程序退出碼 0、合成元數據庫數量 1 → 0、臨時登入說明已刪除。保留 18080 的 V6 副本、舊版產物和原 V4。部署未在 18080 新增測試身分或測試任務。
 
 分數依序為視覺、資訊架構、交互、效率、功能、一致性、響應式、效能、異常和工程。以操作矩陣及測試結果為驗收依據。已核對本輪程式提交 a2ea9b7、e8cc60f、9f74f42、c894987、ea5f10e、0695218。原範圍 9.4 仍需專用叢集。
+
+
+## 第 15 輪
+
+雙分頁同改，差異與複製不替換原修訂。409 可開啟唯讀對照及另存。前端 50 項、Java 60 項及建置通過。兩次另存、Unicode 長名、390 及離線復原已測。18080 資產 36 份、授權和雙心跳正常。分項 13/9/14/14/9/9/5/4/5/10，92 分。來源列仍需繞行工作台，IDE 空結果區與高資料量待修。9.4 檢查未找到可拋棄的 Doris、Hive、StarRocks 或 Linux Podman 安裝。保留待辦。
+
+[七模組操作矩陣](../../../docs/ux-review/r15/matrix.md) · [before](../../../docs/ux-review/r15/r15-before.png) · [after](../../../docs/ux-review/r15/r15-after.png) · [compare](../../../docs/ux-review/r15/r15-compare.png) · [restored](../../../docs/ux-review/r15/r15-restored.png) · [names](../../../docs/ux-review/r15/r15-names.png) · [saved](../../../docs/ux-review/r15/r15-saved.png) · [reloaded](../../../docs/ux-review/r15/r15-reloaded.png) · [mobile](../../../docs/ux-review/r15/r15-mobile.png) · [mobile-copy](../../../docs/ux-review/r15/r15-mobile-copy.png) · [dark-datasources](../../../docs/ux-review/r15/r15-dark-datasources.png) · [dark-datasources-phone](../../../docs/ux-review/r15/r15-dark-datasources-phone.png) · [light-datasources](../../../docs/ux-review/r15/r15-light-datasources.png) · [light-datasources-phone](../../../docs/ux-review/r15/r15-light-datasources-phone.png) · [dark-offline-tasks](../../../docs/ux-review/r15/r15-dark-offline-tasks.png) · [dark-offline-tasks-phone](../../../docs/ux-review/r15/r15-dark-offline-tasks-phone.png) · [light-offline-tasks](../../../docs/ux-review/r15/r15-light-offline-tasks.png) · [light-offline-tasks-phone](../../../docs/ux-review/r15/r15-light-offline-tasks-phone.png) · [dark-ops](../../../docs/ux-review/r15/r15-dark-ops.png) · [dark-ops-phone](../../../docs/ux-review/r15/r15-dark-ops-phone.png) · [light-ops](../../../docs/ux-review/r15/r15-light-ops.png) · [light-ops-phone](../../../docs/ux-review/r15/r15-light-ops-phone.png)
+
+18080 2026-12-30 10:14:15 +08:00 R15 96200 -> 128108 assets/index-BSy_PRqI.js assets/index-B0eNLHoT.css jar=29DDB5EE3E17783B3F43A0515186CC9260295A6B004E201D42A5EF63969350BB catalog=85,89 gapMs=827 /ops JS CSS hashes health csrf auth rbac jobs OK

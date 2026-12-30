@@ -1,5 +1,6 @@
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { GitBranch, History, Play, Save, UploadCloud, X, PanelLeft, PanelRight, PanelBottom, Maximize, Minimize, Ellipsis } from 'lucide-react';
+import { ApiError } from '../../api/client';
 import { offlineApi as api } from '../../api/offline';
 import { useI18n } from '../../i18n/I18nContext';
 import type { DatasourceAsset } from '../../types/api';
@@ -12,7 +13,7 @@ import { Properties } from './Properties';
 import { TaskTree } from './TaskTree';
 import { RunLogs } from './RunLogs';
 import { LineageReview } from './LineageReview';
-import { targetNames, newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
+import { copyLocal, targetNames, newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
 import type { Workspace } from './useOffline';
 
 interface Buffer { key:number; task:Task; dirty:boolean; checked?:boolean }
@@ -107,6 +108,9 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [runId,setRunId] = useState(0);
   const current = buffers.find(b => b.key === selected);
   const task = current?.task;
+  // 新目錄也可能來自斷線復原。永遠不將遠端修訂號套到未儲存的本地腳本。
+  const [compareId,setCompareId]=useState<number>();
+  const latest=task?.id ? data.tasks.find(item=>item.id===task.id && item.revision>task.revision) : undefined;
   const dirty = buffers.some(item => item.dirty);
   const run = data.runs.find(r => r.id === runId && r.taskId === task?.id) ?? data.runs.find(r => r.taskId === task?.id);
   const editable = act(task?.id ? 'scheduler:task:edit' : 'scheduler:task:create');
@@ -120,6 +124,9 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     setMore(false);
     select(key);setSection(create ? 'basic' : 'script');setRunId(0);
   }
+  useEffect(()=>{
+    document.querySelector<HTMLElement>('.bd-strip [aria-current="page"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  },[selected]);
   const opened=useRef<typeof target>();
   useEffect(()=>{
     if(!target || target===opened.current) return;
@@ -141,6 +148,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   }
   function save() {
     if (!task || !editable || data.busy || !current?.dirty) return;
+    if(latest){setCompareId(task.id);return;}
     const field=Object.keys(errors)[0];
     if (field) {
       setBuffers(list=>list.map(b=>b.key===selected?{...b,checked:true}:b));
@@ -153,7 +161,15 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       return;
     }
     void data.execute(async () => {
-      const saved = await api.save(task);
+      let saved:Task;
+      try {
+        saved=await api.save(task);
+      } catch(error) {
+        if(!(error instanceof ApiError) || error.code!=='STALE_REVISION') throw error;
+        await data.refresh();
+        setCompareId(task.id);
+        return false;
+      }
       // 保存期間仍可切換頁籤；僅將結果套用至送出該版本的緩衝區。
       setBuffers(prev => prev.map(b => b.key !== selected ? b : {
         key:saved.id,dirty:b.task !== task,task:b.task === task ? saved : {...saved,draft:b.task.draft},
@@ -233,10 +249,36 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     if(!task.draft.script.trim()) errors.script=t('ux.needScript');
   }
   const unavailable=invalidSource || source?.availability==='UNMAPPED';
-  const persisted = !!task?.id && !current?.dirty;
+  const persisted = !!task?.id && !current?.dirty && !latest;
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
   return <>
     {restored && dirty && <div className="bd-row text-xs py-1" role="status">{t('ux.recovered')}<button className="bd-btn" onClick={()=>setRestored(false)}>{t('common.close')}</button></div>}
+    {latest && task && <div role="status" className="bd-row p-2 text-xs border-l-4 border-amber-500 bg-amber-500/10">
+      <strong>{task.code} · r{task.revision} → r{latest.revision}</strong>
+      <span>{t('ux.changedElsewhere')}</span>
+      <button className="bd-btn" onClick={()=>setCompareId(task.id)}>{t('ux.compareLatest')}</button>
+    </div>}
+    {latest && task && compareId===task.id && <WorkbenchDrawer wide title={t('ux.compareLatest')} close={()=>setCompareId(undefined)}>
+      <p className="break-all">{task.code} · {t('ux.changedElsewhere')}</p>
+      <div className="bd-row">
+        <button className="bd-btn" onClick={()=>setCompareId(undefined)}>{t('ux.keepLocal')}</button>
+        {act('scheduler:task:create') && <button className="bd-btn primary" onClick={()=>{
+          setCompareId(undefined);
+          const names=[...data.tasks,...buffers.map(b=>b.task)].map(item=>item.draft.name);
+          open(copyLocal(task,actor,occupied,names,t('ux.copyLabel')),true);
+          requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('.bd-studio [data-field="code"]')?.select());
+        }}>{t('ux.saveCopy')}</button>}
+        <button className="bd-btn" onClick={()=>{
+          if(current?.dirty && !window.confirm(t('ux.replaceLocal')))return;
+          setBuffers(list=>list.map(item=>item.key===selected?{key:selected,task:latest,dirty:false}:item));
+          setCompareId(undefined);
+        }}>{t('ux.takeServer')}</button>
+        <button className="bd-btn" disabled={data.loading} onClick={data.refresh}>{t('common.refresh')}</button>
+      </div>
+      <div className="grid grid-cols-2 text-sm font-semibold"><span>{t('ux.serverDraft')} · r{latest.revision}</span><span>{t('ux.localDraft')} · r{task.revision}</span></div>
+      {latest.draft.script===task.draft.script ? <p>{t('ux.same')}</p> : <ScriptDiff before={latest.draft.script} after={task.draft.script}/>}
+      <SettingsDiff before={latest.draft} after={task.draft} catalog={data}/>
+    </WorkbenchDrawer>}
     <div className="bd-studio" data-left={!task || (!focused && sizes.left)} data-right={!!task && !focused && sizes.right}
       data-focused={focused} data-results={showResults}
       style={{'--tree':sizes.tree+'px','--settings':sizes.settings+'px','--output':sizes.result+'px'} as React.CSSProperties}>
@@ -256,7 +298,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         <div className="flex overflow-x-auto min-w-0 flex-1">
           {buffers.map(item => <div key={item.key} className={'flex shrink-0 items-center px-2 border-b-2 ' + (selected===item.key
             ? 'bg-white dark:bg-slate-900 border-sky-600' : 'border-transparent')}>
-            <button title={item.task.draft.name+' · '+item.task.code} className="text-xs font-semibold p-2.5 truncate max-w-52" onClick={() => select(item.key)}>
+            <button aria-current={selected===item.key?'page':undefined} title={item.task.draft.name+' · '+item.task.code} className="text-xs font-semibold p-2.5 truncate max-w-52" onClick={() => select(item.key)}>
               {item.dirty && '● '}{item.task.draft.name || t('off.new')+' '+Math.abs(item.key)}</button>
             <button aria-label={t('common.close')} onClick={e => stop(e,item)}><X size={13}/></button>
           </div>)}

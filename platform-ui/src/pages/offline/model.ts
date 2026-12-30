@@ -137,3 +137,18 @@ export function targetNames(task:Task, analysis:Lineage, occupied:string[]) {
     return {label,code:task.code.trim()?task.code:code,name:task.draft.name.trim()?task.draft.name:Array.from(table).reduce((s,c)=>s.length+c.length<=128?s+c:s,'')};
   });
 }
+
+/** 另存時切斷原任務修訂和發佈身分。依賴須重新核對，來源和 SQL 原樣保留。 */
+export function copyLocal(task:Task,actor:string,existing:string[],names:string[]=[],label='Copy'):Task {
+  const used=new Set(existing.map(x=>x.toLowerCase()));
+  const base=task.code.slice(0,50);
+  let code=base+'_copy';
+  for(let i=2;used.has(code.toLowerCase());i++)code=base+'_copy_'+i;
+  const occupied=new Set([...names,task.draft.name].map(v=>v.trim().toLowerCase()));
+  // 將編號放在最前面，手機截短長標題也能辨認。避免截斷 UTF-16 代理對。
+  let name='';
+  for(let n=1;!name || occupied.has(name.toLowerCase());n++){
+    name=(label+' '+n+' · '+task.draft.name).slice(0,128).replace(/[\uD800-\uDBFF]$/,'');
+  }
+  return {...newTask(actor),code,draft:{...task.draft,name,owner:actor,confirmed:false}};
+}

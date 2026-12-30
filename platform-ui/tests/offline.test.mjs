@@ -317,3 +317,25 @@ test('capacity and history never invent slots or duplicate repeated samples',asy
   assert.equal(collect(history,a).length,1);
   assert.equal(collect(history,{time:a.time+5,ms:10}).length,2);
 });
+
+test('conflicting draft copy has fresh identity and never changes the original',async()=>{
+  const {copyLocal}=await import('../src/pages/offline/model.ts');
+  const task={...newTask('old'),id:3,code:'x'.repeat(64),revision:9,publishedNo:4};
+  Object.assign(task.draft,{script:'SELECT 30',datasourceId:85,confirmed:true});
+  const copy=copyLocal(task,'editor',['X'.repeat(50)+'_COPY']);
+  assert.deepEqual([copy.id,copy.revision,copy.publishedNo],[0,0,0]);
+  assert.deepEqual([copy.draft.owner,copy.draft.script,copy.draft.datasourceId,copy.draft.confirmed],['editor','SELECT 30',85,false]);
+  assert.equal(copy.code,'x'.repeat(50)+'_copy_2');
+  assert.equal(task.draft.confirmed,true);
+});
+
+test('copy name stays recognizable at the front of a narrow tab and respects UTF-16 limits',async()=>{
+  const {copyLocal}=await import('../src/pages/offline/model.ts');
+  const original=newTask('owner');
+  original.draft.name='表'+'🔎'.repeat(63);
+  const first=copyLocal(original,'qa',[],[],'副本');
+  const second=copyLocal(original,'qa',[first.code],[first.draft.name],'副本');
+  assert.match(second.draft.name,/^副本 2 /);
+  assert.ok(second.draft.name.length<=128 && second.draft.name.isWellFormed());
+  assert.notEqual(first.code,second.code);
+});

@@ -66,9 +66,9 @@ export function useOffline() {
     if (busy) return;
     setError(''); setMessage(''); setBusy(true);
     try {
-      await action();
+      const changed=await action();
       if (!live.current) return;
-      if (reload) {
+      if (reload && changed!==false) {
         setMessage(t('off.applied'));
         await refresh();
       }
