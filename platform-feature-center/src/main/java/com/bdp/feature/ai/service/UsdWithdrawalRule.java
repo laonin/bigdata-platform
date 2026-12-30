@@ -94,7 +94,15 @@ final class UsdWithdrawalRule {
             + "|成功(?:した)?(?:出金|取引|注文)?のみ"
             + "|only(?:success(?:ful)?|succeeded)(?:withdrawals?|orders?|transactions?)?"
             + "|successful(?:withdrawals?|orders?|transactions?)only");
+    private static final Pattern SUCCESS_SUFFIX = Pattern.compile("(?:" + ONLY_SUCCESS.pattern() + ")$");
     private static final Pattern PENDING_STATUS = Pattern.compile("USD_WITHDRAWAL_(SUCCESS|STATUS)_PENDING:([1-9][0-9]{0,2})");
+
+    static boolean canRefill(String original, String correction, StructuredFeatureIntent prior,
+                             StructuredIntentValidator.ValidationOutcome outcome) {
+        Integer days = completeDays(compact(original));
+        return days != null && days.equals(prior.getWindowValue()) && ONLY_SUCCESS.matcher(compact(correction)).matches()
+                && outcome.validationIssues().equals(List.of("USD_WITHDRAWAL_SUCCESS_PENDING:" + days));
+    }
 
     /** A blocked correction carries a display-only scope. It can never seed a compiler or a model. */
     static StructuredIntentValidator.ValidationOutcome statusReview(
@@ -102,14 +110,19 @@ final class UsdWithdrawalRule {
             StructuredFeatureIntent prior, List<String> previousIssues) {
         String text = compact(message);
         if (completeDays(text) != null) return null; // a new, self-contained request
+        // Match the whole base and one suffix. Never compile a request with a discarded constraint.
+        var suffix = SUCCESS_SUFFIX.matcher(text);
+        String base = suffix.find() ? text.substring(0,suffix.start()).replaceFirst("[,、;。]$", "") : "";
+        Integer combinedDays = completeDays(base);
+        boolean combined = combinedDays != null && combinedDays >= 2 && combinedDays <= 365;
         var pending = PENDING_STATUS.matcher(previousIssues.size()==1 ? previousIssues.get(0) : "");
         boolean blocked = pending.matches();
-        boolean known = sameMetric(prior) && prior.isUseFxConversion() && "USD".equals(prior.getTargetCurrency());
-        boolean success = ONLY_SUCCESS.matcher(text).matches();
+        boolean known = !combined && sameMetric(prior) && prior.isUseFxConversion() && "USD".equals(prior.getTargetCurrency());
+        boolean success = combined || ONLY_SUCCESS.matcher(text).matches();
         if (!blocked && !success && !(known && STATUS.matcher(text).find())) return null;
-        if (prior != null && !known && !blocked) return null; // keep other metrics on their original path
+        if (!combined && prior != null && !known && !blocked) return null; // keep other metrics on their original path
 
-        if (!known && !blocked) {
+        if (!combined && !known && !blocked) {
             String missing = AiLocalizedTextBuilder.msg(locale,
                     "無法在目前來源確認原需求。請選好來源，連同狀態條件一起描述完整需求。未產稿。",
                     "无法在当前来源确认原需求。请选择来源，连同状态条件一起描述完整需求。未生成草稿。",
@@ -119,7 +132,7 @@ final class UsdWithdrawalRule {
                     List.of(), List.of("STATUS_SCOPE_REQUIRED"), null, null, null);
         }
 
-        int days = blocked ? Integer.parseInt(pending.group(2)) : prior.getWindowValue();
+        int days = combined ? combinedDays : blocked ? Integer.parseInt(pending.group(2)) : prior.getWindowValue();
         boolean requestedSuccess = success || (blocked && "SUCCESS".equals(pending.group(1)));
         var sources = metadata.getKafkaSources();
         var source = sources.stream().filter(s -> preferred == null ? sources.size()==1 : preferred.equals(s.getDatasourceId()))
@@ -151,6 +164,15 @@ final class UsdWithdrawalRule {
                 "請重新核對單一匯率映射與缺率計 0 的低估風險。", "请重新核对唯一汇率映射与缺率计 0 的低估风险。",
                 "レート対応を一つにし、欠損時 0 による過小評価を確認してください。",
                 "Verify one rate mapping. Missing rates count as 0 and may understate results.") + " currency → usd_rate";
+        if (combined) {
+            // Reuse mapping checks for diagnostics only. Do not expose the unchecked base as an intent.
+            var mapping = parse(base, locale, metadata, preferred, null, true);
+            if (!mapping.getClarificationQuestions().isEmpty()) {
+                var detail = mapping.getClarificationQuestions().get(0);
+                detail = detail.replace(scope(locale, days), "").strip();
+                if (rateOk || source == null) reason += " " + detail;
+            }
+        }
         String answer = scope + "\n" + label + " " + reason + "\n" + next + fx;
         String issue = "USD_WITHDRAWAL_" + (requestedSuccess ? "SUCCESS" : "STATUS") + "_PENDING:" + days;
         return new StructuredIntentValidator.ValidationOutcome("NEEDS_CLARIFICATION", answer, List.of(next),

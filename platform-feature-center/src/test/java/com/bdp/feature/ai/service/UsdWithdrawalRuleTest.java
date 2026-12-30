@@ -116,6 +116,33 @@ class UsdWithdrawalRuleTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(strings={"status","order_status","tx_status","state","is_success","success","result_code","order_state"})
+    void successSuffixCannotUseAnUnverifiedCodeOnAnOtherwiseCompleteSource(String column) {
+        var ctx=context(rates);
+        var fields=new java.util.HashMap<String,Object>();
+        var source=ctx.getKafkaSources().get(0);
+        ((Map<?,?>)source.getTableSchemas().get("fields")).forEach((k,v)->fields.put(k.toString(),v));
+        fields.put(column,"INT");
+        source.setTableSchemas(Map.of("tableName","events","fields",fields));
+        var result=UsdWithdrawalRule.statusReview(FULL+"，只看成功","en",ctx,86L,null,List.of());
+        assertEquals("NEEDS_CLARIFICATION",result.status());
+        assertNull(result.validatedIntent());
+        assertTrue(result.assistantReply().contains("unverified"));
+        assertEquals(List.of("USD_WITHDRAWAL_SUCCESS_PENDING:3"),result.validationIssues());
+    }
+
+    @Test void successWithoutScopeAndExcludingFailuresNeverOfferARecoveryShortcut(){
+        var ctx=context(rates);
+        var only=UsdWithdrawalRule.statusReview("只看成功","en",ctx,86L,null,List.of());
+        assertEquals(List.of("STATUS_SCOPE_REQUIRED"),only.validationIssues());
+        var prior=UsdWithdrawalRule.parse(FULL,"en",ctx,86L,null,true).getIntent();
+        for(String text:List.of("排除失敗","status=1","只看成功且大於500","exclude failed")){
+            var result=UsdWithdrawalRule.statusReview(text,"en",ctx,86L,prior,List.of());
+            assertNull(result.validatedIntent());
+            assertFalse(UsdWithdrawalRule.canRefill(FULL,text,prior,result));
+        }
+    }
+
     @Test void aColumnNameDoesNotProveItsSuccessCode() {
         var ctx=context(rates);
         var prior=UsdWithdrawalRule.parse(FULL,"en",ctx,86L,null,false).getIntent();
