@@ -1,0 +1,31 @@
+.hb-data {grid-template-columns:minmax(0,1fr)}
+.hb-family {display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px;color:var(--ws-muted)}
+.hb-workspace .hb-family select {width:auto;max-width:100%;padding-inline:10px}
+.hb-results {overflow:auto;max-height:540px;border-block:1px solid var(--ws-stroke)}
+.hb-results table {width:100%;text-align:left;font-family:ui-monospace,monospace}
+.hb-results :is(th,td) {padding:7px 12px;white-space:nowrap;border-bottom:1px solid var(--ws-stroke)}
+.hb-results thead {position:sticky;top:0;z-index:2}
+.hb-results :is(thead th:first-child,td[data-key=true]) {position:sticky;left:0;border-right:1px solid var(--ws-stroke);font-weight:600}
+.hb-results td[role=button] {cursor:pointer}
+.hb-value {display:flex;align-items:center;gap:6px;max-width:270px}
+.hb-value>span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre}
+.hb-value b {font:600 11px system-ui;color:var(--ws-accent);background:var(--ws-hover);padding:3px}
+.hb-value em,.hb-field {color:var(--ws-muted);font:13px system-ui}
+.hb-fold,.hb-field {display:none}
+@media(max-width:640px) {
+  .hb-workspace :is(.hb-toggle,.hb-pager button,.hb-heading button,.hb-directory button,input,select),
+  .hb-filters [data-testid=hbase-search],.hb-detail button {min-height:44px}
+  .hb-detail button,.hb-directory button {min-width:44px}
+  .hb-results {max-height:none}
+  .hb-results :is(table,tbody) {display:block}
+  .hb-results thead,.hb-results tr[data-expanded=false] td[data-key=false] {display:none}
+  .hb-results tr {display:grid;grid-template-columns:auto minmax(0,1fr);border-bottom:1px solid var(--ws-stroke)}
+  .hb-results .hb-fold {display:block;padding:0;height:auto}
+  .hb-fold button {display:grid;place-items:center;width:44px;height:44px;color:var(--ws-accent)}
+  .hb-results td[data-key=true] {position:static;border-right:0;grid-column:2}
+  .hb-results td {display:flex;align-items:center;padding:6px 8px;min-height:44px;gap:10px;min-width:0}
+  .hb-results td[data-key=false] {grid-column:1/-1;justify-content:space-between}
+  .hb-results td[data-key=false] .hb-field {display:block;white-space:normal;overflow-wrap:anywhere;max-width:44%}
+  .hb-value {min-width:0;max-width:100%}
+  .hb-value em {white-space:normal}
+}

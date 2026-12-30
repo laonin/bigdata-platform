@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 
 // UI-only protocol test. Does not contact an HBase server or run SQL.
-export async function checkRows(page, shot, before=false) {
-  const base='http://127.0.0.1:56472';
+export async function checkRows(page, shot, before=false, base='http://127.0.0.1:56472') {
+  assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
   assert.equal(new URL(page.url()).origin,base);
   const get=k=>page.getByTestId(k);
   const packed=String.raw`sku:\x00\x00\x00\x02`;
@@ -17,14 +17,15 @@ export async function checkRows(page, shot, before=false) {
     const url=new URL(route.request().url());
     if(url.pathname.endsWith('/namespaces'))return respond(route,[{name:'lab'}]);
     if(url.pathname.endsWith('/tables'))return respond(route,[table,{...table,name:'lab:other'}]);
-    if(!url.pathname.endsWith('/rows'))return respond(route,table);
+    const name=decodeURIComponent(url.pathname.split('/').at(url.pathname.endsWith('/rows')?-2:-1));
+    if(!url.pathname.endsWith('/rows'))return respond(route,{...table,name});
     const params=Object.fromEntries(url.searchParams);
     seen.push(params);
     const later=params.cursor===fixtureCursor;
     if(later && params.prefix==='error')return route.fulfill({status:400,json:{success:false,code:'INVALID_ARGUMENT',message:'Invalid cursor'}});
     if(params.prefix==='slow')await new Promise(r=>setTimeout(r,850));
     const row=(rowkey,rowkeyBinary)=>({rowkey,rowkeyBinary,cells:{}});
-    return respond(route,{table:table.name,columns:[],elapsedMs:3,
+    return respond(route,{table:name,columns:[],elapsedMs:3,
       rows:later?[row(packed,true),row(packed,false)]:[row(params.prefix==='slow'?'late':String.raw`sku:\x00\x00\x00\x01`,true)],
       hasMore:!later,nextCursor:later||params.prefix==='invalid'?null:fixtureCursor,nextStartRow:null
     }).catch(()=>{});
