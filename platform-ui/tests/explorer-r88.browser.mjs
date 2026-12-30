@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 
 const {chromium} = createRequire(import.meta.url)(process.env.BDP_PW || 'playwright');
 const before = process.argv.includes('--before');
-const dist = new URL(before ? '../../target/r88/baseline/' : '../dist/', import.meta.url);
-const shots = fileURLToPath(new URL('../../docs/ux-review/r88/', import.meta.url));
+const replay = process.argv.includes('--r100');
+const dist = new URL(replay ? '../../target/r100/after/' : before ? '../../target/r88/baseline/' : '../dist/', import.meta.url);
+const shots = fileURLToPath(new URL(replay ? '../../target/r100/r88-replay/' : '../../target/r88/replay/', import.meta.url));
 mkdirSync(shots, {recursive:true});
 const errors = [];
 const server = createServer((req,res) => {
@@ -112,6 +113,13 @@ async function run(browser,width,locale='zh-TW',viewer=false) {
     env=id('header-env-switcher'), cluster=id('explorer-doris-cluster-select'), result=id('doris-sql-result'),
     keep=id('keep-doris-draft'), confirm=id('confirm-dialog-confirm'), bind=id('bind-doris-draft');
   const nav=dest=>id((mobile?'mobile':'sidebar')+'-nav-'+dest).click();
+  const directKeep=()=>keep.evaluate(el=>el.tagName==='BUTTON');
+  const approveKeep=async()=>{
+    if(await directKeep()) return keep.click();
+    assert.equal(await keep.isChecked(),false);
+    await keep.check();
+    await confirm.click();
+  };
   const shot=async name=>{
     if(locale!=='zh-TW') return;
     await p.screenshot({path:shots+(before?'before':'after')+'-'+width+'-'+name+'.png',animations:'disabled'});
@@ -174,18 +182,16 @@ async function run(browser,width,locale='zh-TW',viewer=false) {
     await env.selectOption('qa_b');
     await confirm.waitFor();
     await shot('dialog');
-    if(!before) await keep.check();
-    else assert.equal(await keep.count(),0);
+    if(before) assert.equal(await keep.count(),0);
+    else if(!(await directKeep())) await keep.check();
+    else assert.ok(await keep.isVisible());
     await id('confirm-dialog-cancel').click();
     assert.equal(await env.inputValue(),'qa_a');
     assert.equal(await editor.inputValue(),draft);
     const finish=await startSlow();
     await env.selectOption('qa_b');
-    if(!before) {
-      assert.equal(await keep.isChecked(),false);
-      await keep.check();
-    }
-    await confirm.click();
+    if(before) await confirm.click();
+    else await approveKeep();
     await p.waitForFunction(()=>document.querySelector('[data-testid=header-env-switcher]')?.value==='qa_b');
     await editor.waitFor();
     await finish();
@@ -245,8 +251,7 @@ async function run(browser,width,locale='zh-TW',viewer=false) {
     // B → A → B while B's old generation is still waiting for SQL.
     const transfer=async code=>{
       await env.selectOption(code);
-      await keep.check();
-      await confirm.click();
+      await approveKeep();
       await p.waitForFunction(code=>document.querySelector('[data-testid=header-env-switcher]')?.value===code,code);
     };
     const edited=draft+' /* unsaved */';
@@ -298,7 +303,8 @@ async function run(browser,width,locale='zh-TW',viewer=false) {
     assert.doesNotMatch(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage,history.state,location.href])),
       /qa88_draft|QA88_RESULT|QA88_LATE/);
     await env.selectOption('qa_a');
-    assert.equal(await keep.isChecked(),false);
+    if(await directKeep()) assert.ok(await keep.isVisible());
+    else assert.equal(await keep.isChecked(),false);
     await confirm.click();
     await editor.waitFor();
     assert.notEqual(await editor.inputValue(),edited);
