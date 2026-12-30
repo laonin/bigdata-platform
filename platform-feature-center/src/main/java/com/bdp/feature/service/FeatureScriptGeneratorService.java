@@ -281,7 +281,11 @@ public class FeatureScriptGeneratorService {
         sb.append("        return false\n");
         sb.append("    }\n");
         for (String dim : summary.getDimensions()) {
-            sb.append("    if (row.getString('").append(dim).append("') == null) {\n");
+            if ("currency".equals(dim)) {
+                sb.append("    if (row.getStringOrDefault('currency', '').trim().isEmpty()) {\n");
+            } else {
+                sb.append("    if (row.getString('").append(dim).append("') == null) {\n");
+            }
             sb.append("        return false\n");
             sb.append("    }\n");
         }
@@ -302,8 +306,10 @@ public class FeatureScriptGeneratorService {
         if (!lookups.isEmpty()) {
             CrossSourceMetadataContext.HBaseLookupSchema fx = lookups.get(0);
             String qualifier = summary.getFxQualifier();
-            sb.append("    String currency = row.getStringOrDefault('currency', 'USD').toUpperCase()\n");
-            sb.append("    if ('USD'.equals(currency) || 'USDT'.equals(currency)) {\n");
+            sb.append("    String currency = row.getStringOrDefault('currency', '').trim().toUpperCase()\n");
+            sb.append("    if (currency.isEmpty()) {\n");
+            sb.append("        enriched.put('fx_rate_usd', BigDecimal.ZERO)\n");
+            sb.append("    } else if ('USD'.equals(currency) || 'USDT'.equals(currency)) {\n");
             sb.append("        enriched.put('fx_rate_usd', BigDecimal.ONE)\n");
             sb.append("    } else {\n");
             sb.append("        BigDecimal rateUsd = ctx.lookupHBaseDecimal('")
@@ -321,13 +327,13 @@ public class FeatureScriptGeneratorService {
         sb.append("// ==================== Stage 3: High-Precision Metric Extraction ====\n");
         sb.append("BigDecimal extractMetric(EventRow row, Map<String, Object> enriched) {\n");
         sb.append("    BigDecimal rawAmount = row.getDecimalOrDefault('").append(amountField).append("', BigDecimal.ZERO)\n");
-        if (!lookups.isEmpty()) {
+        if ("COUNT".equals(summary.getMetricType())) {
+            sb.append("    return BigDecimal.ONE.setScale(8, RoundingMode.HALF_UP)\n");
+        } else if (!lookups.isEmpty()) {
             sb.append("    BigDecimal fxRate = (enriched != null && enriched.get('fx_rate_usd') instanceof BigDecimal)\n");
             sb.append("            ? (BigDecimal) enriched.get('fx_rate_usd')\n");
             sb.append("            : BigDecimal.ZERO\n");
             sb.append("    return rawAmount.multiply(fxRate).setScale(8, RoundingMode.HALF_UP)\n");
-        } else if ("COUNT".equals(summary.getMetricType())) {
-            sb.append("    return BigDecimal.ONE.setScale(8, RoundingMode.HALF_UP)\n");
         } else {
             sb.append("    return rawAmount.setScale(8, RoundingMode.HALF_UP)\n");
         }
@@ -396,9 +402,7 @@ public class FeatureScriptGeneratorService {
         String aggExpr;
         if (!lookups.isEmpty()) {
             // Unified FX rule matching Groovy Stage 2/3: USD/USDT = 1.0, missing non-USD FX rate = 0.0 (never 1.0)
-            String usdMul = "CAST(t." + amountField + " AS DECIMAL(38, 8)) * "
-                    + "(CASE WHEN UPPER(t.currency) IN ('USD', 'USDT') THEN CAST(1.0 AS DECIMAL(38, 8)) "
-                    + "ELSE COALESCE(CAST(fx." + fxQualifier + " AS DECIMAL(38, 8)), CAST(0.0 AS DECIMAL(38, 8))) END)";
+            String usdMul = FxSql.amount(amountField);
             aggExpr = switch (summary.getMetricType()) {
                 case "STDDEV" -> "STDDEV_POP(" + usdMul + ")";
                 case "VARIANCE" -> "VAR_POP(" + usdMul + ")";
@@ -459,10 +463,18 @@ public class FeatureScriptGeneratorService {
         sb.append("    active_dims = dimensions if dimensions else CONFIG_HEADER[\"dimensions\"]\n");
         sb.append("    if not active_dims:\n");
         sb.append("        raise ValueError(\"dimensions must not be empty\")\n");
+        sb.append("    source = f\"{CONFIG_HEADER['source_database']}.{CONFIG_HEADER['source_table']}\"\n");
+        sb.append("    if CONFIG_HEADER['fx_lookup_table'] or 'currency' in active_dims:\n");
+        sb.append("        columns = dict.fromkeys(active_dims + ['event_time', '").append(amountField).append("', 'currency'")
+                .append(filterTypeVal == null ? "" : ", 'biz_type'").append("])\n");
+        sb.append("        currency_key = \"").append(FxSql.currencyKey("src.currency")).append(" AS currency\"\n");
+        sb.append("        projection = ', '.join(currency_key if d == 'currency' else f'src.{d}' for d in columns)\n");
+        sb.append("        source = f\"(SELECT {projection} FROM {source} AS src)\"\n");
         sb.append("    dim_select_clause = \", \".join([f\"CAST(t.{d} AS STRING) AS {d}\" for d in active_dims])\n");
         sb.append("    dim_group_clause = \", \".join([f\"t.{d}\" for d in active_dims])\n");
         sb.append("    dim_not_null_clause = \"\\n          \".join([f\"AND t.{d} IS NOT NULL AND CAST(t.{d} AS STRING) <> ''\" for d in active_dims])\n");
-        sb.append("    composite_key_expr = \"CONCAT_WS('#', \" + \", \".join([f\"CONCAT('{d}=', CAST(t.{d} AS STRING))\" for d in active_dims]) + \")\"\n");
+        sb.append("    parts = [f\"CONCAT('{d}=', CAST(t.{d} AS STRING))\" for d in active_dims]\n");
+        sb.append("    composite_key_expr = parts[0] if len(parts) == 1 else \"CONCAT_WS('#', \" + \", \".join(parts) + \")\"\n");
         if (bucketDurMs > 0) {
             sb.append("    bucket_ms = int(CONFIG_HEADER[\"bucket_duration_ms\"])\n");
             sb.append("    win_ms = int(CONFIG_HEADER[\"window_size_seconds\"]) * 1000\n");
@@ -472,15 +484,15 @@ public class FeatureScriptGeneratorService {
         sb.append("    sql = f\"\"\"\n");
         sb.append("        SELECT\n");
         sb.append("            '{CONFIG_HEADER['feature_code']}' AS feature_code,\n");
-        sb.append("            {composite_key_expr} AS composite_key,\n");
+        String conflict = lookups.isEmpty() ? null : "MAX(fx.rate_conflict) = 1";
+        sb.append("            ").append(FxSql.checkedKey("{composite_key_expr}", conflict)).append(" AS composite_key,\n");
         sb.append("            {dim_select_clause},\n");
-        sb.append("            CAST(").append(aggExpr).append(" AS DECIMAL(38, 8)) AS base_val,\n");
+        sb.append("            CAST(").append(FxSql.checkedValue(aggExpr, conflict)).append(" AS DECIMAL(38, 8)) AS base_val,\n");
         sb.append("            CAST(0 AS DECIMAL(38, 8)) AS rt_delta,\n");
         sb.append("            {int(cutoff_ts)} AS cutoff_ts\n");
-        sb.append("        FROM {CONFIG_HEADER['source_database']}.{CONFIG_HEADER['source_table']} AS t\n");
+        sb.append("        FROM {source} AS t\n");
         if (!lookups.isEmpty()) {
-            sb.append("        LEFT JOIN {CONFIG_HEADER['source_database']}.").append(fxTable).append(" AS fx\n");
-            sb.append("            ON UPPER(t.currency) = UPPER(fx.currency)\n");
+            sb.append("        ").append(FxSql.join("{CONFIG_HEADER['source_database']}", fxTable, fxQualifier)).append("\n");
         }
         sb.append("        WHERE t.event_time <= {int(cutoff_ts)}\n");
         if (bucketDurMs > 0) {
@@ -523,6 +535,10 @@ public class FeatureScriptGeneratorService {
         sb.append("    for row in rows:\n");
         sb.append("        feature_code = str(row[0])\n");
         sb.append("        composite_key = str(row[1])\n");
+        if (!lookups.isEmpty()) {
+            sb.append("        if composite_key == '").append(FxSql.CONFLICT).append("':\n");
+            sb.append("            raise ValueError('").append(FxSql.CONFLICT).append("')\n");
+        }
         sb.append("        dim_values = {dims[i]: str(row[2 + i]) for i in range(len(dims))}\n");
         sb.append("        base_val = Decimal(str(row[-3])).quantize(Decimal(\"0.00000001\"), rounding=ROUND_HALF_UP)\n");
         sb.append("        row_entry = {\n");

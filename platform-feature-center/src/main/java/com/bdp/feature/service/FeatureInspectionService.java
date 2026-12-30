@@ -193,6 +193,9 @@ public class FeatureInspectionService {
         Map<String, BigDecimal> offlineMap = storageAccessor.runDorisOfflineRecalculation(
                 entity.getEnvironmentId(), source.getDatasourceId(), offlineSql);
 
+        if (offlineMap.containsKey(FxSql.CONFLICT))
+            throw new BdpException(FxSql.CONFLICT, "Conflicting exchange rates for a matched currency", 409);
+
         // 3. Auto-discover online sample keys if caller did not restrict to explicit keys
         Map<String, FeatureStorageAccessor.StoredFeatureValue> onlineCache = new LinkedHashMap<>();
         if (targetKeys.isEmpty()) {
@@ -365,15 +368,16 @@ public class FeatureInspectionService {
         String fxQualifier = hasFxLookup ? FeatureBindings.identifier(summary.getFxQualifier()) : null;
 
         String valueExpr = hasFxLookup
-                ? "CAST(t." + amountField + " AS DECIMAL(38, 8)) * (CASE WHEN UPPER(t.currency) IN ('USD', 'USDT') THEN CAST(1.0 AS DECIMAL(38, 8)) ELSE COALESCE(CAST(fx." + fxQualifier + " AS DECIMAL(38, 8)), CAST(0.0 AS DECIMAL(38, 8))) END)"
+                ? FxSql.amount(amountField)
                 : "CAST(t." + amountField + " AS DECIMAL(38, 8))";
 
         String metric = entity.getMetricType() == null ? "SUM" : entity.getMetricType().toUpperCase(Locale.ROOT);
         String windowType = entity.getWindowType() == null ? "LIFETIME" : entity.getWindowType().toUpperCase(Locale.ROOT);
 
-        String compositeKeyExpr = "CONCAT_WS('#', " + dims.stream()
-                .map(d -> "CONCAT('" + d + "=', CAST(t." + d + " AS STRING))")
-                .collect(Collectors.joining(", ")) + ")";
+        String sourceTable = FxSql.source(dorisDb, offlineTable, dims, amountField, filterBizType != null, hasFxLookup);
+        String parts = dims.stream().map(d -> "CONCAT('" + d + "=', CAST(t." + d + " AS STRING))")
+                .collect(Collectors.joining(", "));
+        String compositeKeyExpr = dims.size() == 1 ? parts : "CONCAT_WS('#', " + parts + ")";
 
         StringBuilder whereClause = new StringBuilder();
         whereClause.append("WHERE t.").append(amountField).append(" IS NOT NULL AND t.").append(amountField).append(" > 0 ");
@@ -387,34 +391,37 @@ public class FeatureInspectionService {
             whereClause.append("AND t.event_time <= ").append(asOfTs).append(" ");
         }
 
-        String joinClause = hasFxLookup
-                ? "LEFT JOIN " + dorisDb + "." + fxTable + " AS fx ON UPPER(t.currency) = UPPER(fx.currency) "
-                : "";
+        String joinClause = hasFxLookup ? FxSql.join(dorisDb, fxTable, fxQualifier) : "";
+        String conflictColumn = hasFxLookup ? "fx.rate_conflict AS rate_conflict, " : "";
 
         // Period-over-period growth rate reconciliation (DoD / MoM / YoY) matching TimeBucketWindowView + safeGrowthRate
         if ("DOD".equals(metric) || "MOM".equals(metric) || "YOY".equals(metric)) {
             long bucketDurMs = "DOD".equals(metric) ? 86_400_000L : 30L * 86_400_000L;
             long offsetBuckets = "YOY".equals(metric) ? 12L : 1L;
             long offsetMs = bucketDurMs * offsetBuckets;
+            String conflict = hasFxLookup ? "c.rate_conflict = 1 OR p.rate_conflict = 1" : null;
+            String growth = "CASE WHEN COALESCE(p.bucket_sum, 0) = 0 THEN 0.000000 "
+                    + "ELSE ROUND((c.bucket_sum - p.bucket_sum) / p.bucket_sum, 6) END";
             return "WITH filtered AS ("
-                    + "SELECT " + compositeKeyExpr + " AS composite_key, "
+                    + "SELECT " + compositeKeyExpr + " AS composite_key, " + conflictColumn
                     + "FLOOR(t.event_time / " + bucketDurMs + ") * " + bucketDurMs + " AS bucket_epoch, "
                     + valueExpr + " AS metric_val "
-                    + "FROM " + dorisDb + "." + offlineTable + " AS t "
+                    + "FROM " + sourceTable + " AS t "
                     + joinClause
                     + whereClause
                     + "), "
                     + "bucketed AS ("
-                    + "SELECT composite_key, bucket_epoch, SUM(metric_val) AS bucket_sum "
+                    + "SELECT composite_key, bucket_epoch, "
+                    + (hasFxLookup ? "MAX(rate_conflict) AS rate_conflict, " : "")
+                    + "SUM(metric_val) AS bucket_sum "
                     + "FROM filtered GROUP BY composite_key, bucket_epoch"
                     + "), "
                     + "key_latest AS ("
                     + "SELECT composite_key, MAX(bucket_epoch) AS curr_bucket "
                     + "FROM bucketed GROUP BY composite_key"
                     + ") "
-                    + "SELECT l.composite_key, "
-                    + "CAST(CASE WHEN COALESCE(p.bucket_sum, 0) = 0 THEN 0.000000 "
-                    + "ELSE ROUND((c.bucket_sum - p.bucket_sum) / p.bucket_sum, 6) END AS DECIMAL(38, 8)) AS expected_val "
+                    + "SELECT " + FxSql.checkedKey("l.composite_key", conflict) + " AS composite_key, "
+                    + "CAST(" + FxSql.checkedValue(growth, conflict) + " AS DECIMAL(38, 8)) AS expected_val "
                     + "FROM key_latest AS l "
                     + "INNER JOIN bucketed AS c ON l.composite_key = c.composite_key AND l.curr_bucket = c.bucket_epoch "
                     + "LEFT JOIN bucketed AS p ON l.composite_key = p.composite_key AND (l.curr_bucket - " + offsetMs + ") = p.bucket_epoch";
@@ -428,6 +435,7 @@ public class FeatureInspectionService {
             long bucketDurMs = "TUMBLING".equals(windowType) ? winSec * 1000L
                     : winSec <= 3600L ? 60_000L : (winSec <= 86400L ? 3_600_000L : 86_400_000L);
             long winSpanMinusBucketMs = Math.max(0L, winSec * 1000L - bucketDurMs);
+            String conflict = hasFxLookup ? "MAX(f.rate_conflict) = 1" : null;
             String rollingAggExpr = switch (metric) {
                 case "STDDEV" -> "COALESCE(STDDEV_POP(f.metric_val), 0)";
                 case "VARIANCE" -> "COALESCE(VAR_POP(f.metric_val), 0)";
@@ -437,10 +445,10 @@ public class FeatureInspectionService {
                 default -> "SUM(f.metric_val)";
             };
             return "WITH filtered AS ("
-                    + "SELECT " + compositeKeyExpr + " AS composite_key, "
+                    + "SELECT " + compositeKeyExpr + " AS composite_key, " + conflictColumn
                     + valueExpr + " AS metric_val, "
                     + "FLOOR(t.event_time / " + bucketDurMs + ") * " + bucketDurMs + " AS bucket_epoch "
-                    + "FROM " + dorisDb + "." + offlineTable + " AS t "
+                    + "FROM " + sourceTable + " AS t "
                     + joinClause
                     + whereClause
                     + "), "
@@ -448,8 +456,8 @@ public class FeatureInspectionService {
                     + "SELECT composite_key, MAX(bucket_epoch) AS curr_bucket "
                     + "FROM filtered GROUP BY composite_key"
                     + ") "
-                    + "SELECT f.composite_key, "
-                    + "CAST(" + rollingAggExpr + " AS DECIMAL(38, 8)) AS expected_val "
+                    + "SELECT " + FxSql.checkedKey("f.composite_key", conflict) + " AS composite_key, "
+                    + "CAST(" + FxSql.checkedValue(rollingAggExpr, conflict) + " AS DECIMAL(38, 8)) AS expected_val "
                     + "FROM filtered AS f "
                     + "INNER JOIN key_anchors AS a ON f.composite_key = a.composite_key "
                     + "WHERE f.bucket_epoch >= a.curr_bucket - " + winSpanMinusBucketMs + " "
@@ -466,13 +474,14 @@ public class FeatureInspectionService {
             default -> "SUM(" + valueExpr + ")";
         };
 
+        String conflict = hasFxLookup ? "MAX(fx.rate_conflict) = 1" : null;
         String groupByClause = dims.stream().map(d -> "t." + d).collect(Collectors.joining(", "));
 
         StringBuilder sql = new StringBuilder();
         sql.append("SELECT ")
-                .append(compositeKeyExpr).append(" AS composite_key, ")
-                .append("CAST(").append(aggExpr).append(" AS DECIMAL(38, 8)) AS expected_val ")
-                .append("FROM ").append(dorisDb).append(".").append(offlineTable).append(" AS t ")
+                .append(FxSql.checkedKey(compositeKeyExpr, conflict)).append(" AS composite_key, ")
+                .append("CAST(").append(FxSql.checkedValue(aggExpr, conflict)).append(" AS DECIMAL(38, 8)) AS expected_val ")
+                .append("FROM ").append(sourceTable).append(" AS t ")
                 .append(joinClause)
                 .append(whereClause)
                 .append("GROUP BY ").append(groupByClause);
