@@ -38,8 +38,78 @@ public class EditorRunService {
         this.tx = tx;
     }
 
+    public record Context(String template,long bizTime,String zone,String database,String physicalClusterId) {
+        @Override public String toString(){return "Context[redacted]";}
+    }
+    public record Input(long revision,String engine,long datasourceId,Context context) {}
+    public record Preview(String script,boolean write,String otherDatabase,boolean limited,boolean mysqlCast) {
+        @Override public String toString(){return "Preview[redacted]";}
+        void requireMatch(String submitted){
+            check(script.equals(submitted),"EDITOR_PREVIEW_CHANGED");
+            check(!limited,"EDITOR_DATABASE_LIMIT");
+            check(!mysqlCast,"EDITOR_MYSQL_CAST");
+        }
+    }
+    public record ReadTarget(long environment,String cluster,String database,String physicalClusterId) {}
+
+    private void requireEditor(){
+        access.require("scheduler:task:testrun");
+        access.require("scheduler:task:edit");
+        access.require("scheduler:instance:view");
+    }
+
+    public Preview preview(long id,Input input) {
+        requireEditor();
+        access.require("scheduler:task:view");
+        long env=access.environment();
+        Draft draft=store.current(env,id,input.revision()).draft();
+        return render(env,draft,input,sources.resolve(env,draft));
+    }
+
+    private Preview render(long env,Draft draft,Input input,Tasks.Source source){
+        Context c=input.context();
+        check(ENGINES.contains(input.engine()) && input.engine().equals(draft.type()) &&
+                Objects.equals(input.datasourceId(),draft.datasourceId()),"INVALID_SOURCE");
+        check(c.database().equals(source.database()) && c.physicalClusterId().equals(source.physicalClusterId()) &&
+                c.zone().equals(draft.zone()),"EDITOR_PREVIEW_CHANGED");
+        check(c.template().length()<=262144 && c.bizTime()>=-62135596800000L &&
+                c.bizTime()<=253402300799999L,"INVALID_EDITOR_CONTEXT");
+        String rendered;
+        try {
+            rendered=Schedule.render(c.template(),draft.params(),draft.zone(),c.bizTime());
+        } catch(IllegalArgumentException|java.time.DateTimeException invalid){
+            throw new BdpException("EDITOR_VARIABLE_INVALID","請核對參數、引號和業務時間",400);
+        }
+        check(!SECRET.matcher(rendered).find(),"SECRET_IN_SNAPSHOT");
+        return diagnose(env,source,rendered);
+    }
+
+    private Preview diagnose(long env,Tasks.Source source,String script) {
+        var info=EditorSql.review(script,source.type(),source.database());
+        return new Preview(script,info.write(),info.otherDatabase(),
+                info.otherDatabase()!=null && sources.editorDatabaseOnly(env,source),info.mysqlCast());
+    }
+
+    /** A read is never queued. Recheck the approved, mapped asset and resolve the cluster server-side. */
+    public ReadTarget queryTarget(long id,Input input,String submitted) {
+        requireEditor();
+        for(String permission:List.of("scheduler:task:view","datasources:datasource:view","menu:explorer","tab:explorer:doris",
+                "explorer:doris:view","button:explorer:doris:sql","explorer:doris:sql"))access.require(permission);
+        long env=access.environment();
+        check("DORIS_SQL".equals(input.engine()),"INVALID_SOURCE");
+        Draft draft=store.current(env,id,input.revision()).draft();
+        var source=sources.resolve(env,draft);
+        Preview result=render(env,draft,input,source);
+        result.requireMatch(submitted);
+        check(!result.write(),"EDITOR_READ_ONLY");
+        var asset=sources.visible(env).stream().filter(o->o.id()==source.id() && "MAPPED".equals(o.availability())
+                && source.equals(o.source()) && o.cluster()!=null && !o.cluster().isBlank()).findFirst()
+                .orElseThrow(()->new BdpException("EDITOR_QUERY_SOURCE","請核對 Doris 離線資產及執行映射",409));
+        return new ReadTarget(env,asset.cluster(),source.database(),source.physicalClusterId());
+    }
+
     public record Request(long revision, String engine, long datasourceId, String script,
-                          UUID requestId, boolean confirmWrite) {
+                          UUID requestId, boolean confirmWrite, Context context) {
         @Override public String toString() { return "EditorRun[redacted]"; }
 
         // 靜態 SQL 不帶入草稿參數，沿用 Draft 契約保存重放時必須比對的兩項輸入。
@@ -57,9 +127,7 @@ public class EditorRunService {
     }
 
     public long submit(long id, Request request) {
-        access.require("scheduler:task:testrun");
-        access.require("scheduler:task:edit");
-        access.require("scheduler:instance:view");
+        requireEditor();
         long env = access.environment();
         String slot = slot(env, request.requestId());
         Submission first = tx.execute(status -> locked(env, id, slot, request));
@@ -68,6 +136,7 @@ public class EditorRunService {
 
         check(ENGINES.contains(request.engine()) && request.engine().equals(saved.type())
                 && Objects.equals(saved.datasourceId(), request.datasourceId()), "INVALID_SOURCE");
+        check(!request.script().contains("${"),"EDITOR_PREVIEW_REQUIRED");
         EditorSql.validate(request.script(), request.confirmWrite());
         Draft trial = new Draft(saved.name(), saved.folderId(), saved.owner(), saved.type(), saved.datasourceId(),
                 request.script(), saved.cron(), saved.zone(), saved.priority(), saved.timeoutSeconds(),
@@ -87,6 +156,12 @@ public class EditorRunService {
 
         // 探測不持有環境鎖。提交前重新確認修訂、來源可見性與 Worker 映射。
         var source = sources.resolve(env, trial);
+        if(request.context()!=null) {
+            var input=new Input(request.revision(),request.engine(),request.datasourceId(),request.context());
+            render(env,saved,input,source).requireMatch(request.script());
+        } else if ("MYSQL_SQL".equals(source.type()) || sources.editorDatabaseOnly(env,source)) {
+            diagnose(env,source,request.script()).requireMatch(request.script());
+        }
         sources.probe(env, trial);
         return tx.execute(status -> {
             Long prior = locked(env, id, slot, request).prior();
@@ -94,12 +169,13 @@ public class EditorRunService {
             check(source.equals(sources.resolve(env, trial)) && source.equals(sources.execution(env, trial)),
                     "SOURCE_CONFLICT");
             long now = System.currentTimeMillis();
-            // 環境鎖序列化同槽查重及入隊，業務時間仍顯示實際入隊時刻。
+            // 業務時間與排隊時間分離。靜態單句沿用入隊時刻。
+            long business=request.context()==null?now:request.context().bizTime();
             return store.insert("""
                     insert into bdp_offline_task_instance(task_id,version_no,trial,slot,biz_time,priority,
                         state,attempt_no,ready_at,created_at,updated_at)
                     values(?,0,?,?,?,?,'QUEUED',0,?,?,?)
-                    """, id, snapshot, slot, now, trial.priority(), now, now, now);
+                    """, id, snapshot, slot, business, trial.priority(), now, now, now);
         });
     }
 

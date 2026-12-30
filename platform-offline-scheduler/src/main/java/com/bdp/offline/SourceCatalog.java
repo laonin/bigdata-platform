@@ -22,6 +22,14 @@ public class SourceCatalog {
     private final ObjectProvider<WorkerGateway> gateway;
     private Map<Long,List<Source>> sources = Map.of();
 
+    /** Additional, explicitly registered limits for connections with single-database grants. */
+    public record DatabaseLimit(long environment,long id,String type,String database) {}
+    private Set<DatabaseLimit> editorDatabaseLimits=Set.of();
+    public void setEditorDatabaseLimits(List<DatabaseLimit> limits) { editorDatabaseLimits=Set.copyOf(limits); }
+    boolean editorDatabaseOnly(long env,Source source) {
+        return editorDatabaseLimits.contains(new DatabaseLimit(env,source.id(),source.type(),source.database()));
+    }
+
     public SourceCatalog(JdbcTemplate db,ObjectProvider<WorkerGateway> gateway) {
         this.db=db;
         this.gateway=gateway;

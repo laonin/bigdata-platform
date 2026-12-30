@@ -96,6 +96,94 @@ class EditorRunTest {
         };
     }
 
+    private static final String WINDOW = "SELECT user_id,UPPER(TRIM(currency)),MAX(amount) FROM bdp_demo.fin_ledger WHERE event_time >= CAST(DATEDIFF('${yyyy-MM-dd}', '1970-01-01') AS BIGINT)*86400000-28800000-259200000 AND event_time < CAST(DATEDIFF('${yyyy-MM-dd}', '1970-01-01') AS BIGINT)*86400000-28800000 GROUP BY user_id,UPPER(TRIM(currency))";
+    private static final long BIZ = java.time.Instant.parse("2026-12-30T16:30:00Z").toEpochMilli();
+    private ObjectNode previewRequest(String sql) {
+        var input=json.createObjectNode().put("revision",task.revision()).put("engine","DORIS_SQL").put("datasourceId",3);
+        input.putObject("context").put("template",sql).put("bizTime",BIZ).put("database","dw")
+                .put("physicalClusterId","cluster").put("zone","UTC");
+        return input;
+    }
+    private ObjectNode frozen(String sql,String expanded) {
+        return request(expanded).set("context",previewRequest(sql).get("context"));
+    }
+    @Test
+    void scheduledSelectionUsesSavedZoneAndValidatesStaticStatement() {
+        denied(request(WINDOW),400,"EDITOR_PREVIEW_REQUIRED");
+        var p=controller.preview(task.id(),previewRequest(WINDOW)).getData();
+        assertEquals(WINDOW.replace("${yyyy-MM-dd}","2026-12-30"),p.script());
+        assertFalse(p.write());assertFalse(p.limited());assertFalse(p.mysqlCast());
+        assertEquals("bdp_demo",p.otherDatabase());
+        assertEquals(0,probes.get());assertEquals(0,count());
+        denied(frozen(WINDOW,"SELECT 2"),400,"EDITOR_PREVIEW_CHANGED");
+        var changed=frozen(WINDOW,p.script());
+        ((ObjectNode)changed.get("context")).put("physicalClusterId","changed");
+        denied(changed,400,"EDITOR_PREVIEW_CHANGED");
+        ((ObjectNode)changed.get("context")).put("physicalClusterId","cluster").put("zone","Asia/Taipei");
+        denied(changed,400,"EDITOR_PREVIEW_CHANGED");
+        assertEquals(0,probes.get());
+        var body=frozen(WINDOW,p.script());
+        long id=submit(body);
+        assertEquals(id,submit(body));
+        var runs=new RunStore(store);
+        assertEquals(BIZ,runs.get(1,id).bizTime());
+        assertEquals(p.script(),runs.draft(runs.get(1,id)).script());
+        assertEquals(1,count());assertEquals(1,probes.get());
+    }
+    @Test
+    void scheduledWriteRequiresExplicitConfirmationAndFilter() {
+        String raw="DELETE FROM events WHERE occurred='${yyyy-MM-dd}'";
+        var p=controller.preview(task.id(),previewRequest(raw)).getData();
+        assertTrue(p.write());
+        denied(frozen(raw,p.script()),400,"WRITE_CONFIRMATION_REQUIRED");
+        for(String bad:List.of("DELETE FROM events","SELECT '${bizdate}'; DELETE FROM x","SELECT '${missing}'","SELECT '${hh'")){
+            var error=assertThrows(BdpException.class,()->controller.preview(task.id(),previewRequest(bad)));
+            assertEquals(400,error.getHttpStatus());
+        }
+        assertEquals(0,probes.get());assertEquals(0,count());
+        submit(frozen(raw,p.script()).put("confirmWrite",true));
+        assertEquals(1,count());
+    }
+
+    @Test
+    void queryTargetRequiresExactRegisteredAssetAndNeverQueuesOrProbes() {
+        var service=new EditorRunService(store,sources,actor,tx);
+        var body=previewRequest(WINDOW);
+        var input=EditorRunController.input(body,false);
+        String expanded=service.preview(task.id(),input).script();
+        // A static Worker registration alone cannot identify an Explorer cluster.
+        assertThrows(BdpException.class,()->service.queryTarget(task.id(),input,expanded));
+        var assets=mock(SourceCatalog.Assets.class);
+        when(assets.readable(1)).thenReturn(true);
+        when(assets.read(1)).thenReturn(List.of(new SourceCatalog.Asset(3,"qa","DORIS_SQL","dw","cluster","qa-doris",true)));
+        sources.attach(assets);
+        var target=service.queryTarget(task.id(),input,expanded);
+        assertEquals("qa-doris",target.cluster());assertEquals("cluster",target.physicalClusterId());
+        assertThrows(BdpException.class,()->service.queryTarget(task.id(),input,expanded+" "));
+        String dml="DELETE FROM events WHERE id=1";
+        assertThrows(BdpException.class,()->service.queryTarget(task.id(),EditorRunController.input(previewRequest(dml),false),dml));
+        doThrow(new BdpException("FORBIDDEN","denied",403)).when(actor).require("explorer:doris:sql");
+        assertThrows(BdpException.class,()->service.queryTarget(task.id(),input,expanded));
+        assertEquals(0,count());assertEquals(0,probes.get());
+    }
+    @Test
+    void dialectAndCatalogAreIndependentOfStringsAliasesAndIdenticallyNamedTables() {
+        var query=com.bdp.offline.lineage.EditorSql.review(WINDOW.replace("${yyyy-MM-dd}","2026-12-31"),"MYSQL_SQL","lab64");
+        assertTrue(query.mysqlCast());assertEquals("bdp_demo",query.otherDatabase());
+        for (String example:List.of("SELECT bdp_demo.id FROM lab64.fin_ledger AS bdp_demo",
+                "SELECT 'CAST(x AS BIGINT) FROM bdp_demo.fin_ledger' FROM fin_ledger",
+                "SELECT * FROM `lab64`.`fin_ledger` -- FROM bdp_demo.fin_ledger")){
+            var ok=com.bdp.offline.lineage.EditorSql.review(example,"MYSQL_SQL","lab64");
+            assertFalse(ok.mysqlCast());assertNull(ok.otherDatabase());
+        }
+        var limit=new SourceCatalog.DatabaseLimit(1,3,"DORIS_SQL","dw");
+        sources.setEditorDatabaseLimits(List.of(limit));
+        assertTrue(controller.preview(task.id(),previewRequest(WINDOW)).getData().limited());
+        denied(request("SELECT * FROM other_db.orders"),400,"EDITOR_DATABASE_LIMIT");
+        assertFalse(sources.editorDatabaseOnly(2,new Source(3,"test","DORIS_SQL","dw","cluster")));
+        assertEquals(0,count());assertEquals(0,probes.get());
+    }
+
     private ObjectNode request(String script) {
         return json.createObjectNode().put("revision", task.revision()).put("engine", "DORIS_SQL")
                 .put("datasourceId", 3).put("script", script).put("requestId", uuid).put("confirmWrite", false);

@@ -29,6 +29,10 @@ spring:
         dialect: org.hibernate.dialect.MySQLDialect
 
 bdp:
+  scheduler:
+    # Scope of the isolated SQL fixture. No connection, credentials or worker is registered here.
+    editor-database-limits:
+      - { environment: 1, id: 640064, type: MYSQL_SQL, database: lab64 }
   home: ${BDP_HOME:.}
   security:
     enabled: ${BDP_SECURITY_ENABLED:true}

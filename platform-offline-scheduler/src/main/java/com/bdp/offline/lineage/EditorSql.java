@@ -64,6 +64,37 @@ public final class EditorSql {
             throw new BdpException("WRITE_CONFIRMATION_REQUIRED", "寫入試跑需要明確確認", 400);
     }
 
+    public record TargetCheck(boolean write,String otherDatabase,boolean mysqlCast) {}
+
+    /** Inspect real table nodes, never string contents, aliases or column qualifiers. */
+    public static TargetCheck review(String script,String engine,String database) {
+        validate(script,true); // Syntax only. Submission must still verify the user's write acknowledgement.
+        try {
+            var tokens=new SqlTokens(script,false).statements.get(0);
+            boolean mysqlCast=false;
+            if ("MYSQL_SQL".equals(engine)) {
+                for (int i=0;i<tokens.size();i++) {
+                    if (!SqlTokens.at(tokens,i,"CAST") || !SqlTokens.at(tokens,i+1,"(")) continue;
+                    int end=SqlTokens.afterGroup(tokens,i+1);
+                    if (end>=3 && SqlTokens.at(tokens,end-3,"AS") && SqlTokens.at(tokens,end-2,"BIGINT"))
+                        mysqlCast=true;
+                }
+            }
+            var tables=new net.sf.jsqlparser.util.TablesNamesFinder(){
+                String other;
+                @Override public void visit(net.sf.jsqlparser.schema.Table table) {
+                    String schema=table.getSchemaName();
+                    if(schema!=null && other==null && !database.equalsIgnoreCase(TableId.unquote(schema)))
+                        other=TableId.unquote(schema);
+                }
+            };
+            tables.getTables(CCJSqlParserUtil.parse(script,p->p.withTimeOut(1000)));
+            return new TargetCheck(WRITES.contains(tokens.get(0).toUpperCase(Locale.ROOT)),tables.other,mysqlCast);
+        }catch(JSQLParserException|RuntimeException|StackOverflowError error){
+            throw invalid();
+        }
+    }
+
     private static boolean inspect(String script) throws JSQLParserException {
         SqlTokens lexed = new SqlTokens(script, false);
         if (lexed.statements.size() != 1 || !lexed.warnings.isEmpty()) throw invalid();
