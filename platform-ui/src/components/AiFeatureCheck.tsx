@@ -10,6 +10,7 @@ const messages={
   'zh-TW':{
     code:'此環境已使用相同代碼',name:'有同名特徵，代碼不同',near:'名稱或代碼相近',scope:'來源、聚合方式、維度與窗口設定相同',
     clear:'此環境的可見清單未見同名或同代碼。',incomplete:'資料不完整，無法排除重名。請核對特徵清單。',
+    refreshing:'正在重新核對現有版本…',
     loading:'特徵清單尚未載入，未能核對。',error:'特徵清單載入失敗，無法核對。',denied:'沒有檢視特徵清單的權限，無法核對。',
     blocked:'現有版本不會被覆蓋。此代碼無法試跑或入庫，請返回對話調整需求。',
     reported:'伺服器拒絕了重複代碼。草稿已保留。',caution:'名稱或部分條件相近，計算方式可能不同。請先比對。',
@@ -19,6 +20,7 @@ const messages={
   'zh-CN':{
     code:'此环境已使用相同代码',name:'有同名特征，代码不同',near:'名称或代码相近',scope:'来源、聚合方式、维度与窗口设置相同',
     clear:'此环境的可见清单未发现同名或同代码。',incomplete:'资料不完整，无法排除重名。请核对特征清单。',
+    refreshing:'正在重新核对现有版本…',
     loading:'特征清单尚未加载，未能核对。',error:'特征清单加载失败，无法核对。',denied:'没有查看特征清单的权限，无法核对。',
     blocked:'现有版本不会被覆盖。此代码无法试跑或入库，请返回对话调整需求。',
     reported:'服务器拒绝了重复代码。草稿已保留。',caution:'名称或部分条件相近，计算方式可能不同。请先比对。',
@@ -28,6 +30,7 @@ const messages={
   en:{
     code:'Code already used in this environment',name:'Same name, different code',near:'Similar name or code',scope:'Same source, aggregation, dimensions and window settings',
     clear:'No matching name or code in this environment’s visible list.',incomplete:'Incomplete data. Check the feature list for duplicates.',
+    refreshing:'Checking the current version…',
     loading:'Feature list not loaded yet. Check pending.',error:'Could not load the feature list. Check unavailable.',denied:'No permission to view the feature list. Check unavailable.',
     blocked:'The existing version will stay unchanged. This code blocks dry runs and registration. Return to chat to revise the request.',
     reported:'The server rejected a duplicate code. Draft retained.',caution:'A match does not prove equivalent calculations. Compare the definitions.',
@@ -37,6 +40,7 @@ const messages={
   ja:{
     code:'この環境で使用中のコードです',name:'同名の特徴量があります（別コード）',near:'類似の名前またはコード',scope:'ソース・集計方法・集計キー・期間設定が一致',
     clear:'この環境の閲覧可能な一覧に同名・同コードはありません。',incomplete:'情報が不十分です。一覧で重複を確認してください。',
+    refreshing:'現在のバージョンを確認中です…',
     loading:'一覧の読み込み待ちです。未確認です。',error:'一覧を読み込めず、確認できません。',denied:'一覧の閲覧権限がないため確認できません。',
     blocked:'既存の版は上書きされません。このコードでは試行・登録ができません。会話に戻って条件を見直してください。',
     reported:'重複コードが拒否されました。下書きは保持されています。',caution:'名前や条件の一部が一致しても計算内容が同じとは限りません。定義を比較してください。',
@@ -49,6 +53,7 @@ interface Props {
   check:FeatureCheck;
   draft:FeatureDraftResponse;
   reported:boolean;
+  busy:boolean;
   refresh:()=>Promise<void>;
 }
 
@@ -86,44 +91,39 @@ function Version({match,draft}:{match:FeatureMatch;draft:FeatureDraftResponse}){
   </article>;
 }
 
-export function AiFeatureCheck({check,draft,reported,refresh}:Props){
+export function AiFeatureCheck({check,draft,reported,busy,refresh}:Props){
   const {locale,t}=useI18n();
   const m=messages[locale];
   const [open,setOpen]=useState(false);
-  const [busy,setBusy]=useState(false);
   const {kind,incomplete}=check;
   // After a server rejection a stale shortlist may point at an unrelated code.
-  const matches=reported?[]:check.matches;
+  const matches=busy||reported?[]:check.matches;
+  const state=busy?'refreshing':reported?'reported':kind;
   const conflict=reported||kind==='code';
   const first=matches[0]?.feature;
   const visible=open&&!!first;
-  const dialog=useModalBehavior(visible,()=>setOpen(false));
+  const dialog=useModalBehavior(visible,()=>setOpen(false),{returnFocusSelector:'#ai-list-check'});
   useEffect(()=>{if(!first)setOpen(false)},[first]);
-  const warn=conflict||!!first||incomplete;
+  const warn=!busy&&(conflict||!!first||incomplete);
   const Icon=warn?AlertTriangle:Layers;
-  const retry=async()=>{
-    if(busy)return;
-    setBusy(true);
-    try{await refresh()}finally{setBusy(false)}
-  };
-  return <section id="ai-list-check" tabIndex={-1} data-testid="ai-list-check" data-state={reported?'reported':kind}
+  return <section id="ai-list-check" tabIndex={-1} data-testid="ai-list-check" data-state={state} aria-busy={busy}
     className={'text-sm leading-5 [overflow-wrap:anywhere] scroll-mt-20 '+(warn?
       'rounded-lg p-3 border border-amber-500/50 bg-amber-50 text-amber-950 dark:bg-amber-900/20 dark:text-amber-100':'bd-muted')}>
     <div className="flex items-start gap-2" role="status">
       <Icon aria-hidden size={17} className="mt-0.5 shrink-0"/>
       <div className="min-w-0 flex-1">
-        <p className={warn?'font-semibold':''}>{reported?m.reported:m[kind]}</p>
+        <p className={warn?'font-semibold':''}>{m[state]}</p>
         {first&&<p className="my-1">{first.featureName} · {first.featureCode} {first.version>0?'· v'+first.version:''}</p>}
-        {conflict?<p>{m.blocked}</p>:first&&<p>{m.caution}</p>}
-        {(first||reported)&&incomplete&&<p>{first?m.incomplete:m[kind]}</p>}
+        {!busy&&conflict?<p>{m.blocked}</p>:first&&<p>{m.caution}</p>}
+        {!busy&&(first||reported)&&incomplete&&<p>{first?m.incomplete:m[kind]}</p>}
       </div>
     </div>
     <div className="flex flex-wrap gap-x-3 items-center">
       {first&&<button type="button" className="ops-link min-h-[44px] font-semibold" data-testid="ai-list-compare"
         onClick={()=>setOpen(true)}>{m.compare} ({matches.length})</button>}
       {kind!=='denied'&&kind!=='loading'&&<button type="button" data-testid="ai-list-refresh"
-        className="ops-link inline-flex gap-1 items-center min-h-[44px]" onClick={retry} disabled={busy}>
-        <RefreshCw size={14} aria-hidden/>{t(busy?'common.loading':'common.refresh')}</button>}
+        className="ops-link inline-flex gap-1 items-center min-h-[44px]" onClick={refresh} disabled={busy}>
+        <RefreshCw size={14} aria-hidden/>{t('common.refresh')}</button>}
     </div>
     {visible&&createPortal(<div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50" onClick={()=>setOpen(false)}>
       <section role="dialog" aria-modal="true" aria-labelledby="ai-list-title" ref={dialog} data-testid="ai-list-dialog"

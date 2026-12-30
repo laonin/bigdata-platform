@@ -256,6 +256,11 @@ export async function request<T>(url: string, options?: RequestInit, onHeaders?:
   return (parsed as ApiResponse<T>).data;
 }
 
+// The full feature list is refreshed on demand and on visibility changes. Only
+// discard an older read once a newer result (including a denial/error) has arrived.
+let featureRead = 0;
+let settledFeatureRead = 0;
+
 export const bdpApi = {
   // 0. Authentication & CSRF (/api/v1/auth/*)
   refreshCsrf: refreshCsrfCookie,
@@ -379,8 +384,14 @@ export const bdpApi = {
   cancelJob: (id: number) => request<ComputeJob>(`/api/v1/jobs/${id}/cancel`, { method: 'POST' }),
 
   // 4. AI Real-Time Feature Center
-  listFeatures: (status?: number) =>
-    request<FeatureMeta[]>(status !== undefined ? `/api/v1/features?status=${status}` : '/api/v1/features'),
+  listFeatures: (status?: number) => {
+    if (status !== undefined) return request<FeatureMeta[]>(`/api/v1/features?status=${status}`);
+    const read = ++featureRead;
+    return request<FeatureMeta[]>('/api/v1/features').finally(() => {
+      if (read < settledFeatureRead) throw new DOMException('Superseded feature list', 'AbortError');
+      settledFeatureRead = read;
+    });
+  },
   getFeature: (id: number) => request<FeatureMeta>(`/api/v1/features/${id}`),
   rebackfillFeature: (id: number, body: RebackfillRequest = {}) =>
     request<FeatureMeta>(`/api/v1/features/${id}/rebackfill`, { method: 'POST', body: JSON.stringify(body) }),
