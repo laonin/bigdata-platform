@@ -1,0 +1,4174 @@
+{
+  "phase": "before",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [],
+      "reads": [
+        "/auth/me",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins"
+      ],
+      "shots": [
+        "before-1366-zh-TW-create-1366x768.png",
+        "before-1366-zh-TW-edit-1366x768.png",
+        "before-1366-zh-TW-review-1366x768.png",
+        "before-1366-en-edit-1366x360.png"
+      ],
+      "layouts": [
+        {
+          "name": "zh-TW-create-1366x768",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 634,
+              "w": 128,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 634,
+              "w": 60,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 634,
+              "w": 124,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "zh-TW-create-1366x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 287,
+              "w": 128,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 287,
+              "w": 60,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 287,
+              "w": 124,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "zh-TW-review-1366x768",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 750,
+              "y": 431,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 822,
+              "y": 431,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "zh-TW-review-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 750,
+              "y": 227,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 822,
+              "y": 227,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "zh-TW-discard-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 196,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 196,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "zh-TW-edit-1366x768",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 675,
+              "w": 128,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 675,
+              "w": 60,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 675,
+              "w": 124,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "zh-TW-edit-1366x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 287,
+              "w": 128,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 287,
+              "w": 60,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 287,
+              "w": 124,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "zh-TW-review-1366x768",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 485,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 485,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "zh-TW-review-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 288,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 288,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "zh-TW-discard-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 196,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 196,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "zh-CN-create-1366x768",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 634,
+              "w": 128,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 634,
+              "w": 60,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 634,
+              "w": 124,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "zh-CN-create-1366x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 287,
+              "w": 128,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 287,
+              "w": 60,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 287,
+              "w": 124,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "zh-CN-review-1366x768",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 750,
+              "y": 431,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 822,
+              "y": 431,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "zh-CN-review-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 750,
+              "y": 227,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 822,
+              "y": 227,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "zh-CN-discard-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 196,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 196,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "zh-CN-edit-1366x768",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 675,
+              "w": 128,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 675,
+              "w": 60,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 675,
+              "w": 124,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "zh-CN-edit-1366x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 287,
+              "w": 128,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 287,
+              "w": 60,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 287,
+              "w": 124,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "zh-CN-review-1366x768",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 485,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 485,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "zh-CN-review-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 288,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 288,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "zh-CN-discard-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 196,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 196,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "en-create-1366x768",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 634,
+              "w": 159,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 822,
+              "y": 634,
+              "w": 74,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 905,
+              "y": 634,
+              "w": 141,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "en-create-1366x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 287,
+              "w": 159,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 822,
+              "y": 287,
+              "w": 74,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 905,
+              "y": 287,
+              "w": 141,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "en-review-1366x768",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 735,
+              "y": 454,
+              "w": 76,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 821,
+              "y": 454,
+              "w": 61,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "en-review-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 735,
+              "y": 250,
+              "w": 76,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 821,
+              "y": 250,
+              "w": 61,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "en-discard-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 653,
+              "y": 196,
+              "w": 76,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 739,
+              "y": 196,
+              "w": 143,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "en-edit-1366x768",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 675,
+              "w": 159,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 822,
+              "y": 675,
+              "w": 74,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 905,
+              "y": 675,
+              "w": 141,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "en-edit-1366x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 287,
+              "w": 159,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 822,
+              "y": 287,
+              "w": 74,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 905,
+              "y": 287,
+              "w": 141,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "en-review-1366x768",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 668,
+              "y": 553,
+              "w": 76,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 754,
+              "y": 553,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "en-review-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 668,
+              "y": 297,
+              "w": 76,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 754,
+              "y": 297,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "en-discard-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 653,
+              "y": 196,
+              "w": 76,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 739,
+              "y": 196,
+              "w": 143,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "ja-create-1366x768",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 634,
+              "w": 128,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 796,
+              "y": 634,
+              "w": 102,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 908,
+              "y": 634,
+              "w": 138,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "ja-create-1366x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 287,
+              "w": 128,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 796,
+              "y": 287,
+              "w": 102,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 908,
+              "y": 287,
+              "w": 138,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "ja-review-1366x768",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 454,
+              "w": 104,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 822,
+              "y": 454,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "ja-review-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 250,
+              "w": 104,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 822,
+              "y": 250,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "ja-discard-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 638,
+              "y": 196,
+              "w": 104,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 752,
+              "y": 196,
+              "w": 130,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "ja-edit-1366x768",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 675,
+              "w": 128,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 796,
+              "y": 675,
+              "w": 102,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 908,
+              "y": 675,
+              "w": 138,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "ja-edit-1366x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 287,
+              "w": 128,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 796,
+              "y": 287,
+              "w": 102,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 908,
+              "y": 287,
+              "w": 138,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test clipped or too small"
+        },
+        {
+          "name": "ja-review-1366x768",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 652,
+              "y": 542,
+              "w": 104,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 766,
+              "y": 542,
+              "w": 116,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "ja-review-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 652,
+              "y": 297,
+              "w": 104,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 766,
+              "y": 297,
+              "w": 116,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "name": "ja-discard-1366x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 638,
+              "y": 196,
+              "w": 104,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 752,
+              "y": 196,
+              "w": 130,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ]
+        }
+      ],
+      "layoutFailures": 16,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        "/auth/me",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins"
+      ],
+      "shots": [
+        "before-375-zh-TW-create-375x812.png",
+        "before-375-zh-TW-edit-375x812.png",
+        "before-375-zh-TW-review-375x812.png",
+        "before-375-en-edit-320x360.png"
+      ],
+      "layouts": [
+        {
+          "name": "zh-TW-create-375x812",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 706,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 281,
+              "y": 732,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 253,
+              "y": 680,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-TW-create-320x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 332,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 226,
+              "y": 358,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 198,
+              "y": 306,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-TW-create-360x480",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 452,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 266,
+              "y": 478,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 238,
+              "y": 426,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-TW-create-390x664",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 636,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 296,
+              "y": 662,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 268,
+              "y": 610,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-TW-review-375x812",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 756,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 702,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "zh-TW-review-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 304,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 250,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "zh-TW-discard-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 304,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 250,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "zh-TW-edit-375x812",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 784,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 281,
+              "y": 810,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 253,
+              "y": 758,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-TW-edit-320x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 332,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 226,
+              "y": 358,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 198,
+              "y": 306,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-TW-edit-360x480",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 452,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 266,
+              "y": 478,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 238,
+              "y": 426,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-TW-edit-390x664",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 636,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 296,
+              "y": 662,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 268,
+              "y": 610,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-TW-review-375x812",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 756,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 702,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "zh-TW-review-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 370,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 316,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "zh-TW-discard-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 304,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 250,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "zh-CN-create-375x812",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 706,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 281,
+              "y": 732,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 253,
+              "y": 680,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-CN-create-320x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 332,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 226,
+              "y": 358,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 198,
+              "y": 306,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-CN-create-360x480",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 452,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 266,
+              "y": 478,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 238,
+              "y": 426,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-CN-create-390x664",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 636,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 296,
+              "y": 662,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 268,
+              "y": 610,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-CN-review-375x812",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 756,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 702,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "zh-CN-review-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 304,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 250,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "zh-CN-discard-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 304,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 250,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "zh-CN-edit-375x812",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 784,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 281,
+              "y": 810,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 253,
+              "y": 758,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-CN-edit-320x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 332,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 226,
+              "y": 358,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 198,
+              "y": 306,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-CN-edit-360x480",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 452,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 266,
+              "y": 478,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 238,
+              "y": 426,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-CN-edit-390x664",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 636,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 296,
+              "y": 662,
+              "w": 52,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 268,
+              "y": 610,
+              "w": 108,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "zh-CN-review-375x812",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 756,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 702,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "zh-CN-review-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 370,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 316,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "zh-CN-discard-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 304,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 250,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "en-create-375x812",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 726,
+              "w": 151,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 266,
+              "y": 752,
+              "w": 66,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 236,
+              "y": 700,
+              "w": 125,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "en-create-320x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 332,
+              "w": 151,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 211,
+              "y": 358,
+              "w": 66,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 181,
+              "y": 306,
+              "w": 125,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "en-create-360x480",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 452,
+              "w": 151,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 251,
+              "y": 478,
+              "w": 66,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 221,
+              "y": 426,
+              "w": 125,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "en-create-390x664",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 636,
+              "w": 151,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 281,
+              "y": 662,
+              "w": 66,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 251,
+              "y": 610,
+              "w": 125,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "en-review-375x812",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 756,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 702,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "en-review-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 340,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 286,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "en-discard-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 304,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 250,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "en-edit-375x812",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 784,
+              "w": 151,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 266,
+              "y": 810,
+              "w": 66,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 236,
+              "y": 758,
+              "w": 125,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "en-edit-320x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 332,
+              "w": 151,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 211,
+              "y": 358,
+              "w": 66,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 181,
+              "y": 306,
+              "w": 125,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "en-edit-360x480",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 452,
+              "w": 151,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 251,
+              "y": 478,
+              "w": 66,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 221,
+              "y": 426,
+              "w": 125,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "en-edit-390x664",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 636,
+              "w": 151,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 281,
+              "y": 662,
+              "w": 66,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 251,
+              "y": 610,
+              "w": 125,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "en-review-375x812",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 756,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 702,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "en-review-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 370,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 316,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "en-discard-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 304,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 250,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "ja-create-375x812",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 726,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 253,
+              "y": 752,
+              "w": 94,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 239,
+              "y": 700,
+              "w": 122,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "ja-create-320x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 332,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 198,
+              "y": 358,
+              "w": 94,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 184,
+              "y": 306,
+              "w": 122,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "ja-create-360x480",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 452,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 238,
+              "y": 478,
+              "w": 94,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 224,
+              "y": 426,
+              "w": 122,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "ja-create-390x664",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 636,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 268,
+              "y": 662,
+              "w": 94,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 254,
+              "y": 610,
+              "w": 122,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "ja-review-375x812",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 756,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 702,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "ja-review-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 318,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 264,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "ja-discard-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 304,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 250,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "ja-edit-375x812",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 784,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 253,
+              "y": 810,
+              "w": 94,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 239,
+              "y": 758,
+              "w": 122,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "ja-edit-320x360",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 332,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 198,
+              "y": 358,
+              "w": 94,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 184,
+              "y": 306,
+              "w": 122,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "ja-edit-360x480",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 452,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 238,
+              "y": 478,
+              "w": 94,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 224,
+              "y": 426,
+              "w": 122,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "ja-edit-390x664",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 636,
+              "w": 120,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 268,
+              "y": 662,
+              "w": 94,
+              "h": 42,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 254,
+              "y": 610,
+              "w": 122,
+              "h": 42,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "test is staggered or reversed relative to cancel"
+        },
+        {
+          "name": "ja-review-375x812",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 756,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 702,
+              "w": 335,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "ja-review-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 370,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 316,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        },
+        {
+          "name": "ja-discard-320x360",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 20,
+              "y": 304,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 20,
+              "y": 250,
+              "w": 280,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "failure": "cancel is staggered or reversed relative to confirm"
+        }
+      ],
+      "layoutFailures": 56,
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

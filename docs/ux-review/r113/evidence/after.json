@@ -1,0 +1,4474 @@
+{
+  "phase": "after",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [
+        {
+          "name": "/clusters/test-connection",
+          "environmentCode": "a",
+          "clusterCode": "qa-k"
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "optVersion": 7,
+          "defaultCluster": false
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "optVersion": 7,
+          "defaultCluster": false
+        }
+      ],
+      "reads": [
+        "/auth/me",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/clusters",
+        "/cluster-plugins",
+        "/clusters",
+        "/ops/components",
+        "/ops/providers",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins"
+      ],
+      "shots": [
+        "after-1366-zh-TW-create-1366x768.png",
+        "after-1366-zh-TW-edit-1366x768.png",
+        "after-1366-zh-TW-review-1366x768.png",
+        "after-1366-en-edit-1366x360.png",
+        "after-1366-testing.png",
+        "after-1366-saving.png"
+      ],
+      "layouts": [
+        {
+          "name": "zh-TW-create-1366x768",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 633,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 633,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 633,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-TW-create-1366x360",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 285,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 285,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 285,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-TW-review-1366x768",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 750,
+              "y": 431,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 822,
+              "y": 431,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-TW-review-1366x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 750,
+              "y": 227,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 822,
+              "y": 227,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-TW-discard-1366x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 196,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 196,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-TW-edit-1366x768",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 673,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 673,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 673,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-TW-edit-1366x360",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 285,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 285,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 285,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-TW-review-1366x768",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 485,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 485,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-TW-review-1366x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 288,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 288,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-TW-discard-1366x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 196,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 196,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-CN-create-1366x768",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 633,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 633,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 633,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-CN-create-1366x360",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 285,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 285,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 285,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-CN-review-1366x768",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 750,
+              "y": 431,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 822,
+              "y": 431,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-CN-review-1366x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 750,
+              "y": 227,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 822,
+              "y": 227,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-CN-discard-1366x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 196,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 196,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-CN-edit-1366x768",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 673,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 673,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 673,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-CN-edit-1366x360",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 285,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 852,
+              "y": 285,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 922,
+              "y": 285,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-CN-review-1366x768",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 485,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 485,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-CN-review-1366x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 288,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 288,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "zh-CN-discard-1366x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 196,
+              "w": 62,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 780,
+              "y": 196,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "en-create-1366x768",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 633,
+              "w": 159,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 822,
+              "y": 633,
+              "w": 74,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 905,
+              "y": 633,
+              "w": 141,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "en-create-1366x360",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 285,
+              "w": 159,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 822,
+              "y": 285,
+              "w": 74,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 905,
+              "y": 285,
+              "w": 141,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "en-review-1366x768",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 735,
+              "y": 454,
+              "w": 76,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 821,
+              "y": 454,
+              "w": 61,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "en-review-1366x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 735,
+              "y": 250,
+              "w": 76,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 821,
+              "y": 250,
+              "w": 61,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "en-discard-1366x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 653,
+              "y": 196,
+              "w": 76,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 739,
+              "y": 196,
+              "w": 143,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "en-edit-1366x768",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 673,
+              "w": 159,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 822,
+              "y": 673,
+              "w": 74,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 905,
+              "y": 673,
+              "w": 141,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "en-edit-1366x360",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 285,
+              "w": 159,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 822,
+              "y": 285,
+              "w": 74,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 905,
+              "y": 285,
+              "w": 141,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "en-review-1366x768",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 668,
+              "y": 553,
+              "w": 76,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 754,
+              "y": 553,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "en-review-1366x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 668,
+              "y": 297,
+              "w": 76,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 754,
+              "y": 297,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "en-discard-1366x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 653,
+              "y": 196,
+              "w": 76,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 739,
+              "y": 196,
+              "w": 143,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "ja-create-1366x768",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 633,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 796,
+              "y": 633,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 908,
+              "y": 633,
+              "w": 138,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "ja-create-1366x360",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 285,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 796,
+              "y": 285,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 908,
+              "y": 285,
+              "w": 138,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "ja-review-1366x768",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 454,
+              "w": 104,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 822,
+              "y": 454,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "ja-review-1366x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 708,
+              "y": 250,
+              "w": 104,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 822,
+              "y": 250,
+              "w": 60,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "ja-discard-1366x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 638,
+              "y": 196,
+              "w": 104,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 752,
+              "y": 196,
+              "w": 130,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "ja-edit-1366x768",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 673,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 796,
+              "y": 673,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 908,
+              "y": 673,
+              "w": 138,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "ja-edit-1366x360",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 320,
+              "y": 285,
+              "w": 128,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 796,
+              "y": 285,
+              "w": 102,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 908,
+              "y": 285,
+              "w": 138,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "ja-review-1366x768",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 652,
+              "y": 542,
+              "w": 104,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 766,
+              "y": 542,
+              "w": 116,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "ja-review-1366x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 652,
+              "y": 297,
+              "w": 104,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 766,
+              "y": 297,
+              "w": 116,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        },
+        {
+          "name": "ja-discard-1366x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 638,
+              "y": 196,
+              "w": 104,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 752,
+              "y": 196,
+              "w": 130,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 1366
+        }
+      ],
+      "layoutFailures": 0,
+      "manageOnly": {
+        "expected": [
+          "cancel",
+          "review"
+        ],
+        "boxes": [
+          {
+            "key": "cancel",
+            "x": 852,
+            "y": 285,
+            "w": 60,
+            "h": 44,
+            "clipped": false
+          },
+          {
+            "key": "review",
+            "x": 922,
+            "y": 285,
+            "w": 124,
+            "h": 44,
+            "clipped": false
+          }
+        ],
+        "tabs": [
+          {
+            "focused": true,
+            "reachable": true
+          },
+          {
+            "focused": true,
+            "reachable": true
+          }
+        ],
+        "width": 1366
+      },
+      "busyChecks": [
+        "3 probe taps → 1 request",
+        "Escape + Back retained draft",
+        "probe cleared after edit",
+        "3 save taps → 1 PUT",
+        "busy Escape + Back blocked",
+        "409 retained draft",
+        "explicit keyboard retry"
+      ],
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [
+        {
+          "name": "/clusters/test-connection",
+          "environmentCode": "a",
+          "clusterCode": "qa-k"
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "optVersion": 7,
+          "defaultCluster": false
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "optVersion": 7,
+          "defaultCluster": false
+        }
+      ],
+      "reads": [
+        "/auth/me",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/clusters",
+        "/cluster-plugins",
+        "/clusters",
+        "/ops/components",
+        "/ops/providers",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins"
+      ],
+      "shots": [
+        "after-375-zh-TW-create-375x812.png",
+        "after-375-zh-TW-edit-375x812.png",
+        "after-375-zh-TW-review-375x812.png",
+        "after-375-en-edit-320x360.png",
+        "after-375-testing.png",
+        "after-375-saving.png"
+      ],
+      "layouts": [
+        {
+          "name": "zh-TW-create-375x812",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 680,
+              "w": 347,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 734,
+              "w": 130,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 154,
+              "y": 734,
+              "w": 207,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "zh-TW-create-320x360",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 250,
+              "w": 292,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 304,
+              "w": 108,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 132,
+              "y": 304,
+              "w": 174,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "zh-TW-create-360x480",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 370,
+              "w": 332,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 424,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 148,
+              "y": 424,
+              "w": 198,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 360
+        },
+        {
+          "name": "zh-TW-create-390x664",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 554,
+              "w": 362,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 608,
+              "w": 135,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 159,
+              "y": 608,
+              "w": 217,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 390
+        },
+        {
+          "name": "zh-TW-review-375x812",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 454,
+              "w": 116,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 158,
+              "y": 454,
+              "w": 185,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "zh-TW-review-320x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 228,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 228,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "zh-TW-discard-320x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 187,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 187,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "zh-TW-edit-375x812",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 702,
+              "w": 347,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 756,
+              "w": 130,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 154,
+              "y": 756,
+              "w": 207,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "zh-TW-edit-320x360",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 250,
+              "w": 292,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 304,
+              "w": 108,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 132,
+              "y": 304,
+              "w": 174,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "zh-TW-edit-360x480",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 370,
+              "w": 332,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 424,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 148,
+              "y": 424,
+              "w": 198,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 360
+        },
+        {
+          "name": "zh-TW-edit-390x664",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 554,
+              "w": 362,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 608,
+              "w": 135,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 159,
+              "y": 608,
+              "w": 217,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 390
+        },
+        {
+          "name": "zh-TW-review-375x812",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 531,
+              "w": 116,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 158,
+              "y": 531,
+              "w": 185,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "zh-TW-review-320x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 242,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 242,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "zh-TW-discard-320x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 187,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 187,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "zh-CN-create-375x812",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 680,
+              "w": 347,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 734,
+              "w": 130,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 154,
+              "y": 734,
+              "w": 207,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "zh-CN-create-320x360",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 250,
+              "w": 292,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 304,
+              "w": 108,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 132,
+              "y": 304,
+              "w": 174,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "zh-CN-create-360x480",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 370,
+              "w": 332,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 424,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 148,
+              "y": 424,
+              "w": 198,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 360
+        },
+        {
+          "name": "zh-CN-create-390x664",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 554,
+              "w": 362,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 608,
+              "w": 135,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 159,
+              "y": 608,
+              "w": 217,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 390
+        },
+        {
+          "name": "zh-CN-review-375x812",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 454,
+              "w": 116,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 158,
+              "y": 454,
+              "w": 185,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "zh-CN-review-320x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 228,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 228,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "zh-CN-discard-320x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 187,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 187,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "zh-CN-edit-375x812",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 702,
+              "w": 347,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 756,
+              "w": 130,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 154,
+              "y": 756,
+              "w": 207,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "zh-CN-edit-320x360",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 250,
+              "w": 292,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 304,
+              "w": 108,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 132,
+              "y": 304,
+              "w": 174,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "zh-CN-edit-360x480",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 370,
+              "w": 332,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 424,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 148,
+              "y": 424,
+              "w": 198,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 360
+        },
+        {
+          "name": "zh-CN-edit-390x664",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 554,
+              "w": 362,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 608,
+              "w": 135,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 159,
+              "y": 608,
+              "w": 217,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 390
+        },
+        {
+          "name": "zh-CN-review-375x812",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 531,
+              "w": 116,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 158,
+              "y": 531,
+              "w": 185,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "zh-CN-review-320x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 242,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 242,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "zh-CN-discard-320x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 187,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 187,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "en-create-375x812",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 700,
+              "w": 347,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 754,
+              "w": 130,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 154,
+              "y": 754,
+              "w": 207,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "en-create-320x360",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 250,
+              "w": 292,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 304,
+              "w": 108,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 132,
+              "y": 304,
+              "w": 174,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "en-create-360x480",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 370,
+              "w": 332,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 424,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 148,
+              "y": 424,
+              "w": 198,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 360
+        },
+        {
+          "name": "en-create-390x664",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 554,
+              "w": 362,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 608,
+              "w": 135,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 159,
+              "y": 608,
+              "w": 217,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 390
+        },
+        {
+          "name": "en-review-375x812",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 454,
+              "w": 116,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 158,
+              "y": 454,
+              "w": 185,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "en-review-320x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 242,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 242,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "en-discard-320x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 187,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 187,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "en-edit-375x812",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 702,
+              "w": 347,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 756,
+              "w": 130,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 154,
+              "y": 756,
+              "w": 207,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "en-edit-320x360",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 250,
+              "w": 292,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 304,
+              "w": 108,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 132,
+              "y": 304,
+              "w": 174,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "en-edit-360x480",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 370,
+              "w": 332,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 424,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 148,
+              "y": 424,
+              "w": 198,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 360
+        },
+        {
+          "name": "en-edit-390x664",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 554,
+              "w": 362,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 608,
+              "w": 135,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 159,
+              "y": 608,
+              "w": 217,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 390
+        },
+        {
+          "name": "en-review-375x812",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 576,
+              "w": 116,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 158,
+              "y": 576,
+              "w": 185,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "en-review-320x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 242,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 242,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "en-discard-320x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 187,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 187,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "ja-create-375x812",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 700,
+              "w": 347,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 754,
+              "w": 130,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 154,
+              "y": 754,
+              "w": 207,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "ja-create-320x360",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 250,
+              "w": 292,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 304,
+              "w": 108,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 132,
+              "y": 304,
+              "w": 174,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "ja-create-360x480",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 370,
+              "w": 332,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 424,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 148,
+              "y": 424,
+              "w": 198,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 360
+        },
+        {
+          "name": "ja-create-390x664",
+          "mode": "create",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 554,
+              "w": 362,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 608,
+              "w": 135,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 159,
+              "y": 608,
+              "w": 217,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 390
+        },
+        {
+          "name": "ja-review-375x812",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 466,
+              "w": 116,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 158,
+              "y": 466,
+              "w": 185,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "ja-review-320x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 242,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 242,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "ja-discard-320x360",
+          "mode": "create",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 187,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 187,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "ja-edit-375x812",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 702,
+              "w": 347,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 756,
+              "w": 130,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 154,
+              "y": 756,
+              "w": 207,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "ja-edit-320x360",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 250,
+              "w": 292,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 304,
+              "w": 108,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 132,
+              "y": 304,
+              "w": 174,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "ja-edit-360x480",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 370,
+              "w": 332,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 424,
+              "w": 124,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 148,
+              "y": 424,
+              "w": 198,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 360
+        },
+        {
+          "name": "ja-edit-390x664",
+          "mode": "edit",
+          "expected": [
+            "test",
+            "cancel",
+            "review"
+          ],
+          "boxes": [
+            {
+              "key": "test",
+              "x": 14,
+              "y": 554,
+              "w": 362,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "cancel",
+              "x": 14,
+              "y": 608,
+              "w": 135,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "review",
+              "x": 159,
+              "y": 608,
+              "w": 217,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 390
+        },
+        {
+          "name": "ja-review-375x812",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 576,
+              "w": 116,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 158,
+              "y": 576,
+              "w": 185,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 375
+        },
+        {
+          "name": "ja-review-320x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 242,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 242,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        },
+        {
+          "name": "ja-discard-320x360",
+          "mode": "edit",
+          "expected": [
+            "cancel",
+            "confirm"
+          ],
+          "boxes": [
+            {
+              "key": "cancel",
+              "x": 32,
+              "y": 187,
+              "w": 95,
+              "h": 44,
+              "clipped": false
+            },
+            {
+              "key": "confirm",
+              "x": 137,
+              "y": 187,
+              "w": 151,
+              "h": 44,
+              "clipped": false
+            }
+          ],
+          "tabs": [
+            {
+              "focused": true,
+              "reachable": true
+            },
+            {
+              "focused": true,
+              "reachable": true
+            }
+          ],
+          "width": 320
+        }
+      ],
+      "layoutFailures": 0,
+      "manageOnly": {
+        "expected": [
+          "cancel",
+          "review"
+        ],
+        "boxes": [
+          {
+            "key": "cancel",
+            "x": 14,
+            "y": 304,
+            "w": 108,
+            "h": 44,
+            "clipped": false
+          },
+          {
+            "key": "review",
+            "x": 132,
+            "y": 304,
+            "w": 174,
+            "h": 44,
+            "clipped": false
+          }
+        ],
+        "tabs": [
+          {
+            "focused": true,
+            "reachable": true
+          },
+          {
+            "focused": true,
+            "reachable": true
+          }
+        ],
+        "width": 320
+      },
+      "busyChecks": [
+        "3 probe taps → 1 request",
+        "Escape + Back retained draft",
+        "probe cleared after edit",
+        "3 save taps → 1 PUT",
+        "busy Escape + Back blocked",
+        "409 retained draft",
+        "explicit keyboard retry"
+      ],
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

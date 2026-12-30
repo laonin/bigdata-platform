@@ -1486,16 +1486,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     disabled={!canSave}
                     onClick={handleTestClusterInModal}
                     data-testid="cluster-modal-test-btn"
-                    className="min-h-[42px] px-4 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/35 text-sm font-semibold inline-flex items-center justify-center gap-2 transition disabled:opacity-60"
+                    className="px-4 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/35 text-sm font-semibold inline-flex items-center justify-center gap-2 transition disabled:opacity-60"
                   >
                     <PlugZap className="w-4 h-4" />
                     <span>{clusterTesting ? t('admin.clusterTestingBtn') : t('admin.clusterTestBtn')}</span>
                   </button>)}
-                  <div className="flex flex-col-reverse sm:flex-row gap-2.5">
+                  <div>
                     <button
                       type="button"
                       onClick={closeCluster}
-                      className="min-h-[42px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-medium"
+                      className="px-4 bg-slate-100 dark:bg-slate-800 text-sm font-medium"
                     >
                       {t('common.cancel')}
                     </button>
@@ -1503,7 +1503,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       type="submit"
                       disabled={!canSave}
                       data-testid="cluster-modal-save-btn"
-                      className="min-h-[42px] px-5 bg-blue-700 text-white text-sm font-medium disabled:opacity-60"
+                      className="px-5 bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold disabled:opacity-60"
                     >
                       {clusterSaving ? t('common.saving') : t('ux.regReview')}
                     </button>
@@ -1520,7 +1520,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         destructive={review === 'discard'}
         title={t(review === 'discard' ? 'ux.regDiscard' : 'ux.regReview')}
         description={<>
-          <strong>{activeEnvCode} · {clusterType} · {clusterCode.trim()}</strong>
+          <strong className="cluster-review-target">{activeEnvCode} · {clusterType} · {clusterCode.trim()}</strong>
           {review === 'save' && <>
             {impact && <span className="block mt-2">{impact}</span>}
             {(defaultCluster || editingCluster?.defaultCluster) && <span className="block mt-2">{t('ux.regDefault')}</span>}
