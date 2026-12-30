@@ -405,10 +405,16 @@ public class AiFeatureDialogueService {
                     && UsdWithdrawalRule.completeDays(UsdWithdrawalRule.compact(last.getUserMessage())) != null)
                 requestText = last.getUserMessage();
         }
-        var rule = UsdWithdrawalRule.parse(requestText, locale, metadata, preferredDsId, prior, req.isRulesOnly());
+        var lastTurn = sameBindings && !history.isEmpty() ? history.get(history.size()-1) : null;
+        List<String> issues = lastTurn != null && "NEEDS_CLARIFICATION".equals(lastTurn.getStatus())
+                && UsdWithdrawalRule.PROVIDER.equals(lastTurn.getProviderId())
+                ? readList(lastTurn.getValidationIssuesJson(), new TypeReference<>() {}) : List.of();
+        var statusReview = UsdWithdrawalRule.statusReview(userMessage, locale, metadata, preferredDsId, prior, issues);
+        var rule = statusReview == null
+                ? UsdWithdrawalRule.parse(requestText, locale, metadata, preferredDsId, prior, req.isRulesOnly()) : null;
         FeatureLlmProvider.LlmChatResult chatResult;
         LlmDialogueOutput parsedOutput;
-        if (rule != null) {
+        if (rule != null || statusReview != null) {
             parsedOutput = rule;
             chatResult = new FeatureLlmProvider.LlmChatResult(UsdWithdrawalRule.PROVIDER, "usd-withdrawal-v1",
                     null, System.currentTimeMillis()-startMs, null, null);
@@ -421,7 +427,7 @@ public class AiFeatureDialogueService {
                     chatResult.rawJsonContent(), chatResult.providerId(), chatResult.modelName());
         }
 
-        StructuredIntentValidator.ValidationOutcome outcome = intentValidator.validate(
+        StructuredIntentValidator.ValidationOutcome outcome = statusReview != null ? statusReview : intentValidator.validate(
                 userMessage, effectiveLocale, parsedOutput, metadata, skill,
                 preferredDsId, preferredStorage, preferredTarget,
                 preferredSpec != null ? preferredSpec.getDatasourceId() : null,

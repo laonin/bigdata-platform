@@ -1279,6 +1279,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       job:aiJob?.id??aiJobPick,scope:aiScopeAtSend,reply});
   },[aiSessionId,aiInput,aiSourcePick,aiSinkPick,aiJobPick,aiScope,aiScopeAtSend,reply,notes,chats]);
   const latestTurn=aiTurns[aiTurns.length-1];
+  const statusPending=latestTurn?.validationIssues?.some(issue=>/^USD_WITHDRAWAL_(SUCCESS|STATUS)_PENDING:/.test(issue));
   const bindingChanged=aiScopeAtSend!=null && aiScopeAtSend!==aiScope;
   const needsFreshSession=!!aiSessionId && ((conversationJob!=null && !aiJob) || bindingChanged);
   const fxPreview=!!aiDraft?.coreLogicSummary.fxQualifier;
@@ -2108,6 +2109,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 </div>}
                 {aiTurns.length>0&&<div data-testid="ai-chat-thread" className="ai-turns">
                   {aiTurns.map((turn,index) => {
+                    const current=index===aiTurns.length-1&&!checked&&!aiError&&!reply;
                     const questions=[...new Set((turn.clarificationQuestions??[]).map(q=>q.trim()).filter(q=>q&&!turn.assistantReply?.includes(q)))];
                     const badge =
                       turn.status === 'READY_FOR_DRAFT'
@@ -2131,7 +2133,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                               };
 
                     return (
-                      <div key={turn.turnIndex} data-ai-latest={index===aiTurns.length-1&&!checked&&!aiError&&!reply?'':undefined} className="space-y-2" data-testid={`ai-turn-${turn.turnIndex}`}>
+                      <div key={turn.turnIndex} data-ai-latest={current&&!statusPending?'':undefined} className="space-y-2" data-testid={`ai-turn-${turn.turnIndex}`}>
                         {/* User Bubble */}
                         <div className="rounded-2xl bg-gradient-to-br from-sky-50 to-indigo-50/80 dark:from-sky-500/15 dark:to-indigo-500/15 border border-sky-200/80 dark:border-sky-500/30 px-3.5 py-2.5">
                           <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-sky-700 dark:text-cyan-300 mb-0.5">
@@ -2163,7 +2165,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                             </span>
                           </div>
 
-                          <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+                          <p data-ai-latest={current&&statusPending?'':undefined}
+                            className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
                             {turn.validationIssues?.includes('Model targetTable does not match the selected sink') ? t('ux.aiNeedsSink') : turn.assistantReply}
                           </p>
 
@@ -2229,6 +2232,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                             </div>
                           )}
 
+                          {turn===latestTurn&&catalogReady&&dialogue&&statusPending&&
+                            <button className="bd-btn primary" type="button" data-testid="ai-status-source"
+                              disabled={pending||edited} onClick={openBindings}>{t('ux.aiPickSource')}</button>}
                           {turn.status==='NEEDS_CLARIFICATION'&&(canChat||allowLocal)&&(
                             <button className="ops-link" type="button" disabled={pending||edited} data-testid={'ai-turn-edit-'+turn.turnIndex} onClick={()=>{suggestChat(turn.userMessage);aiEditor.current?.focus()}}>{t('ux.aiEditAgain')}</button>
                           )}
@@ -2297,7 +2303,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             </div>
             {(canChat||allowLocal)&&<div className="ai-compose">
               {needsFreshSession&&<p className="bd-muted" role="status">{t(bindingChanged?'ux.fxBindingChanged':'ux.aiSessionChange')}</p>}
-              <textarea ref={aiEditor} data-testid="ai-input" rows={2} aria-label={t('ux.aiPrompt')} placeholder={t(latestTurn?.providerId==='platform-rule'&&!needsFreshSession?'ux.aiFollowUp':'ux.aiInput')}
+              <textarea ref={aiEditor} data-testid="ai-input" rows={2} aria-label={t('ux.aiPrompt')} placeholder={statusPending?'':t(latestTurn?.providerId==='platform-rule'&&!needsFreshSession?'ux.aiFollowUp':'ux.aiInput')}
                 readOnly={aiSending||checkingReply} value={aiInput} onChange={e=>{cancelDetail();setAiInput(e.target.value);setLocalCheck(undefined);setAiError(null)}}
                 onKeyDown={e=>{if(!e.nativeEvent.isComposing&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();submitMessage()}}}/>
               <div className="ai-tools">
