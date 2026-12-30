@@ -61,6 +61,8 @@ async function setup(locale,width){
   ctx.setDefaultTimeout(9000);
   ctx.on('page',p=>p.on('pageerror',error=>errors.push(error.message)));
   await ctx.addInitScript(([locale,width])=>{
+    // The initial blank document has no storage origin in some Edge builds.
+    if (location.protocol !== 'http:') return;
     if(!localStorage.getItem('bdp.console.locale'))localStorage.setItem('bdp.console.locale',locale);
     localStorage.setItem('bdp-theme',width===375?'dark':'light');
   },[locale,width]);
