@@ -85,6 +85,12 @@ public final class Gateway36 {
         System.out.println("READBACK");
         check("verified".equals(input.readLine()), "independent readback");
 
+        var ordinary = submit("missing39", "SELECT n FROM absent39; INSERT INTO events36 VALUES (4,98);");
+        check("RUNNING".equals(ordinary.path("status").asText()), "submit missing table");
+        var failed = await("missing39", "FAILED");
+        boolean ordinaryOk = classified(failed, "SQL_EXECUTION_FAILED", "SQL_EXECUTION_FAILED");
+        System.out.println("ordinary classification " + (ordinaryOk ? "PASS" : "FAIL"));
+
         var pending = submit("pause36", "SELECT SLEEP(8) AS pause36 FROM events36 LIMIT 1; "
                 + "INSERT INTO events36 VALUES (3,99);");
         check("RUNNING".equals(pending.path("status").asText()), "submit pause");
@@ -94,14 +100,29 @@ public final class Gateway36 {
         check("CANCEL_REQUESTED".equals(ack.path("status").asText()), "cancel");
         System.out.println("cancel pause36 CANCEL_REQUESTED");
         var killed = await("pause36", "KILLED");
-        check("KILLED".equals(killed.path("errorCode").asText()), "cancel code");
-        for (var item : killed.path("logs")) {
-            String message = item.path("message").asText();
-            check(!message.equals("SQL_CANCEL_UNCONFIRMED"), "cancel unconfirmed");
-            if (message.equals("SQL_EXECUTION_FAILED") || message.equals("QUERY_CANCELLED"))
-                System.out.println("cancel child log=" + message);
-        }
+        boolean cancelOk = classified(killed, "KILLED", "QUERY_CANCELLED", "SQL_CANCEL_CONFIRMED");
+        System.out.println("cancel classification " + (cancelOk ? "PASS" : "FAIL"));
         probe();
+        // Let the observer finish audit, readback and cleanup before failing the lab.
+        System.out.println(ordinaryOk && cancelOk ? "R39_PASS" : "R39_FAIL");
+    }
+
+    private static boolean classified(JsonNode result, String code, String... expected) {
+        var messages = result.path("logs");
+        String error = result.path("errorCode").asText("");
+        System.out.println("errorCode=" + error);
+        for (var item : messages) {
+            String message = item.path("message").asText();
+            System.out.println("worker log " + item.path("seq").asInt() + "="
+                    + (message.matches("[A-Z_]{1,64}") ? message : "[unexpected]"));
+        }
+        if (!code.equals(error) || result.path("affectedRows").asInt(-1) != 0
+                || messages.size() != expected.length || result.path("hasMore").asBoolean(true)) return false;
+        for (int i = 0; i < expected.length; i++) {
+            if (messages.get(i).path("seq").asInt() != i + 1
+                    || !expected[i].equals(messages.get(i).path("message").asText())) return false;
+        }
+        return true;
     }
 
     public static void main(String[] args) throws Exception {

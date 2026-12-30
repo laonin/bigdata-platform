@@ -1,5 +1,7 @@
 # R36 Java WorkerGateway 到 Doris 隔離驗收
 
+以下保留 R36 基準。現行測試入口已加入 R39 的普通 SQL 失敗對照及取消確認斷言。新版結果與重現指令見 [R39.md](R39.md)，不沿用基準的通過判定。
+
 **兩次獨立執行均通過。** 正式 Java `WorkerGateway` 透過回環 mTLS Worker，完成探針、提交、狀態查詢、增量日誌、同一派發碼重播及取消。兩次都在獨立 TLS 連線核對了實際資料。這批驗證涵蓋 Gateway 至 SQL 引擎，9.4 整體驗收仍未完成。
 
 [兩次輸出和 18 個原始檔雜湊](evidence.md) · [Java 入口](Gateway36.java) · [隔離啟動](run.sh) · [資料核對及清理](verify.py)

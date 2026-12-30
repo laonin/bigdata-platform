@@ -121,6 +121,8 @@ def api(action, **fields):
     with closing(http.client.HTTPSConnection("localhost",18436,context=client,timeout=20)) as conn:
         conn.request("POST","/api/v1/worker/offline",body,headers)
         res = conn.getresponse()
+        if action == "probe":
+            print("Worker HTTP Server", res.getheader("Server", "").strip())
         result = json.loads(res.read())
         assert res.status == 200, (action,res.status,result.get("errorCode"))
         return result
@@ -172,7 +174,7 @@ def quiet(w, label):
         time.sleep(.2)
         after = snapshot(w)
     print(label, "residuals",before, "settled",after if before!=after else "unchanged",round(clock()-start,3),"s")
-    return not any(after[k] for k in ("jobs","tasks","children","tcp","attempts","staging"))
+    return not any(after.values())
 
 
 def heavy_start(ev):
@@ -206,16 +208,28 @@ def run(key, script, timeout=60, interrupt=""):
     print(key,"terminal",status["status"],status["errorCode"],elapsed,"s",log)
     return request,status,first,fired,observed,request_at
 
-def verify_stop(ev, observed, request_at):
+def verify_stop(ev, observed, request_at, confirmed):
     start = heavy_start(ev)
     stage = next(x[2] for x in ev if x[1]=="stage" and x[3]=="8")
-    job = next(x[2] for x in ev if x[1]=="job" and stage in x[4].split(","))
+    job_event = next(x for x in ev if x[1]=="job" and len(x)>4 and stage in x[4].split(","))
+    job, operation = job_event[2:4]
+    assert any(x[1:3]==["operation",operation] for x in ev)
+    assert any(x[1:3]==["closeOp",operation] for x in ev)
+    cancelled = [int(x[0]) for x in ev if x[1:3]==["cancelOp",operation]]
     ends = [x for x in ev if x[1]=="end" and x[2]==job]
     killed = [int(x[0]) for x in ev if x[1]=="done" and x[3]==stage and x[4]=="TaskKilled"]
     print("HS2 event counts", {kind:sum(x[1]==kind for x in ev) for kind in
           ("session","disconnect","operation","cancelOp","closeOp")})
     print("Spark job",job,"stage",stage,"state",[x[3] for x in ends],"TaskKilled",len(killed))
+    print("matching HS2 OperationCanceled (ms from first task)",[t-start for t in cancelled])
+    finished = [(int(x[0]),x[4]) for x in ev if x[1]=="done" and x[3]==stage]
+    assert finished, "No task finished in the target stage"
+    last, reason = max(finished)
+    print("worker terminal -> Spark job end / last task end (ms)",
+          int(ends[0][0])-observed if ends else "-", last-observed, reason)
     assert len(ends)==1 and ends[0][3]=="cancelled"
+    if confirmed:
+        assert cancelled, "Worker reported QUERY_CANCELLED without matching HS2 event"
     end = int(ends[0][0])
     print("relative to 1st task (ms): cancel POST",request_at-start if request_at else "-",
           "job cancelled",end-start,"task killed",max(killed)-start if killed else "-",
@@ -223,6 +237,17 @@ def verify_stop(ev, observed, request_at):
     if request_at:
         assert start < request_at < end
     assert not any(x[1]=="end" and x[3]=="JobSucceeded$" and int(x[0])>end for x in ev)
+
+
+def classification(messages, terminal):
+    # An explicit uncertainty overrides even a late child acknowledgement.
+    if "SQL_CANCEL_UNCONFIRMED" in messages:
+        assert "SQL_CANCEL_CONFIRMED" not in messages, "Conflicting supervisor markers"
+        return "SQL_CANCEL_UNCONFIRMED"
+    assert messages.count("SQL_CANCEL_CONFIRMED")==1, "Missing or repeated supervisor acknowledgement"
+    assert messages.count("QUERY_CANCELLED")==1, "Missing or repeated driver acknowledgement"
+    assert messages.index("QUERY_CANCELLED") < messages.index("SQL_CANCEL_CONFIRMED")
+    return terminal
 
 
 def rows(case):
@@ -234,6 +259,7 @@ def rows(case):
 
 
 def exercise(w,req):
+    observations = {}
     for case,expected in (("cancel","KILLED"),("timeout","TIMEOUT")):
         script = f"""
         INSERT INTO audit VALUES ('{case}','before');
@@ -243,16 +269,19 @@ def exercise(w,req):
         job, result, first, fired, observed, sent = run(case,script,5 if case=="timeout" else 60,case)
         settled = quiet(w,case)
         assert fired, "No in-flight Spark task observed. This run is inconclusive."
-        assert result["status"]==expected and result["errorCode"]==expected
+        messages = [entry["message"] for entry in result["logs"]]
+        code = classification(messages, expected)
+        assert result["status"]==expected and result["errorCode"]==code, (case,code)
+        observations[case] = (expected,code,messages)
         assert settled, "Check for work surviving the terminal state"
-        verify_stop(events()[first:],observed,sent)
+        verify_stop(events()[first:],observed,sent,code==expected)
         assert rows(case)==([],["before"])
         checkpoint = len(events())
         repeat = api("submit",**job)
         time.sleep(.6)
-        assert repeat["status"]==expected and repeat["logs"]==result["logs"]
+        assert repeat["status"]==expected and repeat["errorCode"]==code and repeat["logs"]==result["logs"]
         assert len(events())==checkpoint
-        print(case,"same ID",expected,"new Spark events 0")
+        print(case,"same ID",expected,code,"new Spark events 0")
         assert api("probe",**req)=={"status":"SUCCESS"}
         # Explicit new attempt, same three SQL statements. Observe any repeated prefix.
         new_job, retry, *_ = run(case+"-retry",script,90)
@@ -260,7 +289,9 @@ def exercise(w,req):
         assert api("submit",**new_job)["status"]=="SUCCESS"
         assert quiet(w,case+"-retry")
         assert rows(case)==([(12000000,768000000)],["after","before","before"])
-        assert api("status",dispatchId=case)["status"]==expected
+        original = api("status",dispatchId=case)
+        assert (original["status"],original["errorCode"],original["logs"])==(expected,code,result["logs"])
+        print(case,"after new ID, original status, code and logs unchanged")
     time.sleep(3)
     assert sorted(read("SELECT * FROM facts"))==[("cancel",12000000,768000000),("timeout",12000000,768000000)]
     assert quiet(w,"final")
@@ -268,6 +299,7 @@ def exercise(w,req):
           ("session","disconnect","operation","cancelOp","closeOp")})
     assert not any(snapshot(w).values()), "Remaining resources at final check"
     print("Verified two partial commits and duplicate prefixes on explicit whole-script retry")
+    return observations
 
 def check(w):
     req = dict(type=sql.HIVE,datasource=ref)
@@ -279,10 +311,10 @@ def check(w):
     assert run("setup",setup)[1]["status"]=="SUCCESS"
     assert read("SELECT * FROM audit")==[("control","warm")]
     assert quiet(w,"setup")
-    exercise(w,req)
+    return exercise(w,req)
 
 
-def verify_archive(root):
+def verify_archive(root, observations):
     import sqlite3
     from collections import Counter
 
@@ -299,6 +331,12 @@ def verify_archive(root):
         print("stored outcomes", states)
         assert states=={"setup":"SUCCESS","cancel":"KILLED","timeout":"TIMEOUT",
                         "cancel-retry":"SUCCESS","timeout-retry":"SUCCESS"}
+        for key in ("cancel","timeout"):
+            messages = [x[0] for x in db.execute("SELECT message FROM log WHERE id=? ORDER BY seq",(key,))]
+            code = db.execute("SELECT error FROM attempt WHERE id=?",(key,)).fetchone()[0]
+            print("SQLite",key,states[key],code,messages)
+            assert code==classification(messages,states[key])
+            assert (states[key],code,messages)==observations[key], "Stopped Worker disagrees with HTTP response"
     assert not list((root/"state").glob("attempt-*"))
 
 
@@ -307,10 +345,10 @@ def main():
     with spark() as server:
         read("CREATE DATABASE hs36",dict(src,database="default"))
         with worker() as w:
-            check(w)
+            observations = check(w)
         print("spark", next(line for line in Path(f"/proc/{server.pid}/status").read_text().splitlines()
                              if line.startswith("VmHWM")))
-    verify_archive(base)
+    verify_archive(base,observations)
     assert not sp.check_output(["ss","-Hltn"])
     print("No lab listeners or attempt directories")
 

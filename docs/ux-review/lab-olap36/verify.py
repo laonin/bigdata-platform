@@ -8,7 +8,9 @@ import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 
 import offline_sql as sql
@@ -74,6 +76,36 @@ def confirm_cancel(session):
     raise AssertionError("Missing FE cancellation evidence")
 
 
+def driver_observation(source, admin):
+    """Independent lab query. Observe PyMySQL's actual interrupt and the real helper's events."""
+    with closing(sql.connect(source, 20)) as db, closing(db.cursor()) as cur, ThreadPoolExecutor(1) as pool:
+        sql.verify_connection(cur, source, {})
+        own_id = db.thread_id()
+        stmt = "SELECT SLEEP(8) AS driver39 FROM events36 LIMIT 1"
+        future = pool.submit(cur.execute, stmt)
+        for _ in range(90):
+            active = [p for p in processes(admin) if int(p["id"]) == own_id
+                      and "driver39" in str(p["info"]).lower() and str(p["command"]).lower() == "query"]
+            if active:
+                break
+            time.sleep(.05)
+        else:
+            raise AssertionError("Did not observe the diagnostic query")
+        issued, acknowledged = threading.Event(), threading.Event()
+        sql._cancel_query(threading.Event(), lambda: True, source, own_id, {}, issued, acknowledged)
+        try:
+            future.result(timeout=10)
+        except pymysql.MySQLError as exc:
+            code, detail = exc.args[:2]
+            print("driver39 id", own_id, "issued", issued.is_set(), "ack", acknowledged.is_set(),
+                  "code", code, "recognized", sql._engine_interrupted(source["type"], exc))
+            assert issued.is_set() and acknowledged.is_set() and code == 1105
+            if "cancel query by user" in str(detail).lower():
+                print("driver39 interrupt", str(detail)[:200])
+        else:
+            raise AssertionError("No driver interruption")
+
+
 def wait_for_worker(proc):
     context = ssl.create_default_context(cafile="keys/worker-ca.crt")
     context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -89,6 +121,7 @@ def wait_for_worker(proc):
             print("Worker health mTLS", conn.sock.version(), conn.sock.cipher()[0])
             conn.request("GET", "/healthz")
             response = conn.getresponse()
+            print("Worker Server header", response.getheader("Server", "").strip())
             data = json.load(response)
             assert response.status == 200 and data["status"] == "UP"
             assert data["tls"] is True and data["mtls"] is True
@@ -140,6 +173,7 @@ def gateway(source, cluster, admin):
             print(cluster, secret, sep="\n", file=client.stdin, flush=True)
             session = None
             verified = False
+            verdict = None
             for line in client.stdout:
                 message = line.strip()
                 if message == "READBACK":
@@ -149,10 +183,15 @@ def gateway(source, cluster, admin):
                 elif message == "OBSERVE":
                     session = observe(admin)
                     print("active", file=client.stdin, flush=True)
+                elif message in ("R39_PASS", "R39_FAIL"):
+                    verdict = message
+                    print("Java", message)
                 else:
                     print("Java", message)
             assert client.wait(timeout=10) == 0 and verified and session
         confirm_cancel(session)
+        readback(source)
+        driver_observation(source, admin)
         readback(source)
         assert not list(Path("state").glob("attempt-*"))
         assert Path("state/dispatch.sqlite").is_file()
@@ -168,6 +207,7 @@ def gateway(source, cluster, admin):
             except FileNotFoundError:
                 pass
     print("no task sessions, attempt directories or Python children")
+    assert verdict == "R39_PASS", "R39 classification mismatch"
 
 
 def main():

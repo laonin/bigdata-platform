@@ -142,8 +142,10 @@ while kill -0 "$client" 2>/dev/null; do
   sleep 0.5
 done
 echo "Peak sampled RSS $peak KiB"
-wait "$client"
+rc=0
+wait "$client" || rc=$?
 sha256sum -c --quiet hashes
 echo "source hashes unchanged"
+exit "$rc"
 LAB
 NS
