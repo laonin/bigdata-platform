@@ -10,11 +10,8 @@ import com.bdp.explorer.cluster.ExplorerClusterRegistry;
 import com.bdp.explorer.cluster.ExplorerClusterRegistry.ResolvedKafkaExplorerTarget;
 import com.bdp.explorer.kafka.KafkaExplorerDtos.*;
 import org.apache.kafka.clients.admin.*;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
-import org.apache.kafka.clients.consumer.OffsetAndTimestamp;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
@@ -30,7 +27,6 @@ import org.apache.kafka.common.header.internals.RecordHeader;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -49,7 +45,6 @@ public class KafkaExplorerService {
 
     private static final long ADMIN_TIMEOUT_SEC = 8;
     private static final long BROWSE_WALL_CLOCK_MS = 4000;
-    private static final int KEYWORD_SCAN_CAP = 5000;
     private static final Pattern TOPIC_NAME_PATTERN = Pattern.compile("^[a-zA-Z0-9._-]{1,249}$");
     private static final Set<String> SENSITIVE_CONFIG_HINTS = Set.of(
             "password", "secret", "token", "jaas", "sasl", "keystore", "truststore", "credential", "private.key"
@@ -333,7 +328,7 @@ public class KafkaExplorerService {
             Long timestamp,
             int limitRaw,
             String keywordRaw) {
-        long startMs = System.currentTimeMillis();
+        long started = System.nanoTime();
         String seek = seekModeRaw == null || seekModeRaw.isBlank() ? "LATEST" : seekModeRaw.trim().toUpperCase(Locale.ROOT);
         if (!Set.of("LATEST", "EARLIEST", "OFFSET", "TIMESTAMP").contains(seek)) {
             throw new BdpException("INVALID_ARGUMENT", "seek must be LATEST, EARLIEST, OFFSET, or TIMESTAMP", 400);
@@ -346,7 +341,6 @@ public class KafkaExplorerService {
         }
         int limit = Math.max(1, Math.min(limitRaw <= 0 ? 50 : limitRaw, 200));
         String keyword = keywordRaw == null ? "" : keywordRaw.trim().toLowerCase(Locale.ROOT);
-        boolean hasKeyword = !keyword.isEmpty();
 
         ResolvedKafkaExplorerTarget target = clusterRegistry.resolveKafka(environmentId, clusterId);
         TopicDescription td;
@@ -369,109 +363,12 @@ public class KafkaExplorerService {
         }
         targets.sort(Comparator.comparingInt(TopicPartition::partition));
 
-        List<KafkaMessageItem> items = new ArrayList<>();
-        int scanned = 0;
-        boolean truncated = false;
-        long deadline = startMs + BROWSE_WALL_CLOCK_MS;
-
         try (BuiltConsumerConfig consumerConfig = clientCache.openKafkaConsumerConfig(target);
              KafkaConsumer<byte[], byte[]> consumer = new KafkaConsumer<>(consumerConfig.properties())) {
-            consumer.assign(targets);
-            Map<TopicPartition, Long> beginMap = consumer.beginningOffsets(targets, Duration.ofMillis(4000));
-            Map<TopicPartition, Long> endMap = consumer.endOffsets(targets, Duration.ofMillis(4000));
-
-            Map<TopicPartition, Long> seekPositions = new LinkedHashMap<>();
-            if ("TIMESTAMP".equals(seek)) {
-                Map<TopicPartition, Long> tsReq = new HashMap<>();
-                for (TopicPartition tp : targets) {
-                    tsReq.put(tp, timestamp);
-                }
-                Map<TopicPartition, OffsetAndTimestamp> found = consumer.offsetsForTimes(tsReq, Duration.ofMillis(4000));
-                for (TopicPartition tp : targets) {
-                    OffsetAndTimestamp oat = found.get(tp);
-                    if (oat != null) {
-                        seekPositions.put(tp, oat.offset());
-                    }
-                }
-            } else {
-                int perPartBudget = hasKeyword
-                        ? Math.max(limit, KEYWORD_SCAN_CAP / Math.max(1, targets.size()))
-                        : limit;
-                for (TopicPartition tp : targets) {
-                    long begin = beginMap.getOrDefault(tp, 0L);
-                    long end = endMap.getOrDefault(tp, begin);
-                    if (end <= begin) {
-                        continue;
-                    }
-                    long pos = switch (seek) {
-                        case "LATEST" -> Math.max(begin, end - perPartBudget);
-                        case "EARLIEST" -> begin;
-                        case "OFFSET" -> Math.max(begin, Math.min(end, offset));
-                        default -> begin;
-                    };
-                    if (pos < end) {
-                        seekPositions.put(tp, pos);
-                    }
-                }
-            }
-
-            if (seekPositions.isEmpty()) {
-                return new MessageBrowseResponse(topic, partition, seek, List.of(), 0, false,
-                        System.currentTimeMillis() - startMs);
-            }
-
-            consumer.assign(seekPositions.keySet());
-            for (Map.Entry<TopicPartition, Long> e : seekPositions.entrySet()) {
-                consumer.seek(e.getKey(), e.getValue());
-            }
-
-            Set<TopicPartition> remaining = new LinkedHashSet<>(seekPositions.keySet());
-            while (!remaining.isEmpty()) {
-                if (System.currentTimeMillis() >= deadline) {
-                    truncated = true;
-                    break;
-                }
-                if (hasKeyword && scanned >= KEYWORD_SCAN_CAP) {
-                    truncated = true;
-                    break;
-                }
-                if (!hasKeyword && !"LATEST".equals(seek) && items.size() >= limit) {
-                    truncated = true;
-                    break;
-                }
-                ConsumerRecords<byte[], byte[]> batch = consumer.poll(Duration.ofMillis(350));
-                if (batch.isEmpty()) {
-                    remaining.removeIf(tp -> consumer.position(tp) >= endMap.getOrDefault(tp, 0L));
-                    if (remaining.isEmpty()) {
-                        break;
-                    }
-                    continue;
-                }
-                for (ConsumerRecord<byte[], byte[]> rec : batch) {
-                    TopicPartition tp = new TopicPartition(rec.topic(), rec.partition());
-                    long end = endMap.getOrDefault(tp, Long.MAX_VALUE);
-                    if (rec.offset() >= end) {
-                        remaining.remove(tp);
-                        continue;
-                    }
-                    scanned++;
-                    KafkaMessageItem item = toMessageItem(rec);
-                    if (!hasKeyword || matchesKeyword(item, keyword)) {
-                        items.add(item);
-                    }
-                    if (rec.offset() + 1 >= end) {
-                        remaining.remove(tp);
-                    }
-                    if (hasKeyword && scanned >= KEYWORD_SCAN_CAP) {
-                        truncated = true;
-                        break;
-                    }
-                    if (!hasKeyword && !"LATEST".equals(seek) && items.size() >= limit) {
-                        truncated = true;
-                        break;
-                    }
-                }
-            }
+            KafkaBrowsePage page = KafkaBrowsePage.read(consumer, targets, seek, offset, timestamp, limit,
+                    keyword, started + TimeUnit.MILLISECONDS.toNanos(BROWSE_WALL_CLOCK_MS));
+            return new MessageBrowseResponse(topic, partition, seek, page.messages(), page.scanned(),
+                    page.truncated(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
         } catch (BdpException ex) {
             throw ex;
         } catch (Exception ex) {
@@ -479,21 +376,6 @@ public class KafkaExplorerService {
                     "Failed to browse messages: " + ExplorerClientCache.sanitizeSecrets(ex.getMessage(), target.secretConfig()),
                     502);
         }
-
-        if ("LATEST".equals(seek)) {
-            items.sort(Comparator.comparingLong(KafkaMessageItem::timestamp).reversed()
-                    .thenComparing(Comparator.comparingLong(KafkaMessageItem::offset).reversed()));
-        } else {
-            items.sort(Comparator.comparingLong(KafkaMessageItem::timestamp)
-                    .thenComparingLong(KafkaMessageItem::offset));
-        }
-
-        if (items.size() > limit) {
-            items = new ArrayList<>(items.subList(0, limit));
-            truncated = true;
-        }
-        return new MessageBrowseResponse(topic, partition, seek, items, scanned, truncated,
-                System.currentTimeMillis() - startMs);
     }
 
     @Transactional
@@ -728,45 +610,6 @@ public class KafkaExplorerService {
         }
         Map<TopicPartition, ListOffsetsResult.ListOffsetsResultInfo> res = await(admin.listOffsets(req).all());
         res.forEach((tp, info) -> cache.put(tp, offsetOf(info)));
-    }
-
-    private KafkaMessageItem toMessageItem(ConsumerRecord<byte[], byte[]> rec) {
-        Map<String, String> headers = new LinkedHashMap<>();
-        if (rec.headers() != null) {
-            for (Header h : rec.headers()) {
-                headers.put(h.key(), h.value() == null ? null : new String(h.value(), StandardCharsets.UTF_8));
-            }
-        }
-        return new KafkaMessageItem(
-                rec.topic(),
-                rec.partition(),
-                rec.offset(),
-                rec.timestamp(),
-                rec.timestampType() != null ? rec.timestampType().name() : "NO_TIMESTAMP_TYPE",
-                KafkaMessageDecoder.decode(rec.key()),
-                KafkaMessageDecoder.decode(rec.value()),
-                headers
-        );
-    }
-
-    private boolean matchesKeyword(KafkaMessageItem item, String keywordLower) {
-        if (item.key() != null && item.key().text() != null
-                && item.key().text().toLowerCase(Locale.ROOT).contains(keywordLower)) {
-            return true;
-        }
-        if (item.value() != null && item.value().text() != null
-                && item.value().text().toLowerCase(Locale.ROOT).contains(keywordLower)) {
-            return true;
-        }
-        for (Map.Entry<String, String> h : item.headers().entrySet()) {
-            if (h.getKey().toLowerCase(Locale.ROOT).contains(keywordLower)) {
-                return true;
-            }
-            if (h.getValue() != null && h.getValue().toLowerCase(Locale.ROOT).contains(keywordLower)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private boolean isSensitiveConfigName(String name) {

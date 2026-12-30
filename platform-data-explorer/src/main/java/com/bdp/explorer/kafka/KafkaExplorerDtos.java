@@ -1,5 +1,7 @@
 package com.bdp.explorer.kafka;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 import java.util.Map;
 
@@ -85,6 +87,11 @@ public final class KafkaExplorerDtos {
     ) {
     }
 
+    /** Kafka preserves order and allows the same header name more than once. */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record KafkaHeaderEntry(String key, String value) {
+    }
+
     public record KafkaMessageItem(
             String topic,
             int partition,
@@ -93,8 +100,17 @@ public final class KafkaExplorerDtos {
             String timestampType,
             KafkaMessageDecoder.DecodedValue key,
             KafkaMessageDecoder.DecodedValue value,
-            Map<String, String> headers
+            Map<String, String> headers,
+            List<KafkaHeaderEntry> headerEntries
     ) {
+        /** Keep the previous constructor for callers with a single value per key. */
+        public KafkaMessageItem(String topic, int partition, long offset, long timestamp, String timestampType,
+                                KafkaMessageDecoder.DecodedValue key, KafkaMessageDecoder.DecodedValue value,
+                                Map<String, String> headers) {
+            this(topic, partition, offset, timestamp, timestampType, key, value, headers,
+                    headers == null ? List.of() : headers.entrySet().stream()
+                            .map(h -> new KafkaHeaderEntry(h.getKey(), h.getValue())).toList());
+        }
     }
 
     public record MessageBrowseResponse(
