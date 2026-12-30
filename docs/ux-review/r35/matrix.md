@@ -17,3 +17,4 @@
 |巡檢狀態|20 組件、12 作業、375 及 390 寬|時間、故障與綁定分開|9 異常 7 未知 4 正常，無耗時樣本時不留整欄空值。手機作業能分辨失敗與未知探測，頁面橫向溢出 0|status-before、status-after、small-before、small-after、ops-mobile|
 |開發表單|以 #85 開新稿，檢視排程、重新整理|欄位提示及狀態範圍清楚|表達式順序和五欄相容說明、編碼例子及刷新頻率已顯示，375 寬無橫向溢出。未觸發排程|id-before、id-after、schedule-before、schedule-after、dev-phone-after|
 |個別捨棄|#85 與 #89 分別填入手稿，關閉 #85|取消還原焦點、確認只移去 #85|原生確認阻礙複驗由獨立審查者回報。改後實測預設保留、Esc 回焦，375 寬確認後另一份 SELECT 3502 不變。合成 beforeunload 事件被阻止，未關閉使用者瀏覽器|confirm、discard-phone、retained|
+|375×812 四語|同份 SQL 切換語言、主題，點關閉再 Esc|保留鍵獲焦、長名不溢出|簡中與英文亮色、日文與繁中暗色通過。四次均回到原按鈕，SELECT 3515 完整，確認框橫向溢出均 0|[簡中](r35-zh-CN.png)、[英文](r35-en.png)、[日文](r35-ja.png)、[繁中](r35-zh-TW.png)|
