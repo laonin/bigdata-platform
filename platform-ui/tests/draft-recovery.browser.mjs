@@ -1,5 +1,6 @@
 // Fully synthetic site. Login and catalog transitions are page interactions against intercepted responses only.
 import assert from 'node:assert/strict';
+import {readdirSync,readFileSync} from 'node:fs';
 import {selectionSite} from './selection-site.mjs';
 const {setup,before,actor,permissions,task,queryTask,source,doris,dest,screenshot,writes,errors,browser,stop,port,server}=
   await selectionSite('r112',{preferredPort:18181,touch:true});
@@ -110,9 +111,34 @@ async function exercise(locale,width,scenario){
           console.log(locale,'result bottom',rect.y+rect.height);
           assert.ok(rect.y+rect.height<=768);
         }
-        if(mobile)await hit(studio.locator('.bd-actions button:has(.lucide-save)').first());
-        else await editor.press('Control+s');const compare=p.getByRole('dialog');
-        await compare.waitFor();assert.match(await compare.innerText(),/server_revision/);
+        const compare=p.getByRole('dialog');
+        const openCompare=async()=>{
+          if(mobile)await hit(studio.locator('.bd-actions button:has(.lucide-save)').first());
+          else await editor.press('Control+s');
+          await compare.waitFor();
+        };
+        if(locale==='en' && width===1366){
+          // Hold only the lazy MergeView chunk until the dialog is visible without either SQL line.
+          const assets=new URL('../dist/assets/',import.meta.url);
+          const chunks=readdirSync(assets).filter(file=>file.endsWith('.js') &&
+            readFileSync(new URL(file,assets),'utf8').includes('cm-mergeViewEditors'));
+          assert.equal(chunks.length,1,'Expected one MergeView chunk for the delayed comparison');
+          const url=new URL('/assets/'+chunks[0],dest).href;
+          const release=Promise.withResolvers();
+          await p.route(url,async route=>{await release.promise;await route.continue()},{times:1});
+          try{
+            await Promise.all([p.waitForRequest(url),openCompare()]);
+            assert.doesNotMatch(await compare.innerText(),/server_revision|qa112_local_b/);
+            await shot('merge-pending');
+            console.log(locale,width,'MergeView held at visible dialog',chunks[0]);
+          }finally{release.resolve()}
+        }else await openCompare();
+        const sides=compare.locator('.cm-mergeViewEditor');
+        await Promise.all([
+          sides.nth(0).getByText('SELECT 100 AS server_revision',{exact:true}).waitFor({state:'visible'}),
+          sides.nth(1).getByText(B,{exact:true}).waitFor({state:'visible'})
+        ]);
+        assert.match(await compare.innerText(),/server_revision/);
         assert.match(await compare.innerText(),/qa112_local_b/);await shot('compare');
         await p.keyboard.press('Escape');await compare.waitFor({state:'hidden'});await check(B);
         await hit(tabs.first());await check(A);
