@@ -51,6 +51,7 @@ interface ComputeJobsPageProps {
   initialized?: boolean;
   loadError?: string | null;
   onRefresh: () => Promise<void>;
+  readJobs: (signal?:AbortSignal)=>Promise<ComputeJob[]|undefined>;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }
 
@@ -62,7 +63,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
-  onRefresh,
+  onRefresh, readJobs,
   onNotify,
 }) => {
   const { t, formatDateTime, formatNumber } = useI18n();
@@ -107,7 +108,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   const seed=verified && verified.key===fromFeature?.key ? verified : undefined;
   const [createDrawerOpen,setCreateDrawerOpen]=useState(()=>!!seed && launch && !view?.gate?.sending);
   const gate=useMemo<LaunchGate>(()=>view ? (view.gate??={submitted:new Set<string>()}) : {submitted:new Set<string>()},[view]);
-  useEffect(()=>{if(!launch){delete gate.draft;setCreateDrawerOpen(false)}},[launch,gate]);
+  useEffect(()=>{if(!launch){delete gate.draft;delete gate.pending;setCreateDrawerOpen(false)}},[launch,gate]);
   const [openMenuJobId, setOpenMenuJobId] = useState<number | null>(null);
   const [stopTarget, setStopTarget] = useState<ComputeJob | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -268,13 +269,13 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
               className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-indigo-500 via-sky-500 to-cyan-500 hover:from-indigo-400 hover:to-cyan-400 text-white text-sm font-semibold inline-flex items-center gap-1.5 shadow-md shadow-indigo-500/20 transition"
             >
               <Plus className="w-4 h-4" />
-              <span>{t(gate.draft && !createDrawerOpen?'ux.ajResume':'jobs.newJobBtn')}</span>
+              <span>{t(gate.pending?'ux.jobCheck':gate.draft && !createDrawerOpen?'ux.ajResume':'jobs.newJobBtn')}</span>
             </button>
           )}
         </div>
       </div>
 
-      {launch && !createDrawerOpen && gate.draft && <p className="bd-muted break-all" role="status">{t('ux.ajSaved')} · {gate.draft.name.slice(0,68)}</p>}
+      {launch && !createDrawerOpen && gate.draft && <p className="bd-muted break-all" role="status">{t(gate.pending?'ux.jobSubmitUnknown':'ux.ajSaved')} · {gate.pending?.code ?? gate.draft.name.slice(0,68)}</p>}
       <div id="job-flow" hidden={!flowOpen} onKeyDown={e=>{
         if(e.key==='Escape'){setFlowOpen(false);flowButton.current?.focus();}
       }}>
@@ -541,7 +542,8 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
 
       {launch && createDrawerOpen && <JobCreateDrawer
         jobs={loadError?[]:jobs} datasources={datasources} clusters={propClusters} flinkClusters={flinkClusters}
-        gate={gate} seed={seed} close={()=>{delete gate.draft;setCreateDrawerOpen(false)}} inspect={inspectSubmission} refresh={onRefresh}/>}
+        gate={gate} seed={seed} environmentId={environmentId} readJobs={readJobs}
+        close={()=>{if(!gate.pending)delete gate.draft;setCreateDrawerOpen(false)}} inspect={inspectSubmission} refresh={onRefresh}/>}
       {/* Mandatory Two-Step Stop Confirmation Dialog */}
       <ConfirmDialog
         open={Boolean(stopTarget)}

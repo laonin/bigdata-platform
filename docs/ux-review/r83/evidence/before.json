@@ -1,0 +1,116 @@
+{
+  "phase": "before",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [
+        {
+          "createOnly": true,
+          "jobCode": "qa_83",
+          "jobName": "QA synthetic",
+          "flinkClusterId": 13,
+          "datasourceIds": [
+            71
+          ],
+          "sinkIds": [
+            72
+          ],
+          "parallelism": 7,
+          "jobConfig": {
+            "pollIntervalMs": 5000
+          }
+        }
+      ],
+      "reads": [
+        [
+          "a",
+          0
+        ],
+        [
+          "a",
+          1
+        ]
+      ],
+      "shots": [
+        "before-1366-timeout.png",
+        "before-1366-resume.png"
+      ],
+      "draft": [
+        "qa_83",
+        "QA synthetic",
+        "7",
+        "13",
+        2
+      ],
+      "pendingAt16s": true,
+      "lost": "作業回應 · qa_83 · 未知\n\n提交結果未定。請在作業清單與 Flink 核對，避免重複啟動。",
+      "restored": [
+        "rt_597cgtbcc035w28b",
+        "即時特徵計算",
+        "2",
+        "",
+        0
+      ],
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [
+        {
+          "createOnly": true,
+          "jobCode": "qa_83",
+          "jobName": "QA synthetic",
+          "flinkClusterId": 13,
+          "datasourceIds": [
+            71
+          ],
+          "sinkIds": [
+            72
+          ],
+          "parallelism": 7,
+          "jobConfig": {
+            "pollIntervalMs": 5000
+          }
+        }
+      ],
+      "reads": [
+        [
+          "a",
+          0
+        ],
+        [
+          "a",
+          1
+        ]
+      ],
+      "shots": [
+        "before-375-timeout.png",
+        "before-375-resume.png"
+      ],
+      "draft": [
+        "qa_83",
+        "QA synthetic",
+        "7",
+        "13",
+        2
+      ],
+      "pendingAt16s": true,
+      "lost": "作業回應 · qa_83 · 未知\n\n提交結果未定。請在作業清單與 Flink 核對，避免重複啟動。",
+      "restored": [
+        "rt_s48vvw0jw36jbgtf",
+        "即時特徵計算",
+        "2",
+        "",
+        0
+      ],
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

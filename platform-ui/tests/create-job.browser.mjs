@@ -167,6 +167,12 @@ export async function checkJobSubmit(page,shot){
     await shot('r59-'+mode.toLowerCase());
     await get('jobs-cancel').click();await pause(page);
   }
+  await open();
+  assert.equal(await code.inputValue(),'test_lost');
+  assert.ok(await code.isDisabled());
+  await get('jobs-inspect').click();
+  await get('jobs-check-result').filter({hasText:'暫時查無'}).waitFor();
+  await get('jobs-dismiss').click();await get('confirm-dialog-confirm').click();await pause(page);
   await open();await select();await code.fill('test_lost');assert.ok(await submit.isDisabled());
   assert.equal(sent.length,7);
   for(const item of sent){
