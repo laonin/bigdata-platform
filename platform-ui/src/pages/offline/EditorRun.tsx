@@ -219,78 +219,80 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
       <Play size={14}/>{selected?l.part:edited?l.edits:l.full}
     </button>
     {review && <WorkbenchDrawer title={l.title} close={close} initialFocusRef={review.adjusting?dayInput:undefined}>
-      <section className="space-y-3 text-sm" data-testid="editor-review">
-        <div data-testid="editor-scope" className="space-y-1">
-          <strong className="block">{review.selected?l.selection+' '+reviewLines(review.task.draft.script,review.from,review.to):l.all}</strong>
-          <p className="break-all">{edited?l.modified:l.same}{available&&!stale && <> · {l.settings} r{task.revision}</>}</p>
-          <p className="bd-muted break-all">{task.code} · {task.draft.type}</p>
-          {!stale && <p className="break-all">{l.target}{source&&<> · #{source.id} · {source.name} / <b>{source.database}</b></>}</p>}
-        </div>
-        {parameters && <div className="space-y-1">
-          <div className="bd-business">
-            <label className="bd-label">{c.calendar} · {saved?.draft.zone}
-              <input type="date" ref={dayInput} data-testid="task-day" disabled={sending||!saved?.draft.zone}
-                value={day}
-                onChange={e=>{if(e.target.value!==day)changeBusiness(startOfDay(e.target.value,zone));}}/>
-            </label>
-            <label className="bd-label">{c.when}
-              <input type="datetime-local" data-testid="editor-business" disabled={sending} value={review.business}
-                onChange={e=>changeBusiness(e.target.value)}/>
-            </label>
+      <section className="bd-review text-sm" data-testid="editor-review">
+        <div className="bd-review-content space-y-3">
+          <div data-testid="editor-scope" className="space-y-1">
+            <strong className="block">{review.selected?l.selection+' '+reviewLines(review.task.draft.script,review.from,review.to):l.all}</strong>
+            <p className="break-all">{edited?l.modified:l.same}{available&&!stale && <> · {l.settings} r{task.revision}</>}</p>
+            <p className="bd-muted break-all">{task.code} · {task.draft.type}</p>
+            {!stale && <p className="break-all">{l.target}{source&&<> · #{source.id} · {source.name} / <b>{source.database}</b></>}</p>}
           </div>
-          <div className="flex items-center flex-wrap gap-2">
-            <button type="button" className="bd-btn" data-testid="day-start"
-              disabled={sending||!dayStart||review.business===dayStart}
-              onClick={()=>changeBusiness(dayStart)}>{c.dayStart}</button>
-            <span className="bd-muted flex-1 min-w-40">{c.startDay}</span>
-          </div>
-          {day && <div data-testid="business-instant" role="status" className="break-words">
-            {c.instant} · <b>{day} {new Date(input(review).context.bizTime).toLocaleTimeString(locale,{timeZone:zone,hourCycle:'h23'})}</b> · {zone}
-            <div>UTC · {review.business.replace('T',' ')}
-              {utcDay && utcDay!==day && <strong> · {utcDay<day?c.previousUtc:c.nextUtc}</strong>}
+          {parameters && <div className="space-y-1">
+            <div className="bd-business">
+              <label className="bd-label">{c.calendar} · {saved?.draft.zone}
+                <input type="date" ref={dayInput} data-testid="task-day" disabled={sending||!saved?.draft.zone}
+                  value={day}
+                  onChange={e=>{if(e.target.value!==day)changeBusiness(startOfDay(e.target.value,zone));}}/>
+              </label>
+              <label className="bd-label">{c.when}
+                <input type="datetime-local" data-testid="editor-business" disabled={sending} value={review.business}
+                  onChange={e=>changeBusiness(e.target.value)}/>
+              </label>
             </div>
+            <div className="flex items-center flex-wrap gap-2">
+              <button type="button" className="bd-btn" data-testid="day-start"
+                disabled={sending||!dayStart||review.business===dayStart}
+                onClick={()=>changeBusiness(dayStart)}>{c.dayStart}</button>
+              <span className="bd-muted flex-1 min-w-40">{c.startDay}</span>
+            </div>
+            {day && <div data-testid="business-instant" role="status" className="break-words">
+              {c.instant} · <b>{day} {new Date(input(review).context.bizTime).toLocaleTimeString(locale,{timeZone:zone,hourCycle:'h23'})}</b> · {zone}
+              <div>UTC · {review.business.replace('T',' ')}
+                {utcDay && utcDay!==day && <strong> · {utcDay<day?c.previousUtc:c.nextUtc}</strong>}
+              </div>
+            </div>}
+            {!checked && !loading && !issue && <button className="bd-btn" type="button" data-testid="expand-sql"
+              disabled={!Number.isFinite(Date.parse(review.business+'Z'))} onClick={()=>void expand(review)}>{c.expand}</button>}
+            <details><summary className="cursor-pointer">{c.original}</summary><pre className="max-h-[32dvh] overflow-auto whitespace-pre-wrap break-all">{review.original}</pre></details>
+            {saved && (task.draft.zone!==saved.draft.zone||JSON.stringify(task.draft.params)!==JSON.stringify(saved.draft.params))&&
+              <p className="bd-muted">{c.settings}</p>}
           </div>}
-          {!checked && !loading && !issue && <button className="bd-btn" type="button" data-testid="expand-sql"
-            disabled={!Number.isFinite(Date.parse(review.business+'Z'))} onClick={()=>void expand(review)}>{c.expand}</button>}
-          <details><summary className="cursor-pointer">{c.original}</summary><pre className="max-h-[32dvh] overflow-auto whitespace-pre-wrap break-all">{review.original}</pre></details>
-          {saved && (task.draft.zone!==saved.draft.zone||JSON.stringify(task.draft.params)!==JSON.stringify(saved.draft.params))&&
-            <p className="bd-muted">{c.settings}</p>}
-        </div>}
-        {checked && !stale && op && <code className="block">{op}</code>}
-        {loading && <p role="status">{c.loading}</p>}
-        {!stale&&checked?.otherDatabase && <p role={checked.limited?'alert':'note'} className={checked.limited?'bd-error':'bd-muted'}>
-          {checked.limited?c.mismatch:c.cross} · <b>{checked.otherDatabase}</b></p>}
-        {!stale&&checked?.mysqlCast && <p className="bd-error" role="alert">{c.cast}</p>}
-        {!stale && checked && <pre aria-label={c.frozen} data-testid="expanded-sql"
-          className="max-h-[32dvh] overflow-auto whitespace-pre-wrap break-all rounded-md border border-slate-200 p-3 text-xs leading-5 dark:border-slate-700">{sql}</pre>}
-        {checked && !stale && <p className="bd-muted">{direct?c.read:l.dirty}</p>}
-        {write && checked && !issue && !checked.limited && !checked.mysqlCast && !rejected && <div className="space-y-2 rounded-md border border-amber-500/60 p-3">
-          <strong>{l.write}</strong>
-          <label className="flex min-h-10 items-center gap-2"><input type="checkbox" disabled={sending} checked={ack} onChange={e=>setAck(e.target.checked)}/>{l.ack}</label>
-        </div>}
-        {(issue||!op||error) && <p className="bd-error break-words" role="alert">{issue || (!op?l.invalid:error)}</p>}
-        {!issue && !checked && !error && !loading && <p role="status">{c.refresh}</p>}
-        {mismatch && !stale && copySource && choices.length>0 && <div className="bd-doris-copy">
-          {choices.length===1 ? <b>#{destination!.id} · {destination!.name} / {destination!.database} · {destination!.cluster}</b> :
-            <label className="bd-label">{c.choose}
-              <select data-testid="doris-choice" value={chosen} onChange={e=>setChosen(e.target.value)}>
-                <option value="">{c.choose}</option>
-                {choices.map(s=><option key={s.id} value={candidateKey(s)}>#{s.id} · {s.name} / {s.database} · {s.cluster}</option>)}
-              </select>
-            </label>}
-          <p className="bd-muted">{c.unsaved}</p>
-          <button type="button" data-testid="copy-doris" className="bd-btn primary" disabled={!destination||sending||busy||loading}
-            onClick={()=>destination&&makeCopy(destination)}>{c.copyDoris}</button>
-          <button type="button" className="bd-btn" data-testid="copy-source" disabled={sending||busy||loading}
-            onClick={()=>makeCopy()}>{c.other}</button>
-        </div>}
-        {(mismatch||!available) && !choices.length && <div>
-          {available && !stale && <p>{copySource && checked?.targetDatabase ? c.noDoris : c.source}</p>}
-          {copySource && (!available||!stale) && <button className="bd-btn" disabled={sending||busy||loading} type="button"
-            data-testid="copy-source" onClick={()=>makeCopy()}>{c.copy}</button>}
-        </div>}
-        <details><summary className="cursor-pointer">{c.rules}</summary><p>{l.scope}</p><p>{c.settings}</p></details>
-        <div className="flex flex-wrap justify-end gap-2">
+          {checked && !stale && op && <code className="block">{op}</code>}
+          {loading && <p role="status">{c.loading}</p>}
+          {!stale&&checked?.otherDatabase && <p role={checked.limited?'alert':'note'} className={checked.limited?'bd-error':'bd-muted'}>
+            {checked.limited?c.mismatch:c.cross} · <b>{checked.otherDatabase}</b></p>}
+          {!stale&&checked?.mysqlCast && <p className="bd-error" role="alert">{c.cast}</p>}
+          {!stale && checked && <pre aria-label={c.frozen} data-testid="expanded-sql"
+            className="max-h-[32dvh] overflow-auto whitespace-pre-wrap break-all rounded-md border border-slate-200 p-3 text-xs leading-5 dark:border-slate-700">{sql}</pre>}
+          {checked && !stale && <p className="bd-muted">{direct?c.read:l.dirty}</p>}
+          {write && checked && !issue && !checked.limited && !checked.mysqlCast && !rejected && <div className="space-y-2 rounded-md border border-amber-500/60 p-3">
+            <strong>{l.write}</strong>
+            <label className="flex min-h-10 items-center gap-2"><input type="checkbox" disabled={sending} checked={ack} onChange={e=>setAck(e.target.checked)}/>{l.ack}</label>
+          </div>}
+          {(issue||!op||error) && <p className="bd-error break-words" role="alert">{issue || (!op?l.invalid:error)}</p>}
+          {!issue && !checked && !error && !loading && <p role="status">{c.refresh}</p>}
+          {mismatch && !stale && copySource && choices.length>0 && <div className="bd-doris-copy">
+            {choices.length===1 ? <b>#{destination!.id} · {destination!.name} / {destination!.database} · {destination!.cluster}</b> :
+              <label className="bd-label">{c.choose}
+                <select data-testid="doris-choice" value={chosen} onChange={e=>setChosen(e.target.value)}>
+                  <option value="">{c.choose}</option>
+                  {choices.map(s=><option key={s.id} value={candidateKey(s)}>#{s.id} · {s.name} / {s.database} · {s.cluster}</option>)}
+                </select>
+              </label>}
+            <p className="bd-muted">{c.unsaved}</p>
+            <button type="button" data-testid="copy-doris" className="bd-btn primary" disabled={!destination||sending||busy||loading}
+              onClick={()=>destination&&makeCopy(destination)}>{c.copyDoris}</button>
+            <button type="button" className="bd-btn" data-testid="copy-source" disabled={sending||busy||loading}
+              onClick={()=>makeCopy()}>{c.other}</button>
+          </div>}
+          {(mismatch||!available) && !choices.length && <div>
+            {available && !stale && <p>{copySource && checked?.targetDatabase ? c.noDoris : c.source}</p>}
+            {copySource && (!available||!stale) && <button className="bd-btn" disabled={sending||busy||loading} type="button"
+              data-testid="copy-source" onClick={()=>makeCopy()}>{c.copy}</button>}
+          </div>}
+          <details><summary className="cursor-pointer">{c.rules}</summary><p>{l.scope}</p><p>{c.settings}</p></details>
+        </div>
+        <div className="bd-review-actions">
           <button className="bd-btn" type="button" onClick={close} disabled={sending}>{issue||rejected||checked?.limited||checked?.mysqlCast?c.edit:t('common.cancel')}</button>
           <button className="bd-btn primary" type="button" onClick={()=>void submit()} data-testid="confirm-sql" disabled={cannotRun}>
             {sending?l.submitting:direct?c.query:l.submit}

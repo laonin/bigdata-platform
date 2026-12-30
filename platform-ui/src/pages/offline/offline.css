@@ -1,3 +1,4 @@
+@import './editorReview.css';
 .bd-studio { display: grid; grid-template-columns: var(--tree) 8px minmax(340px, 1fr) 8px var(--settings); }
 .bd-studio > * { min-width: 0; }
 .bd-studio [role=separator] { cursor: col-resize; touch-action: none; position: relative; }

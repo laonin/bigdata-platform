@@ -1,0 +1,4 @@
+preview clipped 8 / 12 worst bottom overflow 295
+{"locale":"zh-TW","width":375,"height":812,"stage":"preview","bounds":[{"hit":false,"bottom":825,"height":36},{"hit":false,"bottom":825,"height":36}]}
+details clipped 12 / 12 worst bottom overflow 449
+{ port: 51860, closed: true, writes: [], errors: [] }

@@ -1,0 +1,6 @@
+preview clipped 0 / 12 worst bottom overflow 0
+{"locale":"zh-TW","width":375,"height":812,"stage":"preview","bounds":[{"hit":true,"bottom":800,"height":44},{"hit":true,"bottom":800,"height":44}]}
+details clipped 0 / 12 worst bottom overflow 0
+rules clipped 0 / 12 worst bottom overflow 0
+write clipped 0 / 12 worst bottom overflow 0
+{ port: 50420, closed: true, writes: [], errors: [] }
