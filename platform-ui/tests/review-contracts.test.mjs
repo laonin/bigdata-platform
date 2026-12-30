@@ -1593,3 +1593,20 @@ test('review warns only for the applicable conversion and distinguishes amount f
   assert.equal(impact({scriptOrigin:'ADMIN_CUSTOM'}), 'edited');
   assert.equal(impact({fxReviewRequired:true}, {fxTable:null}), 'blocked');
 })
+
+test('COUNT review covers intact templates with and without rates, keeping uncertain scripts separate', async () => {
+  const { fxReviewImpact } = await import('../src/utils/featureConfirmation.ts');
+  const groovy = '@CountRule COUNT(1)', python = "@CountRule: COUNT(1)\nraise ValueError('FX_RATE_CONFLICT')";
+  const draft = {groovyScript:groovy,pythonScript:python,scriptOrigin:'COMPILER_TEMPLATE',revision:1};
+  const summary = {formulaDescription:'COUNT(1)',metricType:'COUNT',dimensions:['user_id'],amountField:'value'};
+  const check=(ids,fields,script=groovy)=>fxReviewImpact({...draft,lookupDatasourceIds:ids,
+    coreLogicSummary:{...summary,...fields}},script,python);
+  const fx={fxTable:'rates',fxQualifier:'usd_rate'};
+  assert.equal(check([],{}),'count');
+  assert.equal(check([1],fx),'count');
+  assert.equal(check([1],{}),'unverified');
+  assert.equal(check([],fx),'unverified');
+  assert.equal(check([1],fx,'// changed'),'edited');
+  assert.equal(check([], {amountField:null}),'unverified');
+  assert.equal(check([], {metricType:'SUM'}),null);
+});

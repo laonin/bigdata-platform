@@ -1126,6 +1126,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const isAiCompiled = sum.generationMode === 'AI_STRUCTURED_COMPILER';
     const impact = fxReviewImpact(opts.activeDraft, opts.groovyVal, opts.pythonVal);
     const blocked = impact === 'blocked';
+    const isCount = sum.metricType === 'COUNT';
+    const hasLookup = !!opts.activeDraft.lookupDatasourceIds?.length;
+    const business = sum.filterBizType?.trim().toUpperCase();
     const editRate = () => {
       if (isAiCompiled) {
         setSubTab('studio');
@@ -1177,22 +1180,32 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               {blocked ? <p role="alert" tabIndex={-1} id={'fx-blocked-'+opts.activeDraft.draftId}>{t('ux.fxBlocked')}</p> :
                 <>
                   {impact === 'edited' || impact === 'unverified' ?
-                    <p>{t(impact === 'edited' ? 'ux.fxCustom' : 'ux.fxUnverified')}</p> : <>
-                      {impact === 'count' ? <h3>{t('ux.fxCount')}</h3> : <>
+                    <p>{t(isCount ? 'ux.countOld' : impact === 'edited' ? 'ux.fxCustom' : 'ux.fxUnverified')}</p> : <>
+                      {impact === 'count' ? <>
+                        <h3><strong>{t('ux.countTitle')}</strong>
+                          {business && <> · {business === 'WITHDRAW' ? t('ux.countWithdraw') :
+                            business === 'DEPOSIT' ? t('ux.countDeposit') : 'biz_type'} ({business})</>}
+                          {' · '}<span>{sum.amountField} &gt; 0</span>
+                        </h3>
+                        <p>{t('ux.countPositive')}</p>
+                      </> : <>
                         <h3>{t('ux.fxReviewTitle')} · {sum.amountField} × <strong>{sum.fxTable}.{sum.fxQualifier}</strong></h3>
                         <p>{t('ux.fxConversion')}</p>
                         <p className="fx-warning">{t(impact === 'sum' ? 'ux.fxZeroSum' : 'ux.fxZeroMetric')}</p>
                       </>}
                       {sum.dimensions.includes('currency') ? <p>{t('ux.fxExcluded')}</p> :
                         impact !== 'count' && <p>{t('ux.fxNoCurrency')}</p>}
-                      <p className="fx-review-conflict">{t('ux.fxConflictRule')}</p>
+                      {hasLookup && <p className="fx-review-conflict">
+                        {impact === 'count' ? <><strong>{sum.fxTable}.{sum.fxQualifier}</strong> · {t('ux.countLookup')}</> :
+                          t('ux.fxConflictRule')}
+                      </p>}
                     </>}
                 </>}
               {sum.formulaDescription && <details>
                 <summary>{t('ux.fxFormula')}</summary>
                 <code>{sum.formulaDescription}</code>
               </details>}
-              {!isViewer && (!isAiCompiled || blocked) &&
+              {!isViewer && (blocked || hasLookup) && (!isAiCompiled || blocked) &&
                 <button type="button" className="bd-btn" data-testid="fx-return"
                   disabled={opts.isValidating || opts.isConfirming} onClick={editRate}>
                   {t(isAiCompiled ? 'ux.fxManual' : 'ux.fxReturn')}
@@ -2491,7 +2504,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                         {lookupFields(lookup).map(field => <option key={field} value={field}>{field}</option>)}
                       </select>
                       {rateError && <p role="alert" className="bd-error">{t('ux.rateChanged')}</p>}
-                      <p id="fx-notice" className="bd-muted">{t('ux.rateNote')}</p>
+                      <p id="fx-notice" className="bd-muted">{t(metricOverride === 'COUNT' ? 'ux.countLookup' : 'ux.rateNote')}</p>
                     </div>}
                   </div>
 

@@ -67,6 +67,16 @@ export function hasScriptEdits(draft:{groovyScript:string;pythonScript:string}|n
 export function fxReviewImpact(draft: FeatureDraftResponse, groovy: string, python: string) {
   const s = draft.coreLogicSummary;
   if (draft.fxReviewRequired) return 'blocked';
+  if (s?.metricType === 'COUNT' && s.formulaDescription === 'COUNT(1)') {
+    if (draft.scriptOrigin === 'ADMIN_CUSTOM' || hasScriptEdits(draft, groovy, python)) return 'edited';
+    if (draft.scriptOrigin !== 'COMPILER_TEMPLATE' || !s.amountField?.trim() ||
+        !Array.isArray(s.dimensions) || !s.dimensions.length ||
+        !groovy?.includes('@CountRule') || !python?.includes('@CountRule:')) return 'unverified';
+    if (!draft.lookupDatasourceIds?.length && !s.fxTable && !s.fxQualifier) return 'count';
+    if (!s.fxTable || !s.fxQualifier || draft.lookupDatasourceIds?.length !== 1 ||
+        !python.includes("raise ValueError('FX_RATE_CONFLICT')")) return 'unverified';
+    return 'count';
+  }
   if (!s?.fxQualifier?.trim() || !s.fxTable?.trim() || !s.amountField?.trim()) return null;
   if (draft.scriptOrigin === 'ADMIN_CUSTOM' || hasScriptEdits(draft, groovy, python)) return 'edited';
   const count = s.metricType === 'COUNT';

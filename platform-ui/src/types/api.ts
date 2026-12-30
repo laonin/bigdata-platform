@@ -325,6 +325,7 @@ export interface CoreLogicSummary {
   offlineDatabase?: string | null;
   fxTable?: string | null;
   amountField?: string | null;
+  filterBizType?: string | null;
   fxQualifier?: string | null;
   metricType: string;
   accumulatorType: string;
