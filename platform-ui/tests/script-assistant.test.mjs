@@ -178,7 +178,8 @@ test('only the selected SQL is attached and compared, replacement preserves pref
   assert.equal(ui.calls[1].body.script, 'select 1');
   await ui.reply(sample('select 2'));
   ui.click('只取代選取範圍');
-  assert.deepEqual(ui.onApply.mock.calls[0].arguments, [prefix + 'select 2' + suffix]);
+  assert.deepEqual(ui.onApply.mock.calls[0].arguments, [prefix + 'select 2' + suffix,
+    {from:prefix.length,to:prefix.length+sql.length,insert:'select 2'}]);
 });
 
 test('invalid, missing-sync and multiple ranges cannot fall back to the entire document', async t => {
@@ -474,4 +475,34 @@ test('malformed and failed responses leave the previous preview and request avai
   await act(async () => ui.click('Copy SQL'));
   assert.match(ui.content(), /copy it manually/);
   assert.equal(ui.onApply.mock.callCount(), 0);
+});
+
+test('a display rename keeps the selected target, remapping the same source to another physical cluster revokes it', async t => {
+  const ui = setup(t);
+  ui.update({ readRange: () => ({ from: 0, to: 6, text: 'select' }) });
+  ui.click('SQL assistant');
+  ui.typePrompt('change');
+  ui.click('Generate SQL');
+  await ui.reply(sample());
+  ui.update({ source: { ...ui.source, name: 'renamed' } });
+  assert.equal(ui.button('Replace selection only').props.disabled, false);
+  ui.update({ source: { ...ui.source, physicalClusterId: 'other' } });
+  assert.ok(ui.button('Replace selection only').props.disabled);
+  ui.update({ source: ui.source });
+  assert.ok(ui.button('Replace selection only').props.disabled);
+  assert.equal(ui.onApply.mock.callCount(), 0);
+});
+
+test('when the live editor refuses an edit, the stale preview never replaces the whole draft', async t => {
+  const ui = setup(t);
+  const reject=t.mock.fn(()=>false);
+  ui.update({ onApply:reject, readRange:()=>({from:0,to:6,text:'select'}) });
+  ui.click('SQL assistant');
+  ui.typePrompt('change');
+  ui.click('Generate SQL');
+  await ui.reply(sample('SELECT'));
+  ui.click('Replace selection only');
+  assert.equal(reject.mock.callCount(),1);
+  assert.match(ui.content(), /editor context changed/);
+  assert.ok(ui.button('Replace selection only').props.disabled);
 });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { basicSetup } from 'codemirror';
+import { isolateHistory } from '@codemirror/commands';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { sql, MySQL } from '@codemirror/lang-sql';
@@ -20,8 +21,10 @@ const words:Record<string,string>={
 
 /** 只在頁籤、方言或主題變更時重建編輯器，外部回填內容時保持游標與歷史可用。 */
 export type EditorRangeReader=()=>{from:number;to:number;text:string}|null|undefined;
+export type ReplaceSelection=(original:string, edit:{from:number;to:number;insert:string})=>boolean;
 export type ReturnToEditor=(range?:{from:number;to:number})=>void;
-export function ScriptEditor({returnToEditor,value,type,change,schema,readOnly,report,cursorKey,cursors,actions,rangeReader}: {
+export function ScriptEditor({replaceSelection,returnToEditor,value,type,change,schema,readOnly,report,cursorKey,cursors,actions,rangeReader}: {
+  replaceSelection?:{current:ReplaceSelection|null};
   returnToEditor?:{current:ReturnToEditor|null};
   rangeReader?:{current:EditorRangeReader|null};
   actions?:(selected:boolean,getSql:()=>string|undefined)=>ReactNode;
@@ -67,6 +70,25 @@ export function ScriptEditor({returnToEditor,value,type,change,schema,readOnly,r
       editor.dispatch({effects:EditorView.scrollIntoView(editor.state.selection.main,{y:'center'})});
       root.current?.closest('.bd-editor')?.scrollIntoView({block:'center'});
     };
+    // Apply in the editor's own history. A whole-document dispatch expands a nonempty
+    // selection to the entire script, including statements the user never selected.
+    if (replaceSelection) replaceSelection.current=(original,{from,to,insert})=>{
+      const state=editor.state;
+      if(view.current!==editor || readOnly || state.selection.ranges.length!==1 ||
+         state.selection.main.empty || state.selection.main.from!==from || state.selection.main.to!==to ||
+         state.doc.toString()!==original) return false;
+      const text=state.toText(insert);
+      editor.dispatch({
+        changes:{from,to,insert:text},selection:{anchor:from,head:from+text.length},scrollIntoView:true,
+        // A quick keystroke after Apply must be independently undoable.
+        annotations:isolateHistory.of('full'),
+      });
+      requestAnimationFrame(()=>{
+        if(view.current===editor && root.current?.getClientRects().length && !document.querySelector('[role="dialog"]'))
+          editor.focus();
+      });
+      return true;
+    };
     if (rangeReader) rangeReader.current=()=>{
       const state=editor.state;
       if (view.current!==editor || state.selection.ranges.length!==1) return null;
@@ -87,6 +109,7 @@ export function ScriptEditor({returnToEditor,value,type,change,schema,readOnly,r
     return () => {
       const {anchor,head}=editor.state.selection.main;
       cursors.set(cursorKey,{anchor,head});
+      if(replaceSelection)replaceSelection.current=null;
       if(rangeReader)rangeReader.current=null;
       if(returnToEditor)returnToEditor.current=null;
       window.removeEventListener('bdp-fonts',measure);

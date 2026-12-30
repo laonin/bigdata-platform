@@ -10,7 +10,7 @@ import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
 import { SettingsDiff } from './ReviewDetails';
 import { previewCopy,type QueryResult } from './previewCopy';
 import { runCopy, runTiming } from './runTiming';
-import { ScriptDiff, ScriptEditor, type EditorRangeReader, type ReturnToEditor } from './ScriptEditor';
+import { ScriptDiff, ScriptEditor, type EditorRangeReader, type ReplaceSelection, type ReturnToEditor } from './ScriptEditor';
 import { PublishReview } from './PublishReview';
 import { ScriptAssistant } from './ScriptAssistant';
 import { EditorRun } from './EditorRun';
@@ -137,6 +137,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>; trial?:boolean; wholeAck?:boolean; retry?:boolean; binding?:string; publish?:boolean}>();
   const [newFolder,setNewFolder] = useState<{parentId:number;name:string}>();
   const [runId,setRunId] = useState(0);
+  const replaceSelection=useRef<ReplaceSelection|null>(null);
   const rangeReader=useRef<EditorRangeReader|null>(null);
   const wholeRequests=useRef(new Map<string,string>());
   const sending=useRef(new Set<string>());
@@ -524,7 +525,10 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
               <Save size={14}/>{t('common.save')}</button>}
             {editable && act('features:ai:dialogue') && <ScriptAssistant key={selected} task={task} source={source}
               readRange={()=>rangeReader.current ? rangeReader.current() : null}
-              disabled={data.busy} onApply={script=>patch({script,confirmed:false})}/>}
+              disabled={data.busy} onApply={(script,edit)=>{
+                if(edit) return replaceSelection.current?.(task.draft.script,edit)??false;
+                patch({script,confirmed:false});
+              }}/>}
             {act('scheduler:task:testrun') && <button className="bd-btn" title={invalidSource?t('ux.noSource'):unavailable?t('ux.unmapped'):!persisted?t('off.saveFirst'):runLabels.savedTrial}
               disabled={!persisted || data.busy || unavailable} onClick={() => action(task,'testrun')}><Play size={14}/>{task.draft.type.endsWith('_SQL')?runLabels.whole:t('off.run')}</button>}
             {act('scheduler:lineage:view') && <button className="bd-btn" disabled={data.busy} onClick={() => inspect(task,'lineage')}>
@@ -553,7 +557,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
               <button className="font-semibold underline mr-3 underline-offset-2" disabled={data.busy || !task.draft.script.trim()} onClick={()=>inspect(task,'lineage')}>{t('ux.nameFrom')}</button>}
             {current.checked && errors.script?<span className="bd-error" role="alert">{errors.script}</span>:null}</span>}
           </div>
-          <ScriptEditor key={selected} returnToEditor={returnToEditor} cursorKey={selected} rangeReader={rangeReader} cursors={cursors.current} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
+          <ScriptEditor key={selected} replaceSelection={replaceSelection} returnToEditor={returnToEditor} cursorKey={selected} rangeReader={rangeReader} cursors={cursors.current} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
             actions={offerRun ?
               (hasSelection,getSql)=><EditorRun task={task} saved={savedTask}
                 source={source} selected={hasSelection} getSql={getSql} getRange={()=>rangeReader.current?.()} busy={data.busy} uncertain={uncertainRuns.current}

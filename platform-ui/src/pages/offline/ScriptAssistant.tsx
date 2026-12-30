@@ -12,7 +12,7 @@ interface Props {
   task: Task;
   source?: Source;
   readRange?: () => SqlRange | null | undefined;
-  onApply: (script: string) => void;
+  onApply: (script: string, edit?: {from:number; to:number; insert:string}) => void | boolean;
   disabled?: boolean;
 }
 
@@ -74,7 +74,10 @@ function AssistantAction({ task, source, disabled, onApply, readRange }: Props) 
       {range === null ? <div role="alert" className="bd-error">{labels.reselect}</div> :
       <Conversation key={session} task={task} source={source} input={input} range={range} readRange={readRange}
         restart={readRange || range ? close : () => setSession(n => n + 1)}
-        onApply={sql => { onApply(sql); close(); }}/>}
+        onApply={(sql, edit) => {
+          if ((edit ? onApply(sql, edit) : onApply(sql)) === false) return false;
+          close();
+        }}/>}
     </WorkbenchDrawer>}
   </>;
 }
@@ -84,8 +87,10 @@ function Conversation({ task, source, onApply, restart, input, range, readRange 
 }) {
   const labels = useLabels(!!range);
   const { type: engine, datasourceId, script: original } = task.draft;
-  const database = source?.id === datasourceId && source.type === engine ? source.database : undefined;
-  const [base] = useState({ engine, datasourceId, database, original, revision: task.revision, hasReader: !!readRange });
+  const binding = source?.id === datasourceId && source.type === engine ? source : undefined;
+  const database = binding?.database;
+  const physical = binding?.physicalClusterId;
+  const [base] = useState({ engine, datasourceId, database, physical, original, revision: task.revision, hasReader: !!readRange });
   const current = range?.text ?? base.original;
   const [stale, setStale] = useState(false);
   const reader = useRef(readRange);
@@ -121,7 +126,7 @@ function Conversation({ task, source, onApply, restart, input, range, readRange 
   // A revert must not silently restore earlier attachment consent.
   useLayoutEffect(() => {
     if (base.original !== original || base.revision !== task.revision || base.engine !== engine ||
-        base.datasourceId !== datasourceId || base.database !== database) {
+        base.datasourceId !== datasourceId || base.database !== database || base.physical !== physical) {
       setStale(true);
       setBusy(false);
     }
@@ -130,7 +135,7 @@ function Conversation({ task, source, onApply, restart, input, range, readRange 
       pending.current = undefined;
       controller?.abort();
     };
-  }, [base, original, task.revision, engine, datasourceId, database]);
+  }, [base, original, task.revision, engine, datasourceId, database, physical]);
 
   useLayoutEffect(() => {
     if (stale) restartButton.current?.focus();
@@ -223,7 +228,11 @@ function Conversation({ task, source, onApply, restart, input, range, readRange 
     {latest && <Preview key={replies.length} reply={latest} current={current} canApply={canApply} labels={labels}
       apply={() => {
         if (!canApply || pending.current || !targetValid()) return;
-        onApply(range ? base.original.slice(0, range.from) + latest.script + base.original.slice(range.to) : latest.script);
+        if (!range) { onApply(latest.script); return; }
+        const {from,to}=range;
+        const insert=latest.script;
+        if (onApply(base.original.slice(0,from)+insert+base.original.slice(to), {from,to,insert}) === false)
+          setStale(true);
       }}/>}
     {!stale && <section className="sa-compose">
       {latest && <div className="bd-row">
