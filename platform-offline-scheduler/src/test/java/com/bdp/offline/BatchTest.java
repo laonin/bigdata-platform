@@ -24,17 +24,21 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 使用 V6 真實索引與兩個獨立連線，驗證凍結版本、日期、控制動作與並發。 */
 class BatchTest {
     private static final LocalDate LEAP = LocalDate.of(2024, 2, 29);
-    private JdbcTemplate db;
-    private TransactionTemplate tx;
-    private TaskStore store;
-    private BatchService service;
+    JdbcTemplate db;
+    TransactionTemplate tx;
+    TaskStore store;
+    BatchService service;
     private long env = 1;
     private final Set<String> denied = new HashSet<>();
 
-    @BeforeEach
-    void init() {
-        var source = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID()
+    DriverManagerDataSource testSource() throws Exception {
+        return new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID()
                 + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1", "sa", "");
+    }
+
+    @BeforeEach
+    void init() throws Exception {
+        var source = testSource();
         Path root = Files.isDirectory(Path.of("platform-server")) ? Path.of(".") : Path.of("..");
         var migration = new FileSystemResource(root.resolve(
                 "platform-server/src/main/resources/db/migration/V6__offline_scheduler.sql"));
@@ -71,11 +75,11 @@ class BatchTest {
                 cron, zone, 2, 30, 0, 0, false, 1, true, Map.of(), "", "", List.of(), true));
     }
 
-    private Request request(boolean cascade, boolean serial, int days) {
+    Request request(boolean cascade, boolean serial, int days) {
         return new Request(1, LEAP, LEAP.plusDays(days - 1), cascade, List.of(), 2, serial, null, null);
     }
 
-    private Request confirm(Request request) {
+    Request confirm(Request request) {
         return new Request(request.taskId(), request.from(), request.to(), request.cascade(), request.selected(),
                 request.parallel(), request.serial(), request.rerunId(), service.preview(request).fingerprint());
     }

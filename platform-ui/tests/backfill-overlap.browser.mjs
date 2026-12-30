@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {selectionSite} from './selection-site.mjs';
-const {setup,before,actor,permissions,task,queryTask,dest,screenshot,writes,errors,browser,stop,port,server}=await selectionSite('r87');
+const boundary=process.argv.includes('--boundary');
+const {setup,before,actor,permissions,task,queryTask,dest,screenshot,writes,errors,browser,stop,port,server}=await selectionSite(boundary?'r89':'r87');
 async function check(locale,width){
  const ctx=await setup(locale,width),p=await ctx.newPage(),shot=id=>screenshot(p,(before?'before':'after')+'-'+locale+'-'+width+'-'+id);
  const grants=[...permissions,'tab:scheduler:backfill',...['scheduler:instance:cascade','scheduler:backfill:create','scheduler:backfill:cancel'].flatMap(x=>[x,'button:'+x])];
@@ -16,6 +17,7 @@ async function check(locale,width){
   if(path.endsWith('/batches/preview')){
    const plan=req.postDataJSON();requests.push(plan);
    if(!before&&requests.length===1)return r.fulfill({status:409,json:{success:false,code:'BATCH_OVERLAP',message:'conflict',details:{batchId:95,taskId:9,bizTime:Date.parse(plan.from+'T00:00:00+08:00')}}});
+   if(boundary&&requests.length===2)return r.fulfill({status:409,json:{success:false,code:'BATCH_OVERLAP_UNVERIFIED',message:'unverified'}});
    return send({taskIds:[8,9],count:2,versions:{8:1,9:1},fingerprint:'synthetic'});
   }
   return r.fallback();
@@ -40,6 +42,12 @@ async function check(locale,width){
   if(!before){
     const error=dialog.getByRole('alert');await error.waitFor();assert.match(await error.innerText(),/#95/);assert.match(await error.innerText(),/#9\b/);
     await shot('conflict');await next();
+    if(boundary){
+      await error.waitFor();
+      assert.match(await error.innerText(),/未能核對|未能核对|Could not verify|確認できません/);
+      assert.doesNotMatch(await error.innerText(),/#95/);
+      await shot('limit');await next();
+    }
   }
   await dialog.locator('h3').waitFor();
   if(!before){
@@ -50,7 +58,7 @@ async function check(locale,width){
   await shot('impact');await next();
   await dialog.locator('fieldset input[type=checkbox]').last().waitFor();
   assert.ok(await dialog.locator('button.primary').last().isDisabled());await p.keyboard.press('Escape');
-  assert.equal(requests.length,before?1:2);assert.ok(requests.every(x=>x.cascade&&x.taskId===8));
+  assert.equal(requests.length,before?1:boundary?3:2);assert.ok(requests.every(x=>x.cascade&&x.taskId===8));
   console.log(locale,width,requests.length);
  }catch(e){console.log((await p.locator('body').innerText()).slice(-430));await shot('inspect');throw e}
  finally{await ctx.close()}
