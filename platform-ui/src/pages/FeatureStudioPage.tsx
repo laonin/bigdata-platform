@@ -1,3 +1,5 @@
+import {DraftScope,RuleExample} from '../components/RuleExample';
+import {localRule,originalCurrencyOption,matchesRule,requiredFields} from '../utils/featureExamples';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import {assetProbeKey} from '../utils/assetStatus';
 import {usableLookup, lookupMissing, lookupFields, selectRate, selectedRate, type RateSelection} from '../utils/featureLookups';
@@ -237,6 +239,18 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [aiValidating, setAiValidating] = useState(false);
   const [aiConfirming, setAiConfirming] = useState(false);
   const [aiDryRunBackfill, setAiDryRunBackfill] = useState(defaultDryRun);
+  const [conversationJob,setConversationJob]=useState<number>();
+  const [aiJobPick,setAiJobPick]=useState<number>();
+  const [aiSourcePick,setAiSourcePick]=useState<number>();
+  const [aiSinkPick,setAiSinkPick]=useState<number>();
+  const [aiScopeAtSend,setAiScopeAtSend]=useState<string>();
+  const [localCheck,setLocalCheck]=useState<string>();
+  const [localId,setLocalId]=useState<string>();
+  const [localKey,setLocalKey]=useState<string>();
+  const sendingRef=useRef(false);
+  const transcript=useRef<HTMLDivElement>(null);
+  const aiEditor=useRef<HTMLTextAreaElement>(null);
+  const aiSamples:TranslationKey[]=['ux.aiMax','ux.aiCount'];
   const [aiOptionsOpen, setAiOptionsOpen] = useState(false);
   const [aiDetailsOpen, setAiDetailsOpen] = useState(false);
   const [aiExamplesOpen, setAiExamplesOpen] = useState(false);
@@ -382,8 +396,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       setAiSessionId(detail.sessionId);
       persistLastSessionId(detail.sessionId);
       setAiTurns(detail.turns || []);
+      // Restore only this conversation's IDs. A removed asset must not fall through to the first available one.
+      setAiSourcePick(detail.defaultDatasourceId??detail.currentDraft?.datasourceId??undefined);
+      setAiSinkPick(detail.defaultSinkDatasourceId??detail.currentDraft?.sinkDatasourceId??undefined);
+      setConversationJob(detail.defaultJobId??undefined);
+      setAiJobPick(detail.defaultJobId??detail.currentDraft?.jobId??undefined);
       setAiMaxTurns(detail.maxTurns ?? 0);
       setAiError(null);
+      setAiScopeAtSend(undefined);
+      setLocalCheck(undefined);
       applyAiDraftState(detail.currentDraft);
       return true;
     } catch (err) {
@@ -472,7 +493,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       setAiStatus(null);
       setAiError({
         code: err instanceof ApiError ? err.code : 'AI_STATUS_ERROR',
-        message: err instanceof Error ? err.message : String(err),
+        message: t('ux.aiOffline'),
       });
     } finally {
       if (aiStatusSeqRef.current === seq) {
@@ -592,7 +613,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   useEffect(() => {
     if (subTab === 'ai' && ai) {
       loadAiStatus();
-      loadAiSessions(aiTurns.length === 0);
+      loadAiSessions(aiTurns.length === 0 && !aiDraft && !aiSending);
     } else if (subTab === 'knowledge' && knowledge) {
       if (dialogue) loadAiStatus();
     }
@@ -676,15 +697,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   // ==================== AI Multi-Turn Handlers ====================
   const ensureAiSession = async (): Promise<string> => {
-    if (aiSessionId) return aiSessionId;
+    if (aiSessionId && !needsFreshSession) return aiSessionId;
     const created = await bdpApi.createAiSession({
-      datasourceId: activeKafka?.id,
-      sinkDatasourceId: activeSink?.id,
-      jobId: targetJob?.id,
-      storageType: activeSink ? derivedStorageType : undefined,
-      targetTable: derivedTargetTable || undefined,
-      locale,
+      ...aiBindings(),
     });
+    if(needsFreshSession)setAiTurns([]);
+    setConversationJob(aiJob?.id);
     setAiSessionId(created.sessionId);
     persistLastSessionId(created.sessionId);
     setAiMaxTurns(created.maxTurns ?? 0);
@@ -697,24 +715,25 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleSendAiTurn = async () => {
-    if (!canChat) return;
+    if (!canChat || pending || edited || sendingRef.current) return;
     const trimmed = aiInput.trim();
     if (!trimmed) {
       onNotify('error', t('feat.toastPromptRequired'));
       return;
     }
+    if ((!aiSource || !aiOutput) && trimmed!==t('ai.quickKbList')) {
+      openBindings();return;
+    }
+    sendingRef.current=true;
     setAiSending(true);
     setAiError(null);
+    setLocalCheck(undefined);
+    setAiDetailsOpen(false);setAiOptionsOpen(false);setAiExamplesOpen(false);
     try {
       const sid = await ensureAiSession();
       const resp = await bdpApi.sendAiTurn(sid, {
         message: trimmed,
-        datasourceId: activeKafka?.id,
-        sinkDatasourceId: activeSink?.id,
-        jobId: targetJob?.id,
-        storageType: activeSink ? derivedStorageType : undefined,
-        targetTable: derivedTargetTable || undefined,
-        locale,
+        ...aiBindings(),
       });
 
       const turnRec: AiDialogueTurnRecord = {
@@ -734,42 +753,36 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       };
       setAiTurns((prev) => [...prev, turnRec]);
       setAiInput('');
+      setConversationJob(aiJob?.id);
+      setAiScopeAtSend(aiScope);
       loadAiSessions(false);
 
       if (resp.status === 'READY_FOR_DRAFT' && resp.draft) {
         applyAiDraftState(resp.draft);
-        onNotify('success', t('ai.toastTurnDraftOk', { rev: resp.draft.revision }));
+        requestAnimationFrame(openReview);
       } else {
         clearAiDraftState();
-        if (resp.status === 'NEEDS_CLARIFICATION') {
-          onNotify('info', t('ai.toastTurnClarify'));
-        } else if (resp.status === 'REJECTED') {
-          onNotify('error', t('ai.toastTurnReject'));
-        }
+        setLocalId(undefined);
       }
     } catch (err) {
-      clearAiDraftState();
       const code = err instanceof ApiError ? err.code : 'LLM_ERROR';
-      const msg = err instanceof Error ? err.message : String(err);
-      setAiError({ code, message: msg });
-      onNotify('error', t('ai.toastTurnError'), msg);
+      if(!isAbortError(err))setAiError({code,message:t(code==='INVALID_TARGET_TABLE_OVERRIDE'||code==='SINK_DATASOURCE_REQUIRED'?'ux.aiNeedsSink':'ux.aiFailed')});
     } finally {
+      sendingRef.current=false;
       setAiSending(false);
     }
   };
 
   const handleNewAiSession = async () => {
-    if (!canChat) return;
+    if (!canChat||sendingRef.current||pending) return;
+    sendingRef.current=true;
+    setAiSending(true);
     setAiError(null);
     try {
       const created = await bdpApi.createAiSession({
-        datasourceId: activeKafka?.id,
-        sinkDatasourceId: activeSink?.id,
-        jobId: targetJob?.id,
-        storageType: activeSink ? derivedStorageType : undefined,
-        targetTable: derivedTargetTable || undefined,
-        locale,
+        ...aiBindings(),
       });
+      setConversationJob(aiJob?.id);
       setAiSessionId(created.sessionId);
       persistLastSessionId(created.sessionId);
       setAiMaxTurns(created.maxTurns ?? 0);
@@ -779,7 +792,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       await loadAiSessions(false);
       onNotify('info', t('ai.toastNewSession'));
     } catch (err) {
-      onNotify('error', t('ai.toastTurnError'), err instanceof Error ? err.message : String(err));
+      onNotify('error', t('ai.toastTurnError'), t('ux.aiFailed'));
+    } finally {
+      sendingRef.current=false;
+      setAiSending(false);
     }
   };
 
@@ -839,6 +855,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const confirmReviewedDraft = async (mode: 'ai' | 'manual') => {
     const ai = mode === 'ai';
     const review = ai ? aiDraft : draft;
+    if (ai && outdated)return;
     if ((!ai && (staleDraft || generating)) || !review || review.fxReviewRequired || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
     const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
     const boundJob = draftJob(review);
@@ -1116,6 +1133,111 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   const aiReady = Boolean(aiStatus && aiStatus.enabled && aiStatus.reachable && aiStatus.modelAvailable);
   const canChat = dialogue && aiReady && !aiStatusLoading && !aiModelSwitching;
+  const allowLocal = dialogue && !isViewer;
+  const aiSources=kafkaSources.filter(k=>k.status==='ACTIVE'&&k.physicalVerified!==false);
+  const aiSource=aiSourcePick!=null ? aiSources.find(k=>k.id===aiSourcePick) : aiSources.length===1?aiSources[0]:undefined;
+  const aiSink=aiSinkPick!=null ? verifiedSinks.find(s=>s.id===aiSinkPick) : verifiedSinks.length===1?verifiedSinks[0]:undefined;
+  const aiTable=String(aiSink?.tableName||aiSink?.schemaMetadata?.tableName||aiSink?.connectionConfig?.tableName||aiSink?.connectionConfig?.table||'').trim();
+  const aiOutput=aiTable?aiSink:undefined;
+  const aiStorage=aiOutput?.datasourceType==='DORIS_SINK'?'DORIS':'HBASE';
+  const {job: aiCandidate}=matchSourceJobs(visibleJobs,aiSource,aiJobPick);
+  const aiJob=canUseJob(aiCandidate)?aiCandidate:undefined;
+  useEffect(()=>{
+    if(aiJobPick===undefined && aiJob)setAiJobPick(aiJob.id);
+  },[aiJobPick,aiJob?.id]);
+  // Omitting jobId on an existing session means "reuse the old job" on the server.
+  const needsFreshSession=!!aiSessionId && conversationJob!=null && !aiJob;
+  const aiScope=JSON.stringify([aiSource?.id,aiSource?.version,aiOutput?.id,aiOutput?.version,aiTable,aiJob?.id]);
+  const aiBindings=()=>({
+    datasourceId:aiSource?.id, sinkDatasourceId:aiOutput?.id, jobId:aiJob?.id,
+    storageType:aiOutput ? aiStorage as 'DORIS'|'HBASE' : undefined, targetTable:aiTable || undefined, locale,
+  });
+  const requestScope = JSON.stringify([aiInput.trim(),aiScope]);
+  const checked = localCheck===requestScope;
+  const exampleRule = localRule(aiInput);
+  const originalAmount=originalCurrencyOption(aiTurns);
+  const missing = exampleRule && aiSource ? requiredFields(exampleRule,aiSource) : [];
+  const edited = hasScriptEdits(aiDraft,aiEditedGroovy,aiEditedPython);
+  const localResult = !!aiDraft && localId===aiDraft.draftId;
+  const outdated = !!aiDraft && (localResult ? localKey!==requestScope :
+    aiDraft.datasourceId!==aiSource?.id || aiDraft.sinkDatasourceId!==aiOutput?.id ||
+    aiDraft.coreLogicSummary.targetTable!==aiTable || !!aiInput.trim() || !!aiError || (aiScopeAtSend!=null && aiScopeAtSend!==aiScope));
+  const pending = aiSending || aiConfirming || aiValidating || aiHistoryLoading;
+  const openBindings=()=>{
+    setAiOptionsOpen(true);
+    setAiDetailsOpen(false);
+    requestAnimationFrame(()=>document.getElementById(!aiSource&&aiSources.length?'ai-source':!aiOutput&&verifiedSinks.length?'ai-output':'ai-setup-title')?.focus());
+  };
+  const openReview=()=>{
+    const review=document.getElementById('ai-review');
+    review?.focus({preventScroll:true});
+    review?.scrollIntoView({block:'start'});
+  };
+  function reviewLocal(){
+    if (!allowLocal || pending || !aiInput.trim())return;
+    if (!aiSource || !aiOutput){openBindings();return}
+    setLocalCheck(requestScope);
+    setAiError(null);
+    setAiOptionsOpen(false);setAiExamplesOpen(false);setAiDetailsOpen(false);
+    requestAnimationFrame(()=>document.getElementById('rule-check')?.focus());
+  }
+  async function compileRule(){
+    if (!allowLocal || pending || !checked || !exampleRule || !aiSource || !aiOutput ||
+        missing.length || edited || (localResult && !outdated) || sendingRef.current)return;
+    sendingRef.current=true;
+    setAiSending(true);
+    setAiError(null);
+    try {
+      const result=await bdpApi.createDraft({
+        prompt:aiInput.trim(), datasourceId:aiSource.id, sinkDatasourceId:aiOutput.id,
+        storageType:aiStorage, targetTable:aiTable, jobId:aiJob?.id,
+        dimensions:['user_id'], lookupDatasourceIds:[], amountField:'amount', metricType:exampleRule.metric,
+        windowType:'ROLLING', windowSizeSeconds:exampleRule.days*86400, filterTypeValue:exampleRule.filter||undefined,
+      });
+      if(!attached.current)return;
+      if(result.datasourceId!==aiSource.id || result.sinkDatasourceId!==aiOutput.id ||
+          result.coreLogicSummary.targetTable!==aiTable || !matchesRule(exampleRule,result.coreLogicSummary)){
+        setAiError({message:t('ux.aiScopeError')});
+        return;
+      }
+      setLocalId(result.draftId);
+      setLocalKey(requestScope);
+      applyAiDraftState(result);
+      setLocalCheck(undefined);
+      requestAnimationFrame(openReview);
+    }catch(err){
+      if(!isAbortError(err))setAiError({code:err instanceof ApiError?err.code:undefined,message:t('feat.toastDraftFail')});
+    }finally{
+      sendingRef.current=false;
+      setAiSending(false);
+    }
+  }
+  function submitMessage(){
+    if(!aiInput.trim()||pending || edited)return;
+    if(canChat)void handleSendAiTurn();
+    else reviewLocal();
+  }
+  useEffect(()=>{
+    if(subTab!=='ai')return;
+    const list=transcript.current;
+    if(!list)return;
+    const latest=aiExamplesOpen ? null : list.querySelector<HTMLElement>('[data-ai-latest]');
+    list.scrollTop=latest ? Math.max(0,latest.offsetTop-8) : 0;
+  },[subTab,aiTurns,aiError,aiOptionsOpen,aiDetailsOpen,checked,aiExamplesOpen]);
+  useEffect(()=>{
+    if(subTab!=='ai')return;
+    const viewport=window.visualViewport;
+    const adjust=()=>{
+      const editor=aiEditor.current;
+      if(!editor || document.activeElement!==editor)return;
+      const bounds=editor.parentElement!.getBoundingClientRect();
+      if(bounds.bottom>(viewport?.height??window.innerHeight)+(viewport?.offsetTop??0))
+        editor.parentElement!.scrollIntoView({block:'center'});
+    };
+    viewport?.addEventListener('resize',adjust);
+    return ()=>viewport?.removeEventListener('resize',adjust);
+  },[subTab]);
+
   const manualLabel = t(isViewer?'ux.templateExamples':'ai.switchManualBtn');
   const violations: ScriptViolation[] = validation?.violations || [];
   const aiViolations: ScriptViolation[] = aiValidation?.violations || [];
@@ -1407,7 +1529,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className={'feature-studio '+(subTab==='ai'?'is-dialogue':'space-y-4 sm:space-y-5')}>
       <ConfirmDialog open={replaceCode} title={t('ux.overwriteScripts')} description={t('ux.overwriteScriptsHint')}
         destructive={false} cancelLabel={t('common.cancel')} confirmLabel={t('feat.generateBtn')}
         onCancel={()=>{setReplaceCode(false);setReviewing(true)}} onConfirm={()=>{setReplaceCode(false);void handleGenerateDraft()}}/>
@@ -1423,7 +1545,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           {(
             [
               { id: 'registry', icon: Layers, label: t('feat.tabRegistry', { count: features.length }), testId: 'features-tab-registry' },
-              { id: 'ai', icon: Sparkles, label: t(dialogue?'feat.tabAi':'ux.aiRecords'), testId: 'features-tab-ai' },
+              { id: 'ai', icon: Sparkles, label: t(dialogue?'ux.aiChat':'ux.aiRecords'), testId: 'features-tab-ai' },
               { id: 'knowledge', icon: BookOpen, label: t('feat.tabKnowledge'), testId: 'features-tab-knowledge' },
               { id: 'studio', icon: SlidersHorizontal, label: t(isViewer?'ux.templateExamples':'feat.tabStudio'), testId: 'features-tab-studio' },
             ] as const
@@ -1434,7 +1556,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setSubTab(tab.id)}
+                onClick={event=>{setSubTab(tab.id);event?.currentTarget?.scrollIntoView?.({inline:'nearest',block:'nearest'})}}
                   data-testid={tab.testId} aria-pressed={active}
                 className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition shrink-0 ${
                   active
@@ -1612,36 +1734,33 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
       {/* ==================== SUB-TAB 2: LOCAL MULTI-TURN AI DIALOGUE STUDIO ==================== */}
       {subTab === 'ai' && ai && (
-        <div className="space-y-3.5">
-          {/* Compact AI Status Bar */}
-          <div
-            data-testid="ai-status-bar"
-            className={`surface-card rounded-2xl px-3.5 py-2.5 space-y-2 border ${
-              aiReady
-                ? 'border-sky-200/90 dark:border-cyan-500/30'
-                : 'border-amber-300/90 dark:border-amber-500/35'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                <span
-                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                    aiReady
-                      ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300'
-                      : 'bg-amber-100 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300'
-                  }`}
-                >
-                  <Cpu className="w-4 h-4" />
-                </span>
-                <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                  {aiStatusLoading
-                    ? t('ai.statusChecking')
-                    : aiReady
-                      ? t('ai.statusReady')
-                      : aiStatus && !aiStatus.enabled
-                        ? t('ai.statusDisabled')
-                        : t('ai.statusUnavailable')}
-                </span>
+        <div className={'ai-workspace'+(aiDraft?' has-review':'')}>
+          <section className="ai-session" aria-label={t('ux.aiChat')}>
+            <div className="ai-bar" data-testid="ai-status-bar">
+              <button type="button" aria-expanded={aiDetailsOpen} data-testid="ai-details-toggle"
+                onClick={()=>{setAiDetailsOpen(!aiDetailsOpen);setAiOptionsOpen(false)}}>
+                <span>{aiStatusLoading?t('common.loading'):aiReady?aiStatus?.modelName||t('ux.aiChat'):
+                  t(aiStatus && !aiStatus.enabled?'ux.aiDisabled':'ux.aiOffline')}</span>
+                <ChevronDown size={15}/>
+              </button>
+              <button type="button" disabled={pending||edited} data-testid="ai-history-btn" aria-label={t('ai.historyBtn')}
+                onClick={()=>{loadAiSessions(false);setAiHistoryOpen(true)}}>
+                <History size={17}/><span>{t('ai.historyBtn')}</span>
+              </button>
+              {canChat&&<button type="button" disabled={pending||edited} data-testid="ai-new-chat-btn" aria-label={t('ai.newChatBtn')}
+                onClick={handleNewAiSession}><Plus size={17}/><span>{t('ai.newChatBtn')}</span></button>}
+              {aiDraft&&<button className="ops-link" type="button" onClick={openReview}>{t('ux.aiView')}</button>}
+            </div>
+            {dialogue&&<button type="button" className="ai-binding" data-testid="ai-binding" aria-expanded={aiOptionsOpen}
+              onClick={()=>{setAiOptionsOpen(!aiOptionsOpen);setAiDetailsOpen(false)}}>
+              <span>{aiSource?'#'+aiSource.id+' '+aiSource.datasourceCode:t('ux.aiPickSource')}</span>
+              <ArrowRight size={14}/>
+              <span>{aiOutput?'#'+aiOutput.id+' '+aiTable:t('ux.aiPickSink')}</span>
+              <ChevronDown size={15}/>
+            </button>}
+            <div className="ai-stream" ref={transcript} role="region" aria-label={t('ux.aiChat')} tabIndex={0}>
+              <div hidden={!aiDetailsOpen} className="ai-settings">
+                <div className="ai-tools">
                 {aiStatus &&
                   (configure && (aiStatus.installedModels?.length ?? 0) > 0 ? (
                     <div className="inline-flex items-center gap-1">
@@ -1739,140 +1858,59 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     ? t('ai.turnsLabel', { used: aiTurns.length, max: aiMaxTurns })
                     : t('ai.turnsCount', { used: aiTurns.length })}
                 </span>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {configure && (
-                  <button
-                    type="button"
-                    onClick={() => setAiModelConfigOpen(true)}
-                    aria-label={t('ai.cfgBtn')} data-testid="ai-model-config-btn"
-                    className="min-h-[34px] px-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-xs font-medium text-sky-700 dark:text-cyan-300 inline-flex items-center gap-1 transition"
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">{t('ai.cfgBtn')}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    loadAiSessions(false);
-                    setAiHistoryOpen(true);
-                  }}
-                  aria-label={t('ai.historyBtn')} data-testid="ai-history-btn"
-                  className="min-h-[34px] px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition"
-                >
-                  <History className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{t('ai.historyBtn')}</span>
-                  {aiSessions.length > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-cyan-300 text-[10px] font-mono font-bold">
-                      {aiSessions.length}
-                    </span>
-                  )}
-                </button>
-                {canChat && (
-                  <button
-                    type="button"
-                    onClick={handleNewAiSession}
-                    aria-label={t('ai.newChatBtn')} data-testid="ai-new-chat-btn"
-                    className="min-h-[34px] px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">{t('ai.newChatBtn')}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setAiDetailsOpen((v) => !v)}
-                  data-testid="ai-details-toggle"
-                  className="min-h-[34px] px-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition"
-                  aria-label={t('ai.detailsToggle')}
-                >
-                  <span className="hidden sm:inline">{t('ai.detailsToggle')}</span>
-                  {aiDetailsOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-            </div>
-
-            {!aiReady && !aiStatusLoading && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-200 pt-1.5 border-t border-amber-200 dark:border-amber-500/20">
-                <span className="break-words">{t(dialogue?'ux.modelWait':'ux.readChat')}</span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {configure && (
-                    <button
-                      type="button"
-                      onClick={() => setAiModelConfigOpen(true)}
-                      data-testid="ai-banner-model-config-btn"
-                      className="min-h-[34px] px-2.5 rounded-lg bg-amber-100/80 hover:bg-amber-200/80 border border-amber-300 text-amber-900 dark:bg-amber-500/20 dark:border-amber-400/40 dark:text-amber-100 text-xs font-semibold inline-flex items-center gap-1"
-                    >
-                      <Cpu className="w-3.5 h-3.5" />
-                      <span>{t('ai.cfgBtn')}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setSubTab('studio')}
-                    data-testid="ai-switch-manual-btn"
-                    className="min-h-[34px] px-2.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-cyan-300 text-xs font-medium inline-flex items-center gap-1"
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    <span>{manualLabel}</span>
-                  </button>
+                  {configure&&<button type="button" className="bd-btn" disabled={aiSending} data-testid="ai-model-config-btn"
+                    onClick={()=>setAiModelConfigOpen(true)}>{t('ai.cfgBtn')}</button>}
+                  <button type="button" className="bd-btn" disabled={aiStatusLoading||aiModelSwitching}
+                    onClick={loadAiStatus}>{t('common.refresh')}</button>
+                  <button type="button" className="ops-link" data-testid="ai-switch-manual-btn" onClick={()=>setSubTab('studio')}>{manualLabel}</button>
                 </div>
+                <p>{t('ai.guardrailHint')}</p>
               </div>
-            )}
-
-            {aiDetailsOpen && (
-              <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2 text-xs text-slate-600 dark:text-slate-400">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  {aiStatus?.localOnly && (
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/30">
-                      {t('ai.localOnlyBadge')}
-                    </span>
-                  )}
-                  {aiStatus && (
-                    <span>
-                      {t('ai.skillLabel')}:{' '}
-                      <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                        {aiStatus.skillVersion}
-                      </span>
-                    </span>
-                  )}
-                </div>
-                <p className="leading-relaxed">{t('ai.guardrailHint')}</p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={loadAiStatus}
-                    disabled={aiStatusLoading}
-                    className="min-h-[34px] px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${aiStatusLoading ? 'animate-spin' : ''}`} />
-                    <span>{t('common.refresh')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSubTab('studio')}
-                    data-testid="ai-switch-manual-btn"
-                    className="min-h-[34px] px-2.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-xs font-medium text-sky-700 dark:text-cyan-300 inline-flex items-center gap-1"
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    <span>{manualLabel}</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className={aiDraft ? 'grid grid-cols-1 xl:grid-cols-12 gap-4 items-start' : 'max-w-3xl space-y-3.5'}>
-            {/* Dialogue Pane */}
-            <div className={aiDraft ? 'xl:col-span-5 space-y-3.5' : 'space-y-3.5'}>
-              {(aiTurns.length > 0 || aiError) && (
-                <div
-                  data-testid="ai-chat-thread"
-                  className="surface-card rounded-2xl p-3.5 sm:p-4 space-y-3.5 max-h-[460px] overflow-y-auto"
-                >
-                  {aiTurns.map((turn) => {
+              {aiOptionsOpen&&dialogue&&<div className="ai-settings" data-testid="ai-bindings">
+                <h3 id="ai-setup-title" tabIndex={-1}>{t('ux.aiSetup')}</h3>
+                {(!aiSource||!aiOutput)&&<p role="status">{t('ux.aiMissing')}</p>}
+                <label>{t('ux.aiPickSource')}
+                  <select id="ai-source" data-testid="ai-source-select" disabled={pending||!aiSources.length} value={aiSource?.id??''}
+                    onChange={e=>{
+                      const id=Number(e.target.value);
+                      setAiSourcePick(id);
+                      if(aiSource?.id!==id)setAiJobPick(undefined);
+                    }}>
+                    {!aiSource&&<option disabled value="">{t(aiSources.length?'ux.aiPickSource':'ux.noStream')}</option>}
+                    {aiSources.map(k=>
+                      <option key={k.id} value={k.id}>#{k.id} {k.datasourceCode}</option>)}
+                  </select>
+                </label>
+                <label>{t('ux.aiPickSink')}
+                  <select id="ai-output" data-testid="ai-sink-datasource-select" disabled={pending||!verifiedSinks.length} value={aiOutput?.id??''}
+                    onChange={e=>{const id=Number(e.target.value);setAiSinkPick(id)}}>
+                    {!aiOutput&&<option disabled value="">{t(verifiedSinks.length?'ux.aiPickSink':'ux.aiNoSink')}</option>}
+                    {verifiedSinks.map(s=><option key={s.id} value={s.id}>#{s.id} {s.datasourceCode} · {s.datasourceType} · {s.tableName}</option>)}
+                  </select>
+                </label>
+                {aiSource&&aiOutput&&<FeatureJob {...jobAccess} mode="draft" source={aiSource} sinkId={aiOutput.id}
+                  selected={aiJobPick??aiJob?.id} change={setAiJobPick} disabled={isViewer||checkingJobs||pending}/>}
+                <button type="button" className="bd-btn" onClick={()=>{setAiOptionsOpen(false);aiEditor.current?.focus()}}>{t('ux.aiBack')}</button>
+              </div>}
+              {!aiOptionsOpen&&!aiDetailsOpen&&<>
+                {!aiTurns.length&&!aiError&&!checked&&!aiDraft&&!aiExamplesOpen&&<section className="ai-start">
+                  <h2>{t(dialogue?'ux.aiPrompt':'ai.examplesToggle')}</h2>
+                  {!canChat&&!aiStatusLoading&&<p>{t(allowLocal?'ux.aiLocalHelp':'ux.readChat')}</p>}
+                  {dialogue&&(canChat||allowLocal)&&aiSamples.map((key,i)=>
+                    <button type="button" key={key} data-testid={'ai-example-'+i} disabled={pending}
+                      onClick={()=>{suggestChat(t(key));aiEditor.current?.focus()}}>{t(key)} <ArrowRight size={16}/></button>)}
+                </section>}
+                {!canChat&&!allowLocal&&<section className="feature-intro feature-samples" data-testid="ai-examples">
+                  {aiInput&&<pre>{aiInput}</pre>}
+                  <ul>{AI_QUICK_PROMPTS.map(key=><li key={key}>{t(key)}</li>)}</ul>
+                </section>}
+                {aiExamplesOpen&&<div className="ai-start">
+                  {[...aiSamples,...(canChat?AI_QUICK_PROMPTS:[])].map(key=><button key={key} type="button"
+                    onClick={()=>{suggestChat(t(key));setAiExamplesOpen(false);aiEditor.current?.focus()}}>{t(key)}</button>)}
+                </div>}
+                {aiTurns.length>0&&<div data-testid="ai-chat-thread" className="ai-turns">
+                  {aiTurns.map((turn,index) => {
+                    const questions=(turn.clarificationQuestions??[]).filter(q=>q.trim()!==turn.assistantReply?.trim());
                     const badge =
                       turn.status === 'READY_FOR_DRAFT'
                         ? {
@@ -1895,7 +1933,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                               };
 
                     return (
-                      <div key={turn.turnIndex} className="space-y-2" data-testid={`ai-turn-${turn.turnIndex}`}>
+                      <div key={turn.turnIndex} data-ai-latest={index===aiTurns.length-1&&!checked&&!aiError?'':undefined} className="space-y-2" data-testid={`ai-turn-${turn.turnIndex}`}>
                         {/* User Bubble */}
                         <div className="rounded-2xl bg-gradient-to-br from-sky-50 to-indigo-50/80 dark:from-sky-500/15 dark:to-indigo-500/15 border border-sky-200/80 dark:border-sky-500/30 px-3.5 py-2.5">
                           <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-sky-700 dark:text-cyan-300 mb-0.5">
@@ -1928,7 +1966,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                           </div>
 
                           <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
-                            {turn.assistantReply}
+                            {turn.validationIssues?.includes('Model targetTable does not match the selected sink') ? t('ux.aiNeedsSink') : turn.assistantReply}
                           </p>
 
                           {turn.referencedKnowledge && turn.referencedKnowledge.length > 0 && (
@@ -1993,13 +2031,16 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                             </div>
                           )}
 
-                          {turn.clarificationQuestions.length > 0 && (
+                          {index===aiTurns.length-1&&turn.status==='NEEDS_CLARIFICATION'&&dialogue&&(
+                            <button className="ops-link" type="button" onClick={()=>{suggestChat(turn.userMessage);aiEditor.current?.focus()}}>{t('common.edit')}</button>
+                          )}
+                          {!turn.validationIssues?.includes('Model targetTable does not match the selected sink')&&questions.length > 0 && (
                             <div className="rounded-xl bg-indigo-50/70 dark:bg-indigo-500/10 border border-indigo-200/80 dark:border-indigo-500/30 p-2.5 space-y-1">
                               <div className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
                                 {t('ai.questionsTitle')}
                               </div>
                               <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
-                                {turn.clarificationQuestions.map((q, idx) => (
+                                {questions.map((q, idx) => (
                                   <li key={idx} className="break-words">
                                     • {q}
                                   </li>
@@ -2012,170 +2053,66 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     );
                   })}
 
-                  {aiError && (
-                    <div
-                      data-testid="ai-error-card"
-                      className="rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/40 p-3 space-y-2"
-                    >
-                      <div className="flex items-center gap-2 text-sm font-semibold text-rose-800 dark:text-rose-200">
-                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
-                        <span>{t('ai.errorTitle')}</span>
-                      </div>
-                      <div className="text-xs font-mono text-rose-700 dark:text-rose-200/90 break-words">
-                        {aiError.code ? `[${aiError.code}] ` : ''}
-                        {aiError.message}
-                      </div>
-                      <div className="text-xs text-rose-700/80 dark:text-rose-100/80">{t(isViewer?'ux.readChat':'ai.errorFallbackHint')}</div>
-                      <button
-                        type="button"
-                        onClick={() => setSubTab('studio')}
-                        className="min-h-[36px] px-3 rounded-lg bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-sky-700 dark:text-cyan-300 inline-flex items-center gap-1.5"
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5" />
-                        <span>{manualLabel}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {!canChat ? <section className="feature-intro feature-samples" data-testid="ai-examples">
-                {aiReady&&!dialogue&&<p>{t('ux.readChat')}</p>}
-                {aiInput && <div><h3>{t('ux.unsent')}</h3><pre>{aiInput}</pre></div>}
-                <h2>{t('ai.examplesToggle')}</h2>
-                <ul>{AI_QUICK_PROMPTS.map(key=><li key={key}>{t(key)}</li>)}</ul>
-              </section> : <div className="ai-composer-shell">
-                <div className="rounded-[1rem] bg-white/95 dark:bg-slate-900/95 p-3.5 sm:p-4 space-y-2.5">
-                  {aiTurns.length === 0 && (
-                    <div className="flex items-start gap-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-snug">
-                      <Sparkles className="w-4 h-4 text-sky-500 dark:text-cyan-400 shrink-0 mt-0.5" />
-                      <div>
-                        <span className="font-bold text-slate-900 dark:text-white mr-1.5">{t('ai.emptyTitle')}</span>
-                        <span className="text-slate-500 dark:text-slate-400">{t('ai.emptyDesc')}</span>
-                      </div>
-                    </div>
-                  )}
-
-                  <textarea
-                    rows={2}
-                    value={aiInput}
-                    onChange={(e) => setAiInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !aiSending) {
-                        e.preventDefault();
-                        handleSendAiTurn();
-                      }
-                    }}
-                    data-testid="ai-input"
-                    placeholder={t('ai.inputPlaceholder')}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/75 border border-slate-200 dark:border-slate-700/80 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500"
-                  />
-
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setAiExamplesOpen((v) => !v)}
-                        data-testid="ai-examples-toggle"
-                        className="min-h-[36px] px-2.5 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 inline-flex items-center gap-1 transition"
-                      >
-                        {aiExamplesOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                        <span>{t('ai.examplesToggle')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAiOptionsOpen((v) => !v)}
-                        className="min-h-[36px] px-2.5 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 inline-flex items-center gap-1 transition"
-                      >
-                        {aiOptionsOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                        <span>{t('ai.optionsToggle')}</span>
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleSendAiTurn}
-                      disabled={aiSending || !dialogue || !aiReady || aiStatusLoading}
-                      data-testid="ai-send-btn"
-                      className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white font-semibold text-sm inline-flex items-center justify-center gap-1.5 shadow-md shadow-sky-500/20 transition disabled:opacity-60"
-                    >
-                      <Send className="w-4 h-4" />
-                      <span>{aiSending ? t('ai.sendingBtn') : t('ai.sendBtn')}</span>
-                    </button>
-                  </div>
-
-                  {aiExamplesOpen && (
-                    <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap gap-1.5">
-                      {AI_QUICK_PROMPTS.map((key) => (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => suggestChat(t(key))}
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-sky-50 hover:text-sky-700 border border-slate-200/80 hover:border-sky-300 dark:bg-slate-800/80 dark:hover:bg-sky-500/15 dark:border-slate-700 dark:text-slate-200 text-xs transition"
-                        >
-                          {t(key)}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {!aiOptionsOpen && !aiDraft && !targetJob && jobSelector}
-                  {aiOptionsOpen && (
-                    <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
-                          {t('feat.formKafkaSource')}
-                        </label>
-                        <select
-                          value={activeKafka?.id || ''}
-                          onChange={(e) => {
-                            setSelectedKafkaId(Number(e.target.value));
-                            setSelectedDims(kafkaSources.find(k=>k.id===Number(e.target.value))?.candidateDimensions?.slice(0,2) ?? []);
-                            setSelectedJobId(undefined);
-                          }}
-                          className={`${inputClass} min-h-[38px] text-xs font-mono`}
-                        >
-                          {!activeKafka && <option value="" disabled>{t('ux.noStream')}</option>}
-                      {kafkaSources.map((k) => (
-                            <option key={k.id} value={k.id}>
-                              #{k.id} {k.datasourceCode}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
-                          {t('feat.formSinkDatasource')}
-                        </label>
-                        {verifiedSinks.length === 0 ? (
-                          <div className="text-xs text-amber-800 dark:text-amber-300">{t('feat.formNoVerifiedSinks')}</div>
-                        ) : (
-                          <select
-                            value={activeSink?.id || ''}
-                            onChange={(e) => setSelectedSinkId(Number(e.target.value))}
-                            data-testid="ai-sink-datasource-select"
-                            className={`${inputClass} min-h-[38px] text-xs font-mono`}
-                          >
-                            {!activeSink && <option value="" disabled>{t('feat.formNoVerifiedSinks')}</option>}
-                      {verifiedSinks.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                #{s.id} {s.datasourceCode} ({s.datasourceType} →{' '}
-                                {s.tableName || String(s.connectionConfig?.tableName || s.connectionConfig?.table || '')})
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-                      <div className="sm:col-span-2">{jobSelector}</div>
-                    </div>
-                  )}
-                </div>
-              </div>}
+                </div>}
+                {allowLocal&&originalAmount&&!checked&&!edited&&!aiError&&!aiDraft&&
+                  <button type="button" className="ops-link" disabled={pending} data-testid="ai-original-rule" onClick={()=>{
+                    if(aiInput.trim() && aiInput!==originalAmount){suggestChat(originalAmount);return}
+                    setAiInput(originalAmount);
+                    if(!aiSource||!aiOutput){openBindings();return}
+                    setLocalCheck(JSON.stringify([originalAmount.trim(),aiScope]));
+                    setAiExamplesOpen(false);
+                    requestAnimationFrame(()=>document.getElementById('rule-check')?.focus());
+                  }}>{t('ux.aiOriginalAction')}</button>}
+                {aiError && <div role="alert" data-testid="ai-error-card" data-ai-latest="" className="ai-problem">
+                  <p>{aiError.message}</p>
+                  {aiError.code&&<small>{aiError.code}</small>}
+                  <button className="ops-link" type="button" onClick={()=>{setAiError(null);loadAiStatus();aiEditor.current?.focus()}}>{t('common.refresh')}</button>
+                  {allowLocal&&aiInput.trim()&&<button type="button" className="ops-link" onClick={reviewLocal}>{t('ux.aiCheck')}</button>}
+                </div>}
+                {edited && <p role="status">{t('ux.aiLocalEdit')}</p>}
+                {checked&&allowLocal&&<div id="rule-check" data-ai-latest="" tabIndex={-1} className="ai-check">
+                  {!exampleRule?<><p role="alert">{t('ux.aiNoMatch')}</p>
+                    <button className="ops-link" onClick={()=>setAiExamplesOpen(true)}>{t('ai.examplesToggle')}</button>
+                    <button className="ops-link" onClick={()=>setSubTab('studio')}>{manualLabel}</button></>:
+                  missing.length?<><p role="alert">{t('ux.aiFields')} · {missing.join(', ')}</p>
+                    <button className="ops-link" onClick={openBindings}>{t('ux.aiSetup')}</button></>:
+                  <>
+                    <p>{t('ux.aiLocalNote')}</p>
+                    <RuleExample rule={exampleRule}/>
+                    <button type="button" className="bd-btn primary" data-testid="rule-create" onClick={compileRule}
+                      disabled={pending||edited||(localResult&&!outdated)}>{t('ux.aiCreate')}</button>
+                  </>}
+                </div>}
+                {aiDraft&&!checked&&<button type="button" className="ai-review-jump" onClick={openReview}>
+                  {t('ux.aiView')} · {aiDraft.coreLogicSummary.featureName}<ArrowRight size={16}/></button>}
+              </>}
             </div>
+            {(canChat||allowLocal)&&<div className="ai-compose">
+              {needsFreshSession&&canChat&&<p className="bd-muted" role="status">{t('ux.aiSessionChange')}</p>}
+              <textarea ref={aiEditor} data-testid="ai-input" rows={2} aria-label={t('ux.aiPrompt')} placeholder={t('ux.aiInput')}
+                readOnly={aiSending} value={aiInput} onChange={e=>{setAiInput(e.target.value);setLocalCheck(undefined);setAiError(null)}}
+                onKeyDown={e=>{if(!e.nativeEvent.isComposing&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();submitMessage()}}}/>
+              <div className="ai-tools">
+                <button type="button" className="ops-link" data-testid="ai-examples-toggle" aria-expanded={aiExamplesOpen}
+                  onClick={()=>{setAiExamplesOpen(!aiExamplesOpen);setAiDetailsOpen(false);setAiOptionsOpen(false)}}>{t('ai.examplesToggle')}</button>
+                {canChat&&allowLocal&&<button type="button" className="ops-link" disabled={pending||!aiInput.trim()||edited}
+                  onClick={reviewLocal}>{t('ux.aiLocal')}</button>}
+                <button type="button" className="bd-btn primary" data-testid="ai-send-btn"
+                  disabled={pending||!aiInput.trim()||edited||aiStatusLoading||aiModelSwitching} onClick={submitMessage}>
+                  {canChat&&<Send size={15}/>} {t(aiSending?'ai.sendingBtn':canChat?'ux.aiSend':'ux.aiCheck')}
+                </button>
+              </div>
+            </div>}
+          </section>
 
-            {/* AI Compiled Draft Review & Code Gate */}
-            {aiDraft && (
-              <div className="xl:col-span-7" data-testid="ai-draft-review-panel">
+          {aiDraft&&<div id="ai-review" data-testid="ai-draft-review-panel" tabIndex={-1}>
+            <button type="button" className="ops-link" onClick={()=>{
+              const node=aiEditor.current??transcript.current;
+              node?.focus({preventScroll:true});node?.closest('.ai-session')?.scrollIntoView({block:'nearest'});
+            }}>← {t('ux.aiBack')}</button>
+            {localResult&&<p className="bd-muted">{t('ux.aiLocalNote')}</p>}
+            {outdated&&<p role="alert">{t('ux.aiChanged')}</p>}
+            <DraftScope draft={aiDraft} edited={edited}/>
                 {renderDraftReviewPanel({
                   activeDraft: aiDraft,
                   activeCodeTab: aiCodeTab,
@@ -2194,11 +2131,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   setDryRun: setAiDryRunBackfill,
                   confirmTestId: 'ai-confirm-btn',
                   validateTestId: 'ai-validate-btn',
-                  disabled: aiSending,
+                  disabled: aiSending||outdated,
                 })}
-              </div>
-            )}
-          </div>
+          </div>}
         </div>
       )}
 
