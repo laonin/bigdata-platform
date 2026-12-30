@@ -71,14 +71,18 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const sequence=useRef(0);
   const [buffers,setBuffers] = useState<Buffer[]>([]);
   const [selected,select] = useState(0);
-  const [restored,setRestored]=useState(false);
-  const initialized=useRef(false);
+  const [restored,setRestored]=useState<'ux.recovered'|'ux.restoredSome'|'ux.restoredNone'>();
+  // Never open an editable tab that a late restore could replace. Only wait on remount.
+  const [recovering,setRecovering]=useState(()=>{
+    const pending=recovery?.current;
+    return !!pending && pending.scope===scope && pending.actor===actor && pending.id===userId;
+  });
   useLayoutEffect(()=>{
     if(!recovery || !scope || userId===undefined) return;
-    if(!initialized.current){
+    if(recovering){
+      if(!data.catalogReady)return;
       const pending=recovery.current;
-      if(pending?.scope===scope && (data.loading || data.error || data.readFailed || data.sourceError))return;
-      initialized.current=true;
+      setRecovering(false);
       if(pending?.scope===scope && pending.actor===actor && pending.id===userId){
         const allowed=pending.buffers.filter(({task})=>
           (task.id ? act('scheduler:task:edit') && data.tasks.some(item=>item.id===task.id && item.code===task.code) : act('scheduler:task:create')) &&
@@ -86,14 +90,16 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         if(allowed.length){
           sequence.current=Math.max(0,...allowed.map(b=>-b.key));
           setBuffers(allowed);select(allowed.find(b=>b.key===pending.selected)?.key??allowed[0].key);
-          setSection('script');setRestored(true);
+          setSection('script');
+          setRestored(allowed.length===pending.buffers.length?'ux.recovered':'ux.restoredSome');
           return;
         }
+        setRestored('ux.restoredNone');
       }
     }
     const dirty=buffers.filter(b=>b.dirty);
     recovery.current=dirty.length?{scope,actor,id:userId,buffers:dirty,selected}:undefined;
-  },[buffers,selected,scope,recovery,userId,actor,data.loading,data.sourceError,data.error,data.readFailed,data.tasks,data.sources]);
+  },[buffers,selected,scope,recovery,userId,actor,recovering,data.catalogReady,data.tasks,data.sources]);
   const [section,setSection] = useState<'tasks'|'script'|'basic'>('tasks');
   // 只記錄數值版面偏好。按帳戶與環境分隔，絕不保存腳本、狀態或授權。
   const layoutKey='bdp-layout/'+storageKey;
@@ -188,7 +194,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     ja:'公開されませんでした。最新の変更を確認してください。'
   }[locale] : '';
   const latest=task?.id ? data.tasks.find(item=>item.id===task.id && item.revision>task.revision) : undefined;
-  const dirty = buffers.some(item => item.dirty);
+  const dirty = recovering || buffers.some(item => item.dirty);
   const historyAllowed=has('scheduler:instance:view');
   const [pinned,setPinned]=useState<Workspace['runs'][number]>();
   const latestRuns=useMemo(()=>data.runs.filter(r=>r.taskId===task?.id).sort((a,b)=>b.createdAt-a.createdAt || b.id-a.id),[data.runs,task?.id]);
@@ -294,7 +300,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   // 從資產頁進入時重新取得授權目錄。目錄世代、庫或叢集改變都不沿用舊選擇。
   useEffect(()=>{
     const requested=target?.source;
-    if(!requested || !act('scheduler:task:create'))return;
+    if(recovering || !requested || !act('scheduler:task:create'))return;
     let live=true;
     void Promise.resolve().then(()=>live?data.refresh():undefined).then(list=>{
       if(!live || !list)return;
@@ -306,13 +312,13 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       requestAnimationFrame(()=>document.querySelector<HTMLElement>('.bd-studio .cm-content')?.focus());
     });
     return ()=>{live=false;};
-  },[target]);
+  },[target,recovering]);
   const opened=useRef<typeof target>();
   useEffect(()=>{
-    if(!target || target.source || target===opened.current) return;
+    if(recovering || !target || target.source || target===opened.current) return;
     const item=data.tasks.find(x=>x.id===target.id);
     if(item){opened.current=target;open(item);}
-  },[target,data.tasks]);
+  },[target,data.tasks,recovering]);
   function change(next:Task) {
     setBuffers(prev => prev.map(b => b.key === selected ? {...b,task:next,dirty:true} : b));
   }
@@ -490,8 +496,16 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const offerRun=!!task && editable && historyAllowed && act('scheduler:task:testrun') && task.draft.type.endsWith('_SQL');
   const noWorker=data.enabled===false && !data.workers.some(w=>Math.abs(Date.now()-w.heartbeat)<=60000);
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
+  if(recovering)return <div role="status" className="bd-row py-3 text-sm" data-testid="draft-recovery-pending">
+    <span>{t(data.loading?'ux.recoveryCheck':'ux.recoveryWait')}</span>
+    {!data.loading && !data.readFailed && !data.sourceError &&
+      <button type="button" className="bd-btn" data-testid="draft-recovery-retry" onClick={data.refresh}>{t('ux.recheckDrafts')}</button>}
+  </div>;
   return <>
-    {restored && dirty && <div className="bd-row text-xs py-1" role="status">{t('ux.recovered')}<button className="bd-btn" onClick={()=>setRestored(false)}>{t('common.close')}</button></div>}
+    {restored && (dirty || restored==='ux.restoredNone') && <div className="bd-row text-xs py-1" role="status" data-testid="draft-recovery-result">
+      <span className="min-w-0 flex-1">{t(restored)}</span>
+      <button className="bd-btn" onClick={()=>setRestored(undefined)}>{t('common.close')}</button>
+    </div>}
     {publishBlocked && !latest && <p role="alert" className="bd-error">{conflictText}</p>}
     {latest && task && <div role="status" className="bd-row p-2 text-xs border-l-4 border-amber-500 bg-amber-500/10">
       <strong>{task.code} · r{task.revision} → r{latest.revision}</strong>

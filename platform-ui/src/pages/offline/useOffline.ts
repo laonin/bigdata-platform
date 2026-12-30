@@ -8,11 +8,13 @@ import { type Catalog, type Activity, cyclePath } from './model';
 import { overlapMessage } from './batchReview';
 import { useI18n } from '../../i18n/I18nContext';
 
+const emptyCatalog:Catalog={tasks:[],folders:[],sources:[]};
+
 /** 目錄與執行狀態分開讀取，週期輪詢不覆蓋開發中的草稿。 */
 export function useOffline(editing=true) {
   const { t,locale } = useI18n();
   const { grants } = usePermission();
-  const [catalog,setCatalog] = useState<Catalog>({tasks:[],folders:[],sources:[]});
+  const [catalog,setCatalog] = useState<Catalog>();
   const [activity,setActivity] = useState<Activity>({runs:[],workers:[],batches:[],workerState:'loading',runtimeState:'loading'});
   const [rejection,setRejection]=useState<PublishDenied>();
   const [busy,setBusy] = useState(false);
@@ -136,6 +138,8 @@ export function useOffline(editing=true) {
     finally { if (live.current) setBusy(false); }
   }
   return {selectTask,readFailed,clearRead:()=>failRead(false),
-    rejection:editing&&selected===rejection?.taskId?rejection:undefined,clearRejection:()=>setRejection(undefined),...catalog,...activity,auto,setAuto,refresh,execute,loading,busy,message,error,cycle,setError,report};
+    rejection:editing&&selected===rejection?.taskId?rejection:undefined,clearRejection:()=>setRejection(undefined),
+    // Dismissing a read error cannot certify an empty catalog. Activity is independent.
+    ...(catalog??emptyCatalog),catalogReady:!!catalog && !catalog.sourceError,...activity,auto,setAuto,refresh,execute,loading,busy,message,error,cycle,setError,report};
 }
 export type Workspace = ReturnType<typeof useOffline>;
