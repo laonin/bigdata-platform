@@ -1,5 +1,5 @@
 import type { DatasourceAsset as Asset } from '../../../types/api';
-import { designKey, inspect, matchesRole, pin, readDesign, type Design, type Pin, type Saved, type Scope } from './design.ts';
+import { designKey, inspect, selectedTypes, matchesRole, pin, readDesign, type Design, type Pin, type Saved, type Scope } from './design.ts';
 
 export interface Named extends Saved { id:string; name:string }
 export interface Library { rows:Named[]; damaged:boolean }
@@ -45,7 +45,7 @@ export function prepare(rows:Named[],base:Named|undefined,id:string,name:string,
   if(rows.some(row=>row.id!==id&&nameKey(row.name)===nameKey(clean)))throw new Error('duplicate');
   const {input,output,issue}=inspect(draft,assets,env);
   if(issue || !input || !output)throw new Error('invalid');
-  return {id,name:clean,input:pin(input),output:pin(output),dimensions:[...draft.dimensions],
+  return {id,name:clean,input:pin(input),output:pin(output),dimensions:[...draft.dimensions],types:selectedTypes(input,draft.dimensions),
     revision:(current?.revision??0)+1,changed:Date.now()};
 }
 

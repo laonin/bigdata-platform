@@ -1,5 +1,5 @@
 import type { DatasourceAsset as Asset } from '../../../types/api';
-import {formatCode,inspect,pin,type Design,type Scope} from './design';
+import {formatCode,inspect,pin,selectedTypes,type Design,type Scope} from './design';
 import {list,type Named} from './library';
 
 // This scoped snapshot carries only the choices needed for review. Mappings belong to
@@ -27,7 +27,7 @@ export function snapshot(scope:Scope,base:Named|undefined,name:string,dirty:bool
   return {
     actor:scope.actor,environment:scope.environment,id:base?.id,revision:base?.revision,name,dirty,
     original:base && {name:base.name,changed:base.changed},
-    draft:{input:pin(input),output:pin(output),dimensions:[...dimensions]},
+    draft:{input:pin(input),output:pin(output),dimensions:[...dimensions],types:selectedTypes(input,dimensions)},
     format:formatCode(input.eventFormat)!,schema:schema(input,dimensions)
   };
 }

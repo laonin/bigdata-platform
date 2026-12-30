@@ -13,6 +13,10 @@
 .stream-design :is(button,select,summary,input):focus-visible {outline:2px solid var(--ws-accent);outline-offset:2px}
 .stream-design summary {color:var(--ws-accent);cursor:pointer;padding-block:6px}
 .stream-design fieldset {margin-block:12px;min-width:0}
+.stream-repair {border-inline-start:3px solid var(--ws-accent);padding:6px 10px;margin-block:8px;background:var(--ws-bg)}
+.stream-repair>div {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-block:5px}
+.stream-repair>div span {flex:1 1 12rem;min-width:0}
+.stream-repair .bd-btn {white-space:normal;min-height:40px;max-width:100%}
 .stream-design legend {font-weight:600;margin-bottom:6px}
 .stream-design .stream-row {display:grid;grid-template-columns:20px repeat(2,minmax(0,1fr));gap:8px;border-top:1px solid var(--ws-stroke);align-items:center;min-height:42px;cursor:pointer}
 .stream-design .stream-row:has(:checked) {background:var(--ws-hover)}

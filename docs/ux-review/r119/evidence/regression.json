@@ -1,0 +1,124 @@
+[
+  {
+    "scenario": "r92",
+    "port": 18183,
+    "stopped": true,
+    "errors": [],
+    "cases": [
+      {
+        "width": 1366,
+        "mobile": false,
+        "posts": [],
+        "disabledOpened": false,
+        "readOnPrepare": 1,
+        "changedSourceOpened": false,
+        "bindingCount": 2,
+        "review": "同步設計 · Alpha · r2\n\n環境 #2 · flat-json\n\n事件來源 #71 v1 → 結果庫 #72 v1\n\n維度映射 · region, user_id\n\n端點依設計鎖定。維度僅供核對，請另帶入特徵規則。\n\n← 返回原設計",
+        "changedAfterOpen": "結果庫已變更或無法使用，請重選。",
+        "unsaved": "同步設計 · Alpha WIP · r2 · 尚未儲存\n\n環境 #2 · flat-json\n\n事件來源 #71 v1 → 結果庫 #72 v1\n\n維度映射 · region, user_id\n\n端點依設計鎖定。維度僅供核對，請另帶入特徵規則。\n\n← 返回原設計",
+        "race": "設計已有不同版本或已失效，請重開核對。",
+        "revoked": true,
+        "passed": true
+      },
+      {
+        "width": 375,
+        "mobile": true,
+        "posts": [],
+        "disabledOpened": false,
+        "readOnPrepare": 1,
+        "changedSourceOpened": false,
+        "bindingCount": 2,
+        "review": "同步設計 · Alpha · r2\n\n環境 #2 · flat-json\n\n事件來源 #71 v1 → 結果庫 #72 v1\n\n維度映射 · region, user_id\n\n端點依設計鎖定。維度僅供核對，請另帶入特徵規則。\n\n← 返回原設計",
+        "changedAfterOpen": "結果庫已變更或無法使用，請重選。",
+        "unsaved": "同步設計 · Alpha WIP · r2 · 尚未儲存\n\n環境 #2 · flat-json\n\n事件來源 #71 v1 → 結果庫 #72 v1\n\n維度映射 · region, user_id\n\n端點依設計鎖定。維度僅供核對，請另帶入特徵規則。\n\n← 返回原設計",
+        "race": "設計已有不同版本或已失效，請重開核對。",
+        "revoked": true,
+        "passed": true
+      }
+    ]
+  },
+  {
+    "scenario": "r96",
+    "port": 18183,
+    "stopped": true,
+    "errors": [],
+    "cases": [
+      {
+        "width": 1366,
+        "mobile": false,
+        "posts": [],
+        "monitor": [
+          "Alpha WIP",
+          "71",
+          "72",
+          "region"
+        ],
+        "directReturn": true,
+        "returned": [
+          "Alpha WIP",
+          "71",
+          "72",
+          "region"
+        ],
+        "prompt": true,
+        "onChange": [
+          "Alpha WIP",
+          "71",
+          "72",
+          "region"
+        ],
+        "impact": "#71 v1 → #73 v1\n將清除以下映射。即使欄位同名，也請重新核對並選取。 region, user_id\n新來源不提供 · user_id",
+        "original": [
+          "Alpha WIP",
+          "71",
+          "72",
+          "region"
+        ],
+        "other": [
+          "",
+          "",
+          ""
+        ],
+        "passed": true
+      },
+      {
+        "width": 375,
+        "mobile": true,
+        "posts": [],
+        "monitor": [
+          "Alpha WIP",
+          "71",
+          "72",
+          "region"
+        ],
+        "directReturn": true,
+        "returned": [
+          "Alpha WIP",
+          "71",
+          "72",
+          "region"
+        ],
+        "prompt": true,
+        "onChange": [
+          "Alpha WIP",
+          "71",
+          "72",
+          "region"
+        ],
+        "impact": "#71 v1 → #73 v1\n將清除以下映射。即使欄位同名，也請重新核對並選取。 region, user_id\n新來源不提供 · user_id",
+        "original": [
+          "Alpha WIP",
+          "71",
+          "72",
+          "region"
+        ],
+        "other": [
+          "",
+          "",
+          ""
+        ],
+        "passed": true
+      }
+    ]
+  }
+]
