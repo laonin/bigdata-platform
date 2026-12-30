@@ -64,7 +64,7 @@ public final class EditorSql {
             throw new BdpException("WRITE_CONFIRMATION_REQUIRED", "寫入試跑需要明確確認", 400);
     }
 
-    public record TargetCheck(boolean write,String otherDatabase,boolean mysqlCast) {}
+    public record TargetCheck(boolean write,String otherDatabase,boolean mysqlCast,String targetDatabase) {}
 
     /** Inspect real table nodes, never string contents, aliases or column qualifiers. */
     public static TargetCheck review(String script,String engine,String database) {
@@ -82,14 +82,18 @@ public final class EditorSql {
             }
             var tables=new net.sf.jsqlparser.util.TablesNamesFinder(){
                 String other;
+                final Set<String> referenced=new java.util.HashSet<>();
                 @Override public void visit(net.sf.jsqlparser.schema.Table table) {
                     String schema=table.getSchemaName();
+                    // A mixed qualified/unqualified query can span databases. Never pick its first table.
+                    referenced.add(schema==null?database:TableId.unquote(schema));
                     if(schema!=null && other==null && !database.equalsIgnoreCase(TableId.unquote(schema)))
                         other=TableId.unquote(schema);
                 }
             };
             tables.getTables(CCJSqlParserUtil.parse(script,p->p.withTimeOut(1000)));
-            return new TargetCheck(WRITES.contains(tokens.get(0).toUpperCase(Locale.ROOT)),tables.other,mysqlCast);
+            return new TargetCheck(WRITES.contains(tokens.get(0).toUpperCase(Locale.ROOT)),tables.other,mysqlCast,
+                    tables.referenced.size()==1?tables.referenced.iterator().next():null);
         }catch(JSQLParserException|RuntimeException|StackOverflowError error){
             throw invalid();
         }

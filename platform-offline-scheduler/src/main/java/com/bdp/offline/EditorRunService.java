@@ -42,7 +42,7 @@ public class EditorRunService {
         @Override public String toString(){return "Context[redacted]";}
     }
     public record Input(long revision,String engine,long datasourceId,Context context) {}
-    public record Preview(String script,boolean write,String otherDatabase,boolean limited,boolean mysqlCast) {
+    public record Preview(String script,boolean write,String otherDatabase,boolean limited,boolean mysqlCast,String targetDatabase) {
         @Override public String toString(){return "Preview[redacted]";}
         void requireMatch(String submitted){
             check(script.equals(submitted),"EDITOR_PREVIEW_CHANGED");
@@ -87,7 +87,7 @@ public class EditorRunService {
     private Preview diagnose(long env,Tasks.Source source,String script) {
         var info=EditorSql.review(script,source.type(),source.database());
         return new Preview(script,info.write(),info.otherDatabase(),
-                info.otherDatabase()!=null && sources.editorDatabaseOnly(env,source),info.mysqlCast());
+                info.otherDatabase()!=null && sources.editorDatabaseOnly(env,source),info.mysqlCast(),info.targetDatabase());
     }
 
     /** A read is never queued. Recheck the approved, mapped asset and resolve the cluster server-side. */

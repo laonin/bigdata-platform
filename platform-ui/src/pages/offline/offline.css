@@ -351,3 +351,7 @@ button:focus-visible .bd-task-name .long-title{display:inline}
  .bd-query-grid td {display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr);gap:8px;white-space:pre-wrap;overflow-wrap:anywhere;padding:4px 0;border:none}
  .bd-query-grid td:before {content:attr(data-label);color:var(--ws-muted);font-weight:500}
 }
+
+.bd-doris-copy {display:flex;gap:8px;flex-wrap:wrap;align-items:center;overflow-wrap:anywhere}
+.bd-doris-copy :is(b,p,label) {width:100%;min-width:0}
+.bd-doris-copy select {max-width:100%}

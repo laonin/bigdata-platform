@@ -226,3 +226,33 @@ test('static MySQL cross-database and cast hints ask for server review before co
   assert.ok(u.confirm().disabled);
   assert.deepEqual(calls,['editor-preview']);
 });
+
+test('Doris copy only resolves authorized exact mapped matches and never executes',async t=>{
+  const raw='SELECT CAST(a AS BIGINT) FROM warehouse.daily';
+  const one={...source,id:85,type:'DORIS_SQL',cluster:'west',database:'warehouse'};
+  const two={...one,id:89,cluster:'east',physicalClusterId:'east'};
+  const excluded=[{...one,id:5,type:'DORIS_SINK'},{...one,id:6,availability:'CONFLICT'},
+    {...one,id:7,availability:'UNVERIFIED'},{...one,id:8,availability:'UNMAPPED'},
+    {...one,id:9,database:'Warehouse'},{...one,id:10,physicalClusterId:''},{...one,id:11,cluster:undefined}];
+  const copied=[],calls=[];
+  const u=setup(t,{getSql:()=>raw,sources:[one,two,...excluded],copySource:s=>copied.push(s)});
+  globalThis.submit=async url=>{
+    calls.push(url);
+    return {script:raw,targetDatabase:'warehouse',otherDatabase:'warehouse',limited:true,mysqlCast:true,write:false};
+  };
+  await act(async()=>u.buttons()[0].props.onClick());
+  const control=()=>u.find({'data-testid':'doris-choice'});
+  const clone=()=>u.find({'data-testid':'copy-doris'});
+  assert.equal(control().findAllByType('option').length,3);
+  assert.ok(clone().props.disabled);
+  act(()=>control().props.onChange({target:{value:control().findAllByType('option')[2].props.value}}));
+  assert.ok(!clone().props.disabled);
+  u.update({sources:excluded});
+  assert.throws(clone);
+  u.update({copySource:undefined});
+  assert.throws(clone);
+  u.update({sources:[one,...excluded]});
+  act(()=>clone().props.onClick());
+  assert.deepEqual(copied,[one]);
+  assert.deepEqual(calls,['/api/v1/offline-tasks/8/editor-preview']);
+});

@@ -184,6 +184,20 @@ class EditorRunTest {
         assertEquals(0,count());assertEquals(0,probes.get());
     }
 
+    @Test
+    void suggestOnlyAnUnambiguousDatabaseForRecovery() {
+        assertEquals("bdp_demo",controller.preview(task.id(),previewRequest(WINDOW)).getData().targetDatabase());
+        for(String example:List.of("SELECT 1", "SELECT * FROM a.items x JOIN b.items y ON x.id=y.id",
+                "SELECT * FROM a.items x JOIN items y ON x.id=y.id",
+                "SELECT * FROM a.items x JOIN A.other y ON x.id=y.id")) {
+            assertNull(controller.preview(task.id(),previewRequest(example)).getData().targetDatabase(),example);
+        }
+        var same=controller.preview(task.id(),previewRequest(
+                "SELECT 'b.table' FROM `a`.`items` x JOIN a.other y ON x.id=y.id")).getData();
+        assertEquals("a",same.targetDatabase());
+        assertEquals(0,count());assertEquals(0,probes.get());
+    }
+
     private ObjectNode request(String script) {
         return json.createObjectNode().put("revision", task.revision()).put("engine", "DORIS_SQL")
                 .put("datasourceId", 3).put("script", script).put("requestId", uuid).put("confirmWrite", false);

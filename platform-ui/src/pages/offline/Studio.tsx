@@ -548,9 +548,11 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
               (hasSelection,getSql)=><EditorRun task={task} saved={savedTask}
                 source={source} selected={hasSelection} getSql={getSql} getRange={()=>rangeReader.current?.()} busy={data.busy} uncertain={uncertainRuns.current}
                 blocked={noWorker} business={business} canQuery={canQuery}
-                copySource={act('scheduler:task:create')?()=>{
+                sources={!data.sourceError && has('datasources:datasource:view') ? data.sources : []}
+                copySource={act('scheduler:task:create')?destination=>{
                   const clone=copyLocal(task,actor,[...occupied,task.code],buffers.map(b=>b.task.draft.name),t('ux.copyLabel'));
-                  open({...clone,draft:{...clone.draft,datasourceId:null,edges:[]}},true);
+                  open({...clone,draft:{...clone.draft,type:destination?.type??clone.draft.type,
+                      datasourceId:destination?.id??null,edges:[],confirmed:false}},true);
                   requestAnimationFrame(()=>document.querySelector<HTMLSelectElement>('.bd-source')?.focus());
                 }:undefined}
                 onQueryStart={()=>setQuery(undefined)}

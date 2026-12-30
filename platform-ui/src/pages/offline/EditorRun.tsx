@@ -6,28 +6,30 @@ import {useI18n} from '../../i18n/I18nContext';
 import {executionTarget, operation, requestKey, runText} from './editorRunPolicy';
 import {previewCopy, type QueryResult} from './previewCopy';
 import type {EditorRangeReader} from './ScriptEditor';
+import {candidateKey,dorisCandidates} from './selectionReview';
 import type {Task, Source} from './model';
 
 interface Props {
   uncertain?:Map<string,string>;
   task:Task; saved?:Task; source?:Source; selected:boolean; getSql:()=>string|undefined;
   getRange?:EditorRangeReader; business?:string; canQuery?:boolean;
-  onQueryStart?:()=>void; onResult?:(result:QueryResult)=>void; copySource?:()=>void;
+  onQueryStart?:()=>void; onResult?:(result:QueryResult)=>void; copySource?:(source?:Source)=>void; sources?:Source[];
   blocked:boolean; busy:boolean; onSubmitted:(id:number,sql:string,from?:number,to?:number)=>void;
 }
-interface Preview {script:string;write:boolean;otherDatabase?:string;limited:boolean;mysqlCast:boolean}
+interface Preview {targetDatabase?:string|null;script:string;write:boolean;otherDatabase?:string;limited:boolean;mysqlCast:boolean}
 interface Review {
   original:string; from?:number; to?:number; selected:boolean; task:Task; target:string;
   business:string; preview?:Preview; fingerprint:string; requestId:string;
 }
 
 export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,busy,onSubmitted,uncertain,
-  business,canQuery,onQueryStart,onResult,copySource}:Props) {
+  business,canQuery,onQueryStart,onResult,copySource,sources=[]}:Props) {
   const local=useRef(new Map<string,string>());
   const pending=uncertain??local.current;
   const {locale,t}=useI18n();
   const l=runText[locale], c=previewCopy[locale];
   const [review,setReview]=useState<Review>();
+  const [chosen,setChosen]=useState('');
   const [ack,setAck]=useState(false);
   const [sending,setSending]=useState(false);
   const [loading,setLoading]=useState(false);
@@ -52,6 +54,11 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   const op=operation(sql);
   const write=op==='INSERT'||op==='UPDATE'||op==='DELETE';
   const checked=review?.preview;
+  const mismatch=!!(checked?.limited||checked?.mysqlCast);
+  const choices=mismatch && copySource && !stale ? dorisCandidates(sources,checked?.targetDatabase) : [];
+  const destination=choices.length===1?choices[0]:choices.find(s=>candidateKey(s)===chosen);
+  const choiceSet=JSON.stringify(choices.map(candidateKey));
+  useEffect(()=>setChosen(''),[choiceSet]);
   const issue=!available ? l.saved+' '+c.source : stale ? c.outdated :
     direct ? (!canQuery || !source?.cluster || !onResult ? c.denied : '') : blocked ? l.noWorker : '';
   const cannotRun=!!issue||!op||!checked||checked.limited||checked.mysqlCast||rejected||(write&&!ack)||busy||sending||loading;
@@ -78,7 +85,7 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   async function expand(r:Review){
     if(!matches(r)||!Number.isFinite(Date.parse(r.business+'Z')))return;
     const seq=++sequence.current;
-    setLoading(true);setAck(false);setError('');setRejected(false);
+    setLoading(true);setChosen('');setAck(false);setError('');setRejected(false);
     try{
       const result=await request<Preview>(path+'/editor-preview',{method:'POST',body:JSON.stringify(input(r))});
       if(!alive.current||seq!==sequence.current)return;
@@ -114,6 +121,11 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   }
   function close() {
     if(!sendingRef.current){sequence.current++;setReview(undefined);}
+  }
+  function makeCopy(to?:Source) {
+    if(!review||!copySource||sendingRef.current||busy||loading)return;
+    if(available&&!matches(review)){setRejected(true);setError(c.outdated);return;}
+    close();copySource(to);
   }
   async function submit() {
     if(!review||cannotRun||sendingRef.current)return;
@@ -195,10 +207,24 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
         </div>}
         {(issue||!op||error) && <p className="bd-error break-words" role="alert">{issue || (!op?l.invalid:error)}</p>}
         {!issue && !checked && !error && !loading && <p role="status">{c.refresh}</p>}
-        {(checked?.limited||checked?.mysqlCast||!available) && <div>
-          {available && <p>{c.source}</p>}
-          {copySource && <button className="bd-btn" disabled={sending} type="button" data-testid="copy-source"
-            onClick={()=>{close();copySource();}}>{c.copy}</button>}
+        {mismatch && !stale && copySource && choices.length>0 && <div className="bd-doris-copy">
+          {choices.length===1 ? <b>#{destination!.id} · {destination!.name} / {destination!.database} · {destination!.cluster}</b> :
+            <label className="bd-label">{c.choose}
+              <select data-testid="doris-choice" value={chosen} onChange={e=>setChosen(e.target.value)}>
+                <option value="">{c.choose}</option>
+                {choices.map(s=><option key={s.id} value={candidateKey(s)}>#{s.id} · {s.name} / {s.database} · {s.cluster}</option>)}
+              </select>
+            </label>}
+          <p className="bd-muted">{c.unsaved}</p>
+          <button type="button" data-testid="copy-doris" className="bd-btn primary" disabled={!destination||sending||busy||loading}
+            onClick={()=>destination&&makeCopy(destination)}>{c.copyDoris}</button>
+          <button type="button" className="bd-btn" data-testid="copy-source" disabled={sending||busy||loading}
+            onClick={()=>makeCopy()}>{c.other}</button>
+        </div>}
+        {(mismatch||!available) && !choices.length && <div>
+          {available && !stale && <p>{copySource && checked?.targetDatabase ? c.noDoris : c.source}</p>}
+          {copySource && (!available||!stale) && <button className="bd-btn" disabled={sending||busy||loading} type="button"
+            data-testid="copy-source" onClick={()=>makeCopy()}>{c.copy}</button>}
         </div>}
         <details><summary className="cursor-pointer">{c.rules}</summary><p>{l.scope}</p><p>{c.settings}</p></details>
         <div className="flex flex-wrap justify-end gap-2">
