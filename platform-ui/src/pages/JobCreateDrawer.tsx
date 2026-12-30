@@ -1,0 +1,382 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Play, CheckSquare, Square, X } from 'lucide-react';
+import { ApiError, bdpApi } from '../api/client';
+import { useI18n } from '../i18n/I18nContext';
+import { useModalBehavior } from '../hooks/useModalBehavior';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { usePermission } from '../security/PermissionGate';
+import { jobIdentityErrors, launchRequest, newJobCode } from '../utils/jobContracts';
+import { jobStateKey } from '../utils/jobSearch';
+import type { ClusterItem, ComputeJob, DatasourceAsset } from '../types/api';
+
+const EXPERIMENTAL_FLINK_MODES = new Set(['YARN_APPLICATION','KUBERNETES_APPLICATION']);
+function resolveKafkaClusterIdentity(ds: DatasourceAsset): string {
+  if (ds.clusterId !== undefined && ds.clusterId !== null) {
+    return `cluster:${ds.clusterId}`;
+  }
+  return `bootstrap:${String(ds.connectionConfig?.bootstrapServers || '').trim().toLowerCase()}`;
+}
+
+function resolveKafkaTopic(ds: DatasourceAsset): string {
+  return String(ds.connectionConfig?.topic || ds.tableName || '').trim();
+}
+// Only submission identifiers survive route changes in the same App.queryScope.
+export interface LaunchGate {
+  sending?: string;
+  submitted: Set<string>;
+}
+
+type Receipt = {code:string; id?:number; status:string};
+type Props = {
+  jobs:ComputeJob[]; datasources:DatasourceAsset[]; clusters?:ClusterItem[];
+  flinkClusters:ClusterItem[]; gate:LaunchGate; close:()=>void;
+  inspect:(code:string,id?:number)=>void; refresh:()=>Promise<void>;
+};
+
+export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,close,inspect,refresh}:Props) {
+  const {t}=useI18n();
+  const {act}=usePermission();
+  const allowed=act('jobs:job:launch');
+  const [initial]=useState(()=>({code:newJobCode(),name:t('ux.jobLabel')}));
+  const [jobCode,setJobCode]=useState(initial.code);
+  const [jobName,setJobName]=useState(initial.name);
+  const [parallelism,setParallelism]=useState(2);
+  const [selectedFlinkClusterId,setSelectedFlinkClusterId]=useState<number|null>(null);
+  const [selectedSources,setSelectedSources]=useState<number[]>([]);
+  const [selectedSinkIds,setSelectedSinkIds]=useState<number[]>([]);
+  const [launching,setLaunching]=useState(false);
+  const [receipt,setReceipt]=useState<Receipt>();
+  const [discard,setDiscard]=useState(false);
+  const [rejected,setRejected]=useState('');
+  const [collision,setCollision]=useState('');
+  const dirty=jobCode!==initial.code || jobName!==initial.name || parallelism!==2 ||
+    selectedFlinkClusterId!==null || selectedSources.length>0 || selectedSinkIds.length>0;
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[]);
+  useEffect(()=>{
+    if (!dirty || receipt) return;
+    const protect=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''};
+    window.addEventListener('beforeunload',protect);
+    return ()=>window.removeEventListener('beforeunload',protect);
+  },[dirty,receipt]);
+  const clusterInput=useRef<HTMLSelectElement>(null);
+  function requestClose(){
+    if (gate.sending || launching || discard) return;
+    if (dirty && !receipt) {
+      // A click on the backdrop can move focus to body before the nested dialog opens.
+      if(!createDrawerRef.current?.contains(document.activeElement))clusterInput.current?.focus({preventScroll:true});
+      setDiscard(true);
+    } else close();
+  }
+  const createDrawerRef=useModalBehavior(allowed,requestClose,{initialFocusRef:clusterInput,returnFocusSelector:'[data-testid=jobs-new-btn]'});
+  const kafkaSources = datasources.filter((d) => d.datasourceType === 'KAFKA');
+  const verifiedSinkSources = datasources.filter(
+    (d) =>
+      (d.datasourceType === 'HBASE_SINK' || d.datasourceType === 'DORIS_SINK') &&
+      d.status === 'ACTIVE' &&
+      d.physicalVerified !== false,
+  );
+  const selectedFlinkCluster = useMemo(
+    () => flinkClusters.find((c) => c.id === selectedFlinkClusterId) || null,
+    [flinkClusters, selectedFlinkClusterId],
+  );
+
+  const selectedFlinkMode = useMemo(() => {
+    if (!selectedFlinkCluster) return 'SESSION_REST';
+    return (
+      selectedFlinkCluster.deploymentMode ||
+      String(selectedFlinkCluster.connectionConfig?.deploymentMode || 'SESSION_REST')
+    );
+  }, [selectedFlinkCluster]);
+
+  // Enforce single Kafka cluster & no duplicate topics across selected Kafka datasources
+  const { lockedKafkaClusterKey, selectedKafkaTopics } = useMemo(() => {
+    const chosen = kafkaSources.filter((k) => selectedSources.includes(k.id));
+    const clusterKey = chosen.length > 0 ? resolveKafkaClusterIdentity(chosen[0]) : null;
+    const topics = new Set(chosen.map(resolveKafkaTopic).filter(Boolean));
+    return { lockedKafkaClusterKey: clusterKey, selectedKafkaTopics: topics };
+  }, [kafkaSources, selectedSources]);
+  const toggleSource = (src: DatasourceAsset) => {
+    if (selectedSources.includes(src.id)) {
+      setSelectedSources((prev) => prev.filter((x) => x !== src.id));
+      return;
+    }
+    const isUnverified =
+      src.status === 'PENDING_VERIFICATION' || src.status === 'FENCED_COLLISION' || src.status === 'DISABLED';
+    if (isUnverified) return;
+
+    const srcClusterKey = resolveKafkaClusterIdentity(src);
+    if (lockedKafkaClusterKey && srcClusterKey !== lockedKafkaClusterKey) return;
+
+    const srcTopic = resolveKafkaTopic(src);
+    if (srcTopic && selectedKafkaTopics.has(srcTopic)) return;
+
+    setSelectedSources((prev) => [...prev, src.id]);
+  };
+
+  const toggleSink = (id: number) => {
+    setSelectedSinkIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+  const code=jobCode.trim();
+  const normalized=code.toLowerCase();
+  const existing=jobs.find(job=>job.jobCode.toLowerCase()===normalized);
+  const validation=jobIdentityErrors(jobCode,jobName);
+  const codeHint=receipt || launching?null:validation.code?'ux.jobBadCode':existing || collision===normalized?'ux.jobDuplicate':
+    gate.submitted.has(normalized)?'ux.jobConflictDetail':null;
+  const nameInvalid=validation.name;
+  const parallelInvalid=!Number.isInteger(parallelism)||parallelism<1||parallelism>32;
+  const readySource=(d:DatasourceAsset)=>d.status==='ACTIVE' && d.physicalVerified!==false;
+  const requirements=[
+    {area:'cluster',label:t('jobs.formSelectFlinkCluster'),invalid:!selectedFlinkCluster || selectedFlinkCluster.status!=='ACTIVE' || selectedFlinkCluster.healthStatus==='DOWN'},
+    {area:'code',label:t('jobs.formJobCode'),invalid:!!codeHint},
+    {area:'name',label:t('jobs.formJobName'),invalid:nameInvalid},
+    {area:'parallel',label:t('jobs.formParallelism'),invalid:parallelInvalid},
+    {area:'sources',label:t('jobs.formKafkaSources'),invalid:!selectedSources.length || selectedSources.some(id=>!kafkaSources.some(d=>d.id===id && readySource(d)))},
+    {area:'sinks',label:t('ux.sinks'),invalid:!selectedSinkIds.length || selectedSinkIds.some(id=>!verifiedSinkSources.some(d=>d.id===id))}
+  ].filter(item=>item.invalid);
+  const missing=requirements.map(item=>item.label);
+  function locateMissing(){
+    const area=createDrawerRef.current?.querySelector<HTMLElement>('[data-area="'+requirements[0]?.area+'"]');
+    const target=area?.querySelector<HTMLElement>('select:enabled,button:enabled')??area;
+    target?.focus();target?.scrollIntoView({block:'center'});
+  }
+  const chosen=(ids:number[])=>datasources.filter(d=>ids.includes(d.id)).map(d=>d.datasourceCode).join(', ') || '—';
+  const focusArea=(area:string)=>requestAnimationFrame(()=>{
+    const el=createDrawerRef.current?.querySelector<HTMLElement>('[data-area="'+area+'"]');
+    el?.focus();el?.scrollIntoView({block:'center'});
+  });
+  const probes=new Map<string,string[]>();
+  const health=(s?:string|null)=>t(s==='UP'?'ops.statusUp':s==='DOWN'?'ops.statusDown':s==='DEGRADED'?'ops.statusDegraded':'ops.statusUnknown');
+  const record=(role:string,status?:string|null)=>{
+    const label=health(status);
+    probes.set(label,[...probes.get(label)??[],role]);
+  };
+  if(selectedFlinkCluster)record('Flink',selectedFlinkCluster.healthStatus);
+  for(const [ids,label] of [[selectedSources,t('ux.jobSource')],[selectedSinkIds,t('ux.jobOutput')]] as const) {
+    for(const id of ids) {
+      const asset=datasources.find(d=>d.id===id);
+      record(label+' #'+id,clusters?.find(c=>c.id===asset?.clusterId)?.healthStatus);
+    }
+  }
+  const outcomeUnknown=receipt && !['ONLINE','RUNNING','SUBMITTING','WARMING_UP','REPLAYING','FINISHED','FAILED','CANCELED','CANCELLED'].includes(receipt.status);
+  const handleLaunch=async(e:React.FormEvent)=>{
+    e.preventDefault();
+    if (!allowed || gate.sending || launching || receipt || discard || rejected || missing.length) return;
+    gate.sending=code;
+    setLaunching(true);
+    focusArea('pending');
+    const payload=launchRequest({jobCode,jobName,parallelism,flinkClusterId:selectedFlinkClusterId,datasourceIds:selectedSources,sinkIds:selectedSinkIds});
+    let result:Receipt|undefined;
+    try {
+      const created=await bdpApi.launchJob(payload);
+      result=created?.jobCode===code && created.id ?
+        {code,id:created.id,status:created.attemptStatus||created.status||'UNKNOWN'} : {code,status:'UNKNOWN'};
+    } catch(error) {
+      if(error instanceof ApiError && ['JOB_CODE_ALREADY_EXISTS','JOB_ACTIVE_ATTEMPT_EXISTS'].includes(error.code??'')){
+        if(mounted.current){setCollision(normalized);focusArea('code');}
+      } else if(error instanceof ApiError && [400,403,409,422].includes(error.status??0)){
+        if(mounted.current){
+          setRejected(/^[A-Z0-9_]{1,70}$/.test(error.code??'')?error.code!:'HTTP '+error.status);
+          focusArea('rejected');
+        }
+      } else {
+        // A lost response cannot tell us whether the job reached Flink.
+        result={code,status:'UNKNOWN'};
+      }
+    } finally {
+      if(result)gate.submitted.add(normalized);
+      gate.sending=undefined;
+      if(mounted.current){
+        setLaunching(false);
+        if(result){setReceipt(result);focusArea('receipt');}
+        void refresh();
+      }
+    }
+  };
+  if(!allowed)return null;
+  return createPortal(<>
+    <div data-testid="jobs-drawer-overlay" className="job-overlay" role="dialog" aria-modal="true"
+      aria-labelledby="job-launch-title" onClick={requestClose}>
+      <div ref={createDrawerRef} className="job-drawer" onClick={e=>e.stopPropagation()}>
+        <header>
+          <h2 id="job-launch-title">{t('jobs.drawerTitle')}</h2>
+          <button type="button" aria-label={t('common.close')} onClick={requestClose} disabled={launching}><X size={19}/></button>
+        </header>
+        <form noValidate className="job-form" aria-busy={launching} onSubmit={handleLaunch}
+          onKeyDown={e=>{if(e.key==='Enter' && e.target instanceof HTMLInputElement)e.preventDefault()}}>
+          <fieldset className="job-body" disabled={launching || !!receipt} onChange={()=>setRejected('')} onClick={e=>{
+            if((e.target as HTMLElement).closest('button[aria-pressed]'))setRejected('');
+          }}>
+            <p>{t('ux.jobPurpose')}</p>
+            <div data-area="cluster" tabIndex={-1}>
+              <label htmlFor="job-cluster">{t('jobs.formSelectFlinkCluster')}</label>
+              <select id="job-cluster" ref={clusterInput} value={selectedFlinkClusterId??''} data-testid="jobs-flink-cluster-select"
+                onChange={e=>setSelectedFlinkClusterId(e.target.value?Number(e.target.value):null)}>
+                <option value="">{t('jobs.formSelectFlinkCluster')}</option>
+                {flinkClusters.map(fc=>{
+                  const mode=fc.deploymentMode||String(fc.connectionConfig?.deploymentMode||'SESSION_REST');
+                  return <option key={fc.id} value={fc.id} disabled={fc.status!=='ACTIVE'||fc.healthStatus==='DOWN'}>
+                    {fc.clusterName} ({fc.clusterCode}) · {mode}{fc.healthStatus==='DOWN'?' · '+health(fc.healthStatus):''}
+                    {fc.status!=='ACTIVE'?' · '+fc.status:''}{EXPERIMENTAL_FLINK_MODES.has(mode)?' · '+t('badge.experimental'):''}
+                  </option>;
+                })}
+              </select>
+              {!flinkClusters.length && <p>{t('jobs.formNoFlinkCluster')}</p>}
+              {EXPERIMENTAL_FLINK_MODES.has(selectedFlinkMode) && <p>{t('badge.experimentalHint')}</p>}
+            </div>
+            <div className="job-identity">
+              <div>
+                <label htmlFor="job-code">{t('jobs.formJobCode')}</label>
+                <div className="job-code-row">
+                  <input required id="job-code" data-area="code" value={jobCode} aria-invalid={!!codeHint}
+                    aria-describedby="job-code-hint" autoComplete="off" spellCheck={false} onChange={e=>setJobCode(e.target.value)}/>
+                  <button type="button" className="bd-btn" data-testid="jobs-regenerate" onClick={()=>{
+                    setJobCode(newJobCode());setRejected('');focusArea('code');
+                  }}>{t('ux.jobNewCode')}</button>
+                </div>
+                <p id="job-code-hint" aria-live="polite" className={codeHint?'job-invalid':''}>{t(codeHint??'ux.jobUnique')}</p>
+                {existing && !receipt && <details className="job-original">
+                  <summary>{t('ux.jobExisting')} · #{existing.id}</summary>
+                  <bdi>{existing.jobName}</bdi> · {existing.jobCode} · {t(jobStateKey(existing.attemptStatus||existing.status))}
+                  <p>Flink · {existing.flinkClusterCode||'—'} · {t('jobs.formParallelism')} {existing.parallelism}</p>
+                </details>}
+              </div>
+              <div>
+                <label htmlFor="job-name">{t('jobs.formJobName')}</label>
+                <input required id="job-name" data-area="name" value={jobName} aria-invalid={nameInvalid}
+                  aria-describedby={nameInvalid?'job-name-hint':undefined} onChange={e=>setJobName(e.target.value)}/>
+                {nameInvalid && <p id="job-name-hint" className="job-invalid" role="alert">{t('ux.jobBadName')}</p>}
+              </div>
+              <div>
+                <label htmlFor="job-parallel">{t('jobs.formParallelism')}</label>
+                <input type="number" min={1} max={32} id="job-parallel" data-area="parallel" value={parallelism||''}
+                  aria-invalid={parallelInvalid} aria-describedby={parallelInvalid?'job-parallel-hint':undefined}
+                  onChange={e=>setParallelism(Number(e.target.value))}/>
+                {parallelInvalid && <p id="job-parallel-hint" className="job-invalid" role="alert">{t('ux.jobBadParallel')}</p>}
+              </div>
+            </div>
+            {/* Kafka Multi-select (Single Kafka Cluster & No Duplicate Topic Guard) */}
+            <div data-area="sources" tabIndex={-1}>
+              <div>
+                <div className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+                  {t('jobs.formKafkaSources')}
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {t('jobs.formSingleKafkaClusterRule')}
+                </p>
+              </div>
+              {kafkaSources.length === 0 ? (
+                <div className="text-[13px] text-slate-500 dark:text-slate-400">{t('jobs.formNoKafka')}</div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {kafkaSources.map((src) => {
+                    const checked = selectedSources.includes(src.id);
+                    const isUnverified = !readySource(src);
+                    const srcClusterKey = resolveKafkaClusterIdentity(src);
+                    const srcTopic = resolveKafkaTopic(src);
+                    const crossCluster =
+                      !checked && Boolean(lockedKafkaClusterKey && srcClusterKey !== lockedKafkaClusterKey);
+                    const dupTopic = !checked && Boolean(srcTopic && selectedKafkaTopics.has(srcTopic));
+                    const disabled = isUnverified || crossCluster || dupTopic;
+                    const reason = isUnverified
+                      ? t('jobs.unverifiedDisabled')
+                      : crossCluster
+                        ? t('jobs.crossClusterDisabled')
+                        : dupTopic
+                          ? t('jobs.duplicateTopicDisabled')
+                          : null;
+
+                    return (
+                      <button
+                        key={src.id}
+                        type="button"
+                        aria-pressed={checked} disabled={disabled && !checked}
+                        onClick={() => toggleSource(src)}
+                        title={reason || srcTopic}
+                        className={`min-h-[40px] px-3 rounded-xl text-xs font-mono border inline-flex items-center gap-2 transition ${
+                          checked
+                            ? 'bg-sky-50 text-sky-700 border-sky-400 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-cyan-400'
+                            : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-700'
+                        } disabled:opacity-45 disabled:cursor-not-allowed`}
+                      >
+                        {checked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                        <span>#{src.id} · {src.datasourceCode}</span>
+                        {srcTopic && <span className="text-[10px] opacity-75">({srcTopic})</span>}
+                        {reason && (
+                          <span className="text-[10px] text-amber-600 dark:text-amber-300">[{reason}]</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Verified Target Sinks (HBASE_SINK / DORIS_SINK) */}
+            <div data-area="sinks" tabIndex={-1}>
+              <div className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+                {t('ux.sinks')}
+              </div>
+              {verifiedSinkSources.length === 0 ? (
+                <div className="text-[13px] text-slate-500 dark:text-slate-400">
+                  {t('jobs.noSinks')}
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {verifiedSinkSources.map((sink) => {
+                    const checked = selectedSinkIds.includes(sink.id);
+                    const sinkTable =
+                      sink.tableName ||
+                      String(sink.connectionConfig?.tableName || sink.connectionConfig?.table || '');
+                    return (
+                      <button
+                        key={sink.id}
+                        type="button"
+                        aria-pressed={checked} onClick={() => toggleSink(sink.id)}
+                        className={`min-h-[40px] px-3 rounded-xl text-xs font-mono border inline-flex items-center gap-2 transition ${
+                          checked
+                            ? 'bg-sky-50 text-sky-700 border-sky-400 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-cyan-400'
+                            : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-700'
+                        }`}
+                      >
+                        {checked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                        <span>#{sink.id} · {sink.datasourceCode}</span>
+                        {sinkTable && <span className="text-[10px] opacity-75">→ {sinkTable}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </fieldset>
+          <footer className="job-footer">
+            {launching ? <p role="status" data-area="pending" tabIndex={0}>{t('jobs.formSubmitting')} · {code}</p>
+              : receipt ? <div className="job-summary" role="status" data-area="receipt" tabIndex={-1}>
+                {t('ux.jobReceipt')} · {receipt.id?'#'+receipt.id+' · ':''}{receipt.code} · {t(jobStateKey(receipt.status))}
+                {outcomeUnknown && <p>{t('ux.jobNoRetry')}</p>}
+              </div> : <div className="job-summary" role="status">
+                {rejected && <p tabIndex={-1} className="job-invalid" data-area="rejected">{t('ux.jobRejected')} {rejected}</p>}
+                <div>{selectedSources.length ? chosen(selectedSources) : t('ux.noJobInput')} → {selectedFlinkCluster?.clusterCode || t('ux.noJobCluster')} → {selectedSinkIds.length ? chosen(selectedSinkIds) : t('ux.noJobOutput')}</div>
+                {!!probes.size && <p data-testid="job-probes">{t('ux.jobHealth')} · {[...probes].map(([label,roles])=>label+' ('+roles.join(', ')+')').join(' · ')}
+                  {([...probes.keys()].some(label=>label!==health('UP'))) && ' · '+t('ux.jobHealthCheck')}</p>}
+                {!!missing.length && <button type="button" className="job-required" data-testid="jobs-missing" onClick={locateMissing}>
+                  {t('ux.locateMissing')} · {missing[0]} ({missing.length})
+                </button>}
+              </div>}
+            <div className="job-actions">
+              <button type="button" className="bd-btn" data-testid="jobs-cancel" onClick={requestClose} disabled={launching}>{t(receipt?'common.close':'common.cancel')}</button>
+              {receipt ? <button type="button" className="bd-btn primary" data-testid="jobs-inspect"
+                onClick={()=>inspect(receipt.code,receipt.id)}>{t('ux.jobInspect')}</button> :
+              <button type="submit" className="bd-btn primary" data-testid="jobs-submit-launch" disabled={launching||!!missing.length||!!rejected}>
+                <Play size={15} aria-hidden/>{t(launching?'jobs.formSubmitting':'jobs.formSubmit')}
+              </button>}
+            </div>
+          </footer>
+        </form>
+      </div>
+    </div>
+    <ConfirmDialog open={discard} title={t('ux.jobDiscard')} description={t('ux.jobLose',{name:jobName.trim().slice(0,128)||code.slice(0,64)||initial.name})}
+      cancelLabel={t('ux.jobKeep')} confirmLabel={t('ux.jobDrop')} onCancel={()=>setDiscard(false)} onConfirm={close}/>
+  </>,document.body);
+}

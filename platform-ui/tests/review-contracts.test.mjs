@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { existsSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import ts from 'typescript';
-import { launchRequest, flinkForm, matchSourceJobs, missingApplicationFields } from '../src/utils/jobContracts.ts';
+import { newJobCode, jobIdentityErrors, launchRequest, flinkForm, matchSourceJobs, missingApplicationFields } from '../src/utils/jobContracts.ts';
 import { bdpApi, combineSignals, getActiveEnvironment, getActiveEnvironmentSignal, reconcileEnvironment, switchEnvironmentContext } from '../src/api/client.ts';
 import {
   backfillErrorDetail, classifyConfirmationResult, confirmationResult, defaultDryRun, needsBackfillRetry, rebackfillRequest,
@@ -46,7 +46,7 @@ test('a superseded audit search cannot publish stale rows or match counts', asyn
 test('launch sends only backend-supported options and cluster selector', () => {
   const request = launchRequest({jobCode:' a ', jobName:' Job ', datasourceIds:[1], sinkIds:[2],
     flinkClusterId:3, parallelism:2, flinkRestUrl:'ignored', jobConfig:{autoUploadJar:true}});
-  assert.deepEqual(request, {jobCode:'a', jobName:'Job', datasourceIds:[1], sinkIds:[2],
+  assert.deepEqual(request, {createOnly:true,jobCode:'a', jobName:'Job', datasourceIds:[1], sinkIds:[2],
     flinkClusterId:3, parallelism:2, jobConfig:{pollIntervalMs:5000}});
 });
 
@@ -1609,4 +1609,13 @@ test('COUNT review covers intact templates with and without rates, keeping uncer
   assert.equal(check([1],fx,'// changed'),'edited');
   assert.equal(check([], {amountField:null}),'unverified');
   assert.equal(check([], {metricType:'SUM'}),null);
+});
+
+test('new job codes have no clock cycle and validation follows trimmed Java fields', () => {
+  const generated = Array.from({length:100},newJobCode);
+  assert.equal(new Set(generated).size,100);
+  for (const c of [...generated,'0','  A._-3  ','a'.repeat(64)]) assert.equal(jobIdentityErrors(c,'ok').code,false);
+  for (const c of ['','-foo','_x','.x','新作業 123','job 1','a'.repeat(65)]) assert.ok(jobIdentityErrors(c,'ok').code);
+  assert.equal(jobIdentityErrors('a','  '+'😀'.repeat(64)+' ').name,false);
+  for(const name of ['   ','\u001f','x'.repeat(129),'😀'.repeat(65)])assert.ok(jobIdentityErrors('a',name).name);
 });

@@ -1,20 +1,15 @@
 import {matchesJob,jobStateKey,jobGuidance} from '../utils/jobSearch';
 import {JobBindings} from './JobBindings';
 import {JobTime} from '../components/JobTime';
-import { launchRequest } from '../utils/jobContracts';
+import { JobCreateDrawer, type LaunchGate } from './JobCreateDrawer';
 import { usePermission } from '../security/PermissionGate';
 import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
-  Play,
   RefreshCw,
   StopCircle,
   ExternalLink,
-  CheckSquare,
-  Square,
   Plus,
   MoreHorizontal,
-  X,
   Lock,
   Copy,
   Check,
@@ -22,7 +17,6 @@ import {
   Activity,
   Cpu,
   AlertTriangle,
-  FlaskConical,
   ShieldCheck,
   Server,
 } from 'lucide-react';
@@ -31,23 +25,12 @@ import type { ClusterItem, ComputeJob, DatasourceAsset, UserRole } from '../type
 import { useI18n } from '../i18n/I18nContext';
 import { isRemoteBlockedLocalUrl } from '../utils/network';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { useModalBehavior } from '../hooks/useModalBehavior';
 
 const EXPERIMENTAL_FLINK_MODES = new Set(['YARN_APPLICATION', 'KUBERNETES_APPLICATION']);
 const ACTIVE_JOB_STATES = new Set(['SUBMITTING', 'REPLAYING', 'WARMING_UP', 'RUNNING', 'ONLINE']);
 
-function resolveKafkaClusterIdentity(ds: DatasourceAsset): string {
-  if (ds.clusterId !== undefined && ds.clusterId !== null) {
-    return `cluster:${ds.clusterId}`;
-  }
-  return `bootstrap:${String(ds.connectionConfig?.bootstrapServers || '').trim().toLowerCase()}`;
-}
-
-function resolveKafkaTopic(ds: DatasourceAsset): string {
-  return String(ds.connectionConfig?.topic || ds.tableName || '').trim();
-}
-
 export interface JobView {
+  gate?:LaunchGate;
   term?:string; statusFilter?:string; order?:string; selected?:number; returnFocus?:string;
 }
 
@@ -110,28 +93,13 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
     return fromProps.length > 0 ? fromProps : fetchedFlinkClusters;
   }, [propClusters, fetchedFlinkClusters]);
 
-  const kafkaSources = datasources.filter((d) => d.datasourceType === 'KAFKA');
-  const verifiedSinkSources = datasources.filter(
-    (d) =>
-      (d.datasourceType === 'HBASE_SINK' || d.datasourceType === 'DORIS_SINK') &&
-      d.status === 'ACTIVE' &&
-      d.physicalVerified !== false,
-  );
-
-  const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
-  const createDrawerRef = useModalBehavior(createDrawerOpen, () => setCreateDrawerOpen(false));
+  const [createDrawerOpen,setCreateDrawerOpen]=useState(false);
+  const gate=useMemo<LaunchGate>(()=>view ? (view.gate??={submitted:new Set<string>()}) : {submitted:new Set<string>()},[view]);
+  useEffect(()=>{if(!launch)setCreateDrawerOpen(false)},[launch]);
   const [openMenuJobId, setOpenMenuJobId] = useState<number | null>(null);
   const [stopTarget, setStopTarget] = useState<ComputeJob | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Launch form states (no hardcoded 127.0.0.1:8081)
-  const [jobCode, setJobCode] = useState(`bdp_rt_engine_${Math.floor(Date.now() / 1000) % 10000}`);
-  const [jobName, setJobName] = useState('');
-  const [selectedFlinkClusterId, setSelectedFlinkClusterId] = useState<number | null>(null);
-  const [selectedSources, setSelectedSources] = useState<number[]>([]);
-  const [selectedSinkIds, setSelectedSinkIds] = useState<number[]>([]);
-  const [parallelism, setParallelism] = useState(2);
-  const [launching, setLaunching] = useState(false);
   const [busyJobId, setBusyJobId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -178,98 +146,22 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
       (order==='incident'?severity(a)-severity(b):0)||String(b.updatedAt).localeCompare(String(a.updatedAt))||b.id-a.id);
   const clearJobs=()=>{setTerm('');setStatusFilter('');setSelected(undefined);input.current?.focus()};
 
-  const selectedFlinkCluster = useMemo(
-    () => flinkClusters.find((c) => c.id === selectedFlinkClusterId) || null,
-    [flinkClusters, selectedFlinkClusterId],
-  );
-
-  const selectedFlinkMode = useMemo(() => {
-    if (!selectedFlinkCluster) return 'SESSION_REST';
-    return (
-      selectedFlinkCluster.deploymentMode ||
-      String(selectedFlinkCluster.connectionConfig?.deploymentMode || 'SESSION_REST')
-    );
-  }, [selectedFlinkCluster]);
-
-  // Enforce single Kafka cluster & no duplicate topics across selected Kafka datasources
-  const { lockedKafkaClusterKey, selectedKafkaTopics } = useMemo(() => {
-    const chosen = kafkaSources.filter((k) => selectedSources.includes(k.id));
-    const clusterKey = chosen.length > 0 ? resolveKafkaClusterIdentity(chosen[0]) : null;
-    const topics = new Set(chosen.map(resolveKafkaTopic).filter(Boolean));
-    return { lockedKafkaClusterKey: clusterKey, selectedKafkaTopics: topics };
-  }, [kafkaSources, selectedSources]);
-
-  const openCreateDrawer = () => {
-    if (!launch) return;
-    setJobCode(`bdp_rt_engine_${Math.floor(Date.now() / 1000) % 10000}`);
-    setJobName(t('jobs.formDefaultJobName'));
-    setSelectedFlinkClusterId(null);
-    setSelectedSources([]);
-    setSelectedSinkIds([]);
-    setParallelism(2);
+  function openCreateDrawer(){
+    if(!launch)return;
+    if(gate.sending){onNotify('info',t('jobs.formSubmitting'),gate.sending);return;}
     setCreateDrawerOpen(true);
-  };
-
-  const toggleSource = (src: DatasourceAsset) => {
-    if (selectedSources.includes(src.id)) {
-      setSelectedSources((prev) => prev.filter((x) => x !== src.id));
-      return;
-    }
-    const isUnverified =
-      src.status === 'PENDING_VERIFICATION' || src.status === 'FENCED_COLLISION' || src.status === 'DISABLED';
-    if (isUnverified) return;
-
-    const srcClusterKey = resolveKafkaClusterIdentity(src);
-    if (lockedKafkaClusterKey && srcClusterKey !== lockedKafkaClusterKey) return;
-
-    const srcTopic = resolveKafkaTopic(src);
-    if (srcTopic && selectedKafkaTopics.has(srcTopic)) return;
-
-    setSelectedSources((prev) => [...prev, src.id]);
-  };
-
-  const toggleSink = (id: number) => {
-    setSelectedSinkIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
-
-  const readySource=(d:DatasourceAsset)=>d.status==='ACTIVE' && d.physicalVerified!==false;
-  const requirements=[
-    {area:'cluster',label:t('jobs.formSelectFlinkCluster'),invalid:!selectedFlinkCluster || selectedFlinkCluster.status!=='ACTIVE' || selectedFlinkCluster.healthStatus==='DOWN'},
-    {area:'code',label:t('jobs.formJobCode'),invalid:!jobCode.trim()},
-    {area:'name',label:t('jobs.formJobName'),invalid:!jobName.trim()},
-    {area:'parallel',label:t('jobs.formParallelism'),invalid:!Number.isInteger(parallelism)||parallelism<1||parallelism>32},
-    {area:'sources',label:t('jobs.formKafkaSources'),invalid:!selectedSources.length || selectedSources.some(id=>!kafkaSources.some(d=>d.id===id && readySource(d)))},
-    {area:'sinks',label:t('ux.sinks'),invalid:!selectedSinkIds.length || selectedSinkIds.some(id=>!verifiedSinkSources.some(d=>d.id===id))}
-  ].filter(item=>item.invalid);
-  const missing=requirements.map(item=>item.label);
-  function locateMissing(){
-    const area=createDrawerRef.current?.querySelector<HTMLElement>('[data-area="'+requirements[0]?.area+'"]');
-    const target=area?.querySelector<HTMLElement>('select:enabled,button:enabled')??area;
-    target?.focus();target?.scrollIntoView({block:'center'});
   }
-  const chosen=(ids:number[])=>datasources.filter(d=>ids.includes(d.id)).map(d=>d.datasourceCode).join(', ') || '—';
-  const handleLaunch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!launch || missing.length || launching) return;
-    setLaunching(true);
-    try {
-      const created = await bdpApi.launchJob(launchRequest({
-        jobCode, jobName, flinkClusterId: selectedFlinkClusterId,
-        datasourceIds: selectedSources, sinkIds: selectedSinkIds, parallelism,
-      }));
-      onNotify(
-        'success',
-        t('jobs.toastLaunchOk', { status: created.attemptStatus || created.status }),
-        created.flinkJobId ? `Flink Job ID: ${created.flinkJobId}` : created.jobCode,
-      );
-      setCreateDrawerOpen(false);
-      await onRefresh();
-    } catch (err) {
-      onNotify('error', t('jobs.toastLaunchFail'), err instanceof Error ? err.message : String(err));
-    } finally {
-      setLaunching(false);
-    }
-  };
+  function inspectSubmission(code:string,id?:number){
+    setCreateDrawerOpen(false);
+    setStatusFilter('');
+    setTerm(id?'#'+id:code);
+    setSelected(id);
+    requestAnimationFrame(()=>{
+      const target=(id && document.getElementById('job-ref-'+id)) || input.current;
+      target?.focus();
+      target?.scrollIntoView({block:'center'});
+    });
+  }
 
   const handleSync = async (id: number, manual?: ComputeJob) => {
     if (!(manual ? reconcile : sync)) return;
@@ -336,9 +228,6 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
 
 
   const flinkClusterMap = new Map(flinkClusters.map((c) => [c.id, c]));
-  const inputClass =
-    'min-h-[44px] w-full px-3.5 rounded-xl bg-white dark:bg-slate-950/75 border border-slate-300/80 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500';
-
   return (
     <div className="jobs-workspace">
       <div className="jobs-heading">
@@ -373,7 +262,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
       <div id="job-flow" hidden={!flowOpen} onKeyDown={e=>{
         if(e.key==='Escape'){setFlowOpen(false);flowButton.current?.focus();}
       }}>
-        <p>{t('ux.flow')}</p>
+        <p>{t('ux.jobPurpose')}</p>
         {goStudio&&<button className="ops-link" onClick={goStudio}>← {t('nav.schedulerFull')}</button>}
         {goFeatures&&<button className="ops-link" onClick={goFeatures}>{t('nav.featuresFull')} →</button>}
       </div>
@@ -636,263 +525,9 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
         )}
       </section>
 
-      {/* Launch New Job Drawer */}
-      {createDrawerOpen &&
-        createPortal(
-          <div
-            className="fixed inset-0 !mt-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-sm flex justify-end"
-            role="dialog"
-            aria-modal="true"
-            data-testid="jobs-drawer-overlay"
-            onClick={() => setCreateDrawerOpen(false)}
-          >
-            <div
-              ref={createDrawerRef}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-xl bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 h-[100dvh] flex flex-col shadow-2xl overflow-hidden"
-            >
-
-              <div className="px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">{t('jobs.drawerTitle')}</h2>
-                  <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">{t('ux.flow')}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCreateDrawerOpen(false)}
-                  aria-label={t('common.close')}
-                  className="min-w-[42px] min-h-[42px] -mr-2 -mt-1 rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <form onSubmit={handleLaunch} className="job-form">
-                <div className="job-body">
-                <div data-area="cluster" tabIndex={-1}>
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <label className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
-                      {t('jobs.formSelectFlinkCluster')}
-                    </label>
-                    {selectedFlinkCluster &&
-                      (EXPERIMENTAL_FLINK_MODES.has(selectedFlinkMode) ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40">
-                          <FlaskConical className="w-3 h-3" />
-                          {selectedFlinkMode} · {t('badge.experimental')}
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35">
-                          {selectedFlinkMode} · {selectedFlinkCluster.healthStatus || '—'}
-                        </span>
-                      ))}
-                  </div>
-
-                  {flinkClusters.length === 0 ? (
-                    <div className="text-xs text-amber-800 dark:text-amber-300">{t('jobs.formNoFlinkCluster')}</div>
-                  ) : (
-                    <select
-                      aria-label={t('jobs.formSelectFlinkCluster')} value={selectedFlinkClusterId ?? ''}
-                      onChange={(e) => setSelectedFlinkClusterId(e.target.value ? Number(e.target.value) : null)}
-                      data-testid="jobs-flink-cluster-select"
-                      className={`${inputClass} font-mono`}
-                    >
-                      <option value="">{t('jobs.formSelectFlinkCluster')}</option>
-                      {flinkClusters.map((fc) => {
-                        const fcMode =
-                          fc.deploymentMode || String(fc.connectionConfig?.deploymentMode || 'SESSION_REST');
-                        const isExp = EXPERIMENTAL_FLINK_MODES.has(fcMode);
-                        const isActiveCluster = fc.status === 'ACTIVE' && fc.healthStatus!=='DOWN';
-                        return (
-                          <option key={fc.id} value={fc.id} disabled={!isActiveCluster}>
-                            {fc.clusterName} ({fc.clusterCode}) · {fcMode} · {t('ux.health')} {fc.healthStatus || '—'}
-                            {isExp ? ` [${t('badge.experimental')}]` : ''}
-                            {!isActiveCluster ? ` (${fc.status})` : ''}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  )}
-
-                  {EXPERIMENTAL_FLINK_MODES.has(selectedFlinkMode) && (
-                    <div className="text-xs text-amber-800 dark:text-amber-200 flex items-start gap-1.5 pt-1">
-                      <FlaskConical className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      <span>{t('badge.experimentalHint')}</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="job-identity">
-                  <div>
-                    <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
-                      {t('jobs.formJobCode')}
-                    </label>
-                    <input
-                      required
-                      data-area="code" aria-label={t('jobs.formJobCode')} value={jobCode}
-                      onChange={(e) => setJobCode(e.target.value)}
-                      className={`${inputClass} font-mono`}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
-                      {t('jobs.formJobName')}
-                    </label>
-                    <input
-                      required
-                      data-area="name" aria-label={t('jobs.formJobName')} value={jobName}
-                      onChange={(e) => setJobName(e.target.value)}
-                      className={inputClass}
-                    />
-                  </div>
-
-                    <div>
-                      <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
-                        {t('jobs.formParallelism')}
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={32}
-                        data-area="parallel" aria-label={t('jobs.formParallelism')} value={parallelism}
-                        onChange={(e) => setParallelism(Number(e.target.value))}
-                        className={`${inputClass} font-mono`}
-                      />
-                    </div>
-                </div>
-
-                {/* Kafka Multi-select (Single Kafka Cluster & No Duplicate Topic Guard) */}
-                <div data-area="sources" tabIndex={-1}>
-                  <div>
-                    <div className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
-                      {t('jobs.formKafkaSources')}
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      {t('jobs.formSingleKafkaClusterRule')}
-                    </p>
-                  </div>
-                  {kafkaSources.length === 0 ? (
-                    <div className="text-[13px] text-slate-500 dark:text-slate-400">{t('jobs.formNoKafka')}</div>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
-                      {kafkaSources.map((src) => {
-                        const checked = selectedSources.includes(src.id);
-                        const isUnverified = !readySource(src);
-                        const srcClusterKey = resolveKafkaClusterIdentity(src);
-                        const srcTopic = resolveKafkaTopic(src);
-                        const crossCluster =
-                          !checked && Boolean(lockedKafkaClusterKey && srcClusterKey !== lockedKafkaClusterKey);
-                        const dupTopic = !checked && Boolean(srcTopic && selectedKafkaTopics.has(srcTopic));
-                        const disabled = isUnverified || crossCluster || dupTopic;
-                        const reason = isUnverified
-                          ? t('jobs.unverifiedDisabled')
-                          : crossCluster
-                            ? t('jobs.crossClusterDisabled')
-                            : dupTopic
-                              ? t('jobs.duplicateTopicDisabled')
-                              : null;
-
-                        return (
-                          <button
-                            key={src.id}
-                            type="button"
-                            aria-pressed={checked} disabled={disabled && !checked}
-                            onClick={() => toggleSource(src)}
-                            title={reason || srcTopic}
-                            className={`min-h-[40px] px-3 rounded-xl text-xs font-mono border inline-flex items-center gap-2 transition ${
-                              checked
-                                ? 'bg-sky-50 text-sky-700 border-sky-400 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-cyan-400'
-                                : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-700'
-                            } disabled:opacity-45 disabled:cursor-not-allowed`}
-                          >
-                            {checked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
-                            <span>{src.datasourceCode}</span>
-                            {srcTopic && <span className="text-[10px] opacity-75">({srcTopic})</span>}
-                            {reason && (
-                              <span className="text-[10px] text-amber-600 dark:text-amber-300">[{reason}]</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Verified Target Sinks (HBASE_SINK / DORIS_SINK) */}
-                <div data-area="sinks" tabIndex={-1}>
-                  <div className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
-                    {t('ux.sinks')}
-                  </div>
-                  {verifiedSinkSources.length === 0 ? (
-                    <div className="text-[13px] text-slate-500 dark:text-slate-400">
-                      {t('jobs.noSinks')}
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
-                      {verifiedSinkSources.map((sink) => {
-                        const checked = selectedSinkIds.includes(sink.id);
-                        const sinkTable =
-                          sink.tableName ||
-                          String(sink.connectionConfig?.tableName || sink.connectionConfig?.table || '');
-                        return (
-                          <button
-                            key={sink.id}
-                            type="button"
-                            aria-pressed={checked} onClick={() => toggleSink(sink.id)}
-                            className={`min-h-[40px] px-3 rounded-xl text-xs font-mono border inline-flex items-center gap-2 transition ${
-                              checked
-                                ? 'bg-sky-50 text-sky-700 border-sky-400 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-cyan-400'
-                                : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-700'
-                            }`}
-                          >
-                            {checked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
-                            <span>{sink.datasourceCode}</span>
-                            {sinkTable && <span className="text-[10px] opacity-75">→ {sinkTable}</span>}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                </div>
-                <footer className="job-footer">
-                <div role="status" className="job-summary">
-                  {selectedSources.length ? chosen(selectedSources) : t('ux.noJobInput')} · {selectedFlinkCluster?.clusterCode || t('ux.noJobCluster')} · {selectedSinkIds.length ? chosen(selectedSinkIds) : t('ux.noJobOutput')}
-                  {selectedFlinkCluster && selectedFlinkCluster.healthStatus!=='UP' && <p className="text-amber-800 dark:text-amber-300">{selectedFlinkCluster.healthStatus || 'UNKNOWN'} · {t('ux.checkCluster')}</p>}
-                  {[...selectedSources,...selectedSinkIds].map(id=>{
-                    const item=dsMap.get(id);
-                    const status=propClusters?.find(c=>c.id===item?.clusterId)?.healthStatus;
-                    return status==='UP'?null:<p key={id}>#{id} · {item?.datasourceCode} · {status||'UNKNOWN'} · {t('ux.checkCluster')}</p>
-                  })}
-                  {missing.length>0 && <button type="button" className="job-required" data-testid="jobs-missing" onClick={locateMissing}>
-                    {t('ux.locateMissing')} · {missing[0]} ({missing.length})
-                  </button>}
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCreateDrawerOpen(false)}
-                    className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-slate-700 dark:text-slate-200 text-sm font-medium"
-                  >
-                    {t('common.cancel')}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={launching || !!missing.length}
-                    data-testid="jobs-submit-launch"
-                    className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-indigo-500 via-sky-500 to-cyan-500 hover:from-indigo-400 hover:to-cyan-400 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-md shadow-indigo-500/20 transition disabled:opacity-60"
-                  >
-                    <Play className="w-4 h-4 fill-current" />
-                    <span>{launching ? t('jobs.formSubmitting') : t('jobs.formSubmit')}</span>
-                  </button>
-                </div>
-                </footer>
-              </form>
-            </div>
-          </div>,
-          document.body,
-        )}
-
+      {launch && createDrawerOpen && <JobCreateDrawer
+        jobs={loadError?[]:jobs} datasources={datasources} clusters={propClusters} flinkClusters={flinkClusters}
+        gate={gate} close={()=>setCreateDrawerOpen(false)} inspect={inspectSubmission} refresh={onRefresh}/>}
       {/* Mandatory Two-Step Stop Confirmation Dialog */}
       <ConfirmDialog
         open={Boolean(stopTarget)}

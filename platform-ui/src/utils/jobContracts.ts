@@ -17,7 +17,7 @@ export function matchSourceJobs(
 export function launchRequest(input: Pick<ComputeJobLaunchRequest,
   'jobCode' | 'jobName' | 'flinkClusterId' | 'datasourceIds' | 'sinkIds' | 'parallelism'>): ComputeJobLaunchRequest {
   const { jobCode, jobName, flinkClusterId, datasourceIds, sinkIds, parallelism } = input;
-  return { jobCode: jobCode.trim(), jobName: jobName.trim(), flinkClusterId, datasourceIds, sinkIds,
+  return { createOnly:true, jobCode: jobCode.trim(), jobName: jobName.trim(), flinkClusterId, datasourceIds, sinkIds,
     parallelism, jobConfig: { pollIntervalMs: 5000 } };
 }
 
@@ -49,4 +49,19 @@ export function flinkForm(schema: JsonSchemaObject, mode: string): JsonSchemaObj
 export function missingApplicationFields(mode: string, values: Record<string, unknown>): string[] {
   return applicationFields(mode).filter(key => key === 'providedConnectorsVerified'
     ? values[key] !== true : typeof values[key] !== 'string' || !values[key].trim());
+}
+
+// A new job must never double as a relaunch of a matching code.
+export function newJobCode() {
+  // 16 base-32 digits keep 80 random bits and fit beside the mobile regenerate action.
+  const alphabet='0123456789abcdefghjkmnpqrstvwxyz';
+  return 'rt_'+Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>alphabet[n%32]).join('');
+}
+
+export function jobIdentityErrors(code:string,name:string) {
+  const trimmed=name.trim();
+  return {
+    code: !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(code.trim()),
+    name: !trimmed || trimmed.length>128 || !/[^\s\u001c-\u001f]/.test(trimmed),
+  };
 }

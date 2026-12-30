@@ -291,6 +291,7 @@ export interface ComputeJob {
 }
 
 export interface ComputeJobLaunchRequest {
+  createOnly: true;
   jobCode: string;
   jobName: string;
   flinkClusterId?: number | null;
