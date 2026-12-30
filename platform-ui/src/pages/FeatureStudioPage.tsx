@@ -1,4 +1,5 @@
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import {hasScriptEdits} from '../utils/featureConfirmation';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -62,9 +63,27 @@ import { useI18n, type TranslationKey } from '../i18n/I18nContext';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
 import { usePermission } from '../security/PermissionGate';
+interface RuleMemory {
+  prompt:string;
+  draft:FeatureDraftResponse|null;
+  reviewedRequest?:string;
+  reviewing:boolean;
+  selectedKafkaId?:number;
+  selectedSinkId?:number;
+  selectedJobId?:number;
+  selectedDims:string[];
+  selectedLookups:number[];
+  metricOverride:string;
+  windowOverride:string;
+  editedGroovy:string;
+  editedPython:string;
+  codeTab:'groovy'|'python';
+  validation:ScriptValidationResult|null;
+  dryRunBackfill:boolean;
+}
 interface FeatureStudioPageProps {
   clusters?: import('../types/api').ClusterItem[];
-  notes?: {manual?:string;chat?:string};
+  notes?: {manual?:string;chat?:string;review?:RuleMemory};
   sourcesPage?:()=>void;
   jobsPage?:()=>void;
   datasources: DatasourceAsset[];
@@ -223,9 +242,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [kbRebuilding, setKbRebuilding] = useState(false);
 
   // ==================== Shared / Manual Rule-Template State ====================
-  const [prompt, setPrompt] = useState(() => notes?.manual ?? t(TEMPLATE_PRESETS[0].promptKey));
+  const saved=notes?.review;
+  const [prompt, setPrompt] = useState(() => saved?.prompt ?? notes?.manual ?? t(TEMPLATE_PRESETS[0].promptKey));
   const [replacePreset,setReplacePreset]=useState<(typeof TEMPLATE_PRESETS)[number]>();
-  const [promptDirty, setPromptDirty] = useState(notes?.manual!==undefined);
+  const [promptDirty, setPromptDirty] = useState(notes?.manual!==undefined||!!saved?.draft);
   useEffect(()=>{
     if(notes) {
       notes.manual=promptDirty ? prompt : undefined;
@@ -233,28 +253,40 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   },[prompt,promptDirty,aiInput,notes]);
   const [preflight,setPreflight]=useState<'ux.pythonCheck'|'ux.preflight'>();
-  const [reviewedRequest,setReviewedRequest]=useState<string>();
-  const [selectedKafkaId, setSelectedKafkaId] = useState<number | undefined>(kafkaSources[0]?.id);
-  const [selectedSinkId, setSelectedSinkId] = useState<number | undefined>(verifiedSinks[0]?.id);
-  const [selectedDims, setSelectedDims] = useState<string[]>(['user_id', 'currency']);
-  const [selectedLookups, setSelectedLookups] = useState<number[]>(hbaseLookups.map((h) => h.id));
-  const [selectedJobId, setSelectedJobId] = useState<number>();
-  const [metricOverride, setMetricOverride] = useState('');
-  const [windowOverride, setWindowOverride] = useState('');
+  const [reviewedRequest,setReviewedRequest]=useState<string|undefined>(saved?.reviewedRequest);
+  const [selectedKafkaId, setSelectedKafkaId] = useState<number | undefined>(saved?.selectedKafkaId ?? kafkaSources[0]?.id);
+  const [selectedSinkId, setSelectedSinkId] = useState<number | undefined>(saved?.selectedSinkId ?? verifiedSinks[0]?.id);
+  const [selectedDims, setSelectedDims] = useState<string[]>(saved?.selectedDims ?? ['user_id', 'currency']);
+  const [selectedLookups, setSelectedLookups] = useState<number[]>(saved?.selectedLookups ?? hbaseLookups.map((h) => h.id));
+  const [selectedJobId, setSelectedJobId] = useState<number|undefined>(saved?.selectedJobId);
+  const [metricOverride, setMetricOverride] = useState(saved?.metricOverride ?? '');
+  const [windowOverride, setWindowOverride] = useState(saved?.windowOverride ?? '');
 
   // Manual Draft & Review state
   const [generating, setGenerating] = useState(false);
   const [draftLocked, setDraftLocked] = useState(false);
-  const [draft, setDraft] = useState<FeatureDraftResponse | null>(null);
-  const [codeTab, setCodeTab] = useState<'groovy' | 'python'>('groovy');
-  const [editedGroovy, setEditedGroovy] = useState('');
-  const [editedPython, setEditedPython] = useState('');
+  const [draft, setDraft] = useState<FeatureDraftResponse | null>(saved?.draft ?? null);
+  const [codeTab, setCodeTab] = useState<'groovy' | 'python'>(saved?.codeTab ?? 'groovy');
+  const [editedGroovy, setEditedGroovy] = useState(saved?.editedGroovy ?? '');
+  const [editedPython, setEditedPython] = useState(saved?.editedPython ?? '');
   const [validating, setValidating] = useState(false);
-  const [validation, setValidation] = useState<ScriptValidationResult | null>(null);
+  const [validation, setValidation] = useState<ScriptValidationResult | null>(saved?.validation ?? null);
   const [confirming, setConfirming] = useState(false);
-  const [dryRunBackfill, setDryRunBackfill] = useState(defaultDryRun);
+  const [dryRunBackfill, setDryRunBackfill] = useState(saved?.dryRunBackfill ?? defaultDryRun);
   const [retryingId, setRetryingId] = useState<number | null>(null);
-
+  const [reviewing,setReviewing]=useState(saved?.reviewing??false);
+  const [replaceCode,setReplaceCode]=useState(false);
+  const codeEdited=hasScriptEdits(draft,editedGroovy,editedPython);
+  useEffect(()=>{
+    if(!notes||subTab!=='studio')return;
+    notes.review={prompt, draft, reviewedRequest, reviewing, selectedKafkaId, selectedSinkId, selectedJobId,
+      selectedDims, selectedLookups, metricOverride, windowOverride, editedGroovy, editedPython, codeTab, validation, dryRunBackfill};
+  },[notes,subTab,prompt,draft,reviewedRequest,reviewing,selectedKafkaId,selectedSinkId,selectedJobId,
+    selectedDims,selectedLookups,metricOverride,windowOverride,editedGroovy,editedPython,codeTab,validation,dryRunBackfill]);
+  const returnToInputs=()=>{
+    setReviewing(false);
+    requestAnimationFrame(()=>document.getElementById('rule-prompt')?.focus());
+  };
   // Inspection drawer
   const [inspectState, setInspectState] = useState<{ feature: FeatureMeta; tab: InspectTab } | null>(null);
 
@@ -584,11 +616,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const requestKey=JSON.stringify(manualRequest);
   const staleDraft=!!draft && requestKey!==reviewedRequest;
   useEffect(()=>{
-    if(!draft)return;
+    if(!draft||!reviewing||subTab!=='studio')return;
     const review=document.getElementById('manual-review');
     review?.focus({preventScroll:true});
     review?.scrollIntoView({block:'start'});
-  },[draft?.draftId]);
+  },[draft?.draftId,reviewing,subTab]);
   const draftJob = (review: FeatureDraftResponse) => {
     const source = kafkaSources.find(k => k.id === review.datasourceId);
     const selection = source?.id === activeKafka?.id ? selectedJobId : undefined;
@@ -798,7 +830,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           t('feat.toastConfirmDetail', { backfill: created.backfillStatus, job: boundJob?.jobCode ?? created.jobId ?? '—' }));
       }
       if (ai) clearAiDraftState();
-      else setDraft(null);
+      else {setDraft(null);setReviewing(false);if(notes)delete notes.review;}
       setSubTab('registry');
       setInspectState({ feature: created, tab: result.kind === 'backfill_failed' ? 'scripts' : 'query' });
       await onRefreshFeatures();
@@ -839,11 +871,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     if (preferredSink) {
       setSelectedSinkId(preferredSink.id);
     }
-    onNotify('info', t('feat.toastPresetLoaded', { title: t(preset.titleKey) }));
+
   };
 
   const handleGenerateDraft = async () => {
-    if (isViewer) return;
+    if (isViewer || generating || validating || confirming) return;
     if (!prompt.trim()) {
       document.getElementById('rule-prompt')?.focus();
       onNotify('error',t('feat.toastPromptRequired'));
@@ -863,7 +895,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       setEditedGroovy(res.groovyScript);
       setEditedPython(res.pythonScript);
       setValidation(res.validationResult);
-      onNotify('success', t('feat.toastDraftOk'), t('feat.toastDraftOkDetail'));
+      setReviewing(true);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'UPGRADE_MAINTENANCE_LOCKED') {
         setDraftLocked(true);
@@ -1042,7 +1074,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     onConfirm: () => void;
     dryRun: boolean;
     setDryRun: (v: boolean) => void;
-    onDismiss?: () => void;
+
     confirmTestId: string;
     validateTestId?: string;
     disabled?: boolean;
@@ -1051,53 +1083,20 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const boundJob = draftJob(opts.activeDraft);
     const isAiCompiled = sum.generationMode === 'AI_STRUCTURED_COMPILER';
     const flowNodes = [
-      {
-        num: '01',
-        title: t('feat.reviewStep1'),
-        primary: `${sum.sourceDatasourceCode} · ${sum.sourceTable}`,
-        secondary: sum.filterConditions.join(' && '),
-        icon: Radio,
-        gradient: 'from-sky-500 to-cyan-400',
-        textTone: 'text-sky-700 dark:text-cyan-300',
-      },
-      {
-        num: '02',
-        title: t('feat.reviewStep2'),
-        primary: sum.hbaseLookups.length > 0 ? sum.hbaseLookups.join(', ') : t('feat.reviewNoLookup'),
-        secondary: sum.hbaseLookups.length > 0 ? 'Zero-Restart Lookup' : 'Direct Stream',
-        icon: Flame,
-        gradient: 'from-emerald-500 to-teal-400',
-        textTone: 'text-emerald-700 dark:text-emerald-300',
-      },
-      {
-        num: '03',
-        title: t('feat.reviewStep3'),
-        primary: `[${sum.dimensions.join(', ')}] · ${sum.accumulatorType}`,
-        secondary: sum.formulaDescription,
-        icon: Cpu,
-        gradient: 'from-indigo-500 to-violet-400',
-        textTone: 'text-indigo-700 dark:text-indigo-300',
-      },
-      {
-        num: '04',
-        title: t('feat.reviewStep4'),
-        primary: `${sum.targetStorage} → ${sum.targetTable}`,
-        secondary: sum.cutoffStrategy,
-        icon: Database,
-        gradient: 'from-amber-500 to-orange-400',
-        textTone: 'text-amber-700 dark:text-amber-300',
-      },
+      [t('feat.reviewStep1'), [sum.sourceDatasourceCode,sum.sourceTable].filter(Boolean).join(' · '),sum.filterConditions.join(' && ')],
+      [t('feat.reviewStep2'), sum.hbaseLookups.join(', ')||t('feat.reviewNoLookup')],
+      [t('feat.reviewStep3'), sum.dimensions.join(' + ')+' · '+sum.accumulatorType,sum.formulaDescription],
+      [t('feat.reviewStep4'), sum.targetStorage+' → '+sum.targetTable,sum.cutoffStrategy],
     ];
 
     return (
       <div className="space-y-4">
-        <div className="surface-card rounded-2xl overflow-hidden">
-          <div className="h-1 bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-400" />
-          <div className="p-4 sm:p-5 space-y-4">
+        <div className="review-summary">
+          <div className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35">
+                <span className="bd-muted">
                     {t('feat.reviewDraftBadge', { rev: opts.activeDraft.revision })}
                   </span>
                   {isAiCompiled && (
@@ -1113,16 +1112,6 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 </h2>
               </div>
 
-              {opts.onDismiss && (
-                <button
-                  type="button"
-                  onClick={opts.onDismiss}
-                  className="min-h-[38px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 text-xs font-medium inline-flex items-center gap-1.5"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{t('feat.backToForm')}</span>
-                </button>
-              )}
             </div>
 
             {boundJob ? (
@@ -1130,12 +1119,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 {t('feat.formJob')} · #{boundJob.id} {boundJob.jobCode}
               </div>
             ) : opts.activeDraft.jobId == null && opts.activeDraft.datasourceId === activeKafka?.id ? (
-              <div className="text-sm text-amber-700 dark:text-amber-300">{t('feat.draftJobRequired')}</div>
+              <div className="bd-muted">{t('feat.draftJobRequired')}</div>
             ) : (
               <div role="alert" className="text-sm text-rose-700 dark:text-rose-300">{t('feat.draftJobMismatch')}</div>
             )}
 
-            <p className="bd-muted">{t('ux.sinkCheck')} · {sinkHealth(opts.activeDraft.sinkDatasourceId)} · {boundJob?.status || t('ux.needRun')}</p>
+            <p className="bd-muted">{t('ux.sinkCheck')} · {sinkHealth(opts.activeDraft.sinkDatasourceId)}{boundJob && ' · '+boundJob.status}</p>
             {/* Model & Skill Traceability Strip */}
             {isAiCompiled && (
               <div
@@ -1159,53 +1148,16 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               </div>
             )}
 
-            {/* Sleek 4-Step Visual Pipeline Flow Diagram */}
-            <div className="space-y-2">
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                {t('feat.flowTitle')}
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[13px]">
-                {flowNodes.map((node, idx) => {
-                  const StepIcon = node.icon;
-                  return (
-                    <div
-                      key={node.num}
-                      className="rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 p-3.5 relative overflow-hidden"
-                    >
-                      <div className={`absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r ${node.gradient}`} />
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className={`w-6 h-6 rounded-lg bg-gradient-to-br ${node.gradient} text-white flex items-center justify-center shrink-0`}
-                          >
-                            <StepIcon className="w-3.5 h-3.5" />
-                          </span>
-                          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
-                            {node.title}
-                          </span>
-                        </div>
-                        {idx < flowNodes.length - 1 && (
-                          <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        )}
-                      </div>
-                      <div className={`font-mono font-semibold text-xs sm:text-[13px] break-all ${node.textTone}`}>
-                        {node.primary}
-                      </div>
-                      {node.secondary && (
-                        <div className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-1 break-words">
-                          {node.secondary}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <dl className="review-flow" aria-label={t('feat.flowTitle')}>
+              {flowNodes.map(([title,value,detail])=><div key={title}>
+                <dt>{title}</dt><dd>{value}</dd><dd>{detail}</dd>
+              </div>)}
+            </dl>
           </div>
         </div>
 
         {/* Code Review & AST Validation */}
-        <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div className="review-scripts space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -1293,7 +1245,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           <CodeViewer
             code={opts.activeCodeTab === 'groovy' ? opts.groovyVal : opts.pythonVal}
             language={opts.activeCodeTab}
-            editable={!isViewer && (opts.activeCodeTab === 'groovy' || isAdmin)}
+            editable={!isViewer && !opts.isConfirming && !opts.isValidating && (opts.activeCodeTab === 'groovy' || isAdmin)}
             onChange={(val) =>
               opts.activeCodeTab === 'groovy' ? opts.onGroovyChange(val) : opts.onPythonChange(val)
             }
@@ -1316,13 +1268,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               disabled={
                 isViewer || !act('features:feature:confirm') ||
                 (!opts.dryRun && (!boundJob || sinkHealth(opts.activeDraft.sinkDatasourceId)==='DOWN')) ||
-                opts.disabled ||
+              opts.disabled || opts.isValidating ||
                 opts.isConfirming ||
                 (opts.activeValidation !== null && !opts.activeValidation.valid)
               }
               onClick={opts.onConfirm}
               data-testid={opts.confirmTestId}
-              className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-sky-500/20 transition disabled:opacity-50"
+              className="bd-btn primary"
             >
               <Rocket className="w-4 h-4" />
               <span>{opts.isConfirming ? t('feat.confirmingBtn') : opts.dryRun ? t('ux.onlyPreview') : t('feat.confirmOnboardBtn')}</span>
@@ -1335,6 +1287,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      <ConfirmDialog open={replaceCode} title={t('ux.overwriteScripts')} description={t('ux.overwriteScriptsHint')}
+        destructive={false} cancelLabel={t('common.cancel')} confirmLabel={t('feat.generateBtn')}
+        onCancel={()=>setReplaceCode(false)} onConfirm={()=>{setReplaceCode(false);void handleGenerateDraft()}}/>
       <ConfirmDialog open={!!chatReplacement} title={t('ux.replaceMessage')} description={chatReplacement??''}
         destructive={false} cancelLabel={t('common.cancel')} confirmLabel={t('common.confirm')}
         onCancel={()=>setChatReplacement(undefined)} onConfirm={()=>{if(chatReplacement){setAiInput(chatReplacement);setSubTab('ai');}setChatReplacement(undefined);}}/>
@@ -2306,7 +2261,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       {/* ==================== SUB-TAB 4: MANUAL RULE & TEMPLATE STUDIO ==================== */}
       {subTab === 'studio' && (
         <div className="space-y-4">
-          <div className={draft?'rule-editor reviewing':'rule-editor'}>
+          <div className="rule-steps">
+            <button type="button" aria-current={!reviewing?'step':undefined} onClick={returnToInputs} disabled={validating||confirming}>
+              1　{reviewing?t('ux.adjustRule'):t('feat.formRequirement')}</button>
+            <button type="button" aria-current={reviewing?'step':undefined} onClick={()=>setReviewing(true)}
+              data-testid="open-review" disabled={!draft||generating}>2　{t('feat.reviewHeading')}{draft?' · r'+draft.revision:''}</button>
+            {codeEdited&&<span role="status">{t('ux.modifiedScripts')}</span>}
+          </div>
+          {staleDraft&&!reviewing&&<p role="alert" className="bd-muted">{t('ux.regenerate')}</p>}
+          {(!reviewing||!draft)&&<div className="rule-editor">
             <aside>
               <h2>{t('feat.presetsHeading')}</h2>
               <div className="rule-presets">
@@ -2431,7 +2394,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   </div>
 
                   {/* Authoritative Target Sink Datasource Selector (sinkDatasourceId) + Read-Only Derived Storage/Table */}
-                  <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5">
+                <div className="rule-sink">
                     <label className="block text-[13px] font-semibold text-slate-700 dark:text-slate-200">
                       {t('feat.formSinkDatasource')}
                     </label>
@@ -2453,20 +2416,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                             </option>
                           ))}
                         </select>
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-                          <span className="text-slate-500 dark:text-slate-400">
-                            {t('feat.derivedStorageReadonly')}:
-                          </span>
-                          <span
-                            data-testid="studio-derived-target-table"
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 font-mono font-semibold"
-                          >
-                            <Lock className="w-3 h-3 shrink-0" />
-                            <span>
-                              {derivedStorageType} → {derivedTargetTable || '—'}
-                            </span>
-                          </span>
-                        </div>
+                      <p className="bd-muted" data-testid="studio-derived-target-table">
+                        {derivedStorageType} → {derivedTargetTable || '—'}
+                      </p>
                       </>
                     )}
                   </div>
@@ -2511,10 +2463,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   <p>{isViewer?t('rbac.viewerReadOnly'):t('ux.ruleGuide')}</p>
                   <button
                   type="button"
-                  onClick={handleGenerateDraft}
+                    onClick={()=>codeEdited?setReplaceCode(true):void handleGenerateDraft()}
                   disabled={generating || confirming || validating || isViewer || !!draftIssue}
                   data-testid="studio-generate-btn"
-                  className="min-h-[46px] w-full px-4 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-sky-500/20 transition disabled:opacity-60"
+                    className="bd-btn primary"
                 >
                   <SlidersHorizontal className="w-4 h-4" />
                   <span>{generating ? t('feat.generatingBtn') : t('feat.generateBtn')}</span>
@@ -2523,8 +2475,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 {draftLocked && <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">{t('ux.draftLocked')}</p>}
               </div>
             </div>
-
-            {draft && (
+          </div>}
+            {draft && reviewing && (
               <div className="rule-review" id="manual-review" role="region" aria-label={t('feat.reviewHeading')} tabIndex={-1}>
                 {staleDraft && <p role="alert" className="bd-error p-3">{t('ux.regenerate')}</p>}
                 {renderDraftReviewPanel({
@@ -2533,8 +2485,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   setActiveCodeTab: setCodeTab,
                   groovyVal: editedGroovy,
                   pythonVal: editedPython,
-                  onGroovyChange: setEditedGroovy,
-                  onPythonChange: setEditedPython,
+                  onGroovyChange: value=>{setEditedGroovy(value);setValidation(null)},
+                  onPythonChange: value=>{setEditedPython(value);setValidation(null)},
                   activeValidation: validation,
                   activeViolations: violations,
                   isValidating: validating,
@@ -2543,16 +2495,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   onConfirm: () => confirmReviewedDraft('manual'),
                   dryRun: dryRunBackfill,
                   setDryRun: setDryRunBackfill,
-                  disabled: staleDraft || generating,
-                  onDismiss: () => {
-                    setDraft(null);
-                    requestAnimationFrame(()=>document.getElementById('rule-prompt')?.focus());
-                  },
+                  disabled: staleDraft || generating || validating,
                   confirmTestId: 'studio-confirm-btn',
                 })}
               </div>
             )}
-          </div>
+
         </div>
       )}
 

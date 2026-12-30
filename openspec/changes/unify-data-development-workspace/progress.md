@@ -260,3 +260,14 @@ RunStore.draft 以 versionNo=0 讀取試跑快照，DispatchLedger 記錄異動�
 [七模組操作矩陣](../../../docs/ux-review/r29/matrix.md) · [registry-before](../../../docs/ux-review/r29/r29-registry-before.png) · [registry-after](../../../docs/ux-review/r29/r29-registry-after.png) · [phone-before](../../../docs/ux-review/r29/r29-phone-before.png) · [phone-after](../../../docs/ux-review/r29/r29-phone-after.png) · [new-before](../../../docs/ux-review/r29/r29-new-before.png) · [new-after](../../../docs/ux-review/r29/r29-new-after.png) · [bindings](../../../docs/ux-review/r29/r29-bindings.png) · [empty](../../../docs/ux-review/r29/r29-empty.png) · [job-phone](../../../docs/ux-review/r29/r29-job-phone.png) · [three](../../../docs/ux-review/r29/r29-three.png) · [three-phone](../../../docs/ux-review/r29/r29-three-phone.png) · [long](../../../docs/ux-review/r29/r29-long.png) · [problem](../../../docs/ux-review/r29/r29-problem.png) · [id](../../../docs/ux-review/r29/r29-id.png)
 
 18080 2026-12-30 12:40:46 +08:00 R29 123936 -> 31380 assets/index-DeKxchVg.js assets/index-Bwx_d_oK.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=1020 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 30 輪
+
+手動模板與複查改成兩步，腳本與要求只留本頁同使用者、權限和環境的記憶體。收斂目標、依賴與結果說明，去除產稿成功浮層。修正集群名稱表頭。桌面複查區 1132→946 px，375 手機 1640→1271 px，無橫向溢位。改前後各成功產一份隔離草稿，12:45 查 2 草稿、0 正式特徵、0 提交及 1 既有合成歷史作業。UI 66、Java 118 通過。41/41 資產、健康授權與雙心跳通過。首次 18080 讀測在預設環境斷言停下，未送出業務操作，原斷言完整重跑通過。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 13/10/14/14/9/9/5/4/4/9。固定標題透字、代碼裝飾與行動端操作換行尚需修正，未做正式部署、全角色及長時測試。R31 同步改善標題與拓撲。
+
+[七模組操作矩陣](../../../docs/ux-review/r30/matrix.md) · [template-before](../../../docs/ux-review/r30/r30-template-before.png) · [template-after](../../../docs/ux-review/r30/r30-template-after.png) · [review-before](../../../docs/ux-review/r30/r30-review-before.png) · [review-after](../../../docs/ux-review/r30/r30-review-after.png) · [mobile-before](../../../docs/ux-review/r30/r30-mobile-before.png) · [mobile-after](../../../docs/ux-review/r30/r30-mobile-after.png) · [arrival](../../../docs/ux-review/r30/r30-arrival.png) · [replace](../../../docs/ux-review/r30/r30-replace.png) · [stale](../../../docs/ux-review/r30/r30-stale.png)
+
+18080 2026-12-30 12:45:04 +08:00 R30 31380 -> 11584 assets/index-DbXQpzD6.js assets/index-YUmMOkNY.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=998 /ops JS CSS hashes health csrf auth rbac jobs OK

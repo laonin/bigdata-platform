@@ -593,3 +593,25 @@
   .reg-relations{grid-template-columns:1fr}
   .reg-tools :is(button,select,input),.registry summary{min-height:42px}
 }
+
+
+.rule-steps {display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;border-bottom:1px solid var(--ws-stroke);font-size:14px}
+.rule-steps button {min-height:40px;color:var(--ws-muted);border-bottom:2px solid transparent}
+.rule-steps [aria-current=step] {color:var(--ws-accent);border-bottom-color:currentColor}
+.rule-steps button:disabled {opacity:.65}
+.rule-steps span {font-size:13px;color:var(--ws-muted)}
+.rule-sink p {margin-top:5px}
+.review-flow {font-size:13px;line-height:1.55;border-top:1px solid var(--ws-stroke)}
+.review-flow>div {display:grid;grid-template-columns:minmax(135px,17%) minmax(180px,31%) 1fr;gap:12px;padding:9px 0;border-bottom:1px solid var(--ws-stroke);overflow-wrap:anywhere}
+.review-flow dt,.review-flow dd:last-child {color:var(--ws-muted)}
+.review-flow dd:empty {display:none}
+.review-scripts {padding-bottom:16px;min-width:0}
+.review-scripts button {border-radius:5px}
+.review-summary {overflow-wrap:anywhere}
+#manual-review {scroll-margin-top:134px}
+@media(max-width:767px) {
+ .review-flow>div {grid-template-columns:minmax(0,1fr);gap:2px}
+ .rule-steps {font-size:13px;gap:4px 12px}
+ .review-scripts button {white-space:normal;max-width:100%}
+ .review-scripts [data-testid=studio-confirm-btn]{min-height:44px}
+}

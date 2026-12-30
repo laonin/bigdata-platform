@@ -147,7 +147,7 @@ export function ClusterRegistry(p:Props){
       {refresh}
       {manage&&<button className="bd-btn primary" data-testid="admin-cluster-create-btn" onClick={()=>p.create()}>{t('admin.clusterCreateBtn')}</button>}
     </div>
-    <div className="reg-row reg-head"><span>{p.env}</span><span>{t('ux.regType')}</span><span>{t('ux.registration')}</span>
+    <div className="reg-row reg-head"><span>{t('ux.clusterLabel')}</span><span>{t('ux.regType')}</span><span>{t('ux.registration')}</span>
       <span>{t('ux.regProbe')}</span><span>{t('ux.regBindings')}</span><span>{t('ux.regInspect')}</span></div>
     {!found.length&&<p className="reg-empty">{t(rows.length?'ux.noMatch':'admin.clusterEmpty')}</p>}
     {found.map(({c,complete,count,condition})=><button type="button" className="reg-row" key={c.id} id={'registry-row-'+c.id}

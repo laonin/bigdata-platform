@@ -57,3 +57,7 @@ export function pythonCheckUnavailable(details:unknown):boolean {
   if(!details || typeof details!=='object' || !('violations' in details))return false;
   return Array.isArray(details.violations) && details.violations.some(v=>v?.ruleCode==='PYTHON_AST_UNAVAILABLE');
 }
+
+export function hasScriptEdits(draft:{groovyScript:string;pythonScript:string}|null,groovy:string,python:string){
+  return !!draft && (draft.groovyScript!==groovy || draft.pythonScript!==python);
+}

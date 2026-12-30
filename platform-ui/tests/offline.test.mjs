@@ -553,3 +553,11 @@ test('registry keeps reference visibility, environment and readiness independent
   assert.equal(ready.count,0);
   assert.equal(ready.complete,true);
 });
+
+test('manual draft replacement protects edits in either script',async()=>{
+  const {hasScriptEdits}=await import('../src/utils/featureConfirmation.ts');
+  const draft={groovyScript:'a',pythonScript:'b'};
+  assert.equal(hasScriptEdits(null,'',''),false);
+  assert.equal(hasScriptEdits(draft,'a','b'),false);
+  for (const [g,p] of [['a',''],['a ','b'],['','b'],['a','c']]) assert.equal(hasScriptEdits(draft,g,p),true);
+});
