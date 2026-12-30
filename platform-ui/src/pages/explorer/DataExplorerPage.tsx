@@ -1,4 +1,4 @@
-import { useQueryDraft, type SwitchQuery, type QueryNote } from './useQueryDraft';
+import { useExplorerNote, useQueryDraft, type SwitchQuery, type QueryNote } from './useQueryDraft';
 import { usePermission } from '../../security/PermissionGate';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Compass, Radio, HardDrive, TerminalSquare, Database, RefreshCw, AlertTriangle } from 'lucide-react';
@@ -26,7 +26,8 @@ interface DataExplorerPageProps {
 }
 
 function HeldQuery({note,switchRef,active}:{note:QueryNote;switchRef:DataExplorerPageProps['switchRef'];active:boolean}){
-  const {dialog}=useQueryDraft(switchRef,active,true);
+  const canQueryDoris = usePermission().act('explorer:doris:sql');
+  const {dialog}=useQueryDraft(switchRef,active,true,canQueryDoris ? {current:note} : undefined);
   const {t}=useI18n();
   return <label className="held-query">{t('ux.heldQuery')}
     <textarea readOnly value={note.sql} rows={6} data-testid="held-sql"/>
@@ -36,7 +37,6 @@ function HeldQuery({note,switchRef,active}:{note:QueryNote;switchRef:DataExplore
 
 export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = 'ADMIN', onNotify, active, switchRef,openRegistry }) => {
   const { t } = useI18n();
-  const note=React.useRef<QueryNote>();
   const registryLink = React.useRef<HTMLButtonElement>(null);
   const registryTrip = React.useRef(false);
   const switchView: SwitchQuery = apply => {
@@ -48,7 +48,9 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
   const canOpen = (tab: ExplorerTab) => tab === 'sql'
     ? has('tab:explorer:hbase') && act('explorer:hbase:sql')
     : has('tab:explorer:' + tab) && has('explorer:' + tab + ':view');
-  const [tab, setTab] = useState(() => (['kafka', 'hbase', 'sql', 'doris'] as const).find(canOpen));
+  const note = useExplorerNote(canOpen('doris') && act('explorer:doris:sql'));
+  const [tab, setTab] = useState<ExplorerTab | undefined>(() => note.current?.origin
+    ? 'doris' : (['kafka', 'hbase', 'sql', 'doris'] as const).find(canOpen));
   const [kafkaClusters, setKafkaClusters] = useState<ExplorerClusterKafka[]>([]);
   const [hbaseClusters, setHBaseClusters] = useState<ExplorerClusterHBase[]>([]);
   const [dorisClusters, setDorisClusters] = useState<ExplorerClusterDoris[]>([]);
@@ -126,7 +128,8 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
   const permitted=!!tab && canOpen(tab);
   const missing=!!activeClusterId && !choices.some(c=>c.id===activeClusterId);
   const ready=permitted && !missing && !loading && !error;
-  const held=permitted && note.current?.clusterId===activeClusterId && note.current.engine===tab?note.current:undefined;
+  const held=permitted && note.current && note.current.engine===tab &&
+    (note.current.origin || note.current.clusterId===activeClusterId) ? note.current : undefined;
   const engine=isKafka?'KAFKA':isDoris?'DORIS':'HBASE';
   useEffect(() => {
     if (!active || !registryTrip.current || loading) return;
@@ -169,7 +172,11 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
                 <select
                   aria-label={t('exp.cluster')}
                   value={selectedDorisId}
-                  onChange={(e) => {const id = e.target.value; switchView(() => setSelectedDorisId(id));}}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    if (note.current?.origin) setSelectedDorisId(id);
+                    else switchView(() => setSelectedDorisId(id));
+                  }}
                   data-testid="explorer-doris-cluster-select"
                   className="min-h-[38px] max-w-full px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                 >
@@ -251,7 +258,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
         <p>{t(openRegistry?'ux.engineSetup':'ux.engineOwner')}</p>
         {manageLink}
       </section>}
-      {!ready && held && <HeldQuery note={held} active={active} switchRef={switchRef}/>}
+      {(!ready || !activeClusterId) && held && <HeldQuery note={held} active={active} switchRef={switchRef}/>}
 
       {ready && tab === 'kafka' && selectedKafkaId && (
         <KafkaExplorer key={selectedKafkaId} clusterId={selectedKafkaId} userRole={userRole} onNotify={onNotify} />

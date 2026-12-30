@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useQueryDraft, type QueryNoteRef, type SwitchQuery } from './useQueryDraft';
+import { dorisCopy } from './dorisCopy';
 import { ApiError, bdpApi, getActiveEnvironment, isAbortError } from '../../api/client';
 import type {
   DorisColumnInfo,
@@ -32,6 +33,28 @@ import { resolveTargetSql, type SqlCompletionCatalog } from '../../utils/dorisSq
 
 const AUTOCOMPLETE_PREF_KEY = 'bdp-doris-sql-autocomplete';
 const MAX_HISTORY = 20;
+
+// DorisExplorerService appends a marker after 8192 UTF-16 code units. A
+// shorter literal ending with the same text is not evidence of truncation.
+function truncatedCells({columns, rows}: DorisSqlQueryResponse) {
+  const marker = '...[truncated]';
+  const affected: string[] = [];
+  for (const column of columns) {
+    const ranges: string[] = [];
+    let start = 0;
+    for (let i = 0; i <= rows.length; ++i) {
+      const value = rows[i]?.[column];
+      if (value?.length === 8192 + marker.length && value.endsWith(marker)) {
+        if (!start) start = i + 1;
+      } else if (start) {
+        ranges.push(start === i ? String(i) : `${start}–${i}`);
+        start = 0;
+      }
+    }
+    if (ranges.length) affected.push(`${column} [${ranges.join(', ')}]`);
+  }
+  return affected.join(' · ');
+}
 
 interface HistoryEntry {
   sql: string;
@@ -84,10 +107,13 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   active = true,
   switchRef, note,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = dorisCopy[locale];
   const activeEnv = getActiveEnvironment() || 'default';
 
-  const [saved]=useState(()=>note?.current?.engine==='doris' && note.current.clusterId===clusterId?note.current:undefined);
+  const [saved]=useState(()=>note?.current?.engine==='doris' &&
+    (note.current.origin || note.current.clusterId===clusterId) ? note.current : undefined);
+  const [origin, setOrigin] = useState(saved?.origin);
   const [catalogOpen,setCatalogOpen]=useState(false);
   const retryButton=useRef<HTMLButtonElement>(null);
   const [databases, setDatabases] = useState<DorisDatabaseInfo[]>([]);
@@ -97,7 +123,8 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   const [tables, setTables] = useState<DorisTableSummary[]>([]);
   const [previousDb,setPreviousDb]=useState<string|undefined>(saved?.previousDb);
   const [interrupted,setInterrupted]=useState(false);
-  const {authored, request, dialog} = useQueryDraft(switchRef, active,!!saved);
+  const canQuery = usePermission().act('explorer:doris:sql');
+  const {authored, request, dialog} = useQueryDraft(switchRef, active, !!saved, canQuery ? note : undefined);
   const executing=useRef(false);
   const [tableFilter, setTableFilter] = useState('');
   const [loadingDbs, setLoadingDbs] = useState(false);
@@ -113,7 +140,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
 
   const [sql, setSql] = useState<string>(saved?.sql??QUICK_EXAMPLES[0]);
   React.useLayoutEffect(()=>{
-    if(note)note.current=authored.current?{engine:'doris',clusterId,sql,database:selectedDb,previousDb,includeSystem}:undefined;
+    if(note)note.current=authored.current?{engine:'doris',clusterId,sql,database:selectedDb,previousDb,includeSystem,origin}:undefined;
   });
   const [selectionRange, setSelectionRange] = useState<[number, number]>([
     sql.length,
@@ -164,6 +191,17 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
 
   const sqlReqSeqRef = useRef(0);
   const sqlAbortRef = useRef<AbortController | null>(null);
+
+  // App keeps the editor mounted while other modules are visible.
+  React.useLayoutEffect(() => {
+    if (active || !executing.current) return;
+    ++sqlReqSeqRef.current;
+    sqlAbortRef.current?.abort();
+    executing.current = false;
+    setRunning(false);
+    setQueryOutcome(null);
+    setInterrupted(true);
+  }, [active]);
 
   const prefetchAbortRef = useRef<AbortController | null>(null);
 
@@ -227,6 +265,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   const replaceEditorSql = useCallback((nextSql: string) => {
     sqlRef.current = nextSql;
     authored.current=false;
+    setOrigin(undefined);
     setPreviousDb(undefined);
     setSql(nextSql);
     const endPos: [number, number] = [nextSql.length, nextSql.length];
@@ -495,10 +534,10 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
     [clusterId, tablesByDb, columnsByTable],
   );
 
-  const canQuery = usePermission().act('explorer:doris:sql');
+  const blocked = !active || !!origin || (!!saved && dbsClusterId !== clusterId);
   const runDirectSql = useCallback(
     async (executableSql: string, dbOverride?: string, showExecutedBanner = false) => {
-      if (!canQuery || (saved && dbsClusterId!==clusterId)) return;
+      if (!canQuery || blocked) return;
       const trimmed = executableSql.trim();
       if (!trimmed || !clusterId) return;
       const targetClusterId = clusterId;
@@ -562,7 +601,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
         }
       }
     },
-    [clusterId, limit, activeEnv, canQuery, saved, dbsClusterId],
+    [clusterId, limit, activeEnv, canQuery, blocked],
   );
 
   const resolvedExecution = useMemo(
@@ -700,6 +739,8 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
         : t('exp.s.run');
 
   const result = queryOutcome?.data ?? null;
+  const clipped = useMemo(() => result ? truncatedCells(result) : '', [result]);
+  const target = `${activeEnv} / ${clusterId} / ${selectedDb || '—'}`;
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start" data-testid="doris-sql-explorer">
@@ -818,6 +859,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
                     {canQuery && (<button
                       type="button"
                       onClick={() => handlePreviewTable(tbl.database, tbl.name)}
+                      disabled={blocked}
                       className="min-h-[28px] px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[11px] font-medium transition"
                     >
                       {t('exp.d.previewBtn')}
@@ -825,6 +867,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
                     {canQuery && (<button
                       type="button"
                       onClick={() => handleCountTable(tbl.database, tbl.name)}
+                      disabled={blocked}
                       className="min-h-[28px] px-2.5 py-1 rounded-lg bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-medium transition"
                     >
                       {t('exp.d.countBtn')}
@@ -840,6 +883,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
                     {canQuery && (<button
                       type="button"
                       onClick={() => handleShowDdl(tbl.database, tbl.name)}
+                      disabled={blocked}
                       className="min-h-[28px] px-2.5 py-1 rounded-lg bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-medium transition"
                     >
                       {t('exp.d.ddlBtn')}
@@ -923,9 +967,17 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
           </div>
 
           </details>
-          <p className="query-scope"><span>{t('exp.d.currentDb')}</span> <code>{clusterId} / {selectedDb||'—'}</code>{running && <span role="status">{t('common.loading')}</span>}</p>
-          {interrupted && <p role="status" className="bd-muted">{t('ux.oldQuery')}</p>}
-          {previousDb!==undefined && <div role="alert" className="query-switch">
+          <p className="query-scope"><span>{t('exp.d.currentDb')}</span> <code>{target}</code>{running && <span role="status">{t('common.loading')}</span>}</p>
+          {interrupted && <p role="status" className="bd-muted" data-testid="doris-interrupted">{copy.stopped}</p>}
+          {origin ? <div role="alert" className="query-switch" data-testid="doris-rebind">
+            <span>{copy.origin} <code>{origin.environment} / {origin.clusterId} / {origin.database || '—'}</code></span>
+            <span>{copy.target} <strong>{target}</strong></span>
+            <button type="button" className="bd-btn" data-testid="bind-doris-draft"
+              disabled={loadingDbs || dbsClusterId !== clusterId || !selectedDb || !databases.some(db=>db.name===selectedDb)}
+              onClick={()=>{setOrigin(undefined); setPreviousDb(undefined);}}>
+              {copy.bind}
+            </button>
+          </div> : previousDb!==undefined && <div role="alert" className="query-switch">
             <span>{t('ux.confirmContext')} {previousDb||'—'} → {selectedDb||'—'}</span>
             <button className="bd-btn" onClick={()=>setPreviousDb(undefined)}>{t('ux.acceptContext')}</button>
           </div>}
@@ -939,8 +991,8 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
             onRunShortcut={handleRunFromEditor}
             onSelectionChange={handleSelectionChange}
             catalog={completionCatalog}
-            onRequestPrefetchDb={handlePrefetchDbTables}
-            onReferencedTablesChange={handlePrefetchReferencedColumns}
+            onRequestPrefetchDb={origin ? undefined : handlePrefetchDbTables}
+            onReferencedTablesChange={origin ? undefined : handlePrefetchReferencedColumns}
             autocompleteEnabled={autocompleteEnabled}
             placeholder={t('exp.d.placeholder')}
             testId="doris-sql-editor"
@@ -969,7 +1021,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
             {canQuery && (<button
               type="button"
               onClick={() => handleRunFromEditor()}
-              disabled={running || (!!saved && dbsClusterId!==clusterId) || previousDb!==undefined || resolvedExecution.mode === 'empty'}
+              disabled={running || blocked || previousDb!==undefined || resolvedExecution.mode === 'empty'}
               data-testid="doris-sql-run-btn"
               className="min-h-[40px] px-5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-sm disabled:opacity-60 transition"
             >
@@ -1081,11 +1133,6 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
                   {result.statementType}
                   {result.database ? ` · ${result.database}` : ''}
                 </span>
-                {result.truncated && (
-                  <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-500/40">
-                    {t('exp.s.truncated')}
-                  </span>
-                )}
               </div>
               <button
                 type="button"
@@ -1097,6 +1144,11 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
               </button>
             </div>
 
+            {(result.truncated || clipped) && <div role="alert" data-testid="doris-truncation"
+              className="rounded-xl p-3 border border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100 text-sm font-semibold [overflow-wrap:anywhere]">
+              {result.truncated && <p>{copy.rows(result.rows.length)}</p>}
+              {clipped && <p className="max-h-28 overflow-y-auto">{copy.cells} · <code>{clipped}</code></p>}
+            </div>}
             <ResultGrid
               columns={result.columns}
               rows={result.rows}
