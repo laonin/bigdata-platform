@@ -14,7 +14,7 @@ import { ScriptDiff, ScriptEditor, type EditorRangeReader, type ReplaceSelection
 import { PublishReview } from './PublishReview';
 import { ScriptAssistant } from './ScriptAssistant';
 import { EditorRun } from './EditorRun';
-import { executionTarget, requestKey, runText } from './editorRunPolicy';
+import { executionTarget, requestKey, reviewWholeScript, runText } from './editorRunPolicy';
 import { Properties } from './Properties';
 import { TaskTree } from './TaskTree';
 import { HiveCheck } from './ReplayRisk';
@@ -145,7 +145,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [business,setBusiness] = useState(() => utcInput(Date.now()));
   const [review,setReview] = useState<Review>();
   const [version,setVersion] = useState(0);
-  const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>; trial?:boolean; wholeAck?:boolean; retry?:boolean; binding?:string; publish?:boolean}>();
+  const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>; trial?:boolean; ignoreSelection?:boolean; wholeAck?:boolean; retry?:boolean; binding?:string; publish?:boolean}>();
   const [newFolder,setNewFolder] = useState<{parentId:number;name:string}>();
   const [runId,setRunId] = useState(0);
   const replaceSelection=useRef<ReplaceSelection|null>(null);
@@ -409,8 +409,11 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
           return false;
         }
       };
-      if (task.draft.type.endsWith('_SQL')) setConfirm({title:runLabels.whole,task,ok:launch,trial:true,
-        binding, retry:!!outstanding, wholeAck:rangeReader.current?.()===undefined?undefined:false});
+      if (task.draft.type.endsWith('_SQL')) {
+        const ignoreSelection=rangeReader.current?.()!==undefined;
+        setConfirm({title:runLabels.whole,task,ok:launch,trial:true,binding,retry:!!outstanding,
+          ignoreSelection,wholeAck:ignoreSelection||reviewWholeScript(task.draft.script)?false:undefined});
+      }
       else void data.execute(launch);
       return;
     }
@@ -478,7 +481,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const persisted = !!task?.id && !current?.dirty && !latest;
   const savedTask=data.tasks.find(item=>item.id===task?.id);
   const binding=JSON.stringify([source?.id,source?.type,source?.physicalClusterId,source?.database]);
-  const trialChanged=!!confirm?.trial && (confirm.task!==task || binding!==confirm.binding || !persisted || unavailable || !act('scheduler:task:testrun'));
+  const trialChanged=!!confirm?.trial && (confirm.task!==task || !savedTask ||
+    savedTask.revision!==task?.revision || savedTask.draft.script!==task?.draft.script || binding!==confirm.binding || !persisted || unavailable || !act('scheduler:task:testrun'));
   const offerRun=!!task && editable && historyAllowed && act('scheduler:task:testrun') && task.draft.type.endsWith('_SQL');
   const noWorker=data.enabled===false && !data.workers.some(w=>Math.abs(Date.now()-w.heartbeat)<=60000);
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
@@ -742,14 +746,15 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     <ConfirmDialog open={!!confirm} title={confirm?.title ?? ''} description={confirm?.publish ?
       <PublishReview key={confirm.task.id+':'+confirm.task.revision} task={confirm.task} sources={data.sources} lineage={has('scheduler:lineage:view')}/> :
       confirm?.trial ?
-      <><strong className="block">{runLabels.trial}</strong>
+      <><strong className="block break-all" data-testid="saved-scope">{runLabels.draft} r{confirm.task.revision} · {confirm.task.code}</strong>
         {confirm.retry && <p role="alert">{words.wholeUnknown}</p>}
         {trialChanged && <p role="alert">{runLabels.changed}</p>}
-        <span className="block my-2">{confirm.task.code} · r{confirm.task.revision} · #{confirm.task.draft.datasourceId} / {source?.database}</span>
+        {!trialChanged && <span className="block my-2 break-all">{confirm.task.draft.type} · #{confirm.task.draft.datasourceId} · {source?.name} / <b>{source?.database}</b></span>}
         <code className="block max-h-[35dvh] overflow-auto whitespace-pre-wrap break-all text-xs">{confirm.task.draft.script}</code>
+        <span className="block mt-3">{runLabels.trial}</span>
         {confirm.wholeAck!==undefined && <label className="mt-3 flex min-h-11 items-center gap-2">
           <input type="checkbox" checked={confirm.wholeAck} onChange={e=>setConfirm({...confirm,wholeAck:e.target.checked})}/>
-          {runLabels.ignoreSelection}
+          {confirm.ignoreSelection?runLabels.ignoreSelection:runLabels.wholeCheck}
         </label>}</> :
       confirm ? confirm.task.code + ' · ' + confirm.task.draft.name +
       ' · ' + confirm.task.draft.type + ' · ' + confirm.task.draft.cron + ' · ' + confirm.task.draft.zone : ''}

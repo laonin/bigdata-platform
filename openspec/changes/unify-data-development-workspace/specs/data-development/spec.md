@@ -802,3 +802,10 @@ The authenticated worker bridge SHALL preserve HTTP 403 and expose only the fixe
 #### Scenario: 實體 MySQL 補算併發驗證
 - **WHEN** 兩個交易讀完同一時刻的空白批次後同時提交，或一批仍在等候取消
 - **THEN** 相同時刻最多建立一次，已完成時刻可刻意重跑。測試不得接入既有資料庫或真實調度
+
+### Requirement: 辨識編輯器執行與已存全稿
+系統 SHALL 在送出前標明本次使用的選取內容、編輯器中的單句或已保存的整份草稿，顯示資料源、修訂用途和寫入風險。
+
+#### Scenario: 辨識編輯器執行與已存全稿
+- **WHEN** 使用者在已保存 SQL 上修改、選取或切換到整份草稿試跑
+- **THEN** 確認頁應呈現準確腳本與目標。取消或遭拒不得保存或改寫草稿，未存內容不得暗中改為全稿試跑

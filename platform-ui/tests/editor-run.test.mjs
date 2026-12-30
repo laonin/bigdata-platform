@@ -27,7 +27,7 @@ const hooks=registerHooks({
 });
 after(()=>{hooks.deregister();delete globalThis.submit;});
 const {EditorRun}=await import('../src/pages/offline/EditorRun.tsx');
-const {executionTarget,requestKey}=await import('../src/pages/offline/editorRunPolicy.ts');
+const {executionTarget,requestKey,reviewWholeScript,reviewLines}=await import('../src/pages/offline/editorRunPolicy.ts');
 const source={id:19,name:'synthetic',database:'lab',type:'MYSQL_SQL',physicalClusterId:'unique',availability:'MAPPED'};
 const saved={id:8,code:'test',revision:9,draft:{type:source.type,datasourceId:19,script:'SELECT 1'}};
 const sql='INSERT INTO lab.sales(id) VALUES (65)';
@@ -342,4 +342,56 @@ test('Doris results require coherent preview counts, preserving exact cap vs ser
     if(valid)assert.equal(results.at(-1),response);
     assert.deepEqual(u.done,[]);
   }
+});
+
+test('saved-script review covers DML, multiple statements, comments and uncertain syntax',()=>{
+  assert.equal(reviewWholeScript(' select 1;  '),false);
+  for(const text of ['UPDATE results SET a=11 WHERE id=2','SELECT 1; DELETE FROM results WHERE a=3',
+    'INSERT INTO results VALUES(1)','-- note\nSELECT 1','SELECT x INTO OUTFILE x','WITH c AS (SELECT 1) SELECT * FROM c'])
+    assert.equal(reviewWholeScript(text),true,text);
+});
+
+test('selection line hints use exclusive editor offsets even at the start of the next line',()=>{
+  const script='first\nsecond\nthird';
+  assert.equal(reviewLines(script,6,13),'L2');
+  assert.equal(reviewLines(script,4,14),'L1–L3');
+  assert.equal(reviewLines(script,0,0),'');
+  assert.equal(reviewLines(script,0,99),'');
+});
+
+test('an unsaved statement sends only editor text with the saved settings revision',async t=>{
+  const u=setup(t,{task:{...task,draft:{...task.draft,script:sql}},selected:false});
+  u.open();
+  const label=JSON.stringify(u.find({'data-testid':'editor-scope'}).findAllByType('p')[0].children);
+  assert.match(label,/Unsaved SQL/);
+  assert.match(label,/Saved settings/);
+  assert.equal(u.confirm().disabled,true);
+  u.check();
+  await act(async()=>{await u.confirm().onClick()});
+  assert.equal(u.calls.length,1);
+  const body=JSON.parse(u.calls[0][1].body);
+  assert.equal(body.script,sql);
+  assert.equal(body.revision,9);
+  assert.equal(body.datasourceId,19);
+  assert.equal(saved.draft.script,'SELECT 1');
+});
+
+test('a leading SELECT cannot label mixed SQL as ready; a literal semicolon can pass review',async t=>{
+  const mixed='SELECT 42; DELETE FROM qa_rollup WHERE id=19';
+  const literal="SELECT 'a;b' AS example;";
+  const u=setup(t,{getSql:()=>mixed,selected:false});
+  const calls=[];
+  globalThis.submit=async(path,opts)=>{
+    const script=JSON.parse(opts.body).context.template;
+    calls.push([path,script]);
+    if(script===mixed)throw new Error('rejected');
+    return {script,write:false,limited:false,mysqlCast:false};
+  };
+  await act(async()=>u.buttons()[0].props.onClick());
+  assert.ok(u.confirm().disabled);
+  act(()=>u.buttons()[1].props.onClick());
+  u.update({getSql:()=>literal,selected:false});
+  await act(async()=>u.buttons()[0].props.onClick());
+  assert.equal(u.confirm().disabled,false);
+  assert.deepEqual(calls,[mixed,literal].map(text=>['/api/v1/offline-tasks/8/editor-preview',text]));
 });
