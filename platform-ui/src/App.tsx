@@ -404,7 +404,7 @@ export default function App() {
   },[policy,currentUser,envReady,draftScope]);
   const queryScope = envGeneration + ':' + draftScope;
   const jobView=React.useMemo<import('./pages/ComputeJobsPage').JobView>(()=>({}),[queryScope]);
-  const requirements = React.useMemo<{manual?:string;chat?:string}>(()=>({}),[queryScope]);
+  const requirements = React.useMemo<{manual?:string;chat?:string;returnToJob?:boolean;resumeManual?:boolean}>(()=>({}),[queryScope]);
   useEffect(() => {
     if (activeNav === 'explorer' && currentUser && envReady && mayOpen(grants, 'explorer')) {
       setExplorerScope(queryScope);
@@ -1107,6 +1107,12 @@ export default function App() {
                   navigate('datasources');
                 }:undefined}
               goStudio={mayOpen(grants,'scheduler')?()=>navigate('scheduler'):undefined}
+              returnToFeature={mayOpen(grants,'features') && jobView.featureOrigin &&
+                window.history.state?.featureOrigin===jobView.featureOrigin ? ()=>{
+                  requirements.returnToJob=true;
+                  requirements.resumeManual=true;
+                  navigate('features');
+                }:undefined}
               goFeatures={mayOpen(grants,'features')?()=>navigate('features'):undefined}
               jobs={jobs}
               datasources={mayOpen(grants,'datasources')?datasources:[]}
@@ -1132,7 +1138,13 @@ export default function App() {
               prepareJob={mayOpen(grants,'jobs') && mayOpen(grants,'datasources') && canAct(grants,'jobs:job:launch') &&
                 loadState.datasources.initialized && !loadState.datasources.error && !jobView.gate?.sending && !jobView.gate?.draft ? (source,sink)=>{
                   const seed=featureJobSeed(source,sink,activeEnvId.current);
-                  return seed?()=>{jobView.seed=seed;navigate('jobs')}:undefined;
+                  return seed?()=>{
+                    // History holds no asset or draft data. Only the current scope can resolve the marker.
+                    jobView.featureOrigin=crypto.getRandomValues(new Uint32Array(4)).join('-');
+                    jobView.seed=seed;
+                    navigate('jobs');
+                    window.history.replaceState({...window.history.state,featureOrigin:jobView.featureOrigin},'');
+                  }:undefined;
                 }:undefined}
               datasources={datasources}
               jobs={jobs}

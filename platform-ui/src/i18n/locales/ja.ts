@@ -635,6 +635,7 @@ export const ja: Record<TranslationKey, string> = {
   'ux.kbIndexed': "同期時の状態",
   'ux.kbBaseline': "バックフィル",
   'ux.srIdentity': "StarRocks の物理クラスタを識別できません。信頼済みのデータソース設定を確認してください。",
+  'ux.jobsUpdated': "ジョブ一覧を更新しました",
   'off.history': "実行履歴",
   'off.logs': "実行ログ",
   'off.duration': "所要時間",

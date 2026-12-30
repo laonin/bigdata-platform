@@ -633,6 +633,7 @@ export const zhTW = {
   'ux.kbIndexed': "同步時狀態",
   'ux.kbBaseline': "回補",
   'ux.srIdentity': "無法核對 StarRocks 實體叢集身分。請核對受信任的資料來源設定。",
+  'ux.jobsUpdated': "已更新作業清單",
   'off.history': "執行歷史",
   'off.logs': "執行日誌",
   'off.duration': "耗時",

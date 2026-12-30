@@ -10,6 +10,7 @@ interface ConfirmDialogProps {
   description: React.ReactNode;
   confirmLabel: string;
   cancelLabel: string;
+  closeLabel?: string;
   destructive?: boolean;
   busy?: boolean;
   onCancel: () => void;
@@ -26,6 +27,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   description,
   confirmLabel,
   cancelLabel,
+  closeLabel,
   destructive = true,
   busy = false,
   onCancel,
@@ -79,7 +81,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             type="button"
             disabled={busy}
             onClick={onCancel}
-            aria-label={cancelLabel}
+            aria-label={closeLabel ?? cancelLabel}
             className="p-2 -mr-1 -mt-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition"
           >
             <X className="w-4 h-4" />

@@ -628,10 +628,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const attached=useRef(true);
   useEffect(()=>{attached.current=true;return ()=>{attached.current=false}},[]);
   const jobAccess={jobs:visibleJobs,jobRead,changedJob,refreshJobs:readJobs?async()=>{
-    if(checkingJobs||checking.current)return;
+    if(checkingJobs||checking.current)return false;
     setChangedJob(undefined);
     setCheckingJobs(true);
-    try{await readJobs()}finally{setCheckingJobs(false)}
+    try{return !!(await readJobs())}finally{setCheckingJobs(false)}
   }:undefined};
   const checking=useRef(false);
   const recheck=async(job:ComputeJob,sourceId:number,rebuild=false)=>{

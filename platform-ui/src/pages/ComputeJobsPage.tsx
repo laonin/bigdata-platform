@@ -33,6 +33,7 @@ const ACTIVE_JOB_STATES = new Set(['SUBMITTING', 'REPLAYING', 'WARMING_UP', 'RUN
 export interface JobView {
   gate?:LaunchGate;
   seed?:FeatureJobSeed;
+  featureOrigin?:string;
   term?:string; statusFilter?:string; order?:string; selected?:number; returnFocus?:string;
 }
 
@@ -42,6 +43,7 @@ interface ComputeJobsPageProps {
   inspectAsset?:(code:string,id:number)=>void;
   goStudio?:()=>void;
   goFeatures?:()=>void;
+  returnToFeature?:()=>void;
   jobs: ComputeJob[];
   datasources: DatasourceAsset[];
   clusters?: ClusterItem[];
@@ -56,7 +58,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   jobs,
   datasources,
   clusters: propClusters,
-  goStudio, goFeatures, view, inspectAsset, environmentId,
+  goStudio, goFeatures, returnToFeature, view, inspectAsset, environmentId,
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
@@ -242,7 +244,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   const flinkClusterMap = new Map(flinkClusters.map((c) => [c.id, c]));
   return (
     <div className="jobs-workspace">
-      {(fromFeature || gate.draft?.fromFeature) && goFeatures && <button className="ops-link" type="button" data-testid="return-to-feature" onClick={goFeatures}>← {t('ux.ajReturn')}</button>}
+      {returnToFeature && <button className="ops-link" type="button" data-testid="return-to-feature" onClick={returnToFeature}>← {t('ux.ajReturn')}</button>}
       <div className="jobs-heading">
         <h1>{t('ux.streamJobs')} {!canMutate && <small>{t('rbac.viewerReadOnly')}</small>}</h1>
         <div className="jobs-tools">

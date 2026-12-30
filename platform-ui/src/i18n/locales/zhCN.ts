@@ -635,6 +635,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'ux.kbIndexed': "同步时状态",
   'ux.kbBaseline': "回补",
   'ux.srIdentity': "无法核对 StarRocks 物理集群身份。请核对受信任的数据源配置。",
+  'ux.jobsUpdated': "已更新作业列表",
   'off.history': "执行历史",
   'off.logs': "执行日志",
   'off.duration': "耗时",

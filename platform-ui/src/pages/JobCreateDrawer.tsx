@@ -26,7 +26,7 @@ interface FormDraft {
   initial:{code:string;name:string};
   code:string;name:string;parallelism:number;
   sources:number[];sinks:number[];flink:number|null;
-  coordinates:string;fromFeature:boolean;collision:string;
+  coordinates:string;collision:string;
 }
 export interface LaunchGate {
   sending?: string;
@@ -84,7 +84,7 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
     }
     if(!allowed || !dirty || launching || receipt || gate.sending){delete gate.draft;return}
     gate.draft={initial,code:jobCode,name:jobName,parallelism,sources:selectedSources,sinks:selectedSinkIds,
-      flink:selectedFlinkClusterId,coordinates:fingerprint,fromFeature:saved?.fromFeature??!!seed,collision};
+      flink:selectedFlinkClusterId,coordinates:fingerprint,collision};
   });
   const mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[]);
@@ -415,6 +415,6 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
       </div>
     </div>
     <ConfirmDialog open={discard} title={t('ux.jobDiscard')} description={t('ux.jobLose',{name:jobName.trim().slice(0,128)||code.slice(0,64)||initial.name})}
-      cancelLabel={t('ux.jobKeep')} confirmLabel={t('ux.jobDrop')} onCancel={()=>setDiscard(false)} onConfirm={close}/>
+      closeLabel={t('common.close')} cancelLabel={t('ux.jobKeep')} confirmLabel={t('ux.jobDrop')} onCancel={()=>setDiscard(false)} onConfirm={close}/>
   </>,document.body);
 }
