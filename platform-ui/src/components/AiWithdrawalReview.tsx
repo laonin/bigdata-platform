@@ -2,7 +2,6 @@ import {useState, type ReactNode} from 'react';
 import {AlertTriangle, ArrowLeft, ArrowRight, CalendarDays, ChevronDown, Filter} from 'lucide-react';
 import {useI18n, type Locale} from '../i18n/I18nContext';
 import type {FeatureDraftResponse} from '../types/api';
-import './AiWithdrawalReview.css';
 
 interface ReviewText {
   status:(rev:number)=>string;

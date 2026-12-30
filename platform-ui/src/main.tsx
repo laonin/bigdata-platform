@@ -4,6 +4,7 @@ import App from './App';
 import { I18nProvider } from './i18n/I18nContext';
 import { ThemeProvider } from './theme/ThemeContext';
 import { FontProvider } from './theme/FontSettings';
+import './components/AiWithdrawalReview.css';
 import './index.css';
 import './workbench.css';
 import './theme/typography.css';
