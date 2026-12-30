@@ -52,7 +52,7 @@ export default function OfflinePage({active=true,user,env,datasources,target,fin
       <button aria-label={t('common.close')} onClick={() => data.setError('')}><X size={15}/></button></div>
       : data.message && <p role="status" className="bd-badge ok">{data.message}</p>}
     <>
-      {studio && <div hidden={!editing}><WorkspaceVisible.Provider value={active&&editing}><ModuleBoundary><Studio recovery={recovery} scope={scope} userId={user.id} find={find} target={selection} data={data} actor={user.username}
+      {studio && <div className="bd-studio-host" hidden={!editing}><WorkspaceVisible.Provider value={active&&editing}><ModuleBoundary><Studio recovery={recovery} scope={scope} userId={user.id} find={find} target={selection} data={data} actor={user.username}
         storageKey={env + '/' + user.id} datasources={datasources}/></ModuleBoundary></WorkspaceVisible.Provider></div>}
       {ops && (visited || !editing) && <div hidden={editing}><WorkspaceVisible.Provider value={active&&!editing}><ModuleBoundary back={studio?()=>setEditing(true):undefined}><Operations data={data} edit={studio ? id=>{select({id});setEditing(true)} : undefined}/></ModuleBoundary></WorkspaceVisible.Provider></div>}
     </>

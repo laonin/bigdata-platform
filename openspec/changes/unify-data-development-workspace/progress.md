@@ -554,3 +554,14 @@ HBase 工作區改為分欄與窄屏折疊，修正綠色懸停、桌面跨欄�
 [七模組操作矩陣](../../../docs/ux-review/r52/matrix.md) · [1366-before](../../../docs/ux-review/r52/r52-1366-before.png) · [1366-after](../../../docs/ux-review/r52/r52-1366-after.png) · [375-before](../../../docs/ux-review/r52/r52-375-before.png) · [375-after](../../../docs/ux-review/r52/r52-375-after.png) · [review-phone](../../../docs/ux-review/r52/r52-review-phone.png) · [review](../../../docs/ux-review/r52/r52-review.png) · [stale](../../../docs/ux-review/r52/r52-stale.png)
 
 18080 2026-12-30 15:54:44 +08:00 R52 125928 -> 54136 assets/index-eHUazs-j.js assets/index-DDkohZiS.css jar=B719D0F917293651F58643E47F9F0CF7F8C3E2E783FD762073FB00D5F85CEBD1 catalog=85,89 gapMs=1021 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 53 輪
+
+Edge 在 56472 用 #85，輸入 INSERT 至 bdp_demo.qa49_sales_total，點用寫入表命名及採用，開全寬平台側欄、目錄、基本設定。舊版聚焦預覽時三種桌面文件高度 834、966、786，捲動 66px，模組按鈕 y=0 被 56px 頁首遮住。現在高度 768、900、720，捲動 0，導覽 y=66，預覽底緣 757、889、709。三種編輯器 552×450、626×582、466×402，1366 舊版 552×472 中 22px 改給可見導覽，減少操作列換行。1920 編輯器 1106×762。四種桌面收展、調整、專注與還原均保留未存 SQL。375 手機及側欄獨立捲動通過。前端 81 測試及建置、Java 調度 129 通過。R52 獨立複驗後兩筆合成草稿摘要與請求均 usd_rate，0 正式特徵、12 筆作業，留待本批回收。下一輪改善管理註冊流程。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/15/9/9/5/4/4/9。合計 92。未測所有縮放比例與非常短視窗，手機維持切頁，長 SQL 可在編輯器內捲動。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r53/matrix.md) · [1366-before](../../../docs/ux-review/r53/r53-1366-before.png) · [1366-after](../../../docs/ux-review/r53/r53-1366-after.png) · [1440-before](../../../docs/ux-review/r53/r53-1440-before.png) · [1440-after](../../../docs/ux-review/r53/r53-1440-after.png) · [1280-before](../../../docs/ux-review/r53/r53-1280-before.png) · [1280-after](../../../docs/ux-review/r53/r53-1280-after.png) · [1920-after](../../../docs/ux-review/r53/r53-1920-after.png) · [resized](../../../docs/ux-review/r53/r53-resized.png) · [max](../../../docs/ux-review/r53/r53-max.png) · [sides](../../../docs/ux-review/r53/r53-sides.png) · [phone](../../../docs/ux-review/r53/r53-phone.png)
+
+18080 2026-12-30 15:59:15 +08:00 R53 54136 -> 26728 assets/index-usWVGBKb.js assets/index-DDkohZiS.css jar=B719D0F917293651F58643E47F9F0CF7F8C3E2E783FD762073FB00D5F85CEBD1 catalog=85,89 gapMs=1004 /ops JS CSS hashes health csrf auth rbac jobs OK

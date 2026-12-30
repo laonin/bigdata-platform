@@ -67,9 +67,58 @@ main:has(> div:not([hidden]) > [data-testid=offline-page]) { padding: 10px 12px 
  .bd-studio[data-right=false] {grid-template-columns:var(--tree) 8px minmax(0,1fr) 0 0}
  .bd-studio[data-left=false][data-right=false] {grid-template-columns:0 0 minmax(0,1fr) 0 0}
  .bd-studio[data-left=false] > :is(aside:first-of-type,aside:first-of-type + div),.bd-studio[data-right=false] > :is(aside:last-of-type,section + div){visibility:hidden;overflow:hidden;}
- .bd-studio .bd-side {height:calc(100dvh - 136px);max-height:none}
- .bd-studio .bd-editor .cm-editor {height:clamp(190px,calc(100dvh - 271px - var(--output)),1080px)}
- .bd-studio[data-results=false] .bd-editor .cm-editor {height:clamp(260px,calc(100dvh - 267px),1200px)}
+ /* The shell header, module tabs, messages and wrapping tools take their natural height. */
+ .app-canvas > div:has(> main > div:not([hidden]) .bd-studio-host:not([hidden])) {
+   height: 100dvh;
+ }
+ .app-canvas main:has(> div:not([hidden]) .bd-studio-host:not([hidden])) {
+   display: flex;
+   flex-direction: column;
+   min-height: 0;
+   padding-bottom: 10px;
+ }
+ main > div:not([hidden]):has(.bd-studio-host:not([hidden])),
+ .bd-work:has(> .bd-studio-host:not([hidden])) {
+   display: flex;
+   flex-direction: column;
+   flex: 1 1 0;
+   min-height: 0;
+ }
+ .bd-work:has(> .bd-studio-host:not([hidden])) > :not(.bd-studio-host) {
+   flex: none;
+   max-height: 22dvh;
+   overflow: auto;
+ }
+ .bd-studio-host {flex:1 1 0; min-height:0}
+ .bd-studio {height:100%; grid-template-rows:minmax(0,1fr)}
+ .bd-studio .bd-side {max-height:none; min-height:0}
+ .bd-studio > section[data-active] {
+   min-height:0;
+   display:flex;
+   flex-direction:column;
+   overflow:auto;
+ }
+ .bd-studio > section[data-active] > * {flex:none}
+ .bd-studio[data-max=false] > section[data-active] > .bd-editor {
+   flex:1 0 142px;
+   display:flex;
+   flex-direction:column;
+   overflow:auto;
+ }
+ .bd-studio .bd-editor > div:first-child {flex:1 1 0;min-height:96px}
+ .bd-studio .bd-editor > .bd-row {flex:none}
+ .bd-studio .bd-editor .cm-editor {height:100%}
+ .bd-studio .bd-editor .cm-panels {max-height:60%;overflow:auto}
+ .bd-studio > section[data-active] > .bd-console {
+   display:flex;
+   flex-direction:column;
+   flex:0 1 auto;
+ }
+ .bd-studio[data-results=true] > section[data-active] > .bd-console {min-height:130px;flex-basis:var(--output)}
+ .bd-studio[data-max=true] > section[data-active] > .bd-console {flex:1 1 0}
+ .bd-studio .bd-console-tabs {flex:none}
+ .bd-studio .bd-console .bd-output {height:auto;flex:1 1 0;min-height:0}
+ .bd-studio :is(input,button,textarea,select) {scroll-margin-block:8px}
 }
 @media(max-width:1230px){.bd-layout button:nth-child(-n+2){display:none}}
 @container (max-width:640px){
@@ -130,19 +179,21 @@ main:has(> div:not([hidden]) > [data-testid=offline-page]) { padding: 10px 12px 
 .bd-console-tabs button[aria-expanded=true] {border-color:var(--ws-accent);color:var(--ws-accent)}
 .bd-studio .bd-output {height:max(105px,calc(var(--output) - 34px));max-height:none}
 .bd-studio[data-max=true] section[data-active] > :is(.bd-editor,.bd-edit-note,.bd-actions){display:none}
-.bd-studio[data-max=true] .bd-output {height:max(320px,calc(100dvh - 224px))}
+@media(max-width:1230px) {
+ .bd-studio[data-max=true] .bd-output {height:max(320px,calc(100dvh - 224px))}
+}
 .bd-studio[data-max=true] .bd-output pre {max-height:none}
 @media(min-width:1231px){
  .bd-work .bd-studio .bd-panel {border-radius:5px}
- .bd-studio[data-results=false] .bd-editor .cm-editor{height:clamp(240px,calc(100dvh - 296px),1200px)}
- .bd-studio[data-focused=true] .bd-editor .cm-editor{height:clamp(260px,calc(100dvh - 258px),1200px)}
+
 }
 @media(max-width:1230px){.bd-studio .bd-layout button:nth-child(-n+2){display:none}}
 @container(max-width:760px){
- .bd-studio .bd-engine{flex-basis:100%;padding:4px;gap:4px 8px}
+ .bd-studio .bd-engine{padding:4px;gap:4px 8px}
  .bd-studio .bd-actions {gap:2px}
 }
 @container(max-width:460px){
+ .bd-studio .bd-engine {flex-basis:100%}
  .bd-console-tabs button {padding-inline:5px;min-height:38px}
  .bd-console-tabs .bd-muted {font-size:11px}
  .bd-studio .bd-output {min-height:154px}
