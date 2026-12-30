@@ -441,7 +441,7 @@ public class FeatureScriptGeneratorService {
         sb.append("@WindowType:   ").append(summary.getWindowType()).append("\n");
         sb.append("@TargetTable:  ").append(summary.getTargetTable()).append(" (").append(summary.getTargetStorage()).append(")\n");
         sb.append("\"\"\"\n");
-        sb.append("from decimal import Decimal, ROUND_HALF_UP\n");
+        sb.append("from decimal import Context, Decimal, InvalidOperation, ROUND_HALF_UP\n");
         sb.append("from typing import Any, Dict, List\n\n");
 
         // Stage 1: CONFIG_HEADER
@@ -537,6 +537,10 @@ public class FeatureScriptGeneratorService {
         sb.append("    target_table = CONFIG_HEADER[\"target_table\"]\n");
         sb.append("    source_db = CONFIG_HEADER[\"source_database\"]\n");
         sb.append("    baseline_rows: List[Dict[str, Any]] = []\n");
+        sb.append("    # Match SQL DECIMAL(38, 8) without changing the caller's decimal context.\n");
+        sb.append("    base_context = Context(prec=38, rounding=ROUND_HALF_UP, traps=[InvalidOperation])\n");
+        sb.append("    base_limit = Decimal('9' * 30 + '.' + '9' * 8)\n");
+        sb.append("    base_unit = Decimal('0.00000001')\n");
         sb.append("    written = 0\n");
         sb.append("    for row in rows:\n");
         sb.append("        feature_code = str(row[0])\n");
@@ -546,7 +550,15 @@ public class FeatureScriptGeneratorService {
             sb.append("            raise ValueError('").append(FxSql.CONFLICT).append("')\n");
         }
         sb.append("        dim_values = {dims[i]: str(row[2 + i]) for i in range(len(dims))}\n");
-        sb.append("        base_val = Decimal(str(row[-3])).quantize(Decimal(\"0.00000001\"), rounding=ROUND_HALF_UP)\n");
+        sb.append("        try:\n");
+        sb.append("            base_val = Decimal(str(row[-3]), context=base_context)\n");
+        sb.append("        except InvalidOperation:\n");
+        sb.append("            raise ValueError('INVALID_BASE_VAL') from None\n");
+        sb.append("        if not base_val.is_finite():\n");
+        sb.append("            raise ValueError('INVALID_BASE_VAL')\n");
+        sb.append("        if base_val.copy_abs() > base_limit:\n");
+        sb.append("            raise ValueError('BASE_VAL_OUT_OF_RANGE')\n");
+        sb.append("        base_val = base_context.quantize(base_val, base_unit)\n");
         sb.append("        row_entry = {\n");
         sb.append("            \"feature_code\": feature_code,\n");
         sb.append("            \"feature_version\": CONFIG_HEADER[\"feature_version\"],\n");

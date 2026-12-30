@@ -107,6 +107,79 @@ class FxParityTest {
         return python(b, "print(execute_and_write_target(None, t0, dry_run=True)['sql'])");
     }
 
+    private static final String BASELINE_CURSOR = """
+            class Cursor:
+                def __init__(self, *values):
+                    self.values = values
+                def execute(self, sql):
+                    assert sql == build_baseline_sql(t0) and sql.startswith('SELECT ')
+                def fetchall(self):
+                    return [('test', 'user_id=A', 'A', v, 0, t0) for v in self.values]
+            """;
+
+    @Test void pythonBaselinePreservesDecimal38AsJsonText() throws Exception {
+        var b = generate("SUM", "LIFETIME", List.of("user_id"));
+        var preflight = new ScriptPreFlightValidator(mapper, PYTHON).validateDualScripts(b.groovyScript(), b.pythonScript());
+        assertTrue(preflight.isValid(), () -> preflight.getViolations().toString());
+        var result = mapper.readTree(python(b, BASELINE_CURSOR + """
+                import json
+                from decimal import getcontext
+                limit = Decimal('9' * 30 + '.99999999')
+                cursor = Cursor(limit, limit.copy_negate(), '1E+20', '1E-8', 0, '0.000000005', '-0.000000005')
+                dry = execute_and_write_target(None, t0, dry_run=True)
+                assert dry['rows_written'] == 0 and 'baseline_rows' not in dry
+                result = execute_and_write_target(cursor, t0)
+                getcontext().prec = 6
+                assert execute_and_write_target(cursor, t0) == result
+                assert getcontext().prec == 6
+                print(json.dumps(result))
+                """));
+        var limit = "9".repeat(30) + ".99999999";
+        var expected = List.of(limit, "-" + limit, "100000000000000000000.00000000",
+                "0.00000001", "0.00000000", "0.00000001", "-0.00000001");
+        assertEquals("READY", result.path("status").asText());
+        assertEquals("HBASE", result.path("target_storage").asText());
+        assertEquals("metrics", result.path("target_table").asText());
+        var rows = result.path("baseline_rows");
+        assertEquals(expected.size(), rows.size());
+        for (int i = 0; i < expected.size(); i++) {
+            var value = rows.get(i).path("base_val");
+            assertTrue(value.isTextual());
+            assertEquals(new BigDecimal(expected.get(i)), new BigDecimal(value.asText()));
+        }
+    }
+
+    @Test void pythonBaselineRejectsAnInvalidSecondRowWithoutReturningAPartialBatch() throws Exception {
+        var b = generate("SUM", "LIFETIME", List.of("user_id"));
+        assertEquals("rejected", python(b, BASELINE_CURSOR + """
+                from decimal import getcontext, InvalidOperation
+                getcontext().prec = 64
+                getcontext().traps[InvalidOperation] = False
+                for code, values in [
+                    ('BASE_VAL_OUT_OF_RANGE', ['1E30', '-1E30', '9' * 30 + '.999999995', '-' + '9' * 30 + '.999999991']),
+                    ('INVALID_BASE_VAL', [None, 'invalid', 'NaN', 'sNaN', 'Infinity', '-Infinity'])
+                ]:
+                    for value in values:
+                        try:
+                            execute_and_write_target(Cursor(1, value), t0)
+                        except ValueError as error:
+                            assert str(error) == code, str(error)
+                        else:
+                            raise AssertionError('invalid row accepted')
+                class Conflict(Cursor):
+                    def fetchall(self):
+                        return [('test', 'FX_RATE_CONFLICT', 'A', None, 0, t0)]
+                try:
+                    execute_and_write_target(Conflict(), t0)
+                except ValueError as error:
+                    assert str(error) == 'FX_RATE_CONFLICT'
+                else:
+                    raise AssertionError('conflict accepted')
+                assert getcontext().prec == 64 and not getcontext().traps[InvalidOperation]
+                print('rejected')
+                """));
+    }
+
     private record Result(String key, BigDecimal amount, List<String> row) {}
 
     private Result query(String sql, String rates, String... currencies) throws Exception {

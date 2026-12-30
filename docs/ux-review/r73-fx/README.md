@@ -58,26 +58,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Doris replay failed' }
 
 要比對舊版，可在另一份**自有且可拋**的 57c2319 副本只帶入本次 `FxParityTest.java`，用上述 Maven 命令將測試選擇器換成 `'-Dtest=FxParityTest#rollingMaxKeepsSubCentRates+lifetimeSumRoundsEachProduct+rollingSumRoundsEachProduct'`。舊版預期三項數值斷言失敗，先確認失敗原因。取該副本 `platform-feature-center/target/r73-*.json` 三檔放入新版專用目錄 `target/red/`，在新版成功匯出後替最後的 WSL 命令加 `--before`。舊新 SQL 會在同一組臨時資料執行。只使用本測試匯出的可信檔案。
 
-### 模擬游標的額外診斷
+## 0102eea 後續　Python 基線序列化
 
-在 [FxParityTest](../../../platform-feature-center/src/test/java/com/bdp/feature/service/FxParityTest.java) 內暫加以下方法，以 `'-Dtest=FxParityTest#pythonRowDiagnostic'` 複跑。這是另一次診斷，未計入 27 項。沒有傳入真實游標或寫入端。
+**契約。** [生成 SQL](../../../platform-feature-center/src/main/java/com/bdp/feature/service/FeatureScriptGeneratorService.java#L496) 明定 `base_val DECIMAL(38,8)`，最多 30 位整數加 8 位小數。[Java 接收端](../../../platform-feature-center/src/main/java/com/bdp/feature/service/OfflineBackfillDispatcher.java#L133) 用字串建 BigDecimal。[38 位測試表](../../../platform-feature-center/src/test/java/com/bdp/feature/BaselineFenceLiveTest.java#L49)和[20 位測試表](../../../platform-feature-center/src/test/java/com/bdp/feature/StorageAndDispatcherTest.java#L33)同時存在。這是查詢輸出與封裝的上限，不保證每個實體結果表都容得下。
 
-```java
-    @Test void pythonRowDiagnostic() throws Exception {
-        var bundle = generate("SUM", "LIFETIME", List.of("user_id"), "WITHDRAW", 259200L);
-        System.out.println(python(bundle, """
-                from decimal import InvalidOperation, getcontext
-                class Cursor:
-                    def execute(self, sql): pass
-                    def fetchall(self): return [('test','user_id=A','A',amount,0,t0)]
-                print('precision', getcontext().prec)
-                for amount in ('0.60000000','400000000000000000.00000000','999999999999999999999999999999.99999999'):
-                    try:
-                        print(execute_and_write_target(Cursor(), t0)['baseline_rows'][0]['base_val'])
-                    except InvalidOperation:
-                        print('InvalidOperation', amount)
-                """));
-    }
+**原因與修正。** `0102eea` 的模擬游標已實測預設精度 28 時，30 位整數與 8 位小數全為 9 會拋 InvalidOperation。[Python 3.10 quantize](https://docs.python.org/3.10/library/decimal.html#decimal.Decimal.quantize) 受運算精度限制。此次只改新生成 Python 共用的基線封裝。每批用獨立 Context，精度 38，沿用八位 HALF_UP 與 JSON 字串。先比較未捨入的絕對值，超出上界即回 `BASE_VAL_OUT_OF_RANGE`，即使只多十億分之一也拒絕。NULL、無效文字、NaN、無窮值回 `INVALID_BASE_VAL`。原有匯率衝突先判定。任何一列錯誤均拋出例外，不回傳部分批次。
+
+**實測。** 先在舊生成器上執行兩個新增案例，外部精度 6 時合法上界失敗，精度 64 時接受 1E30，兩項失敗。修正後選跑 10 項全過，0 跳過，退出碼 0。以假游標執行生成 Python，驗證預設及外部精度 6 下的正負上界、1E20、1E−8、零及正負半位，經 JSON 由 Java BigDecimal 比對數值與尺度。外部精度 64 且停用 InvalidOperation 陷阱時驗證第二列拒絕、衝突優先與呼叫端設定不變。另驗預演零列及目標欄位不變。
+
+**只複跑封裝。** 沿用上方 PowerShell 自設定 JAVA_HOME 至建立臨時 Maven settings 的步驟，接著只執行下列命令。此輪未啟動資料庫、連接 Worker 或寫入目標。SQL、Groovy、派發、寫入程式和舊腳本均未改。上方 27 項與 Doris 數據屬前次提交。
+
+```powershell
+mvn -o -gs $settings -s $settings '-Dmaven.repo.local=D:/service/maven/repo' -pl platform-feature-center -am '-Dsurefire.failIfNoSpecifiedTests=false' '-Dtest=FxParityTest#pythonBaseline*+streamingTrimsBeforeLookupAndCountsEventsRatherThanAmounts,FxQualifierTest' test
 ```
-
-本機輸出依序為 `precision 28`、`0.60000000`、`400000000000000000.00000000`、`InvalidOperation 999999999999999999999999999999.99999999`。SQL 能返回 (38,8) 上界，既有 Python 基線列的 Decimal.quantize 在預設精度 28 下不能封裝此上界。這次未放寬基線寫入能力。
