@@ -1,0 +1,550 @@
+{
+  "phase": "after",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ]
+      ],
+      "shots": [
+        "after-1366-entry.png",
+        "after-1366-type.png",
+        "after-1366-missing.png",
+        "after-1366-source-down.png",
+        "after-1366-target-down.png",
+        "after-1366-zh-TW-changed.png",
+        "after-1366-review.png",
+        "after-1366-returned.png",
+        "after-1366-zh-TW-missing.png",
+        "after-1366-en-changed.png",
+        "after-1366-en-missing.png"
+      ],
+      "entry": "/offline-tasks?view=integration",
+      "typeChange": {
+        "validation": "請核對變更的映射。其他選擇會保留。",
+        "canRetry": false,
+        "canSave": false,
+        "checked": [
+          "region",
+          "user_id"
+        ]
+      },
+      "missing": {
+        "selected": [
+          "user_id"
+        ],
+        "validation": "請核對變更的映射。其他選擇會保留。",
+        "canSave": false
+      },
+      "locales": [
+        {
+          "language": "zh-TW",
+          "labels": [
+            "採用新型別",
+            "移除映射"
+          ],
+          "review": "同步設計 · Map WIP · 尚未儲存\n\n環境 #2 · flat-json\n\n事件來源 #71 v1 → 結果庫 #72 v1\n\n維度映射 · region, user_id\n\n端點依設計鎖定。維度僅供核對，請另帶入特徵規則。\n\n← 返回原設計"
+        },
+        {
+          "language": "zh-CN",
+          "labels": [
+            "采用新类型",
+            "移除映射"
+          ],
+          "review": "同步设计 · Map WIP · 尚未保存\n\n环境 #2 · flat-json\n\n事件来源 #71 v1 → 结果库 #72 v1\n\n维度映射 · region, user_id\n\n端点按设计锁定。维度仅供核对，请另带入特征规则。\n\n← 返回原设计"
+        },
+        {
+          "language": "en",
+          "labels": [
+            "Accept new type",
+            "Remove mapping"
+          ],
+          "review": "Stream design · Map WIP · Unsaved\n\nEnvironment #2 · flat-json\n\nEvent source #71 v1 → Result store #72 v1\n\nDimension mapping · region, user_id\n\nEndpoints are locked. Review dimensions here and apply them in the feature rule.\n\n← Return to original design"
+        },
+        {
+          "language": "ja",
+          "labels": [
+            "新しい型を適用",
+            "マッピングを削除"
+          ],
+          "review": "ストリーム設計 · Map WIP · 未保存\n\n環境 #2 · flat-json\n\nイベント入力 #71 v1 → 結果ストア #72 v1\n\nディメンションの対応 · region, user_id\n\n入出力は固定です。ディメンションは確認用で、ルールに別途適用します。\n\n← 元の設計に戻る"
+        }
+      ],
+      "reopened": true,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ]
+      ],
+      "shots": [
+        "after-375-entry.png",
+        "after-375-type.png",
+        "after-375-missing.png",
+        "after-375-source-down.png",
+        "after-375-target-down.png",
+        "after-375-zh-TW-changed.png",
+        "after-375-review.png",
+        "after-375-returned.png",
+        "after-375-zh-TW-missing.png",
+        "after-375-en-changed.png",
+        "after-375-320-changed.png",
+        "after-375-en-missing.png",
+        "after-375-320-missing.png"
+      ],
+      "entry": "/offline-tasks?view=integration",
+      "typeChange": {
+        "validation": "請核對變更的映射。其他選擇會保留。",
+        "canRetry": false,
+        "canSave": false,
+        "checked": [
+          "region",
+          "user_id"
+        ]
+      },
+      "missing": {
+        "selected": [
+          "user_id"
+        ],
+        "validation": "請核對變更的映射。其他選擇會保留。",
+        "canSave": false
+      },
+      "locales": [
+        {
+          "language": "zh-TW",
+          "labels": [
+            "採用新型別",
+            "移除映射"
+          ],
+          "review": "同步設計 · Map WIP · 尚未儲存\n\n環境 #2 · flat-json\n\n事件來源 #71 v1 → 結果庫 #72 v1\n\n維度映射 · region, user_id\n\n端點依設計鎖定。維度僅供核對，請另帶入特徵規則。\n\n← 返回原設計"
+        },
+        {
+          "language": "zh-CN",
+          "labels": [
+            "采用新类型",
+            "移除映射"
+          ],
+          "review": "同步设计 · Map WIP · 尚未保存\n\n环境 #2 · flat-json\n\n事件来源 #71 v1 → 结果库 #72 v1\n\n维度映射 · region, user_id\n\n端点按设计锁定。维度仅供核对，请另带入特征规则。\n\n← 返回原设计"
+        },
+        {
+          "language": "en",
+          "labels": [
+            "Accept new type",
+            "Remove mapping"
+          ],
+          "review": "Stream design · Map WIP · Unsaved\n\nEnvironment #2 · flat-json\n\nEvent source #71 v1 → Result store #72 v1\n\nDimension mapping · region, user_id\n\nEndpoints are locked. Review dimensions here and apply them in the feature rule.\n\n← Return to original design"
+        },
+        {
+          "language": "ja",
+          "labels": [
+            "新しい型を適用",
+            "マッピングを削除"
+          ],
+          "review": "ストリーム設計 · Map WIP · 未保存\n\n環境 #2 · flat-json\n\nイベント入力 #71 v1 → 結果ストア #72 v1\n\nディメンションの対応 · region, user_id\n\n入出力は固定です。ディメンションは確認用で、ルールに別途適用します。\n\n← 元の設計に戻る"
+        }
+      ],
+      "reopened": true,
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

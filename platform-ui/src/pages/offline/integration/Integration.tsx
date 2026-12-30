@@ -3,7 +3,7 @@ import { useLayoutEffect,useRef,useState } from 'react';
 import { useI18n } from '../../../i18n/I18nContext';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import type { DatasourceAsset as Asset } from '../../../types/api';
-import { dimensions,eligible, formatCode, inspect, matchesRole, pin, type Pin, type Scope, type Role } from './design';
+import { chooseField,fieldType,dimensions,eligible, formatCode, inspect, matchesRole, pin, type Pin, type Scope, type Role } from './design';
 import { copy } from './copy';
 import {DesignList} from './DesignList';
 import {useDesignLibrary} from './useDesignLibrary';
@@ -36,7 +36,8 @@ export default function Integration(props:IntegrationProps) {
   const book=useDesignLibrary(props,assets,visible,canEdit);
   const {draft,update,base,dirty}=book;
   const ready=props.initialized&&!props.error&&!loading;
-  const {input,output,fields,issue}=inspect(draft,ready?assets:[],environment);
+  const {input,output,fields,missing,changed,issue}=inspect(draft,ready?assets:[],environment);
+  const affected=missing.length+changed.length;
   const valid=ready&&!issue&&!!input&&!!output;
   const [blocked,setBlocked]=useState<ReviewIssue>();
   const preparing=useRef(false);
@@ -151,20 +152,38 @@ export default function Integration(props:IntegrationProps) {
             setBlocked(undefined);setLoading(true);try{await Promise.all([props.refresh(),book.refresh()])}finally{setLoading(false)}
           }}>{t('common.refresh')}</button>
         </div>
+        {!!draft.dimensions.length && (!input || (draft.output && !output)) && !loading &&
+          <p data-testid="stream-retained">{c('retained')} ({draft.dimensions.length})</p>}
         {!ready?<p role={props.error?'alert':'status'}>{props.error&&!loading?c('loadingError'):t('common.loading')}</p>:<>
           <div className="stream-pair">{picker('input',input)}{picker('output',output)}</div>
           <details><summary>{c('start')} · Flink / Kafka</summary><p>{c('policy')}</p></details>
-          <fieldset disabled={!canEdit||book.saving}>
-            <legend>{c('mapping')} · {draft.dimensions.filter(key=>fields.includes(key)).length} / {fields.length}</legend>
+          {input && <fieldset disabled={!canEdit||book.saving}>
+            <legend>{c('mapping')} · {affected ? c('pendingFields')+' '+affected : draft.dimensions.length+' / '+fields.length}</legend>
+            {affected>0 && <div className="stream-repair" data-testid="stream-repair">
+              {[...missing,...changed].map(key=>{
+                const available=changed.includes(key);
+                const action=c(available?'acceptType':'dropMapping');
+                const previous=draft.types?.[key];
+                return <div key={key}>
+                  <span><b>{key}</b> · {available
+                    ? <>{typeof previous==='string'?previous:'—'} → {fieldType(input,key)}</>
+                    : c('fieldGone')}</span>
+                  <button className="bd-btn" aria-label={action+' · '+key} data-testid={'stream-repair-'+key}
+                    onClick={()=>update(chooseField(draft,input,key,available))}>{action}</button>
+                </div>;
+              })}
+            </div>}
             {fields.map(name=><label className="stream-row" key={name}>
               <input type="checkbox" value={name} checked={draft.dimensions.includes(name)}
-                onChange={e=>update({...draft,dimensions:e.target.checked?[...draft.dimensions,name]:draft.dimensions.filter(k=>k!==name)})}/>
-              <span>{name} <small>{String((input?.schemaMetadata.fields as Record<string,unknown>)[name])}</small></span>
-              <span>{draft.dimensions.includes(name)?'→ dimensions.'+name:'—'}</span>
+                onChange={e=>update(chooseField(draft,input,name,e.target.checked))}/>
+              <span>{name} <small>{fieldType(input,name)}</small></span>
+              <span>{draft.dimensions.includes(name)&&!changed.includes(name)?'→ dimensions.'+name:'—'}</span>
             </label>)}
-            {input && <p>{c('output')} · finalVal</p>}
-          </fieldset>
-          <p className={issue?'':'stream-valid'} role="status" data-testid="stream-validation">{c(issue??'ok')}</p>
+            <p>{c('output')} · finalVal</p>
+          </fieldset>}
+          <p className={issue?'stream-problem':'stream-valid'} role="status" data-testid="stream-validation">
+            {c(affected && (issue==='wrongField'||issue==='noFields')?'reviewMapping':issue??'ok')}
+          </p>
           {props.manage && <button className="ops-link" onClick={props.manage}>{t('nav.datasourcesFull')} →</button>}
         </>}
       </div>
@@ -173,7 +192,7 @@ export default function Integration(props:IntegrationProps) {
         {!canEdit&&<p>{c('reviewOnly')}</p>}
         <p>{c('steps')}</p>
         {canEdit && <p>{c('transfer')}</p>}
-        {blocked && <p role="alert" data-testid="stream-blocked">{c(blocked)}</p>}
+        {blocked && <p role="alert" data-testid="stream-blocked">{c(blocked==='staleInput' && affected?'sourceFieldsChanged':blocked)}</p>}
         <div className="stream-actions">
           {launch!==undefined && <button className="bd-btn" disabled={!valid||!launch||book.saving||book.stale} data-testid="stream-prepare"
             onClick={prepare}>{c(loading?'checking':'deploy')}</button>}

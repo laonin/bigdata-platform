@@ -1,0 +1,106 @@
+{
+  "phase": "before",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ]
+      ],
+      "shots": [
+        "before-1366-entry.png",
+        "before-1366-type.png",
+        "before-1366-retry.png",
+        "before-1366-missing.png"
+      ],
+      "entry": "/offline-tasks?view=integration",
+      "typeChange": {
+        "validation": "映射核對通過，尚未測試連線",
+        "canRetry": true,
+        "canSave": true,
+        "checked": [
+          "region",
+          "user_id"
+        ]
+      },
+      "secondOpened": "同步設計 · Map WIP · 尚未儲存\n\n環境 #2 · flat-json\n\n事件來源 #71 v1 → 結果庫 #72 v1\n\n維度映射 · region, user_id\n\n端點依設計鎖定。維度僅供核對，請另帶入特徵規則。\n\n← 返回原設計",
+      "missing": {
+        "selected": [
+          "user_id"
+        ],
+        "validation": "維度已失效，請重新選取。",
+        "canSave": false
+      },
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ]
+      ],
+      "shots": [
+        "before-375-entry.png",
+        "before-375-type.png",
+        "before-375-retry.png",
+        "before-375-missing.png"
+      ],
+      "entry": "/offline-tasks?view=integration",
+      "typeChange": {
+        "validation": "映射核對通過，尚未測試連線",
+        "canRetry": true,
+        "canSave": true,
+        "checked": [
+          "region",
+          "user_id"
+        ]
+      },
+      "secondOpened": "同步設計 · Map WIP · 尚未儲存\n\n環境 #2 · flat-json\n\n事件來源 #71 v1 → 結果庫 #72 v1\n\n維度映射 · region, user_id\n\n端點依設計鎖定。維度僅供核對，請另帶入特徵規則。\n\n← 返回原設計",
+      "missing": {
+        "selected": [
+          "user_id"
+        ],
+        "validation": "維度已失效，請重新選取。",
+        "canSave": false
+      },
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {DatasourceAsset as Asset} from '../../../types/api';
 import type {Design,Scope} from './design';
-import {designKey} from './design';
+import {designKey,inspect,selectedTypes} from './design';
 import {compatible,lastOpened,legacyId,list,maxName,persist,remember,type Library,type Named} from './library';
 import {libraryCopy} from './libraryCopy';
 import {useI18n} from '../../../i18n/I18nContext';
@@ -97,6 +97,14 @@ export function useDesignLibrary(scope:Scope,assets:Asset[],visible:boolean,edit
     };
   },[dirty,saving,name,locale]);
 
+  // Older local designs have names only. Establish a baseline on the first matching
+  // catalog without marking a change or writing back to the user's library.
+  useEffect(()=>{
+    if(draft.types || !draft.dimensions.length)return;
+    const {input}=inspect(draft,assets,scope.environment);
+    if(input)setDraft(current=>current===draft ? {...draft,types:selectedTypes(input,draft.dimensions)} : current);
+  },[draft,assets,scope.environment]);
+
   function changeName(value:string){
     setName(value);setInvalid(undefined);setDirty(true);
   }
@@ -116,7 +124,8 @@ export function useDesignLibrary(scope:Scope,assets:Asset[],visible:boolean,edit
       return before.id===now?.id && before.cluster===now.cluster && before.version===now.version;
     };
     if(base?.id===plan.id && base?.revision===plan.revision && name===plan.name &&
-        same('input') && same('output') && JSON.stringify(draft.dimensions)===JSON.stringify(plan.draft.dimensions))return;
+        same('input') && same('output') && JSON.stringify(draft.dimensions)===JSON.stringify(plan.draft.dimensions) &&
+        draft.dimensions.every(key=>draft.types?.[key]===plan.draft.types[key]))return;
     if(dirty && !confirmed){setAsk({plan});return}
     const original=plan.id && plan.revision && plan.original ?
       {...plan.draft,...plan.original,id:plan.id,revision:plan.revision}:undefined;

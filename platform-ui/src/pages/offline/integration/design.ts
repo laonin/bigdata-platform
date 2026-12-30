@@ -1,7 +1,7 @@
 import type { DatasourceAsset as Asset } from '../../../types/api';
 
 export interface Pin { id:number; cluster:number; version:number }
-export interface Design { input?:Pin; output?:Pin; dimensions:string[] }
+export interface Design { input?:Pin; output?:Pin; dimensions:string[]; types?:Record<string,string> }
 export type Saved = Design & {revision:number; changed:number};
 export type Scope = { actor:number; environment:number };
 export type Role = 'input'|'output';
@@ -24,10 +24,34 @@ export function eligible(asset:Asset,environment:number) {
 export function pin(asset:Asset):Pin {
   return {id:asset.id,cluster:asset.clusterId??0,version:asset.version};
 }
+export function fieldType(asset:Asset,key:string) {
+  const columns=asset.schemaMetadata?.fields;
+  if(!columns || typeof columns!=='object' || Array.isArray(columns) || !Object.prototype.hasOwnProperty.call(columns,key))return;
+  const type=(columns as Record<string,unknown>)[key];
+  return typeof type==='string' && type.trim() ? type.trim() : undefined;
+}
+// Capture only the selected types, never the asset, sample values or full schema.
+export function selectedTypes(asset:Asset,keys:string[]):Record<string,string> {
+  return Object.fromEntries(keys.flatMap(key=>{
+    const type=fieldType(asset,key);
+    return type ? [[key,type]] : [];
+  }));
+}
 export function dimensions(asset?:Asset) {
-  const columns=asset?.schemaMetadata?.fields;
-  return Array.isArray(asset?.candidateDimensions) && columns && typeof columns==='object' && !Array.isArray(columns)
-    ? [...new Set(asset.candidateDimensions.filter(k=>fieldName(k)&&Object.prototype.hasOwnProperty.call(columns,k)))] : [];
+  return asset && Array.isArray(asset.candidateDimensions)
+    ? [...new Set(asset.candidateDimensions.filter(k=>fieldName(k)&&fieldType(asset,k)))] : [];
+}
+// A change to one selection must not silently acknowledge changes to other fields.
+export function chooseField(draft:Design,asset:Asset,key:string,checked:boolean):Design {
+  const types={...(draft.types??selectedTypes(asset,draft.dimensions))};
+  const keys=draft.dimensions.filter(k=>k!==key);
+  if(!checked){
+    delete types[key];
+    return {...draft,dimensions:keys,types};
+  }
+  const type=fieldType(asset,key);
+  if(!type || !dimensions(asset).includes(key))return draft;
+  return {...draft,dimensions:draft.dimensions.includes(key)?draft.dimensions:[...keys,key],types:{...types,[key]:type}};
 }
 export function inspect(design:Design,assets:Asset[],environment:number) {
   const resolve=(role:Role)=>{
@@ -39,12 +63,16 @@ export function inspect(design:Design,assets:Asset[],environment:number) {
   };
   const input=resolve('input'),output=resolve('output');
   const fields=dimensions(input);
+  const missing=input?design.dimensions.filter(key=>!fields.includes(key)):[];
+  const {types}=design;
+  const changed=input && types?design.dimensions.filter(key=>fields.includes(key) &&
+    (!Object.prototype.hasOwnProperty.call(types,key) || types[key]!==fieldType(input,key))):[];
   const issue=design.input&&!input?'staleInput':design.output&&!output?'staleOutput':
     !input?'pickInput':!output?'pickOutput':
     !formatCode(input.eventFormat)?'invalidFormat':
     !fields.length?'noFields':!design.dimensions.length?'pickFields':
-    !design.dimensions.every(d=>fields.includes(d)) || new Set(design.dimensions).size!==design.dimensions.length?'wrongField':undefined;
-  return {input,output,fields,issue} as const;
+    changed.length || missing.length || new Set(design.dimensions).size!==design.dimensions.length?'wrongField':undefined;
+  return {input,output,fields,missing,changed,issue} as const;
 }
 
 export function designKey({actor,environment}:Scope) {
@@ -66,7 +94,7 @@ export function saveDesign(storage:Storage,scope:Scope,assets:Asset[],draft:Desi
   const {input,output,issue}=inspect(draft,assets,scope.environment);
   if(issue||!input||!output)throw new Error('invalid');
   if((readDesign(storage,scope)?.revision??0)!==revision)throw new Error('stale');
-  const next:Saved={input:pin(input),output:pin(output),dimensions:[...draft.dimensions],revision:revision+1,changed:Date.now()};
+  const next:Saved={input:pin(input),output:pin(output),dimensions:[...draft.dimensions],types:selectedTypes(input,draft.dimensions),revision:revision+1,changed:Date.now()};
   storage.setItem(designKey(scope),JSON.stringify(next));
   return next;
 }
