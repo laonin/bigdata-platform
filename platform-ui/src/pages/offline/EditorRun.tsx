@@ -20,7 +20,7 @@ interface Props {
 interface Preview {targetDatabase?:string|null;script:string;write:boolean;otherDatabase?:string;limited:boolean;mysqlCast:boolean}
 interface Review {
   original:string; from?:number; to?:number; selected:boolean; task:Task; target:string;
-  business:string; adjusting?:boolean; preview?:Preview; fingerprint:string; requestId:string;
+  business:string; candidates?:string; adjusting?:boolean; preview?:Preview; fingerprint:string; requestId:string;
 }
 
 export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,busy,onSubmitted,uncertain,
@@ -49,7 +49,10 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
     const range=getRange();
     return selected ? !!range && range.from===r.from && range.to===r.to && range.text===r.original : range===undefined;
   }
-  const stale=!!review && !matches(review);
+  const candidateStamp=(list:Source[])=>JSON.stringify(list.map(candidateKey).sort());
+  const candidates=copySource?dorisCandidates(sources,review?.preview?.targetDatabase):[];
+  const catalogChanged=review?.candidates!==undefined && review.candidates!==candidateStamp(candidates);
+  const stale=!!review && (!matches(review)||catalogChanged);
   const parameters=!!review?.original.includes('${');
   const direct=task.draft.type==='DORIS_SQL' && operation(review?.original??'')==='SELECT';
   const sql=review?.preview?.script??review?.original??'';
@@ -57,10 +60,13 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   const write=op==='INSERT'||op==='UPDATE'||op==='DELETE';
   const checked=review?.preview;
   const mismatch=!!(checked?.limited||checked?.mysqlCast);
-  const choices=mismatch && copySource && !stale ? dorisCandidates(sources,checked?.targetDatabase) : [];
+  const choices=mismatch && !stale ? candidates : [];
   const destination=choices.length===1?choices[0]:choices.find(s=>candidateKey(s)===chosen);
-  const choiceSet=JSON.stringify(choices.map(candidateKey));
-  useEffect(()=>setChosen(''),[choiceSet]);
+  useLayoutEffect(()=>{
+    if(!catalogChanged)return;
+    setChosen('');setError(c.outdated);
+    setReview(prev=>prev && {...prev,candidates:undefined,preview:undefined});
+  },[catalogChanged,c.outdated]);
   const issue=!available ? l.saved+' '+c.source : stale ? c.outdated :
     direct ? (!canQuery || !source?.cluster || !onResult ? c.denied : '') : blocked ? l.noWorker : '';
   const cannotRun=!!issue||!op||!checked||checked.limited||checked.mysqlCast||rejected||(write&&!ack)||busy||sending||loading;
@@ -98,10 +104,15 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
       }
       const fingerprint=keyFor(result.script);
       const outstanding=pending.get(fingerprint);
-      setReview({...r,preview:result,fingerprint,requestId:outstanding??requestKey()});
+      const snapshot=(result.limited||result.mysqlCast) && copySource
+        ? candidateStamp(dorisCandidates(sources,result.targetDatabase)) : undefined;
+      setReview({...r,candidates:snapshot,preview:result,fingerprint,requestId:outstanding??requestKey()});
       if(outstanding)setError(l.unknown);
     }catch(e){
-      if(seq===sequence.current&&!isAbortError(e))setError(explain(e instanceof ApiError?e.code:undefined));
+      if(seq===sequence.current&&!isAbortError(e)){
+        const reason=explain(e instanceof ApiError?e.code:undefined);
+        setError(reason===c.failure?c.previewFailure:reason);
+      }
     }finally{if(seq===sequence.current)setLoading(false);}
   }
   function open(previous?:QueryResult) {
@@ -141,7 +152,7 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
     if(!review)return;
     sequence.current++;setLoading(false);setAck(false);setRejected(false);
     setError(value?'':c.badDate);
-    setReview({...review,business:value,preview:undefined});
+    setReview({...review,business:value,candidates:undefined,preview:undefined});
   }
   function close() {
     if(!sendingRef.current){sequence.current++;setReview(undefined);}

@@ -8,6 +8,7 @@ export interface QueryResult {
 
 export const previewCopy={
  'zh-TW':{
+   previewFailure:'預覽暫時失敗，尚未執行 SQL。可保留日期再按「展開參數」。',
    copyDoris:'另存為 Doris 草稿',
    choose:'選擇 Doris 來源',
    noDoris:'找不到同庫且已映射的 Doris 來源。可另開空白綁定的副本，手動核對來源。',
@@ -27,6 +28,7 @@ export const previewCopy={
    outdated:'選區、修訂或目標已變更。請關閉後重新核對。',settings:'預覽採用已儲存的參數和時區。若要使用修改後的設定，請先儲存。',duration:'查詢耗時',clear:'清除結果',
  },
  'zh-CN':{
+   previewFailure:'预览暂时失败，尚未执行 SQL。可保留日期再按「展开参数」。',
    copyDoris:'另存为 Doris 草稿',
    choose:'选择 Doris 数据源',
    noDoris:'未找到同库且已映射的 Doris 数据源。可另开未绑定的副本，手动核对数据源。',
@@ -46,6 +48,7 @@ export const previewCopy={
    outdated:'选区、修订或目标已变更。请关闭后重新核对。',settings:'预览采用已保存的参数和时区。如需应用修改后的设置，请先保存。',duration:'查询耗时',clear:'清除结果',
  },
  en:{
+   previewFailure:'Preview failed. No SQL ran. Retry the preview with the same date.',
    copyDoris:'Save as Doris draft',
    choose:'Choose a Doris source',
    noDoris:'No mapped Doris source matches this database. Open an unbound copy to choose a source manually.',
@@ -66,6 +69,7 @@ export const previewCopy={
    outdated:'Selection, revision or target changed. Close and review again.',settings:'Preview uses saved parameters and time zone. Save changes first to use them.',duration:'Query time',clear:'Clear result',
  },
  ja:{
+   previewFailure:'プレビューに失敗しました。SQL は未実行です。同じ日付で再度パラメーターを展開できます。',
    copyDoris:'Doris の下書きとして複製',
    choose:'Doris ソースを選択',
    noDoris:'同じデータベースに対応する Doris ソースがありません。未設定のコピーで接続先を確認してください。',

@@ -247,14 +247,18 @@ test('Doris copy only resolves authorized exact mapped matches and never execute
   assert.ok(clone().props.disabled);
   act(()=>control().props.onChange({target:{value:control().findAllByType('option')[2].props.value}}));
   assert.ok(!clone().props.disabled);
+  // Removing the chosen east cluster cannot silently change the user's intent to west.
+  u.update({sources:[one,...excluded]});
+  assert.throws(clone);
   u.update({sources:excluded});
   assert.throws(clone);
   u.update({copySource:undefined});
   assert.throws(clone);
   u.update({sources:[one,...excluded]});
+  await act(async()=>u.buttons()[0].props.onClick());
   act(()=>clone().props.onClick());
   assert.deepEqual(copied,[one]);
-  assert.deepEqual(calls,['/api/v1/offline-tasks/8/editor-preview']);
+  assert.deepEqual(calls,Array(2).fill('/api/v1/offline-tasks/8/editor-preview'));
 });
 
 const {localDay,startOfDay}=await import('../src/pages/offline/selectionReview.ts');
