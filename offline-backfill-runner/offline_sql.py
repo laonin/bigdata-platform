@@ -230,9 +230,24 @@ def _engine_interrupted(kind: str, exc: Exception) -> bool:
         return False
     if kind == MYSQL:
         return code == 1317
-    return (kind == "DORIS_SQL" and code == 1105 and
-            re.search(r"(?:^|\[CANCELLED\]\s*|detailMessage\s*=\s*)cancel query by user\s*[.!]?\s*$",
-                      detail, re.IGNORECASE) is not None)
+    if kind != "DORIS_SQL" or code != 1105:
+        return False
+    # Doris may append a numeric client address. Validate it without logging it.
+    import ipaddress
+
+    match = re.search(
+        r"(?:^|\[CANCELLED\]\s*|detailMessage\s*=\s*)cancel query by user"
+        r"(?: from (?P<host>[0-9.]{7,15}|\[[0-9a-f:]{2,39}\]):(?P<port>[0-9]{1,5}))?[.!]?\s*\Z",
+        detail, re.IGNORECASE)
+    if not match:
+        return False
+    if match["host"] is None:
+        return True
+    try:
+        ipaddress.ip_address(match["host"].strip("[]"))
+        return 0 < int(match["port"]) <= 65535
+    except ValueError:
+        return False
 
 
 def _cancel_query(stopped: threading.Event, cancelled: Callable[[], bool], source: dict,

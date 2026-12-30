@@ -102,6 +102,16 @@ class SqlContractTest(unittest.TestCase):
             with self.assertRaisesRegex(sql.SqlRejected, "^SQL_CANCEL_UNCONFIRMED$"):
                 sql._hive_query(self.cursor, "SELECT 1", lambda: True)
 
+    def test_doris_cancel_requires_exact_message_and_valid_numeric_origin(self):
+        from pymysql.err import OperationalError
+        prefix = "errCode = 2, detailMessage = cancel query by user from "
+        for origin in ("127.0.0.1:39876", "[::1]:65535"):
+            self.assertTrue(sql._engine_interrupted("DORIS_SQL", OperationalError(1105, prefix+origin)))
+        for origin in ("invalid:8080", "127.0.0.999:80", "127.0.0.1:65536", "127.0.0.1:0",
+                       "127.0.0.1", "127.0.0.1:123 extra", "127.0.0.1:123; SELECT"):
+            self.assertFalse(sql._engine_interrupted("DORIS_SQL", OperationalError(1105, prefix+origin)))
+        self.assertFalse(sql._engine_interrupted("STARROCKS_SQL", OperationalError(1105, prefix+"127.0.0.1:4")))
+
     def test_only_correlated_kill_and_interrupted_driver_error_are_confirmed(self):
         import threading
         from pymysql.err import OperationalError

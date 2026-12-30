@@ -391,3 +391,7 @@ Worker 55、前端 73、Maven 60 項通過。獨立真 Doris 兩次未通過，�
 [七模組操作矩陣](../../../docs/ux-review/r39/matrix.md) · [run-before](../../../docs/ux-review/r39/r39-run-before.png) · [run-after](../../../docs/ux-review/r39/r39-run-after.png) · [studio-before](../../../docs/ux-review/r39/r39-studio-before.png) · [studio-after](../../../docs/ux-review/r39/r39-studio-after.png) · [pair](../../../docs/ux-review/r39/r39-pair.png)
 
 18080 2026-12-30 14:15:36 +08:00 R39 88740 -> 99524 assets/index-DKkIbeT7.js assets/index-DTxE6fhL.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=977 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+## 第 40 輪 · Doris 訊息判讀
+
+獨立實機兩次取消在 R39 均未認出 FE 的來源位址尾碼，詳見 [原始複驗](../../../docs/ux-review/lab-olap36/R39.md)。保留同次 KILL 發送、回應與引擎中斷三項檢查，僅增加精確數字 IP 與合法埠解析，不記錄位址。SQL 子集 12 項、完整 Worker 56 項通過。實機複跑另記。正式 Worker 未替換。
