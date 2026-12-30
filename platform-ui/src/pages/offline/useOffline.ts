@@ -18,6 +18,8 @@ export function useOffline(editing=true) {
   const [activity,setActivity] = useState<Activity>({runs:[],workers:[],batches:[],workerState:'loading',runtimeState:'loading'});
   const [rejection,setRejection]=useState<PublishDenied>();
   const [busy,setBusy] = useState(false);
+  const [runRefresh,setRunRefresh]=useState(0);
+  const [runState,setRunState]=useState<'loading'|'ready'|'error'>('loading');
   const [loading,setLoading] = useState(true);
   const [error,changeError] = useState('');
   const [readFailed,failRead]=useState(false);
@@ -64,6 +66,10 @@ export function useOffline(editing=true) {
     };
     // The runtime flag belongs to this server. Platform reports remain useful even
     // when local dispatch or the other activity endpoints are unavailable.
+    if(manual){
+      setRunRefresh(value=>value+1);
+      setRunState('loading');
+    }
     if (manual) setActivity(previous => ({...previous,
       workerState: previous.workerState==='ready' ? 'ready' : 'loading',
       runtimeState: previous.runtimeState==='ready' ? 'ready' : 'loading',
@@ -79,8 +85,11 @@ export function useOffline(editing=true) {
           if (typeof enabled !== 'boolean') throw new Error('Invalid scheduler flag');
           update({enabled,runtimeState:'ready'});
         }).catch(() => update({enabled:undefined,runtimeState:'error'})),
-        Promise.all([api.runs(),api.batches()]).then(([runs,batches]) => update({runs,batches}))
-          .catch(e => { if (current()&&!isAbortError(e)) failRead(true); }),
+        Promise.all([api.runs(),api.batches()]).then(([runs,batches])=>{
+          if(current()){update({runs,batches});setRunState('ready')}
+        }).catch(e=>{
+          if(current()&&!isAbortError(e)){setRunState('error');failRead(true)}
+        }),
       ]);
     } finally { if (current()) polling.current = false; }
   }, [grants]);
@@ -137,7 +146,7 @@ export function useOffline(editing=true) {
     }
     finally { if (live.current) setBusy(false); }
   }
-  return {selectTask,readFailed,clearRead:()=>failRead(false),
+  return {selectTask,runState,runRefresh,readFailed,clearRead:()=>failRead(false),
     rejection:editing&&selected===rejection?.taskId?rejection:undefined,clearRejection:()=>setRejection(undefined),
     // Dismissing a read error cannot certify an empty catalog. Activity is independent.
     ...(catalog??emptyCatalog),catalogReady:!!catalog && !catalog.sourceError,...activity,auto,setAuto,refresh,execute,loading,busy,message,error,cycle,setError,report};
