@@ -1,3 +1,4 @@
+import {RunClock,clockCopy} from './RunClock';
 import {RunSummary} from './RunSummary';
 import {ReplayRisk} from './ReplayRisk';
 import {Neighbors} from './Neighbors';
@@ -32,7 +33,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
   const [batchId,setBatchId] = useState(0);
   const [wizard,setWizard] = useState<WizardTarget>();
   const [detail,setDetail] = useState<{taskId:number;runId?:number}>();
-  const [versions,setVersions] = useState<Version[]>();
+  const [versions,setVersions] = useState<{owner:typeof detail;entry?:Version}>();
   const [confirmation,confirm] = useState<{title:string;description:React.ReactNode;action?:string;dismiss?:string;apply:()=>Promise<unknown>}>();
   const [older,setOlder] = useState<Run[]>([]);
   const [end,setEnd] = useState(false);
@@ -45,7 +46,11 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
   const matches = (text:string) => text.toLowerCase().includes(query.trim().toLowerCase());
   const selected = (scope?.items ?? all).filter(run => (!batchId || run.batchId===batchId) &&
     (!filter || filter===run.state) && (view!=='failed' || failed(run.state) || (!!batchId && ['KILLED','SKIPPED'].includes(run.state))) && matches(label(run.taskId)+' '+run.id+' '+(run.reason??'')));
-  const latestVersion = versions?.find(x => x.versionNo===(run?.versionNo ?? current?.publishedNo));
+  const versionNo=run?.versionNo ?? current?.publishedNo;
+  const canReadVersion=!!current && has('scheduler:task:view') && !!versionNo;
+  const latestVersion=canReadVersion && versions && versions.owner===detail &&
+    versions.entry?.versionNo===versionNo ? versions.entry : undefined;
+  const clockWords=clockCopy[locale];
   const [trail,setTrail]=useState<{taskId:number;runId?:number}[]>([]);
   const samples=all.filter(item=>item.taskId===detail?.taskId);
   function follow(task:Task){
@@ -133,14 +138,16 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
       </tr>)}</tbody>
     </table>{!data.tasks.some(task=>matches(task.code+' '+task.draft.name)) && empty}</div>}
     {(view==='instances' || view==='failed') && <>
-      <p className="bd-muted">{t('ux.runRange')} · {selected.length} / {(scope?.items??all).length}</p>
+      <p className="bd-muted">{t('ux.runRange')} · {selected.length} / {(scope?.items??all).length} · {clockWords.local} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
       <div className="bd-scroll bd-runs"><table>
         <thead><tr><th>ID</th>{(['task','status','version','biz','created','updated'] as const).map(k => <th key={k}>{t(`off.${k}`)}</th>)}<th>{t('ux.runBrief')}</th></tr></thead>
         <tbody>{selected.map(r => <tr key={r.id}>
           <td><button className="bd-btn" onClick={() => {setDetail({taskId:r.taskId,runId:r.id});setVersions(undefined);}}>#{r.id}</button></td>
           <td title={label(r.taskId)}>{label(r.taskId)}</td><td><span className={'bd-badge '+tone(r.state)}>{r.state}</span></td>
-          <td>{r.versionNo || t('off.run')}</td><td>{formatDateTime(r.bizTime)}</td><td>{formatDateTime(r.createdAt)}</td>
-          <td>{formatDateTime(r.updatedAt)}</td><td><RunSummary run={r} compact/></td>
+          <td><span className="sm:hidden">{t('off.version')} </span>{r.versionNo || t('off.run')}</td>
+          <td><span className="sm:hidden">{t('off.biz')} </span>{formatDateTime(r.bizTime)}</td>
+          <td><span className="sm:hidden">{t('off.created')} </span>{formatDateTime(r.createdAt)}</td>
+          <td><span className="sm:hidden">{t('off.updated')} </span>{formatDateTime(r.updatedAt)}</td><td><RunSummary run={r} compact/></td>
         </tr>)}</tbody>
       </table>{!selected.length && empty}</div>
       {!scope && !end && data.runs.length===500 && <button className="bd-btn" disabled={data.busy} onClick={() => data.execute(async () => {
@@ -184,17 +191,21 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
         <details><summary className="cursor-pointer">{t('off.draft')} · {t('off.script')}</summary><pre>{current.draft.script}</pre></details>
         <div className="bd-row">
           {edit && act('scheduler:task:edit') && <button className="bd-btn primary" onClick={()=>{setDetail(undefined);edit(current.id)}}>{t('ux.fix')}</button>}
-          {!!(run?.versionNo ?? current.publishedNo) && <button className="bd-btn" onClick={() => data.execute(async () =>
-            setVersions(await api.versions(current.id)),false)}>{t('off.version')} · v{run?.versionNo ?? current.publishedNo}</button>}
+          {canReadVersion && <button className="bd-btn" data-testid="load-schedule" disabled={data.busy}
+            onClick={() => data.execute(async () => {
+              const list=await api.versions(current.id);
+              setVersions({owner:detail,entry:list.find(v=>v.versionNo===versionNo)});
+            },false)}>{clockWords.load} · v{versionNo}</button>}
           {canBackfill && !!current.publishedNo && <button className="bd-btn" onClick={() => {
             setDetail(undefined);setWizard({taskId:current.id});
           }}>{t('off.batch')}</button>}
         </div>
-        {latestVersion && <pre>{latestVersion.snapshot.script}</pre>}
+        {latestVersion && <details><summary className="cursor-pointer">{t('off.script')} · v{latestVersion.versionNo}</summary><pre>{latestVersion.snapshot.script}</pre></details>}
         {!!current.publishedNo && has('scheduler:lineage:view') && <details><summary className="cursor-pointer">{t("off.watermark")} · {t("off.features")}</summary><Readiness key={current.id} id={current.id} version={current.publishedNo}/></details>}
       </>}
       {run && <>
-        <h3 className="bd-caption">#{run.id} · {run.state} · {formatDateTime(run.bizTime)}</h3>
+        <h3 className="bd-caption">#{run.id} · {run.state} · {run.versionNo?'v'+run.versionNo:t('off.run')}</h3>
+        <RunClock run={run} zone={latestVersion?.snapshot.zone}/>
         {!act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&
           <ReplayRisk run={run}/>}
         {run.versionNo>0 && canBackfill && act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&

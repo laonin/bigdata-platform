@@ -809,3 +809,10 @@ The authenticated worker bridge SHALL preserve HTTP 403 and expose only the fixe
 #### Scenario: 辨識編輯器執行與已存全稿
 - **WHEN** 使用者在已保存 SQL 上修改、選取或切換到整份草稿試跑
 - **THEN** 確認頁應呈現準確腳本與目標。取消或遭拒不得保存或改寫草稿，未存內容不得暗中改為全稿試跑
+
+### Requirement: 排程時區與實例時刻核對
+系統 SHALL 區分業務時間、建立時間及最新嘗試的派發與結束時刻，明確標示時區和當時的 UTC 偏移量。
+
+#### Scenario: 排程時區與實例時刻核對
+- **WHEN** 同一時區秋季回撥及春季跳時，或台北業務日比 UTC 多一天
+- **THEN** 以各時刻的有效偏移量分辨當地時間。未派發不顯示虛構的嘗試，不把派發時刻稱作引擎開始時間

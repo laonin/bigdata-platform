@@ -381,3 +381,14 @@ button:focus-visible .bd-task-name .long-title{display:inline}
 @container (max-width:520px){
  .bd-query-grid :is(th,td){max-width:none}
 }
+
+@media (max-width:639px) {
+ .bd-work .bd-scroll.bd-runs :is(table,tbody){display:block}
+ .bd-work .bd-scroll.bd-runs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .bd-work .bd-scroll.bd-runs tbody tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 8px;padding:8px;border-bottom:1px solid var(--ws-stroke)}
+ .bd-work .bd-scroll.bd-runs tbody tr td{position:static;min-width:0;max-width:none;border:0;padding:0;white-space:normal;overflow-wrap:anywhere}
+ .bd-work .bd-scroll.bd-runs tbody tr td:nth-child(3){max-width:9rem}
+ .bd-work .bd-scroll.bd-runs tbody tr td:nth-child(5){grid-column:span 2}
+ .bd-work .bd-scroll.bd-runs tbody tr td:nth-child(n+6){grid-column:1/-1}
+ .bd-work .bd-scroll.bd-runs tbody tr td:is(:nth-child(6),:nth-child(7)){color:var(--ws-muted)}
+}
