@@ -3,7 +3,9 @@ package com.bdp.server.config;
 import com.bdp.common.exception.BdpException;
 import com.bdp.feature.service.IsolatedWorkerBackfillExecutor;
 import com.bdp.offline.WorkerGateway;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,6 +20,9 @@ import java.util.Set;
 /** 離線工作通道只接受有 mTLS 的 Worker，即使既有回補採開發模式也不得回退。 */
 @Configuration(proxyBeanMethods = false)
 public class OfflineWorkerConfiguration {
+    private static final String IDENTITY_UNAVAILABLE = "CLUSTER_IDENTITY_UNAVAILABLE";
+    private static final ObjectReader ERROR_READER = new ObjectMapper().reader()
+            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     private static final String PREFIX = "bdp.backfill.worker.";
     private static final Set<String> STATES = Set.of("RUNNING", "CANCEL_REQUESTED",
             "SUCCESS", "KILLED", "FAILED", "TIMEOUT", "LOST");
@@ -57,14 +62,7 @@ public class OfflineWorkerConfiguration {
         try {
             HttpResponse<String> response = client.sendOffline(payload);
             if (response.statusCode() != 200) {
-                // 不轉送驅動錯誤。只允許已知狀態，區分未受理、失聯與來源隔離拒絕。
-                throw switch (response.statusCode()) {
-                    case 404 -> new BdpException("DISPATCH_NOT_FOUND", "找不到指定派發紀錄", 404);
-                    case 409 -> new BdpException("DISPATCH_CONFLICT", "派發碼與原請求不一致", 409);
-                    case 429 -> new BdpException("WORKER_BUSY", "執行節點已達容量上限", 429);
-                    case 400, 401, 403 -> new BdpException("WORKER_FORBIDDEN", "執行節點拒絕操作或來源", 403);
-                    default -> new BdpException("WORKER_UNAVAILABLE", "執行節點無法提供服務", 503);
-                };
+                throw rejection(response.statusCode(), response.body(), payload);
             }
             JsonNode result = mapper.readTree(response.body());
             if (!valid(result, payload)) {
@@ -77,6 +75,29 @@ public class OfflineWorkerConfiguration {
         } catch (IOException | GeneralSecurityException failed) {
             throw new BdpException("WORKER_UNAVAILABLE", "無法確認執行節點回應", 503);
         }
+    }
+
+    /** 僅在雙向 TLS 通道收到拒絕後辨識固定代碼，不傳遞回應、解析例外或驅動訊息。 */
+    static BdpException rejection(int status, String body, Map<String, Object> payload) {
+        if (status == 403 && "probe".equals(payload.get("action"))
+                && "STARROCKS_SQL".equals(payload.get("type")) && body != null) {
+            try {
+                JsonNode error = ERROR_READER.readTree(body);
+                if (error != null && error.isObject() && "FAILED".equals(error.path("status").textValue())
+                        && IDENTITY_UNAVAILABLE.equals(error.path("errorCode").textValue())) {
+                    return new BdpException(IDENTITY_UNAVAILABLE, "無法核對 StarRocks 實體叢集身分，請核對受信任的來源設定", 403);
+                }
+            } catch (IOException invalidResponse) {
+                // 維持一般拒絕，不記錄原文。
+            }
+        }
+        return switch (status) {
+            case 404 -> new BdpException("DISPATCH_NOT_FOUND", "找不到指定派發紀錄", 404);
+            case 409 -> new BdpException("DISPATCH_CONFLICT", "派發碼與原請求不一致", 409);
+            case 429 -> new BdpException("WORKER_BUSY", "執行節點已達容量上限", 429);
+            case 400, 401, 403 -> new BdpException("WORKER_FORBIDDEN", "執行節點拒絕操作或來源", 403);
+            default -> new BdpException("WORKER_UNAVAILABLE", "執行節點無法提供服務", 503);
+        };
     }
 
     private static boolean valid(JsonNode result, Map<String, Object> payload) {
