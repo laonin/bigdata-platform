@@ -1,0 +1,2955 @@
+{
+  "base": "57c2319",
+  "time": "2026-12-30T15:07:28.943Z",
+  "mode": "offline synthetic",
+  "node": "v24.21.0",
+  "playwright": "1.51.1",
+  "chrome": "159.0.8154.113",
+  "sha256": {
+    "index-9H3SZ3qG.js": "756ed02d1b0822bf571914fbc1c8fc5e444485659a376efc9a832d14cd931b7b",
+    "index-BoaxHwu0.css": "caef49e2ab59dc3a27a9d49804607fc819371380bba287682f1084e60d9468c4"
+  },
+  "runs": [
+    {
+      "key": "J-1366",
+      "width": 1366,
+      "height": 768,
+      "mobile": false,
+      "events": [
+        {
+          "ms": 727,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 727,
+          "fixture": "ok"
+        },
+        {
+          "ms": 750,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 750,
+          "fixture": "ok"
+        },
+        {
+          "ms": 757,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 757,
+          "fixture": "ok"
+        },
+        {
+          "ms": 804,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 804,
+          "fixture": "ok"
+        },
+        {
+          "ms": 842,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 842,
+          "fixture": "ok"
+        },
+        {
+          "ms": 843,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 843,
+          "fixture": "ok"
+        },
+        {
+          "ms": 843,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 843,
+          "fixture": "ok"
+        },
+        {
+          "ms": 844,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 844,
+          "fixture": "ok"
+        },
+        {
+          "ms": 845,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 1021,
+          "fixture": "held"
+        },
+        {
+          "ms": 1175,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1175,
+          "fixture": "empty"
+        },
+        {
+          "ms": 1288,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1288,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 927,
+          "label": "loading",
+          "overflow": 0,
+          "counter": "0 / 0",
+          "shot": "J-1366-loading.png"
+        },
+        {
+          "ms": 1071,
+          "label": "503",
+          "overflow": 0,
+          "alert": "資料載入失敗\n\n無法連線控制面 API，請確認服務狀態後重試。\n\nQA71 unavailable\n重試",
+          "counter": "0 / 0",
+          "empty": true,
+          "card": "目前沒有已納管的計算作業\n\n點擊「新建作業」綁定 Kafka 數據源並啟動常駐計算引擎。",
+          "add": true,
+          "shot": "J-1366-503.png"
+        },
+        {
+          "ms": 1200,
+          "label": "empty",
+          "overflow": 0,
+          "counter": "0 / 0",
+          "card": "目前沒有已納管的計算作業\n\n點擊「新建作業」綁定 Kafka 數據源並啟動常駐計算引擎。",
+          "shot": "J-1366-empty.png"
+        },
+        {
+          "ms": 1316,
+          "label": "recovered",
+          "overflow": 0,
+          "row": "QA nine\n#9 · qa_09\n\t失敗\t展開作業查看錯誤訊息與綁定\trun71\nUP\n\t來源 1 · 輸出 1\t—"
+        },
+        {
+          "ms": 1391,
+          "label": "inspect",
+          "overflow": 0,
+          "detail": "QA_STOP\n並行度\n1\n上次成功檢查點\n未知\n引擎版本\nFlink\n最近更新\n—\nFlink · run71 · 最近探測 · UP\n輸入\nin_71 · #71\nKAFKA · in_71\nstream71 · 最近探測 · 正常\n輸出\nout_71 · #73\nDORIS_SINK · out_71\nstore71 · 最近探測 · 正常",
+          "shot": "J-1366-inspect.png"
+        },
+        {
+          "ms": 1577,
+          "label": "cancel",
+          "overflow": 0,
+          "count": "1 / 1",
+          "shot": "J-1366-cancel.png"
+        }
+      ],
+      "errors": [],
+      "findings": [
+        "J-loading-zero",
+        "J-false-empty"
+      ],
+      "complete": true
+    },
+    {
+      "key": "D-1366",
+      "width": 1366,
+      "height": 768,
+      "mobile": false,
+      "events": [
+        {
+          "ms": 135,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 135,
+          "fixture": "ok"
+        },
+        {
+          "ms": 167,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 167,
+          "fixture": "ok"
+        },
+        {
+          "ms": 170,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 170,
+          "fixture": "ok"
+        },
+        {
+          "ms": 225,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 225,
+          "fixture": "ok"
+        },
+        {
+          "ms": 273,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 273,
+          "fixture": "ok"
+        },
+        {
+          "ms": 274,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 274,
+          "fixture": "ok"
+        },
+        {
+          "ms": 274,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 274,
+          "fixture": "ok"
+        },
+        {
+          "ms": 274,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 274,
+          "fixture": "fail"
+        },
+        {
+          "ms": 275,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 275,
+          "fixture": "ok"
+        },
+        {
+          "ms": 507,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 507,
+          "fixture": "empty"
+        },
+        {
+          "ms": 643,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 643,
+          "fixture": "ok"
+        },
+        {
+          "ms": 647,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 647,
+          "fixture": "ok"
+        },
+        {
+          "ms": 648,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 648,
+          "fixture": "ok"
+        },
+        {
+          "ms": 649,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 649,
+          "fixture": "ok"
+        },
+        {
+          "ms": 649,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 649,
+          "fixture": "ok"
+        },
+        {
+          "ms": 860,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 860,
+          "fixture": "ok"
+        },
+        {
+          "ms": 884,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 884,
+          "fixture": "ok"
+        },
+        {
+          "ms": 885,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 885,
+          "fixture": "ok"
+        },
+        {
+          "ms": 885,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 885,
+          "fixture": "ok"
+        },
+        {
+          "ms": 886,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 886,
+          "fixture": "ok"
+        },
+        {
+          "ms": 886,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 886,
+          "fixture": "ok"
+        },
+        {
+          "ms": 886,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 886,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 383,
+          "label": "503",
+          "overflow": 0,
+          "alert": "資料載入失敗\n\n無法連線控制面 API，請確認服務狀態後重試。\n\nQA71 unavailable\n重試",
+          "counter": "—",
+          "empty": true,
+          "card": "查無符合條件的數據源資產\n\n可調整篩選條件，或點擊「新增數據源」建立第一筆資產。",
+          "add": false,
+          "shot": "D-1366-503.png"
+        },
+        {
+          "ms": 531,
+          "label": "empty",
+          "overflow": 0,
+          "counter": "符合 0 / 0",
+          "card": "查無符合條件的數據源資產\n\n可調整篩選條件，或點擊「新增數據源」建立第一筆資產。",
+          "shot": "D-1366-empty.png"
+        },
+        {
+          "ms": 718,
+          "label": "no-match",
+          "overflow": 0,
+          "counter": "符合 0 / 3"
+        },
+        {
+          "ms": 836,
+          "label": "a",
+          "overflow": 0,
+          "counter": "符合 3 / 3",
+          "row": "in_71\n#71 · in_71\nKafka 即時源\nin_71\nstream71\n最近探測 · 正常\n連線與用途\nin_71 (flat-json)\nuser_id\nchannel\nv1 · 註冊狀態 · 已啟用 · 實體座標已鎖定"
+        },
+        {
+          "ms": 926,
+          "label": "b",
+          "overflow": 0,
+          "row": "in_71\n#171 · in_71\nKafka 即時源\nin_71\nstream71\n最近探測 · 正常",
+          "shot": "D-1366-b.png"
+        }
+      ],
+      "errors": [],
+      "findings": [
+        "D-false-empty",
+        "D-no-create"
+      ],
+      "complete": true
+    },
+    {
+      "key": "O-1366",
+      "width": 1366,
+      "height": 768,
+      "mobile": false,
+      "events": [
+        {
+          "ms": 189,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 189,
+          "fixture": "ok"
+        },
+        {
+          "ms": 227,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 227,
+          "fixture": "ok"
+        },
+        {
+          "ms": 228,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 228,
+          "fixture": "ok"
+        },
+        {
+          "ms": 273,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 273,
+          "fixture": "ok"
+        },
+        {
+          "ms": 335,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 383,
+          "fixture": "held"
+        },
+        {
+          "ms": 335,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 335,
+          "fixture": "ok"
+        },
+        {
+          "ms": 335,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 335,
+          "fixture": "ok"
+        },
+        {
+          "ms": 336,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 336,
+          "fixture": "ok"
+        },
+        {
+          "ms": 351,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 351,
+          "fixture": "ok"
+        },
+        {
+          "ms": 658,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 658,
+          "fixture": "ok"
+        },
+        {
+          "ms": 658,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 658,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1058,
+          "method": "GET",
+          "name": "/offline-tasks",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1058,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1553,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "sample": {
+            "status": "UP",
+            "checkedAt": "2026-09-01T00:01:00Z"
+          },
+          "status": 200,
+          "reply": 2642,
+          "fixture": "older"
+        },
+        {
+          "ms": 1554,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1554,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1555,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1555,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1555,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1555,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1557,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1557,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1688,
+          "method": "GET",
+          "name": "/offline-tasks",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1688,
+          "fixture": "ok"
+        },
+        {
+          "ms": 2025,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "sample": {
+            "status": "DOWN",
+            "checkedAt": "2026-09-01T00:02:00Z"
+          },
+          "status": 200,
+          "reply": 2029,
+          "fixture": "newer"
+        },
+        {
+          "ms": 2044,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 2044,
+          "fixture": "ok"
+        },
+        {
+          "ms": 2045,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 2045,
+          "fixture": "ok"
+        },
+        {
+          "ms": 2108,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 2109,
+          "fixture": "ok"
+        },
+        {
+          "ms": 2115,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 2115,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 383,
+          "label": "loading",
+          "overflow": 0,
+          "summary": "全部\n—\n已確認異常\n—\n未知\n—\n正常\n—"
+        },
+        {
+          "ms": 428,
+          "label": "503",
+          "overflow": 0,
+          "alert": "刷新組件狀態失敗 · 這表示控制台暫時無法連線至後端 API，並非組件實際離線。請確認服務後重試。 重試",
+          "summary": "全部\n0\n已確認異常\n0\n未知\n0\n正常\n0",
+          "toast": "組件健康探測失敗\nQA71 unavailable",
+          "shot": "O-1366-503.png"
+        },
+        {
+          "ms": 796,
+          "label": "unknown",
+          "overflow": 0,
+          "detail": "KAFKA 1.0\n關聯作業的失敗原因需查看作業詳情。\nQA nine · 失敗\n關聯資產\n#71 · KAFKA · in_71\n#72 · KAFKA · other_71",
+          "shot": "O-1366-unknown.png"
+        },
+        {
+          "ms": 2274,
+          "label": "newer",
+          "overflow": 0,
+          "row": "QA stream71\nstream71\n離線\n7 ms\n08:02:00\n關聯 1 · 失敗 1\nKafka 探測失敗，請核對 Broker 位址與網路",
+          "summary": "全部\n3\n已確認異常\n1\n未知\n0\n正常\n2\n平均探測耗時\n7 ms",
+          "shot": "O-1366-newer.png"
+        },
+        {
+          "ms": 3183,
+          "label": "late",
+          "overflow": 0,
+          "row": "QA stream71\nstream71\n正常\n7 ms\n08:01:00\n關聯 1 · 失敗 1",
+          "summary": "全部\n3\n已確認異常\n0\n未知\n0\n正常\n3\n平均探測耗時\n7 ms",
+          "shot": "O-1366-late.png"
+        }
+      ],
+      "errors": [],
+      "findings": [
+        "O-probe-message",
+        "O-false-zero",
+        "O-stale"
+      ],
+      "complete": true
+    },
+    {
+      "key": "I-1366",
+      "width": 1366,
+      "height": 768,
+      "mobile": false,
+      "events": [
+        {
+          "ms": 160,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 160,
+          "fixture": "ok"
+        },
+        {
+          "ms": 189,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 189,
+          "fixture": "ok"
+        },
+        {
+          "ms": 196,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 196,
+          "fixture": "ok"
+        },
+        {
+          "ms": 258,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 258,
+          "fixture": "ok"
+        },
+        {
+          "ms": 585,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 585,
+          "fixture": "ok"
+        },
+        {
+          "ms": 586,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 586,
+          "fixture": "ok"
+        },
+        {
+          "ms": 586,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 586,
+          "fixture": "ok"
+        },
+        {
+          "ms": 590,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 590,
+          "fixture": "ok"
+        },
+        {
+          "ms": 590,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 590,
+          "fixture": "ok"
+        },
+        {
+          "ms": 771,
+          "method": "GET",
+          "name": "/offline-tasks/workers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 771,
+          "fixture": "ok"
+        },
+        {
+          "ms": 779,
+          "method": "GET",
+          "name": "/offline-tasks/runtime",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 779,
+          "fixture": "ok"
+        },
+        {
+          "ms": 780,
+          "method": "GET",
+          "name": "/offline-tasks/instances",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 780,
+          "fixture": "ok"
+        },
+        {
+          "ms": 784,
+          "method": "GET",
+          "name": "/offline-tasks/batches",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 784,
+          "fixture": "ok"
+        },
+        {
+          "ms": 786,
+          "method": "GET",
+          "name": "/offline-tasks",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 786,
+          "fixture": "ok"
+        },
+        {
+          "ms": 787,
+          "method": "GET",
+          "name": "/offline-tasks/folders",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 787,
+          "fixture": "ok"
+        },
+        {
+          "ms": 788,
+          "method": "GET",
+          "name": "/offline-tasks/sources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 788,
+          "fixture": "ok"
+        },
+        {
+          "ms": 2693,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 2693,
+          "fixture": "fail"
+        },
+        {
+          "ms": 2850,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 2850,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 1419,
+          "label": "saved",
+          "overflow": 0,
+          "state": "pair71 · r1 · 2026/12/30 23:07:37"
+        },
+        {
+          "ms": 2524,
+          "label": "restored",
+          "overflow": 0,
+          "input": "71",
+          "output": "73",
+          "channel": true,
+          "shot": "I-1366-restored.png"
+        },
+        {
+          "ms": 2718,
+          "label": "503",
+          "overflow": 0,
+          "alert": "無法取得目前的資產清單",
+          "prepare": false,
+          "shot": "I-1366-503.png"
+        },
+        {
+          "ms": 3046,
+          "label": "handoff",
+          "overflow": 0,
+          "selected": [
+            "#71 · in_71(in_71)",
+            "#73 · out_71→ out_71"
+          ],
+          "shot": "I-1366-handoff.png"
+        }
+      ],
+      "errors": [],
+      "findings": [],
+      "complete": true
+    },
+    {
+      "key": "E-1366",
+      "width": 1366,
+      "height": 768,
+      "mobile": false,
+      "events": [
+        {
+          "ms": 194,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 194,
+          "fixture": "ok"
+        },
+        {
+          "ms": 272,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 272,
+          "fixture": "ok"
+        },
+        {
+          "ms": 274,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 274,
+          "fixture": "ok"
+        },
+        {
+          "ms": 297,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 297,
+          "fixture": "ok"
+        },
+        {
+          "ms": 359,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 359,
+          "fixture": "ok"
+        },
+        {
+          "ms": 360,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 360,
+          "fixture": "ok"
+        },
+        {
+          "ms": 360,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 360,
+          "fixture": "ok"
+        },
+        {
+          "ms": 361,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 361,
+          "fixture": "ok"
+        },
+        {
+          "ms": 361,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 361,
+          "fixture": "ok"
+        },
+        {
+          "ms": 437,
+          "method": "GET",
+          "name": "/explorer/clusters",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 437,
+          "fixture": "fail"
+        },
+        {
+          "ms": 718,
+          "method": "GET",
+          "name": "/explorer/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 718,
+          "fixture": "empty"
+        },
+        {
+          "ms": 1121,
+          "method": "GET",
+          "name": "/explorer/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1121,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1194,
+          "method": "GET",
+          "name": "/explorer/doris/d71/databases",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1194,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1264,
+          "method": "GET",
+          "name": "/explorer/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1264,
+          "fixture": "removed"
+        },
+        {
+          "ms": 1461,
+          "method": "GET",
+          "name": "/explorer/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1461,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1521,
+          "method": "GET",
+          "name": "/explorer/doris/d71/databases",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1521,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 597,
+          "label": "503",
+          "overflow": 0,
+          "warning": "無法更新集群清單，已暫停查詢。\n重試清單"
+        },
+        {
+          "ms": 967,
+          "label": "empty",
+          "overflow": 0,
+          "text": "DORIS · 尚未偵測到可用叢集\n\n請聯絡平台叢集管理員，確認此環境的配置和存取權限。",
+          "shot": "E-1366-empty.png"
+        },
+        {
+          "ms": 1215,
+          "label": "recovered",
+          "overflow": 0,
+          "target": "d71"
+        },
+        {
+          "ms": 1345,
+          "label": "missing",
+          "overflow": 0,
+          "target": "d71",
+          "warning": "原集群不在清單內，請重試或另選集群。\n重試清單",
+          "shot": "E-1366-missing.png"
+        },
+        {
+          "ms": 1555,
+          "label": "again",
+          "overflow": 0,
+          "target": "d71"
+        }
+      ],
+      "errors": [],
+      "findings": [],
+      "complete": true
+    },
+    {
+      "key": "A-1366",
+      "width": 1366,
+      "height": 768,
+      "mobile": false,
+      "events": [
+        {
+          "ms": 168,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 168,
+          "fixture": "ok"
+        },
+        {
+          "ms": 198,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 198,
+          "fixture": "ok"
+        },
+        {
+          "ms": 205,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 205,
+          "fixture": "ok"
+        },
+        {
+          "ms": 250,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 250,
+          "fixture": "ok"
+        },
+        {
+          "ms": 343,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 343,
+          "fixture": "ok"
+        },
+        {
+          "ms": 344,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 344,
+          "fixture": "ok"
+        },
+        {
+          "ms": 344,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 344,
+          "fixture": "ok"
+        },
+        {
+          "ms": 344,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 344,
+          "fixture": "ok"
+        },
+        {
+          "ms": 351,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 351,
+          "fixture": "ok"
+        },
+        {
+          "ms": 401,
+          "method": "GET",
+          "name": "/cluster-plugins",
+          "env": "-",
+          "status": 200,
+          "reply": 401,
+          "fixture": "ok"
+        },
+        {
+          "ms": 531,
+          "method": "GET",
+          "name": "/rbac",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 531,
+          "fixture": "fail"
+        },
+        {
+          "ms": 604,
+          "method": "GET",
+          "name": "/rbac",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 604,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1135,
+          "method": "GET",
+          "name": "/rbac",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1135,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1478,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1478,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1497,
+          "method": "GET",
+          "name": "/cluster-plugins",
+          "env": "-",
+          "status": 200,
+          "reply": 1497,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1500,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1500,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1506,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1506,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1524,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1524,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1528,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1528,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1548,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1548,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 552,
+          "label": "503",
+          "overflow": 0,
+          "error": "Error: QA71 unavailable"
+        },
+        {
+          "ms": 757,
+          "label": "read-only",
+          "overflow": 0,
+          "disabled": 2,
+          "tree": "權限樹 · QA_READ\n角色代碼\n啟用\n\n選取父項只開啟介面。每個 API 須個別授權，取消父項會一併撤銷子項。\n\n展開\n收起\nMENU\n計算作業\nmenu:jobs\n1 API",
+          "shot": "A-1366-read-only.png"
+        },
+        {
+          "ms": 1229,
+          "label": "matrix",
+          "overflow": 0,
+          "text": "角色\n權限矩陣\n重新整理\n\n勾選表示已啟用且角色已獲授權。停用全環境開關將影響所有角色。\n\nBUTTON 控制介面操作，API 控制服務請求。操作須同時取得兩者，右側角色欄僅供核對。\n\n敏感 API\n1\n清除\n權限樹\t全域資源\tQA_READ\nAPI 計算作業 / JOB / 檢視\njobs:job:view\n\t啟用\t",
+          "shot": "A-1366-matrix.png"
+        },
+        {
+          "ms": 1661,
+          "label": "restricted",
+          "overflow": 0,
+          "environment": "qa_b",
+          "rbac": false
+        }
+      ],
+      "errors": [],
+      "findings": [],
+      "complete": true
+    },
+    {
+      "key": "C-1366",
+      "width": 1366,
+      "height": 768,
+      "mobile": false,
+      "events": [
+        {
+          "ms": 202,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 202,
+          "fixture": "ok"
+        },
+        {
+          "ms": 231,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 231,
+          "fixture": "ok"
+        },
+        {
+          "ms": 237,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 237,
+          "fixture": "ok"
+        },
+        {
+          "ms": 284,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 284,
+          "fixture": "ok"
+        },
+        {
+          "ms": 402,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 402,
+          "fixture": "ok"
+        },
+        {
+          "ms": 404,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 404,
+          "fixture": "ok"
+        },
+        {
+          "ms": 405,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 405,
+          "fixture": "fail"
+        },
+        {
+          "ms": 405,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 405,
+          "fixture": "ok"
+        },
+        {
+          "ms": 409,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 409,
+          "fixture": "ok"
+        },
+        {
+          "ms": 498,
+          "method": "GET",
+          "name": "/cluster-plugins",
+          "env": "-",
+          "status": 200,
+          "reply": 498,
+          "fixture": "ok"
+        },
+        {
+          "ms": 861,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 861,
+          "fixture": "ok"
+        },
+        {
+          "ms": 863,
+          "method": "GET",
+          "name": "/cluster-plugins",
+          "env": "-",
+          "status": 200,
+          "reply": 863,
+          "fixture": "ok"
+        },
+        {
+          "ms": 864,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 864,
+          "fixture": "ok"
+        },
+        {
+          "ms": 864,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 864,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 684,
+          "label": "503",
+          "overflow": 0,
+          "error": "資料載入失敗\n重新整理",
+          "tab": "集群註冊中心\n0",
+          "shot": "C-1366-503.png"
+        },
+        {
+          "ms": 1070,
+          "label": "detail",
+          "overflow": 0,
+          "text": "返回集群清單\nQA run71\n#13 · run71\n重新整理\n註冊狀態\n啟用中 · v1\n最近探測\nUP\n—\n物理集群\nqa_a-run71\nFLINK 1.0\n已驗證且連線正常\n\n預設集群。變更可能影響未指定集群的連線，刪除時可能改用其他可用集群。\n\n此環境已載入的直接引用，未包含間接依賴。\n\n數據源管理 · 0\n計算作業 · 1\n#9 · QA nine\n\nqa_09 · FAILED\n\n並行度 1\n\n尚有直接引用，解除綁定前不能刪除。",
+          "shot": "C-1366-detail.png"
+        },
+        {
+          "ms": 1182,
+          "label": "back",
+          "overflow": 0,
+          "focus": "registry-row-13"
+        }
+      ],
+      "errors": [],
+      "findings": [
+        "C-false-zero"
+      ],
+      "complete": true
+    },
+    {
+      "key": "J-375",
+      "width": 375,
+      "height": 812,
+      "mobile": true,
+      "events": [
+        {
+          "ms": 187,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 187,
+          "fixture": "ok"
+        },
+        {
+          "ms": 238,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 238,
+          "fixture": "ok"
+        },
+        {
+          "ms": 240,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 240,
+          "fixture": "ok"
+        },
+        {
+          "ms": 351,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 352,
+          "fixture": "ok"
+        },
+        {
+          "ms": 439,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 439,
+          "fixture": "ok"
+        },
+        {
+          "ms": 444,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 444,
+          "fixture": "ok"
+        },
+        {
+          "ms": 445,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 445,
+          "fixture": "ok"
+        },
+        {
+          "ms": 446,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 446,
+          "fixture": "ok"
+        },
+        {
+          "ms": 447,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 728,
+          "fixture": "held"
+        },
+        {
+          "ms": 962,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 962,
+          "fixture": "empty"
+        },
+        {
+          "ms": 1944,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1944,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 612,
+          "label": "loading",
+          "overflow": 0,
+          "counter": "0 / 0",
+          "shot": "J-375-loading.png"
+        },
+        {
+          "ms": 805,
+          "label": "503",
+          "overflow": 0,
+          "alert": "資料載入失敗\n\n無法連線控制面 API，請確認服務狀態後重試。\n\nQA71 unavailable\n重試",
+          "counter": "0 / 0",
+          "empty": true,
+          "card": "目前沒有已納管的計算作業\n\n點擊「新建作業」綁定 Kafka 數據源並啟動常駐計算引擎。",
+          "add": true,
+          "shot": "J-375-503.png"
+        },
+        {
+          "ms": 1083,
+          "label": "empty",
+          "overflow": 0,
+          "counter": "0 / 0",
+          "card": "目前沒有已納管的計算作業\n\n點擊「新建作業」綁定 Kafka 數據源並啟動常駐計算引擎。",
+          "shot": "J-375-empty.png"
+        },
+        {
+          "ms": 2023,
+          "label": "recovered",
+          "overflow": 0,
+          "row": "QA nine\n#9 · qa_09\n失敗\n展開作業查看錯誤訊息與綁定\n最近更新 · —"
+        },
+        {
+          "ms": 2312,
+          "label": "inspect",
+          "overflow": 0,
+          "detail": "QA_STOP\n綁定數量\n來源 1 · 輸出 1\n並行度\n1\n上次成功檢查點\n未知\n引擎版本\nFlink\n最近更新\n—\nFlink · run71 · 最近探測 · UP\n輸入\nin_71 · #71\nKAFKA · in_71\nstream71 · 最近探測 · 正常\n輸出\nout_71 · #73\nDORIS_SINK · out_71\nstore71 · 最近探測 · 正常",
+          "shot": "J-375-inspect.png"
+        },
+        {
+          "ms": 2796,
+          "label": "cancel",
+          "overflow": 0,
+          "count": "1 / 1",
+          "shot": "J-375-cancel.png"
+        }
+      ],
+      "errors": [],
+      "findings": [
+        "J-loading-zero",
+        "J-false-empty"
+      ],
+      "complete": true
+    },
+    {
+      "key": "D-375",
+      "width": 375,
+      "height": 812,
+      "mobile": true,
+      "events": [
+        {
+          "ms": 203,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 203,
+          "fixture": "ok"
+        },
+        {
+          "ms": 227,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 227,
+          "fixture": "ok"
+        },
+        {
+          "ms": 228,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 228,
+          "fixture": "ok"
+        },
+        {
+          "ms": 272,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 272,
+          "fixture": "ok"
+        },
+        {
+          "ms": 388,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 388,
+          "fixture": "ok"
+        },
+        {
+          "ms": 388,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 388,
+          "fixture": "ok"
+        },
+        {
+          "ms": 389,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 389,
+          "fixture": "ok"
+        },
+        {
+          "ms": 389,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 389,
+          "fixture": "fail"
+        },
+        {
+          "ms": 492,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 492,
+          "fixture": "ok"
+        },
+        {
+          "ms": 795,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 795,
+          "fixture": "empty"
+        },
+        {
+          "ms": 1113,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1113,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1118,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1118,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1119,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1119,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1121,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1121,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1122,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1122,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1548,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1548,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1582,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1582,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1583,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1583,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1584,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1584,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1584,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1584,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1585,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1585,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1586,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 1586,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 695,
+          "label": "503",
+          "overflow": 0,
+          "alert": "資料載入失敗\n\n無法連線控制面 API，請確認服務狀態後重試。\n\nQA71 unavailable\n重試",
+          "counter": "—",
+          "empty": true,
+          "card": "查無符合條件的數據源資產\n\n可調整篩選條件，或點擊「新增數據源」建立第一筆資產。",
+          "add": false,
+          "shot": "D-375-503.png"
+        },
+        {
+          "ms": 827,
+          "label": "empty",
+          "overflow": 0,
+          "counter": "符合 0 / 0",
+          "card": "查無符合條件的數據源資產\n\n可調整篩選條件，或點擊「新增數據源」建立第一筆資產。",
+          "shot": "D-375-empty.png"
+        },
+        {
+          "ms": 1235,
+          "label": "no-match",
+          "overflow": 0,
+          "counter": "符合 0 / 3"
+        },
+        {
+          "ms": 1488,
+          "label": "a",
+          "overflow": 0,
+          "counter": "符合 3 / 3",
+          "row": "in_71\n#71 · in_71\nKafka 即時源\nin_71\nstream71\n最近探測 · 正常\n連線與用途\nin_71 (flat-json)\nuser_id\nchannel\nv1 · 註冊狀態 · 已啟用 · 實體座標已鎖定"
+        },
+        {
+          "ms": 1633,
+          "label": "b",
+          "overflow": 0,
+          "row": "in_71\n#171 · in_71\nKafka 即時源\nin_71\nstream71\n最近探測 · 正常",
+          "shot": "D-375-b.png"
+        }
+      ],
+      "errors": [],
+      "findings": [
+        "D-false-empty",
+        "D-no-create"
+      ],
+      "complete": true
+    },
+    {
+      "key": "O-375",
+      "width": 375,
+      "height": 812,
+      "mobile": true,
+      "events": [
+        {
+          "ms": 297,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 297,
+          "fixture": "ok"
+        },
+        {
+          "ms": 323,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 323,
+          "fixture": "ok"
+        },
+        {
+          "ms": 326,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 326,
+          "fixture": "ok"
+        },
+        {
+          "ms": 361,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 361,
+          "fixture": "ok"
+        },
+        {
+          "ms": 417,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 465,
+          "fixture": "held"
+        },
+        {
+          "ms": 419,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 419,
+          "fixture": "ok"
+        },
+        {
+          "ms": 420,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 420,
+          "fixture": "ok"
+        },
+        {
+          "ms": 425,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 425,
+          "fixture": "ok"
+        },
+        {
+          "ms": 438,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 438,
+          "fixture": "ok"
+        },
+        {
+          "ms": 720,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 720,
+          "fixture": "ok"
+        },
+        {
+          "ms": 722,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 722,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1273,
+          "method": "GET",
+          "name": "/offline-tasks",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1273,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1403,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "sample": {
+            "status": "UP",
+            "checkedAt": "2026-09-01T00:01:00Z"
+          },
+          "status": 200,
+          "reply": 1638,
+          "fixture": "older"
+        },
+        {
+          "ms": 1404,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1404,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1405,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1405,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1408,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1408,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1408,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1408,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1451,
+          "method": "GET",
+          "name": "/offline-tasks",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1451,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1538,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "sample": {
+            "status": "DOWN",
+            "checkedAt": "2026-09-01T00:02:00Z"
+          },
+          "status": 200,
+          "reply": 1538,
+          "fixture": "newer"
+        },
+        {
+          "ms": 1540,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1540,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1542,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1542,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1542,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1542,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1556,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1556,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 465,
+          "label": "loading",
+          "overflow": 0,
+          "summary": "全部\n—\n已確認異常\n—\n未知\n—\n正常\n—"
+        },
+        {
+          "ms": 549,
+          "label": "503",
+          "overflow": 0,
+          "alert": "刷新組件狀態失敗 · 這表示控制台暫時無法連線至後端 API，並非組件實際離線。請確認服務後重試。 重試",
+          "summary": "全部\n0\n已確認異常\n0\n未知\n0\n正常\n0",
+          "toast": "組件健康探測失敗\nQA71 unavailable",
+          "shot": "O-375-503.png"
+        },
+        {
+          "ms": 930,
+          "label": "unknown",
+          "overflow": 0,
+          "detail": "KAFKA 1.0\n關聯作業的失敗原因需查看作業詳情。\nQA nine · 失敗\n關聯資產\n#71 · KAFKA · in_71\n#72 · KAFKA · other_71",
+          "shot": "O-375-unknown.png"
+        },
+        {
+          "ms": 1582,
+          "label": "newer",
+          "overflow": 0,
+          "row": "QA stream71\nstream71\n離線\n探測耗時 7 ms\n最近探測 08:02:00\n關聯 1 · 失敗 1\nKafka 探測失敗，請核對 Broker 位址與網路",
+          "summary": "全部\n3\n已確認異常\n1\n未知\n0\n正常\n2\n平均探測耗時\n7 ms",
+          "shot": "O-375-newer.png"
+        },
+        {
+          "ms": 2155,
+          "label": "late",
+          "overflow": 0,
+          "row": "QA stream71\nstream71\n正常\n探測耗時 7 ms\n最近探測 08:01:00\n關聯 1 · 失敗 1",
+          "summary": "全部\n3\n已確認異常\n0\n未知\n0\n正常\n3\n平均探測耗時\n7 ms",
+          "shot": "O-375-late.png"
+        }
+      ],
+      "errors": [],
+      "findings": [
+        "O-probe-message",
+        "O-false-zero",
+        "O-stale"
+      ],
+      "complete": true
+    },
+    {
+      "key": "I-375",
+      "width": 375,
+      "height": 812,
+      "mobile": true,
+      "events": [
+        {
+          "ms": 242,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 242,
+          "fixture": "ok"
+        },
+        {
+          "ms": 266,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 266,
+          "fixture": "ok"
+        },
+        {
+          "ms": 267,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 267,
+          "fixture": "ok"
+        },
+        {
+          "ms": 323,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 323,
+          "fixture": "ok"
+        },
+        {
+          "ms": 379,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 379,
+          "fixture": "ok"
+        },
+        {
+          "ms": 380,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 380,
+          "fixture": "ok"
+        },
+        {
+          "ms": 382,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 382,
+          "fixture": "ok"
+        },
+        {
+          "ms": 382,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 382,
+          "fixture": "ok"
+        },
+        {
+          "ms": 383,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 383,
+          "fixture": "ok"
+        },
+        {
+          "ms": 714,
+          "method": "GET",
+          "name": "/offline-tasks/workers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 714,
+          "fixture": "ok"
+        },
+        {
+          "ms": 732,
+          "method": "GET",
+          "name": "/offline-tasks/runtime",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 732,
+          "fixture": "ok"
+        },
+        {
+          "ms": 734,
+          "method": "GET",
+          "name": "/offline-tasks/instances",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 734,
+          "fixture": "ok"
+        },
+        {
+          "ms": 742,
+          "method": "GET",
+          "name": "/offline-tasks/batches",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 742,
+          "fixture": "ok"
+        },
+        {
+          "ms": 742,
+          "method": "GET",
+          "name": "/offline-tasks",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 742,
+          "fixture": "ok"
+        },
+        {
+          "ms": 755,
+          "method": "GET",
+          "name": "/offline-tasks/folders",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 755,
+          "fixture": "ok"
+        },
+        {
+          "ms": 756,
+          "method": "GET",
+          "name": "/offline-tasks/sources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 756,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1864,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 1864,
+          "fixture": "fail"
+        },
+        {
+          "ms": 1990,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1990,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 1194,
+          "label": "saved",
+          "overflow": 0,
+          "state": "pair71 · r1 · 2026/12/30 23:07:55"
+        },
+        {
+          "ms": 1697,
+          "label": "restored",
+          "overflow": 0,
+          "input": "71",
+          "output": "73",
+          "channel": true,
+          "shot": "I-375-restored.png"
+        },
+        {
+          "ms": 1885,
+          "label": "503",
+          "overflow": 0,
+          "alert": "無法取得目前的資產清單",
+          "prepare": false,
+          "shot": "I-375-503.png"
+        },
+        {
+          "ms": 2207,
+          "label": "handoff",
+          "overflow": 0,
+          "selected": [
+            "#71 · in_71(in_71)",
+            "#73 · out_71→ out_71"
+          ],
+          "shot": "I-375-handoff.png"
+        }
+      ],
+      "errors": [],
+      "findings": [],
+      "complete": true
+    },
+    {
+      "key": "E-375",
+      "width": 375,
+      "height": 812,
+      "mobile": true,
+      "events": [
+        {
+          "ms": 228,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 228,
+          "fixture": "ok"
+        },
+        {
+          "ms": 255,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 255,
+          "fixture": "ok"
+        },
+        {
+          "ms": 257,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 257,
+          "fixture": "ok"
+        },
+        {
+          "ms": 299,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 299,
+          "fixture": "ok"
+        },
+        {
+          "ms": 355,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 355,
+          "fixture": "ok"
+        },
+        {
+          "ms": 355,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 355,
+          "fixture": "ok"
+        },
+        {
+          "ms": 356,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 356,
+          "fixture": "ok"
+        },
+        {
+          "ms": 358,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 358,
+          "fixture": "ok"
+        },
+        {
+          "ms": 358,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 358,
+          "fixture": "ok"
+        },
+        {
+          "ms": 461,
+          "method": "GET",
+          "name": "/explorer/clusters",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 461,
+          "fixture": "fail"
+        },
+        {
+          "ms": 585,
+          "method": "GET",
+          "name": "/explorer/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 585,
+          "fixture": "empty"
+        },
+        {
+          "ms": 799,
+          "method": "GET",
+          "name": "/explorer/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 799,
+          "fixture": "ok"
+        },
+        {
+          "ms": 857,
+          "method": "GET",
+          "name": "/explorer/doris/d71/databases",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 857,
+          "fixture": "ok"
+        },
+        {
+          "ms": 936,
+          "method": "GET",
+          "name": "/explorer/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 936,
+          "fixture": "removed"
+        },
+        {
+          "ms": 1073,
+          "method": "GET",
+          "name": "/explorer/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1073,
+          "fixture": "ok"
+        },
+        {
+          "ms": 1083,
+          "method": "GET",
+          "name": "/explorer/doris/d71/databases",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 1083,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 511,
+          "label": "503",
+          "overflow": 0,
+          "warning": "無法更新集群清單，已暫停查詢。\n重試清單"
+        },
+        {
+          "ms": 660,
+          "label": "empty",
+          "overflow": 0,
+          "text": "DORIS · 尚未偵測到可用叢集\n\n請聯絡平台叢集管理員，確認此環境的配置和存取權限。",
+          "shot": "E-375-empty.png"
+        },
+        {
+          "ms": 874,
+          "label": "recovered",
+          "overflow": 0,
+          "target": "d71"
+        },
+        {
+          "ms": 972,
+          "label": "missing",
+          "overflow": 0,
+          "target": "d71",
+          "warning": "原集群不在清單內，請重試或另選集群。\n重試清單",
+          "shot": "E-375-missing.png"
+        },
+        {
+          "ms": 1102,
+          "label": "again",
+          "overflow": 0,
+          "target": "d71"
+        }
+      ],
+      "errors": [],
+      "findings": [],
+      "complete": true
+    },
+    {
+      "key": "A-375",
+      "width": 375,
+      "height": 812,
+      "mobile": true,
+      "events": [
+        {
+          "ms": 127,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 127,
+          "fixture": "ok"
+        },
+        {
+          "ms": 146,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 146,
+          "fixture": "ok"
+        },
+        {
+          "ms": 149,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 149,
+          "fixture": "ok"
+        },
+        {
+          "ms": 185,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 185,
+          "fixture": "ok"
+        },
+        {
+          "ms": 232,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 232,
+          "fixture": "ok"
+        },
+        {
+          "ms": 232,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 232,
+          "fixture": "ok"
+        },
+        {
+          "ms": 232,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 232,
+          "fixture": "ok"
+        },
+        {
+          "ms": 233,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 233,
+          "fixture": "ok"
+        },
+        {
+          "ms": 233,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 233,
+          "fixture": "ok"
+        },
+        {
+          "ms": 345,
+          "method": "GET",
+          "name": "/cluster-plugins",
+          "env": "-",
+          "status": 200,
+          "reply": 345,
+          "fixture": "ok"
+        },
+        {
+          "ms": 504,
+          "method": "GET",
+          "name": "/rbac",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 504,
+          "fixture": "fail"
+        },
+        {
+          "ms": 557,
+          "method": "GET",
+          "name": "/rbac",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 557,
+          "fixture": "ok"
+        },
+        {
+          "ms": 756,
+          "method": "GET",
+          "name": "/rbac",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 756,
+          "fixture": "ok"
+        },
+        {
+          "ms": 902,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 902,
+          "fixture": "ok"
+        },
+        {
+          "ms": 921,
+          "method": "GET",
+          "name": "/cluster-plugins",
+          "env": "-",
+          "status": 200,
+          "reply": 921,
+          "fixture": "ok"
+        },
+        {
+          "ms": 923,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 923,
+          "fixture": "ok"
+        },
+        {
+          "ms": 923,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 923,
+          "fixture": "ok"
+        },
+        {
+          "ms": 924,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 924,
+          "fixture": "ok"
+        },
+        {
+          "ms": 924,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 924,
+          "fixture": "ok"
+        },
+        {
+          "ms": 925,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_b",
+          "status": 200,
+          "reply": 925,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 521,
+          "label": "503",
+          "overflow": 0,
+          "error": "Error: QA71 unavailable"
+        },
+        {
+          "ms": 650,
+          "label": "read-only",
+          "overflow": 0,
+          "disabled": 2,
+          "tree": "權限樹 · QA_READ\n角色代碼\n啟用\n\n選取父項只開啟介面。每個 API 須個別授權，取消父項會一併撤銷子項。\n\n展開\n收起\nMENU\n計算作業\nmenu:jobs\n1 API",
+          "shot": "A-375-read-only.png"
+        },
+        {
+          "ms": 794,
+          "label": "matrix",
+          "overflow": 0,
+          "text": "角色\n權限矩陣\n重新整理\n敏感 API\n1\n清除\n角色\nQA_READ\n\nQA_READ · 啟用\n\n僅核對此角色。全域資源開關影響所有角色及環境。\n\n計算作業 / JOB / 檢視\nAPI · 已授予\n全域資源 · 啟用\njobs:job:view",
+          "shot": "A-375-matrix.png"
+        },
+        {
+          "ms": 959,
+          "label": "restricted",
+          "overflow": 0,
+          "environment": "qa_b",
+          "rbac": false
+        }
+      ],
+      "errors": [],
+      "findings": [],
+      "complete": true
+    },
+    {
+      "key": "C-375",
+      "width": 375,
+      "height": 812,
+      "mobile": true,
+      "events": [
+        {
+          "ms": 133,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 133,
+          "fixture": "ok"
+        },
+        {
+          "ms": 147,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "-",
+          "status": 200,
+          "reply": 147,
+          "fixture": "ok"
+        },
+        {
+          "ms": 150,
+          "method": "GET",
+          "name": "/environments",
+          "env": "-",
+          "status": 200,
+          "reply": 150,
+          "fixture": "ok"
+        },
+        {
+          "ms": 184,
+          "method": "GET",
+          "name": "/auth/me",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 184,
+          "fixture": "ok"
+        },
+        {
+          "ms": 217,
+          "method": "GET",
+          "name": "/ops/components",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 217,
+          "fixture": "ok"
+        },
+        {
+          "ms": 217,
+          "method": "GET",
+          "name": "/ops/providers",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 217,
+          "fixture": "ok"
+        },
+        {
+          "ms": 217,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 503,
+          "reply": 217,
+          "fixture": "fail"
+        },
+        {
+          "ms": 218,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 218,
+          "fixture": "ok"
+        },
+        {
+          "ms": 218,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 218,
+          "fixture": "ok"
+        },
+        {
+          "ms": 267,
+          "method": "GET",
+          "name": "/cluster-plugins",
+          "env": "-",
+          "status": 200,
+          "reply": 267,
+          "fixture": "ok"
+        },
+        {
+          "ms": 487,
+          "method": "GET",
+          "name": "/clusters",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 487,
+          "fixture": "ok"
+        },
+        {
+          "ms": 495,
+          "method": "GET",
+          "name": "/cluster-plugins",
+          "env": "-",
+          "status": 200,
+          "reply": 495,
+          "fixture": "ok"
+        },
+        {
+          "ms": 496,
+          "method": "GET",
+          "name": "/datasources",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 496,
+          "fixture": "ok"
+        },
+        {
+          "ms": 496,
+          "method": "GET",
+          "name": "/jobs",
+          "env": "qa_a",
+          "status": 200,
+          "reply": 496,
+          "fixture": "ok"
+        }
+      ],
+      "steps": [
+        {
+          "ms": 389,
+          "label": "503",
+          "overflow": 0,
+          "error": "資料載入失敗\n重新整理",
+          "tab": "集群註冊中心\n0",
+          "shot": "C-375-503.png"
+        },
+        {
+          "ms": 662,
+          "label": "detail",
+          "overflow": 0,
+          "text": "返回集群清單\nQA run71\n#13 · run71\n重新整理\n註冊狀態\n啟用中 · v1\n最近探測\nUP\n—\n物理集群\nqa_a-run71\nFLINK 1.0\n已驗證且連線正常\n\n預設集群。變更可能影響未指定集群的連線，刪除時可能改用其他可用集群。\n\n此環境已載入的直接引用，未包含間接依賴。\n\n數據源管理 · 0\n計算作業 · 1\n#9 · QA nine\n\nqa_09 · FAILED\n\n並行度 1\n\n尚有直接引用，解除綁定前不能刪除。",
+          "shot": "C-375-detail.png"
+        },
+        {
+          "ms": 774,
+          "label": "back",
+          "overflow": 0,
+          "focus": "registry-row-13"
+        }
+      ],
+      "errors": [],
+      "findings": [
+        "C-false-zero"
+      ],
+      "complete": true
+    }
+  ],
+  "complete": true,
+  "defects": [
+    "J-loading-zero",
+    "J-false-empty",
+    "D-false-empty",
+    "D-no-create",
+    "O-probe-message",
+    "O-false-zero",
+    "O-stale",
+    "C-false-zero"
+  ]
+}
