@@ -21,12 +21,22 @@ public class ComputeJobLaunchRequest {
     public void setEntryClass(String value) { if (value != null) overrides.put("entryClass", value); }
 
     private String jobCode;
+    private boolean createOnly;
     private String jobName;
     private String flinkRestUrl;
     private List<Long> datasourceIds = new ArrayList<>();
     private List<Long> sinkIds = new ArrayList<>();
     private Integer parallelism = 2;
     private Map<String, Object> jobConfig = new LinkedHashMap<>();
+
+    /** Reject a reused code in this environment. Omitted or false allows relaunch. */
+    public boolean isCreateOnly() {
+        return createOnly;
+    }
+
+    public void setCreateOnly(boolean createOnly) {
+        this.createOnly = createOnly;
+    }
 
     public String getJobCode() {
         return jobCode;

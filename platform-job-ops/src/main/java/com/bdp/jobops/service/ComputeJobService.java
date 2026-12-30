@@ -18,6 +18,7 @@ import com.bdp.jobops.submitter.*;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -127,6 +128,7 @@ public class ComputeJobService {
         if (req.getParallelism() == null || req.getParallelism() < 1)
             throw error(JobErrors.JOB_INVALID_REQUEST, "Positive parallelism required", 400);
         var existing = jobs.findByEnvironmentIdAndJobCode(ctx.environmentId(), req.getJobCode());
+        if (req.isCreateOnly() && existing.isPresent()) throw jobCodeAlreadyExists();
         if (existing.isPresent()
                 && attempts.existsByJobIdAndStatusIn(
                         existing.get().getId(), AttemptPersistenceService.ACTIVE))
@@ -207,6 +209,12 @@ public class ComputeJobService {
                             job, mode, replay, skew, json(snapshot.endOffsets()),
                             new JobCutoverProvider.Subscription(bindings, ttl, snapshot.retentionInsufficient()));
         } catch (DataIntegrityViolationException ex) {
+            // A concurrent insert may win after our lookup. The REQUIRES_NEW transaction
+            // has rolled back here. Never retry as an update or mask unrelated constraints.
+            if (req.isCreateOnly()) {
+                if (isJobCodeDuplicate(ex)) throw jobCodeAlreadyExists();
+                throw ex;
+            }
             throw error(
                     JobErrors.JOB_ACTIVE_ATTEMPT_EXISTS,
                     "Concurrent launch exists; reload job",
@@ -215,6 +223,26 @@ public class ComputeJobService {
         // Runtime artifacts are scoped to this submission and never persisted in job_config_json.
         config.putAll(overrides);
         return submitPrepared(prepared, submitter, cluster, config);
+    }
+
+    private static BdpException jobCodeAlreadyExists() {
+        return error(JobErrors.JOB_CODE_ALREADY_EXISTS,
+                "Job code already exists in this environment. Choose a different code.", 409);
+    }
+
+    private static boolean isJobCodeDuplicate(DataIntegrityViolationException failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (!(cause instanceof ConstraintViolationException violation)) continue;
+            String name = violation.getConstraintName();
+            if (name == null) return false;
+            // MySQL can qualify the key with the table. H2 reports its backing index.
+            String key = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+            if ("23505".equals(violation.getSQLState()))
+                return key.matches("uk_bdp_env_compute_job_code(_index_[0-9a-f]+)?");
+            return "23000".equals(violation.getSQLState()) && violation.getErrorCode() == 1062
+                    && "uk_bdp_env_compute_job_code".equals(key);
+        }
+        return false;
     }
 
     private ReplayPlan verifiedReplay(JobCutoverProvider.Evidence evidence, long requested,
