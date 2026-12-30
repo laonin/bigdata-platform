@@ -196,12 +196,20 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   };
 
   const readySource=(d:DatasourceAsset)=>d.status==='ACTIVE' && d.physicalVerified!==false;
-  const missing=[
-    (!selectedFlinkCluster || selectedFlinkCluster.status!=='ACTIVE' || selectedFlinkCluster.healthStatus==='DOWN') && t('jobs.formSelectFlinkCluster'),
-    (!selectedSources.length || selectedSources.some(id=>!kafkaSources.some(d=>d.id===id && readySource(d)))) && t('jobs.formKafkaSources'),
-    (!selectedSinkIds.length || selectedSinkIds.some(id=>!verifiedSinkSources.some(d=>d.id===id))) && t('ux.sinks'),
-    (!jobCode.trim() || !jobName.trim()) && t('ux.identity')
-  ].filter(Boolean);
+  const requirements=[
+    {area:'cluster',label:t('jobs.formSelectFlinkCluster'),invalid:!selectedFlinkCluster || selectedFlinkCluster.status!=='ACTIVE' || selectedFlinkCluster.healthStatus==='DOWN'},
+    {area:'code',label:t('jobs.formJobCode'),invalid:!jobCode.trim()},
+    {area:'name',label:t('jobs.formJobName'),invalid:!jobName.trim()},
+    {area:'parallel',label:t('jobs.formParallelism'),invalid:!Number.isInteger(parallelism)||parallelism<1||parallelism>32},
+    {area:'sources',label:t('jobs.formKafkaSources'),invalid:!selectedSources.length || selectedSources.some(id=>!kafkaSources.some(d=>d.id===id && readySource(d)))},
+    {area:'sinks',label:t('ux.sinks'),invalid:!selectedSinkIds.length || selectedSinkIds.some(id=>!verifiedSinkSources.some(d=>d.id===id))}
+  ].filter(item=>item.invalid);
+  const missing=requirements.map(item=>item.label);
+  function locateMissing(){
+    const area=createDrawerRef.current?.querySelector<HTMLElement>('[data-area="'+requirements[0]?.area+'"]');
+    const target=area?.querySelector<HTMLElement>('select:enabled,button:enabled')??area;
+    target?.focus();target?.scrollIntoView({block:'center'});
+  }
   const chosen=(ids:number[])=>datasources.filter(d=>ids.includes(d.id)).map(d=>d.datasourceCode).join(', ') || '—';
   const handleLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -364,23 +372,8 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {t('jobs.title')}
-            </h1>
-            {!canMutate && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>{t('rbac.viewerReadOnly')}</span>
-              </span>
-            )}
-          </div>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t('jobs.subtitle')}</p>
-        </div>
-
+      <div className="flex items-center justify-between gap-3">
+        <h1>{t('ops.sectionJobs')} {!canMutate && <small>{t('rbac.viewerReadOnly')}</small>}</h1>
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
@@ -748,7 +741,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
               onClick={(e) => e.stopPropagation()}
               className="w-full sm:max-w-xl bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 h-[100dvh] flex flex-col shadow-2xl overflow-hidden"
             >
-              <div className="h-1 bg-gradient-to-r from-indigo-500 via-sky-500 to-cyan-400 shrink-0" />
+
               <div className="px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold text-slate-900 dark:text-white">{t('jobs.drawerTitle')}</h2>
@@ -764,9 +757,9 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                 </button>
               </div>
 
-              <form onSubmit={handleLaunch} className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
-                {/* Target Flink Cluster Selector (SESSION_REST vs Experimental YARN/K8s) */}
-                <div className="rounded-2xl bg-indigo-50/60 dark:bg-indigo-500/10 border border-indigo-200/80 dark:border-indigo-500/25 p-3.5 space-y-2">
+              <form onSubmit={handleLaunch} className="job-form">
+                <div className="job-body">
+                <div data-area="cluster" tabIndex={-1}>
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <label className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
                       {t('jobs.formSelectFlinkCluster')}
@@ -818,14 +811,14 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                   )}
                 </div>
 
-                <div className="space-y-3.5">
+                <div className="job-identity">
                   <div>
                     <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
                       {t('jobs.formJobCode')}
                     </label>
                     <input
                       required
-                      aria-label={t('jobs.formJobCode')} value={jobCode}
+                      data-area="code" aria-label={t('jobs.formJobCode')} value={jobCode}
                       onChange={(e) => setJobCode(e.target.value)}
                       className={`${inputClass} font-mono`}
                     />
@@ -836,7 +829,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                     </label>
                     <input
                       required
-                      aria-label={t('jobs.formJobName')} value={jobName}
+                      data-area="name" aria-label={t('jobs.formJobName')} value={jobName}
                       onChange={(e) => setJobName(e.target.value)}
                       className={inputClass}
                     />
@@ -850,7 +843,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                         type="number"
                         min={1}
                         max={32}
-                        aria-label={t('jobs.formParallelism')} value={parallelism}
+                        data-area="parallel" aria-label={t('jobs.formParallelism')} value={parallelism}
                         onChange={(e) => setParallelism(Number(e.target.value))}
                         className={`${inputClass} font-mono`}
                       />
@@ -858,7 +851,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                 </div>
 
                 {/* Kafka Multi-select (Single Kafka Cluster & No Duplicate Topic Guard) */}
-                <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5">
+                <div data-area="sources" tabIndex={-1}>
                   <div>
                     <div className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
                       {t('jobs.formKafkaSources')}
@@ -915,7 +908,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                 </div>
 
                 {/* Verified Target Sinks (HBASE_SINK / DORIS_SINK) */}
-                <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5">
+                <div data-area="sinks" tabIndex={-1}>
                   <div className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
                     {t('ux.sinks')}
                   </div>
@@ -951,12 +944,16 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                   )}
                 </div>
 
-                <div role="status" className="break-all text-xs leading-5 rounded-lg bg-slate-100 dark:bg-slate-900 p-3">
-                  {chosen(selectedSources)} → {selectedFlinkCluster?.clusterCode || '—'} → {chosen(selectedSinkIds)}
-                  {selectedFlinkCluster && selectedFlinkCluster.healthStatus!=='UP' && <p className="text-amber-800 dark:text-amber-300">{selectedFlinkCluster.healthStatus || 'UNKNOWN'} · {t('ux.checkCluster')}</p>}
-                  {missing.length>0 && <p className="text-amber-800 dark:text-amber-300">{t('ux.missing')} · {missing.join(' / ')}</p>}
                 </div>
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 safe-bottom">
+                <footer className="job-footer">
+                <div role="status" className="job-summary">
+                  {selectedSources.length ? chosen(selectedSources) : t('ux.noJobInput')} · {selectedFlinkCluster?.clusterCode || t('ux.noJobCluster')} · {selectedSinkIds.length ? chosen(selectedSinkIds) : t('ux.noJobOutput')}
+                  {selectedFlinkCluster && selectedFlinkCluster.healthStatus!=='UP' && <p className="text-amber-800 dark:text-amber-300">{selectedFlinkCluster.healthStatus || 'UNKNOWN'} · {t('ux.checkCluster')}</p>}
+                  {missing.length>0 && <button type="button" className="job-required" data-testid="jobs-missing" onClick={locateMissing}>
+                    {t('ux.locateMissing')} · {missing[0]} ({missing.length})
+                  </button>}
+                </div>
+                <div className="flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setCreateDrawerOpen(false)}
@@ -974,6 +971,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                     <span>{launching ? t('jobs.formSubmitting') : t('jobs.formSubmit')}</span>
                   </button>
                 </div>
+                </footer>
               </form>
             </div>
           </div>,

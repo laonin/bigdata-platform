@@ -154,8 +154,8 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
   if (has('admin:user:view')) views.push('bind');
   if (has('admin:audit:view')) views.push('audit');
 
-  return <div className="bd-work bd-panel space-y-4 p-4">
-    <div className="bd-row">
+  return <div className="bd-work access-view space-y-3">
+    <div className="bd-row access-nav">
       {views.map(v => <button key={v} className="bd-btn" aria-pressed={v === view} onClick={() => {
         setView(v); setSaved(false);
       }}>{t(`perm.${v}`)}</button>)}
@@ -184,7 +184,7 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
     </table></div>}
     {policy && !busy && view === 'matrix' && <>
       <p className="bd-muted">{t('ux.meaning')}</p>
-      <div className="bd-row"><label className="flex-1"><input type="search" value={query} placeholder={t('perm.search')} onChange={e => setQuery(e.target.value)}/></label>
+      <div className="bd-row"><label className="flex-1"><input type="search" aria-label={t('perm.search')} value={query} placeholder={t('perm.search')} onChange={e => setQuery(e.target.value)}/></label>
       <button className="bd-btn" aria-pressed={risk} onClick={()=>setRisk(!risk)}>{t("ux.sensitive")}</button><span>{visible.length}</span></div>
       <div className="bd-scroll bd-matrix"><table>
         <thead><tr><th>{t('perm.tree')}</th><th>{t('perm.active')} · ALL</th>{policy.roles.map(r => <th key={r.code}>{r.code}</th>)}</tr></thead>

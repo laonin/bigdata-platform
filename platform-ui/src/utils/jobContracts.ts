@@ -9,7 +9,9 @@ export function matchSourceJobs(
     job.datasourceIds?.includes(source.id)
   ) : [];
   const selected = matches.find(job => job.id === selectedId);
-  return { matches, job: selected ?? (matches.length === 1 ? matches[0] : undefined) };
+  const only=matches.length===1?matches[0]:undefined;
+  const automatic=only && !['FAILED','CANCELED','CANCELLED','STOPPED','FINISHED','TERMINATED'].includes(only.status)?only:undefined;
+  return {matches,job:selected??automatic};
 }
 
 export function launchRequest(input: Pick<ComputeJobLaunchRequest,

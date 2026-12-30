@@ -627,22 +627,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   return (
     <div className="space-y-5" data-testid="admin-page">
-      {/* Header & 4-Tab Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {t('admin.title')}
-            </h1>
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/35">
-              <Shield className="w-3.5 h-3.5" />
-              {currentUser?.role}
-            </span>
-          </div>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t('admin.subtitle')}</p>
-        </div>
-
-        <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/85 dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-x-auto no-scrollbar max-w-full self-start">
+      <div className="module-heading">
+        <div className="module-tabs">
           {adminTabs.filter(item => visible(item.id)).map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -651,26 +637,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                data-testid={`admin-tab-${item.id}`}
+                data-testid={`admin-tab-${item.id}`} aria-pressed={active}
                 className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition shrink-0 ${
                   active
                     ? 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+
                 <span>{item.label}</span>
-                {item.count !== undefined && (
-                  <span
-                    className={`text-[11px] font-mono px-1.5 py-0.2 rounded-full ${
-                      active
-                        ? 'bg-white/20 text-white'
-                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                    }`}
-                  >
-                    {item.count}
-                  </span>
-                )}
+                {item.count!==undefined && <small>{item.count}</small>}
               </button>
             );
           })}

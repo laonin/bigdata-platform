@@ -452,3 +452,70 @@
  .asset-head h1 {font-size:16px}
  .asset-head button {padding:6px 8px}
 }
+
+
+/* Module navigation, rule authoring and job setup */
+.module-tabs {display:flex;flex-wrap:wrap;gap:0 20px;border-bottom:1px solid var(--ws-stroke)}
+.app-canvas .module-tabs button {background:none;color:var(--ws-muted);padding:6px 2px;border:0;border-bottom:2px solid transparent;border-radius:0;box-shadow:none;font-size:14px}
+.module-tabs small {font-weight:400;font-size:12px}
+.app-canvas .module-tabs [aria-pressed=true]{color:var(--ws-text);border-bottom-color:var(--ws-accent);font-weight:650}
+.app-canvas .module-tabs button:hover,.access-nav button[aria-pressed]:hover{color:var(--ws-accent)}
+.access-view .access-nav button[aria-pressed] {border:none;border-radius:4px;background:none;font-weight:500;box-shadow:none}
+.access-view .access-nav button[aria-pressed=true] {background:var(--shell-tint);color:var(--ws-text);font-weight:600}
+.access-view .bd-matrix th,.access-view .bd-matrix td {height:40px;padding:6px 10px}
+.rule-editor {display:grid;grid-template-columns:minmax(200px,22%) minmax(0,1fr);gap:26px;align-items:start;font-size:13px}
+.rule-editor>aside {border-right:1px solid var(--ws-stroke);padding-right:16px}
+.rule-editor h2 {font-size:14px;font-weight:650;margin-bottom:10px}
+.rule-editor details {margin-top:14px;color:var(--ws-muted);line-height:1.65}
+.rule-editor summary {cursor:pointer;font-weight:500}
+.rule-editor details p {margin-top:10px}
+.rule-presets button {display:grid;gap:3px;text-align:left;width:100%;padding:12px;border-radius:4px}
+.rule-presets button:hover {background:var(--shell-rail)}
+.rule-presets [aria-pressed=true]{background:var(--ws-hover);color:var(--ws-accent);box-shadow:inset 2px 0 var(--ws-accent)}
+.rule-presets span {color:var(--ws-muted);font-size:12px}
+.rule-form {display:grid;gap:12px;max-width:1060px;min-width:0}
+.rule-form label {display:block;color:var(--ws-muted);margin-bottom:5px;font-weight:550}
+.rule-form :is(input,select,textarea) {border-radius:5px;font-size:14px;border-color:var(--ws-stroke);background:var(--ws-paper);min-height:36px}
+.rule-form textarea {min-height:100px;line-height:1.7}
+.rule-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px}
+.rule-fields>* {min-width:0;overflow-wrap:anywhere}
+.rule-target,.rule-fields>:last-child {grid-column:1/-1}
+.rule-footer {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--ws-stroke);padding-top:14px;color:var(--ws-muted)}
+.rule-review {grid-column:1/-1;min-width:0}
+.app-canvas .rule-footer button,.job-footer [type=submit],.app-canvas [data-testid=jobs-new-btn]{background:#205fc5;min-height:38px;border-radius:5px;box-shadow:none;width:auto}
+.job-form {display:flex;flex-direction:column;flex:1;min-height:0;font-size:13px}
+.job-body {display:grid;align-content:start;gap:16px;min-height:0;overflow-y:auto;padding:18px 24px;flex:1}
+.job-identity {display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:10px 14px}
+.job-identity>div:first-child {grid-column:1/-1}
+.job-body :is(input,select,button) {min-height:38px;border-radius:5px}
+.job-body :is([data-area=sinks],[data-area=sources]) {display:grid;gap:7px;border-top:1px solid var(--ws-stroke);padding-top:12px}
+.job-body [data-area]:focus,.job-body button:focus-visible,.job-footer button:focus-visible {outline:2px solid var(--ws-accent);outline-offset:2px}
+.job-footer {display:grid;gap:10px;padding:12px 24px max(14px,env(safe-area-inset-bottom));border-top:1px solid var(--ws-stroke);background:var(--ws-paper)}
+.job-summary {overflow-wrap:anywhere;line-height:1.55;max-height:20vh;overflow-y:auto;color:var(--ws-muted)}
+.job-required {display:block;text-align:left;color:var(--ws-accent);font-weight:600;padding:4px 0;text-decoration:underline;text-underline-offset:3px}
+.job-footer button {border-radius:5px}
+.app-canvas select[data-testid=header-env-switcher] {min-width:130px;max-width:230px}
+@media(max-width:960px){
+ .rule-fields{grid-template-columns:minmax(0,1fr)}
+ .module-tabs{gap:0 12px}
+}
+@media(max-width:767px){
+ .module-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+ .app-canvas .module-tabs button {font-size:13px;min-height:40px;white-space:normal}
+ .app-canvas select[data-testid=header-env-switcher]{min-width:104px;max-width:120px}
+ .rule-editor{grid-template-columns:minmax(0,1fr);gap:18px}
+ .rule-editor>aside{border-right:none;border-bottom:1px solid var(--ws-stroke);padding:0 0 12px}
+ .rule-presets button{display:flex;flex-wrap:wrap;justify-content:space-between;padding:9px;min-height:40px}
+ .rule-editor details{margin-top:6px}
+ .rule-form .rule-footer button{width:100%;min-height:42px}
+ .job-body,.job-footer{padding-inline:16px}
+ .job-identity{grid-template-columns:minmax(0,1fr) 82px}
+ .job-body :is(input,select){font-size:16px;max-width:100%}
+ .job-footer button{min-height:40px}
+}
+
+
+@media(max-width:767px){
+ .app-canvas > div > header select[data-testid=header-env-switcher]{min-width:124px;max-width:132px;padding:4px 6px}
+}
+.rule-editor .rule-form .rule-target label{overflow-wrap:anywhere}

@@ -830,6 +830,7 @@ export default function App() {
               <select
                 aria-label={t('env.selectAria')}
                 data-testid="header-env-switcher"
+                title={selectableEnvs.find(e=>e.envCode===activeEnvCode)?.envName+' · '+activeEnvCode}
                 value={activeEnvCode}
                 onChange={(e) => handleSwitchEnvironment(e.target.value)}
                 className="min-h-[36px] sm:min-h-[38px] max-w-[92px] sm:max-w-[124px] xl:max-w-[180px] pl-6 pr-2 sm:pr-6 py-1 rounded-xl bg-emerald-50/90 hover:bg-emerald-100/80 dark:bg-emerald-950/85 dark:hover:bg-emerald-900/75 border border-emerald-300/80 dark:border-emerald-500/40 text-xs font-mono font-semibold text-emerald-900 dark:text-emerald-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 cursor-pointer truncate"
@@ -841,7 +842,7 @@ export default function App() {
                       value={env.envCode}
                       className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                     >
-                      {env.envCode} · {env.envName}
+                      {env.envCode} · #{env.id}
                     </option>
                   ))
                 ) : (
@@ -871,7 +872,7 @@ export default function App() {
               </kbd>
             </button>
 
-            {activeNav!=='scheduler' && activeNav!=='ops' && <button
+            {activeNav==='datasources' && <button
               type="button"
               onClick={refreshAll}
               disabled={loadingOps}
@@ -1242,7 +1243,7 @@ export default function App() {
                     {selectableEnvs.length > 0 ? (
                       selectableEnvs.map((env) => (
                         <option key={env.envCode} value={env.envCode}>
-                          {env.envCode} · {env.envName}
+                          {env.envCode} · #{env.id}
                         </option>
                       ))
                     ) : (

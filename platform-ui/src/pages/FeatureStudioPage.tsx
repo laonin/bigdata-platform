@@ -1,3 +1,4 @@
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -218,6 +219,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   // ==================== Shared / Manual Rule-Template State ====================
   const [prompt, setPrompt] = useState(() => t(TEMPLATE_PRESETS[0].promptKey));
+  const [replacePreset,setReplacePreset]=useState<(typeof TEMPLATE_PRESETS)[number]>();
   const [promptDirty, setPromptDirty] = useState(false);
   const [selectedKafkaId, setSelectedKafkaId] = useState<number | undefined>(kafkaSources[0]?.id);
   const [selectedSinkId, setSelectedSinkId] = useState<number | undefined>(verifiedSinks[0]?.id);
@@ -229,6 +231,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   // Manual Draft & Review state
   const [generating, setGenerating] = useState(false);
+  const [draftLocked, setDraftLocked] = useState(false);
   const [draft, setDraft] = useState<FeatureDraftResponse | null>(null);
   const [codeTab, setCodeTab] = useState<'groovy' | 'python'>('groovy');
   const [editedGroovy, setEditedGroovy] = useState('');
@@ -539,7 +542,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   }, [kbQuery, kbStatusFilter]);
 
   const activeKafka = kafkaSources.find((k) => k.id === selectedKafkaId) || kafkaSources[0];
-  const candidateDimensions = activeKafka?.candidateDimensions || ['user_id', 'currency', 'channel'];
+  const candidateDimensions = activeKafka?.candidateDimensions ?? [];
+  const templateDims = TEMPLATE_PRESETS.find(p => t(p.promptKey) === prompt)?.dimensions;
   const { matches: matchingJobs, job: targetJob } = matchSourceJobs(jobs, activeKafka, selectedJobId);
   const jobHint = matchingJobs.length === 0 ? t('feat.formJobNone') : t('feat.formJobChoose');
 
@@ -799,13 +803,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const handleGenerateDraft = async () => {
     if (isViewer) return;
     if (!prompt.trim()) {
-      onNotify('error', t('feat.toastPromptRequired'));
+      document.getElementById('rule-prompt')?.focus();
+      onNotify('error',t('feat.toastPromptRequired'));
       return;
     }
     if (!activeSink) {
       onNotify('error', t('feat.toastDraftFail'), t('feat.formNoVerifiedSinks'));
       return;
     }
+    setDraftLocked(false);
     setGenerating(true);
     try {
       const res = await bdpApi.createDraft({
@@ -826,7 +832,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       setValidation(res.validationResult);
       onNotify('success', t('feat.toastDraftOk'), t('feat.toastDraftOkDetail'));
     } catch (err) {
-      onNotify('error', t('feat.toastDraftFail'), err instanceof Error ? err.message : String(err));
+      if (err instanceof ApiError && err.code === 'UPGRADE_MAINTENANCE_LOCKED') {
+        setDraftLocked(true);
+      } else {
+        onNotify('error', t('feat.toastDraftFail'), err instanceof Error ? err.message : String(err));
+      }
     } finally {
       setGenerating(false);
     }
@@ -974,11 +984,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       >
         {!targetJob && <option value="" disabled>{jobHint}</option>}
         {matchingJobs.map(job => (
-          <option key={job.id} value={job.id}>#{job.id} {job.jobCode}</option>
+          <option key={job.id} value={job.id}>#{job.id} {job.jobCode} · {job.status}</option>
         ))}
       </select>
       <span className={`block mt-1 text-xs ${targetJob ? '' : 'text-amber-700 dark:text-amber-300'}`}>
-        {targetJob ? t('feat.formJobAuto') : jobHint}
+        {targetJob ? t('ux.jobBound') : jobHint}
       </span>
     </label>
   );
@@ -1291,26 +1301,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Header + Scrollable 4-Way Sub-Tab Switch */}
-      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {t('feat.title')}
-            </h1>
-            {isViewer && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>{t('rbac.viewerReadOnly')}</span>
-              </span>
-            )}
-          </div>
-          <p className={`text-sm text-slate-500 dark:text-slate-400 mt-0.5 sm:mt-1 ${subTab === 'ai' ? 'hidden sm:block' : ''}`}>
-            {t('feat.subtitle')}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/85 dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-x-auto no-scrollbar max-w-full self-start">
+      <ConfirmDialog open={!!replacePreset} title={t('ux.replaceRule')} description={replacePreset?t(replacePreset.titleKey):''}
+        confirmLabel={t('common.confirm')} cancelLabel={t('common.cancel')} destructive={false} onCancel={()=>setReplacePreset(undefined)}
+        onConfirm={()=>{if(replacePreset)applyPreset(replacePreset);setReplacePreset(undefined);
+          requestAnimationFrame(()=>document.getElementById('rule-prompt')?.focus());}}/>
+      <div className="module-heading">
+        <div className="module-tabs">
           {(
             [
               { id: 'registry', icon: Layers, label: t('feat.tabRegistry', { count: features.length }), testId: 'features-tab-registry' },
@@ -1326,14 +1322,14 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setSubTab(tab.id)}
-                data-testid={tab.testId}
+                  data-testid={tab.testId} aria-pressed={active}
                 className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition shrink-0 ${
                   active
                     ? 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+
                 <span>{tab.label}</span>
               </button>
             );
@@ -2033,6 +2029,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                           value={activeKafka?.id || ''}
                           onChange={(e) => {
                             setSelectedKafkaId(Number(e.target.value));
+                            setSelectedDims(kafkaSources.find(k=>k.id===Number(e.target.value))?.candidateDimensions?.slice(0,2) ?? []);
                             setSelectedJobId(undefined);
                           }}
                           className={`${inputClass} min-h-[38px] text-xs font-mono`}
@@ -2272,55 +2269,34 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       {/* ==================== SUB-TAB 4: MANUAL RULE & TEMPLATE STUDIO ==================== */}
       {subTab === 'studio' && (
         <div className="space-y-4">
-          <div className="surface-card rounded-2xl px-4 py-3 flex items-start gap-3 border-sky-200/80 dark:border-sky-500/25">
-            <Info className="w-5 h-5 text-sky-600 dark:text-cyan-400 shrink-0 mt-0.5" />
-            <div className="text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
-              <span className="font-bold text-slate-900 dark:text-white mr-1.5">{t('feat.engineDisclosureTitle')}:</span>
-              {t('feat.engineDisclosureBody')}
-            </div>
-          </div>
-
-          <div className={draft ? 'grid grid-cols-1 xl:grid-cols-12 gap-5 items-start' : 'max-w-3xl space-y-4'}>
-            <div className={draft ? 'xl:col-span-5 space-y-4' : 'space-y-4'}>
-              {/* Visually Distinct Interactive Scenario Cards */}
-              <div className="surface-card rounded-2xl p-4 space-y-3">
-                <div className="text-sm font-bold text-slate-900 dark:text-white">{t('feat.presetsHeading')}</div>
-                <div className="space-y-2.5">
-                  {TEMPLATE_PRESETS.map((p) => {
-                    const PresetIcon = p.icon;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => applyPreset(p)}
-                        className="group w-full min-h-[54px] text-left rounded-xl bg-slate-50/90 hover:bg-white dark:bg-slate-900/70 dark:hover:bg-slate-800/80 border border-slate-200/80 hover:border-sky-300 dark:border-slate-800 dark:hover:border-cyan-500/50 px-3.5 py-2.5 flex items-center justify-between gap-3 transition shadow-sm"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span
-                            className={`w-9 h-9 rounded-xl bg-gradient-to-br ${p.gradient} text-white flex items-center justify-center shadow-sm shrink-0`}
-                          >
-                            <PresetIcon className="w-4 h-4" />
-                          </span>
-                          <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                            {t(p.titleKey)}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/30 shrink-0">
-                          {t(p.badgeKey)}
-                        </span>
-                      </button>
+          <div className={draft?'rule-editor reviewing':'rule-editor'}>
+            <aside>
+              <h2>{t('feat.presetsHeading')}</h2>
+              <div className="rule-presets">
+                {TEMPLATE_PRESETS.map((p) => {
+                  const active=prompt===t(p.promptKey);
+                  return (
+                    <button key={p.id} type="button" aria-pressed={active} onClick={()=>{
+                      if(promptDirty && !active && !TEMPLATE_PRESETS.some(preset=>prompt===t(preset.promptKey)) &&
+                        prompt.trim()){setReplacePreset(p);return;}
+                      applyPreset(p);
+                      requestAnimationFrame(()=>document.getElementById('rule-prompt')?.focus());
+                    }}>
+                      <strong>{t(p.titleKey)}</strong><span>{t(p.badgeKey)}</span>
+                    </button>
                     );
                   })}
                 </div>
-              </div>
-
-              <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
+              <details><summary>{t('feat.engineDisclosureTitle')}</summary>
+                <p>{t('feat.engineDisclosureBody')}</p>
+              </details>
+            </aside>
+            <div className="rule-form">
                 <div>
-                  <label className="block text-[13px] font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
+                <label htmlFor="rule-prompt">
                     {t('feat.formRequirement')}
                   </label>
-                  <textarea
-                    rows={4}
+                <textarea id="rule-prompt" rows={3}
                     value={prompt}
                     onChange={(e) => {
                       setPrompt(e.target.value);
@@ -2331,21 +2307,19 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   />
                 </div>
 
-                <div className="space-y-3.5">
+                <div className="rule-fields">
                   <div>
                     <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
                       {t('feat.formKafkaSource')}
                     </label>
-                    <select
+                      <select aria-label={t('feat.formKafkaSource')}
                       value={activeKafka?.id || ''}
                       onChange={(e) => {
                         const nextId = Number(e.target.value);
                         setSelectedKafkaId(nextId);
                         setSelectedJobId(undefined);
                         const nextSrc = kafkaSources.find((k) => k.id === nextId);
-                        if (nextSrc?.candidateDimensions?.length) {
-                          setSelectedDims(nextSrc.candidateDimensions.slice(0, 2));
-                        }
+                        setSelectedDims(nextSrc?.candidateDimensions?.slice(0, 2) ?? []);
                       }}
                       className={`${inputClass} font-mono`}
                     >
@@ -2361,15 +2335,18 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     <div className="flex items-center justify-between text-[13px] text-slate-600 dark:text-slate-300 mb-1.5 gap-2">
                       <span>{t('feat.formDims')}</span>
                       <span className="font-mono text-xs font-semibold text-sky-600 dark:text-cyan-300">
-                        {selectedDims.join(' + ')}
+                        {selectedDims.filter(d => candidateDimensions.includes(d)).join(' + ')}
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      {templateDims && <p className="w-full text-xs">{t('ux.templateDimensions')} {templateDims.join(' + ')}</p>}
+                      {!candidateDimensions.length && <p className="text-sm text-slate-600 dark:text-slate-300" role="status">{t('ux.emptyDimensions')}</p>}
                       {candidateDimensions.map((dim) => {
                         const active = selectedDims.includes(dim);
                         return (
                           <button
                             key={dim}
+                            aria-pressed={active}
                             type="button"
                             onClick={() => toggleDim(dim)}
                             className={`min-h-[40px] px-3 rounded-xl text-xs font-mono font-medium border transition ${
@@ -2427,7 +2404,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                       </div>
                     ) : (
                       <>
-                        <select
+                      <select aria-label={t('feat.formSinkDatasource')}
                           value={activeSink?.id || ''}
                           onChange={(e) => setSelectedSinkId(Number(e.target.value))}
                           data-testid="studio-sink-datasource-select"
@@ -2457,12 +2434,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rule-target">
                     <div>
                       <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
                         {t('feat.formMetric')}
                       </label>
-                      <select
+                      <select aria-label={t('feat.formMetric')}
                         value={metricOverride}
                         onChange={(e) => setMetricOverride(e.target.value)}
                         className={inputClass}
@@ -2481,7 +2458,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   </div>
                 </div>
 
-                <button
+                <div className="rule-footer">
+                  <p>{isViewer?t('rbac.viewerReadOnly'):t('ux.ruleGuide')}</p>
+                  <button
                   type="button"
                   onClick={handleGenerateDraft}
                   disabled={generating || isViewer || verifiedSinks.length === 0}
@@ -2491,11 +2470,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   <SlidersHorizontal className="w-4 h-4" />
                   <span>{generating ? t('feat.generatingBtn') : t('feat.generateBtn')}</span>
                 </button>
+                {draftLocked && <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">{t('ux.draftLocked')}</p>}
               </div>
             </div>
 
             {draft && (
-              <div className="xl:col-span-7">
+              <div className="rule-review">
                 {renderDraftReviewPanel({
                   activeDraft: draft,
                   activeCodeTab: codeTab,

@@ -399,3 +399,11 @@ test('SQL consoles keep history in component memory only; table shortcuts preser
     }
   }
 });
+
+
+test('a terminated subscription must not be chosen automatically',async()=>{
+  const {matchSourceJobs}=await import('../src/utils/jobContracts.ts');
+  const row={id:12,environmentId:1,datasourceIds:[42],status:'FAILED'};
+  assert.equal(matchSourceJobs([row],{id:42,environmentId:1}).job,undefined);
+  assert.equal(matchSourceJobs([{...row,status:'RUNNING'}],{id:42,environmentId:1}).job.id,12);
+});
