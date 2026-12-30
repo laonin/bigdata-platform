@@ -571,3 +571,11 @@ test('graph ID lookup is exact and direct neighbors retain direction across cycl
   rows[1].publishedEdges[0].cycleOffset=-1;
   assert.equal(directLinks(rows,3).upstream[0].offset,-1);
 });
+
+
+test('run logs explain unavailable cluster identity without upgrading access',async t=>{
+  t.mock.method(offlineApi,'logs',async()=>[]);
+  const view=await render(t,RunLogs,{run:{id:5,attemptNo:1,state:'FAILED',reason:'CLUSTER_IDENTITY_UNAVAILABLE'}},[]);
+  assert.match(content(view.root),/Cluster identity unavailable/);
+  assert.match(content(view.root),/CLUSTER_IDENTITY_UNAVAILABLE/);
+});

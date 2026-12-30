@@ -282,3 +282,14 @@ RunStore.draft 以 versionNo=0 讀取試跑快照，DispatchLedger 記錄異動�
 [七模組操作矩陣](../../../docs/ux-review/r31/matrix.md) · [375-before](../../../docs/ux-review/r31/r31-375-before.png) · [375-after](../../../docs/ux-review/r31/r31-375-after.png) · [390-before](../../../docs/ux-review/r31/r31-390-before.png) · [390-after](../../../docs/ux-review/r31/r31-390-after.png) · [isolated-before](../../../docs/ux-review/r31/r31-isolated-before.png) · [isolated-after](../../../docs/ux-review/r31/r31-isolated-after.png) · [related-before](../../../docs/ux-review/r31/r31-related-before.png) · [related-after](../../../docs/ux-review/r31/r31-related-after.png) · [wide-before](../../../docs/ux-review/r31/r31-wide-before.png) · [wide-after](../../../docs/ux-review/r31/r31-wide-after.png) · [filters](../../../docs/ux-review/r31/r31-filters.png) · [empty](../../../docs/ux-review/r31/r31-empty.png) · [run](../../../docs/ux-review/r31/r31-run.png) · [upstream](../../../docs/ux-review/r31/r31-upstream.png) · [resumed](../../../docs/ux-review/r31/r31-resumed.png) · [arrival](../../../docs/ux-review/r31/r31-arrival.png) · [cancel](../../../docs/ux-review/r31/r31-cancel.png) · [light](../../../docs/ux-review/r31/r31-light.png) · [light-phone](../../../docs/ux-review/r31/r31-light-phone.png)
 
 18080 2026-12-30 12:50:45 +08:00 R31 11584 -> 108984 assets/index-CMPVpKsj.js assets/index-m8MLwyrj.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=1013 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 32 輪
+
+Worker e484755 在實際容器內核對配額再讀腳本。清理核對本次唯一容器；HS2 空句柄清理及無法驗明 StarRocks 集群時提供分類。日誌呈現處理方向和搜尋筆數，保留現有權限。前端 68、Java 60、Python 52 通過，含獨立 MySQL。40/40 資產、健康、授權與雙心跳通過。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。平台換版不會替換既有 Worker，原 QA 常駐 Worker 沿用啟動版本。新執行器以獨立測試驗證，真機重測以複驗者紀錄為準。原 9.4 [驗收分層](../../../docs/ux-review/r32/worker.md) 保持開放。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/8/10/5/4/4/9。通用長日誌仍需捲動，未驗真實引擎完整分派、長時負載和所有錯誤畫面。下一輪為多集群巡檢與作業清單。
+
+[七模組操作矩陣](../../../docs/ux-review/r32/matrix.md) · [logs-before](../../../docs/ux-review/r32/r32-logs-before.png) · [logs-after](../../../docs/ux-review/r32/r32-logs-after.png) · [logs-phone-before](../../../docs/ux-review/r32/r32-logs-phone-before.png) · [logs-phone-after](../../../docs/ux-review/r32/r32-logs-phone-after.png) · [no-log](../../../docs/ux-review/r32/r32-no-log.png)
+
+18080 2026-12-30 12:57:57 +08:00 R32 108984 -> 113672 assets/index-CCxfdztz.js assets/index-m8MLwyrj.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=1262 /ops JS CSS hashes health csrf auth rbac jobs OK

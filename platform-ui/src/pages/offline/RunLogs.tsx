@@ -14,6 +14,8 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
   const browseDoris=engine==='DORIS_SQL' && mayOpen(grants,'explorer') &&
     has('tab:explorer:doris') && has('explorer:doris:view') && act('explorer:doris:sql');
   const [query,setQuery]=useState('');
+  const [retry,setRetry]=useState(0);
+  const [loading,setLoading]=useState(true);
   const [choice,setChoice] = useState<{run:number;attempt:number}>();
   const attempt = choice?.run === run.id ? choice.attempt : 0;
   const [chunks,setChunks] = useState<{seq:number;message:string}[]>([]);
@@ -23,10 +25,13 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
     let cursor = 0;
     let timer:number;
     setChunks([]);
+    setLoading(true);
+    setError('');
     async function poll() {
       try {
         const records = await offlineApi.logs(run.id,cursor,attempt);
         if (stale) return;
+        setLoading(false);
         setError('');
         const page = records.filter(x => x.seq > cursor);
         if (page.length) {
@@ -35,14 +40,19 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
         }
         if ((!attempt && !ended(run.state)) || page.length) timer = window.setTimeout(poll,page.length ? 250 : 2000);
       } catch (e) {
-        if (!stale && !isAbortError(e)) setError(errorText(e));
+        if (!stale && !isAbortError(e)) {setLoading(false);setError(errorText(e));}
       }
     }
     void poll();
     return () => { stale=true;window.clearTimeout(timer); };
-  },[run.id,run.attemptNo,run.state,attempt]);
-  const changes=run.state==='SUCCESS' && run.reason?.match(/^affectedRows=(\d+)$/);
-  const line=locate && failed(run.state) && [run.reason,...chunks.map(c=>c.message)].join(' ').match(/\bline\s+(\d+)\b/i);
+  },[run.id,run.attemptNo,run.state,attempt,retry]);
+  const matches=chunks.filter(c=>c.message.toLowerCase().includes(query.toLowerCase()));
+  const latest=!attempt||attempt===run.attemptNo;
+  const reason=latest?run.reason:undefined;
+  const hint=reason==='ISOLATION_LIMITS_UNVERIFIED'?'ux.limitError':
+    reason==='HS2_CONNECTION_FAILED'?'ux.hsError':reason==='CLUSTER_IDENTITY_UNAVAILABLE'?'ux.idError':null;
+  const changes=latest && run.state==='SUCCESS' && run.reason?.match(/^affectedRows=(\d+)$/);
+  const line=locate && failed(run.state) && [reason,...chunks.map(c=>c.message)].join(' ').match(/\bline\s+(\d+)\b/i);
   return <div className="space-y-2">
     {line && <button className="bd-btn" onClick={()=>window.dispatchEvent(new CustomEvent('bdp-studio-line',{detail:line[1]}))}>
       {t('ux.line')} {line[1]}</button>}
@@ -53,13 +63,16 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
     </select>}
     {changes && <p>{t('ux.affected',{count:changes[1]})} · {t('ux.noResultSet')}</p>}
     {changes && <p className="bd-muted">{browseDoris?'Doris SQL · '+t('ux.browseHint'):t('ux.queryTool')}</p>}
-    {!changes && run.reason && <p className={failed(run.state) ? 'bd-error' : 'bd-muted'}>{run.reason}</p>}
-    {error && <p role="alert" className="bd-error">{error}</p>}
+    {hint && <p role="alert" className="bd-error">{t(hint)}</p>}
+    {!changes && reason && <p className={failed(run.state) ? 'bd-error' : 'bd-muted'}>{reason}</p>}
+    {error && <p role="alert" className="bd-error">{error} <button className="ops-link" onClick={()=>setRetry(x=>x+1)}>{t('common.retry')}</button></p>}
     <details open={!changes || undefined}>
-      <summary className="cursor-pointer">{t('off.logs')}</summary>
+      <summary className="cursor-pointer">{t('off.logs')} · #{attempt||run.attemptNo} · {matches.length} / {chunks.length}</summary>
       {changes && <code>{run.reason}</code>}
     {!locate && <input type="search" placeholder={t('ux.logs')} aria-label={t('ux.logs')} value={query} onChange={e=>setQuery(e.target.value)}/>}
-    <pre className="max-h-80 overflow-auto">{chunks.filter(c=>c.message.toLowerCase().includes(query.toLowerCase())).map(c => c.message).join('\n') || t('off.empty')}</pre>
+    {loading ? <p role="status">{t('common.loading')}</p> : matches.length ?
+      <pre className="max-h-80 overflow-auto">{matches.map(c=>c.message).join('\n')}</pre> :
+      !error && <p role="status">{t(query?'ux.noMatch':'off.empty')} {query&&<button className="ops-link" onClick={()=>setQuery('')}>{t('ux.clearFilter')}</button>}</p>}
     </details>
   </div>;
 }
