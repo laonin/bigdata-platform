@@ -92,6 +92,10 @@ public final class Lookup52 {
     }
 
     static FeatureScriptGeneratorService.GeneratedFeatureBundle generate(int n, List<String> columns, List<String> dims) throws Exception {
+        return generate(n,columns,dims,"SUM");
+    }
+
+    static FeatureScriptGeneratorService.GeneratedFeatureBundle generate(int n, List<String> columns, List<String> dims, String metric) throws Exception {
         var kafka = asset(521L, DatasourceType.KAFKA, "orders52_source", "orders52");
         kafka.setCandidateDimensions(dims.contains("channel") ? List.of("user_id","currency","channel") : List.of("user_id","currency"));
         kafka.setSchemaMetadata(Map.of("tableName","orders52"));
@@ -115,7 +119,7 @@ public final class Lookup52 {
         req.setDatasourceId(521L);
         req.setSourceTable("orders52");
         req.setDimensions(dims);
-        req.setMetricType("SUM");
+        req.setMetricType(metric);
         req.setWindowType("LIFETIME");
         req.setAmountField("amount");
         req.setFeatureCode("lab52_usd_lifetime");
@@ -143,7 +147,7 @@ public final class Lookup52 {
         var intent = new StructuredFeatureIntent();
         intent.setSourceTable("orders52");
         intent.setDimensions(req.getDimensions());
-        intent.setMetricType("SUM");
+        intent.setMetricType(metric);
         intent.setWindowType("LIFETIME");
         intent.setAmountField("amount");
         intent.setFilterBizType("WITHDRAW");

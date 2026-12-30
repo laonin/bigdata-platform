@@ -55,7 +55,7 @@ public final class LookupParity {
         var feature=new BdpFeatureMetaEntity();
         feature.setCoreLogicSummary(mapper.writeValueAsString(b.summary()));
         feature.setDimensionsJson(mapper.writeValueAsString(dims));
-        feature.setMetricType("SUM");
+        feature.setMetricType(b.summary().getMetricType());
         feature.setWindowType("LIFETIME");
         var resolver=mock(OfflineDatasourceResolver.class);
         when(resolver.resolve(feature)).thenReturn(new ResolvedStorageSpecDto(524L,"fixture_history","DORIS",
@@ -158,10 +158,13 @@ public final class LookupParity {
     }
     public static void main(String[] args) throws Exception {
         if (List.of(args).equals(List.of("--export"))) {
-            for (var dims : List.of(List.of("user_id"),List.of("user_id","channel"),List.of("user_id","currency"))) {
-                var b=Lookup52.generate(1,List.of("usd_rate"),dims);
+            for (var metric : List.of("SUM","COUNT")) {
+              for (var dims : List.of(List.of("user_id"),List.of("user_id","channel"),List.of("user_id","currency"))) {
+                var b=Lookup52.generate(1,List.of("usd_rate"),dims,metric);
+                Lookup52.check(metric.equals(b.summary().getMetricType()),"requested metric");
                 System.out.println("FX56 "+new ObjectMapper().writeValueAsString(Map.of(
-                    "dims",dims,"base",Lookup52.sql(b.pythonScript()),"audit",inspection(b,dims))));
+                    "metric",metric,"dims",dims,"base",Lookup52.sql(b.pythonScript()),"audit",inspection(b,dims))));
+              }
             }
             return;
         }

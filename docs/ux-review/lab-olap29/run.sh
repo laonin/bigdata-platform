@@ -21,7 +21,7 @@ trap 'cd "$lab" && [[ $(realpath "$run") == "$lab"/"$1".???????? ]] && rm -r --o
 cd "$run"
 if [[ ${2:-cli} == fx ]]; then
   bash "$here/../lab-lookup52/run.sh" --export > fx-export.txt
-  [[ $(grep -c '^FX56 ' fx-export.txt) == 3 ]]
+  [[ $(grep -c '^FX56 ' fx-export.txt) == 6 ]]
 fi
 mkdir -p tmp {fe,be}/{conf,log,lib,bin,plugins} fe/{meta,webroot} be/{storage,www}
 cp "$dist"/fe/bin/start_fe.sh fe/bin/
