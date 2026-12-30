@@ -1,0 +1,17 @@
+[
+  {
+    "table": "peak",
+    "title": "折 U 出金峰值 · 按用戶",
+    "sql": "INSERT INTO lab64.peak (tick_id,user_id,peak_usd)\nSELECT FLOOR(UNIX_TIMESTAMP() / 300), t.user_id, MAX(t.amount * f.usd_rate)\nFROM lab64.ledger t JOIN lab64.fx f ON f.currency = t.currency\nWHERE t.biz_type = 'WITHDRAW' AND t.amount > 0 AND t.user_id IS NOT NULL\nGROUP BY t.user_id"
+  },
+  {
+    "table": "flow",
+    "title": "資金淨流入 · 按渠道",
+    "sql": "INSERT INTO lab64.flow (tick_id,channel,net_usd)\nSELECT FLOOR(UNIX_TIMESTAMP() / 300), t.channel,\n       SUM(CASE WHEN t.biz_type = 'DEPOSIT' THEN t.amount * f.usd_rate ELSE -t.amount * f.usd_rate END)\nFROM lab64.ledger t JOIN lab64.fx f ON f.currency = t.currency\nWHERE t.amount > 0 AND t.user_id IS NOT NULL AND t.biz_type IN ('WITHDRAW','DEPOSIT')\nGROUP BY t.channel"
+  },
+  {
+    "table": "quality",
+    "title": "流水質檢 · 重複與異常",
+    "sql": "INSERT INTO lab64.quality (tick_id,total_rows,duplicates,missing_user,bad_amount)\nSELECT FLOOR(UNIX_TIMESTAMP() / 300), COUNT(*), COUNT(*) - COUNT(DISTINCT tx_id),\n       COUNT(*) - COUNT(user_id), SUM(CASE WHEN amount <= 0 THEN 1 ELSE 0 END)\nFROM lab64.ledger"
+  }
+]

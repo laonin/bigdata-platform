@@ -139,3 +139,9 @@ pwsh -NoProfile -File (Join-Path $release 'roll.ps1') -Round 2
 [同模型對照與實測結果](independent-review-r63.md) · [七模組與四語矩陣](r63/matrix.md) · [手機輸入](r63/r63-ai-375-470-ready-after.png) · [試算](r63/r63-sample-375.png)
 
 修正結果表衝突後，三日最大出金的六種表述均能首輪產稿。隔離站完成手機尺寸的真模型操作，主站三個只讀離線草稿均未啟用。Windows 重啟後主站與手機入口已恢復，既有兩個 Flink 作業沒有新心跳。
+
+## 第 64 輪 · 逐筆折 U、獨立測試與主站合成指標
+
+[獨立驗收](independent-review-r64.md) · [七模組矩陣](r64/matrix.md) · [測試計畫](independent-qa64/test-plan.md) · [缺陷清單](independent-qa64/findings.md) · [合成指標與時段驗證](lab-soak64/README.md)
+
+原句與修改為近 30 日均可直接產稿。主站 #4–6 已按五分鐘週期排程。保留日誌串讀、排隊飢餓與依賴順序三項阻斷，以及一次發布失敗的診斷缺口。
