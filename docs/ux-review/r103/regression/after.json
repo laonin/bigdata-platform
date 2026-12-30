@@ -1,0 +1,242 @@
+{
+  "phase": "after",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "b",
+          1
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ]
+      ],
+      "shots": [
+        "after-1366-dangling.png",
+        "after-1366-detail.png",
+        "after-1366-jump.png",
+        "after-1366-environment.png",
+        "after-1366-overview.png",
+        "after-1366-failed.png",
+        "after-1366-revoked.png"
+      ],
+      "dangling": "UNKNOWN",
+      "staleDangling": false,
+      "staleRunning": false,
+      "jumpAvailable": true,
+      "errorLines": [
+        30,
+        56,
+        30
+      ],
+      "headerTop": 56,
+      "reopenedSilently": false,
+      "other": "環境 b · #96 · qa86 · 執行 #961 · 失敗\n↑ 返回清單",
+      "returnButton": true,
+      "previousFilter": [
+        "qa87",
+        "RUNNING"
+      ],
+      "failureDrill": true,
+      "restored": [
+        "qa87",
+        "RUNNING"
+      ],
+      "revoked": "目前無法查看作業，已清除作業清單與統計。",
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "b",
+          1
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ]
+      ],
+      "shots": [
+        "after-375-dangling.png",
+        "after-375-detail.png",
+        "after-375-jump.png",
+        "after-375-environment.png",
+        "after-375-overview.png",
+        "after-375-failed.png",
+        "after-375-revoked.png"
+      ],
+      "dangling": "UNKNOWN",
+      "staleDangling": false,
+      "staleRunning": false,
+      "jumpAvailable": true,
+      "errorLines": [
+        30,
+        56,
+        30
+      ],
+      "headerTop": 56,
+      "reopenedSilently": false,
+      "other": "環境 b · #96 · qa86 · 執行 #961 · 失敗\n↑ 返回清單",
+      "returnButton": true,
+      "previousFilter": [
+        "qa87",
+        "RUNNING"
+      ],
+      "failureDrill": true,
+      "restored": [
+        "qa87",
+        "RUNNING"
+      ],
+      "revoked": "目前無法查看作業，已清除作業清單與統計。",
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

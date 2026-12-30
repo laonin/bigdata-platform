@@ -1,0 +1,50 @@
+{
+  "phase": "after",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ]
+      ],
+      "shots": [
+        "after-1366-mid-read.png"
+      ],
+      "obsoleteVisible": false,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ]
+      ],
+      "shots": [
+        "after-375-mid-read.png"
+      ],
+      "obsoleteVisible": false,
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

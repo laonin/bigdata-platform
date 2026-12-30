@@ -1,0 +1,342 @@
+{
+  "phase": "after",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ]
+      ],
+      "shots": [
+        "after-1366-inspection.png",
+        "after-1366-jobs.png",
+        "after-1366-returned.png",
+        "after-1366-pending.png",
+        "after-1366-empty.png",
+        "after-1366-revoked.png",
+        "after-1366-denied.png"
+      ],
+      "opened": {
+        "filters": [
+          "",
+          "FAILED"
+        ],
+        "rows": [
+          "job-card-103",
+          "job-card-105"
+        ],
+        "oldDetail": false,
+        "reads": 1
+      },
+      "returned": {
+        "filter": "FAILED",
+        "oldDetail": false,
+        "count": "目前環境 · 顯示 1 / 2 個作業",
+        "reads": 1
+      },
+      "change": "可見作業總數或失敗筆數已更新，請以目前清單為準。",
+      "secondBack": "/ops",
+      "locales": [
+        "← Back to job inspection",
+        "← ジョブ確認に戻る",
+        "← 返回作业巡检",
+        "← 返回作業巡檢"
+      ],
+      "lateInspection": [
+        "job-card-105"
+      ],
+      "noFailure": "目前環境 · 顯示 0 / 1 個作業",
+      "total": [
+        "",
+        ""
+      ],
+      "revokedStillVisible": false,
+      "access": "目前無法查看作業，已清除作業清單與統計。",
+      "lateRevocation": true,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ],
+        [
+          "a",
+          2
+        ]
+      ],
+      "shots": [
+        "after-375-inspection.png",
+        "after-375-jobs.png",
+        "after-375-returned.png",
+        "after-375-pending.png",
+        "after-375-empty.png",
+        "after-375-revoked.png",
+        "after-375-denied.png"
+      ],
+      "opened": {
+        "filters": [
+          "",
+          "FAILED"
+        ],
+        "rows": [
+          "job-card-103",
+          "job-card-105"
+        ],
+        "oldDetail": false,
+        "reads": 1
+      },
+      "returned": {
+        "filter": "FAILED",
+        "oldDetail": false,
+        "count": "目前環境 · 顯示 1 / 2 個作業",
+        "reads": 1
+      },
+      "change": "可見作業總數或失敗筆數已更新，請以目前清單為準。",
+      "secondBack": "/ops",
+      "locales": [
+        "← Back to job inspection",
+        "← ジョブ確認に戻る",
+        "← 返回作业巡检",
+        "← 返回作業巡檢"
+      ],
+      "lateInspection": [
+        "job-card-105"
+      ],
+      "noFailure": "目前環境 · 顯示 0 / 1 個作業",
+      "total": [
+        "",
+        ""
+      ],
+      "revokedStillVisible": false,
+      "access": "目前無法查看作業，已清除作業清單與統計。",
+      "lateRevocation": true,
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

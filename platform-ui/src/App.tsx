@@ -361,7 +361,7 @@ export default function App() {
   const [lastOpsUpdatedAt, setLastOpsUpdatedAt] = useState<number | null>(null);
   const [loadState, setLoadState] = useState<{
     datasources: ResourceLoadState;
-    jobs: ResourceLoadState;
+    jobs: ResourceLoadState & { countsChanged?: boolean };
     features: ResourceLoadState & { forbidden?: boolean };
   }>({
     datasources: { initialized: false, error: null },
@@ -415,19 +415,35 @@ export default function App() {
   },[policy,currentUser,envReady,draftScope]);
   const queryScope = envGeneration + ':' + draftScope;
   const canDesign=mayOpen(grants,'scheduler') && mayOpen(grants,'jobs') && mayOpen(grants,'datasources');
-  // Keep only the previous permission flags, never job names or totals across a policy reset.
-  const jobAccess=React.useRef<{scope:string; flags:string[]}>();
+  // Track access to the list only. Losing an action does not imply a change in row visibility.
+  const jobAccess=React.useRef<{scope:string; visible:boolean}>();
   const [reduced,setReduced]=useState('');
   useEffect(()=>{
     if(!currentUser){jobAccess.current=undefined;setReduced('');return}
     if(!envReady || 'pending' in policy || policy.error)return;
     const scope=JSON.stringify([currentUser.id,activeEnvCode]);
-    const flags=[...grants].filter(g=>g.includes('jobs:job') || g==='menu:jobs');
+    const visible=mayOpen(grants,'jobs');
     const previous=jobAccess.current;
-    if(previous?.scope===scope && previous.flags.some(g=>!grants.has(g)))setReduced(queryScope);
-    jobAccess.current={scope,flags};
+    if(previous?.scope===scope && previous.visible && !visible)setReduced(queryScope);
+    jobAccess.current={scope,visible};
   },[currentUser,envReady,activeEnvCode,policy,grants,queryScope]);
   const jobView=React.useMemo<import('./pages/ComputeJobsPage').JobView>(()=>({}),[queryScope]);
+  // Drilling into the job list must not overwrite normal workspace filters or split the launch gate.
+  const trip=React.useMemo<{
+    token?:string; filters?:import('./pages/ComputeJobsPage').JobFilters;
+    scroll?:number; inList?:boolean;
+  }>(()=>({}),[queryScope]);
+  const inspection=activeNav==='jobs' && trip.token && window.history.state?.inspection===trip.token
+    ? trip.filters : undefined;
+  function openJobs(term:string,statusFilter:string){
+    if(!mayOpen(grants,'jobs') || activeNav!=='ops')return;
+    trip.token=crypto.getRandomValues(new Uint32Array(4)).join('-');
+    trip.filters={term,statusFilter};
+    trip.scroll=window.scrollY;
+    window.history.replaceState({...window.history.state,jobSource:trip.token},'');
+    navigate('jobs');
+    window.history.replaceState({...window.history.state,inspection:trip.token},'');
+  }
   const designOrigin=React.useMemo(()=>crypto.getRandomValues(new Uint32Array(4)).join('-'),[queryScope]);
   const fromDesign=canDesign && window.history.state?.designOrigin===designOrigin;
   const leaveDesign=(target:'jobs'|'features'|'datasources')=>{
@@ -585,36 +601,64 @@ export default function App() {
   };
 
   const jobSequence=useRef(0);
+  const comparison=React.useMemo<{last?:string}>(()=>({}),[queryScope]);
   const readJobs = useCallback(async (signal?:AbortSignal,review=false) => {
     if (!grants.has('jobs:job:view')) return;
     const seq=++jobSequence.current;
     const epoch = envEpochRef.current;
     setLoadState(prev=>({...prev,jobs:{initialized:false,error:null}}));
-    try {
-      if(review){
-        const me=await bdpApi.getMe(signal);
-        if(seq!==jobSequence.current || epoch!==envEpochRef.current)return;
-        const visible=new Set(me.permissions??[]);
-        if(me.id!==currentUser?.id || visible.size!==grants.size || [...grants].some(g=>!visible.has(g))){
-          window.dispatchEvent(new Event('bdp-policy-changed'));
-          throw new Error('Job visibility changed');
-        }
+    const current=()=>seq===jobSequence.current && epoch===envEpochRef.current;
+    async function verifyVisibility(){
+      const me=await bdpApi.getMe(signal);
+      if(!current())return;
+      const visible=new Set(me.permissions??[]);
+      if(me.id!==currentUser?.id || visible.size!==grants.size || [...grants].some(g=>!visible.has(g))){
+        window.dispatchEvent(new Event('bdp-policy-changed'));
+        throw new Error('Job visibility changed');
       }
+    }
+    try {
+      if(review)await verifyVisibility();
+      if(!current())return;
       const list = await bdpApi.listJobs(signal);
-      if (seq!==jobSequence.current || epoch !== envEpochRef.current) return;
+      if(!current())return;
+      // A withdrawal during a slow list read may not have reached the periodic policy check.
+      if(review)await verifyVisibility();
+      if(!current())return;
       if(!Array.isArray(list) || list.some(j=>j.environmentId!=null && j.environmentId!==activeEnvId.current))
         throw new Error('Invalid job list');
+      const counts=list.length+'/'+list.filter(j=>jobState(j)==='FAILED').length;
+      const countsChanged=review && comparison.last!=null && comparison.last!==counts;
+      comparison.last=counts;
       setJobs(list);
-      setLoadState((prev) => ({ ...prev, jobs: { initialized: true, error: null } }));
+      setLoadState((prev) => ({ ...prev, jobs: { initialized: true, error: null,countsChanged } }));
       return list;
     } catch (err) {
-      if (seq!==jobSequence.current || isAbortError(err) || epoch !== envEpochRef.current) return;
+      if (!current() || isAbortError(err))return;
+      comparison.last=undefined;
       const msg = err instanceof Error ? err.message : String(err);
       setLoadState((prev) => ({ ...prev, jobs: { initialized: true, error: msg } }));
     }
-  }, [grants,currentUser?.id]);
+  }, [grants,currentUser?.id,comparison]);
 
   const refreshJobs = useCallback(async()=>{await readJobs()},[readJobs]);
+  const reviewJobs=useCallback(()=>readJobs(AbortSignal.timeout(15_000),true),[readJobs]);
+  React.useLayoutEffect(()=>{
+    const returning=trip.inList && activeNav==='ops' && window.history.state?.jobSource===trip.token;
+    trip.inList=!!inspection;
+    if(!inspection && !returning)return;
+    // Clear the previous snapshot before paint. Sequence and generation checks fence late responses.
+    let alive=true;
+    void reviewJobs().then(()=>{
+      if(!returning || !alive)return;
+      requestAnimationFrame(()=>{
+        if(!alive)return;
+        window.scrollTo(0,trip.scroll??0);
+        document.querySelector<HTMLElement>('[data-testid=ops-open-jobs]')?.focus({preventScroll:true});
+      });
+    });
+    return ()=>{alive=false};
+  },[activeNav,inspection,trip,reviewJobs]);
   const previousModule=useRef(activeNav);
   useEffect(()=>{
     if(previousModule.current==='jobs' && activeNav==='features' && envReady && currentUser)void refreshJobs();
@@ -1131,7 +1175,7 @@ export default function App() {
             <div hidden={activeNav!=='ops'}>
             <ClusterOpsPage active={activeNav==='ops'}
               jobsState={loadState.jobs} environment={activeEnvCode} reduced={reduced===queryScope}
-              reviewJobs={()=>readJobs(AbortSignal.timeout(15_000),true)}
+              reviewJobs={reviewJobs} openJobs={openJobs}
               clustersReady={clusterState === 'ready'}
               associationsReady={mayOpen(grants,'datasources') &&
                 loadState.datasources.initialized && !loadState.datasources.error && loadState.jobs.initialized && !loadState.jobs.error}
@@ -1198,7 +1242,7 @@ export default function App() {
 
           {activeNav === 'jobs' && (
             <ComputeJobsPage
-              key={queryScope} view={jobView} environment={activeEnvCode} environmentId={activeEnvId.current}
+              key={queryScope} view={jobView} inspection={inspection} environment={activeEnvCode} environmentId={activeEnvId.current}
               inspectAsset={mayOpen(grants,'datasources') && loadState.datasources.initialized &&
                 !loadState.datasources.error && !loadState.jobs.error ? (code,id)=>{
                   setAssetTarget({code,id,generation:envGeneration,origin:'jobs',scope:queryScope});
@@ -1221,9 +1265,9 @@ export default function App() {
               datasources={mayOpen(grants,'datasources')?datasources:[]}
               clusters={clusters}
               userRole={currentUser.role}
-              initialized={loadState.jobs.initialized}
+              initialized={loadState.jobs.initialized} countsChanged={loadState.jobs.countsChanged}
               loadError={loadState.jobs.error}
-              onRefresh={refreshJobs} readJobs={readJobs} reviewDeployment={reviewDeployment}
+              onRefresh={inspection?async()=>{await reviewJobs()}:refreshJobs} readJobs={readJobs} reviewDeployment={reviewDeployment}
               onNotify={notify}
             />
           )}
