@@ -29,3 +29,8 @@
 - [Redshift](https://docs.aws.amazon.com/redshift/latest/mgmt/query-editor-v2-query-run.html) 的連線、資料庫及頁籤分工適用於多稿。BDP 頁籤使用修訂檢查，不宣稱共用 Worker 連線。
 - [AWS Glue](https://docs.aws.amazon.com/glue/latest/dg/job-editor-features.html) 的下方預覽適合對照程式。BDP 將參數預覽與已執行日誌分開，未執行時不產生模擬結果。
 - 來源清單以中性分隔和單一開發動作為主。IDE 將來源、操作、程式、輸出分層。概覽優先顯示異常實例，保留來源與運維去向。每輪用上一輪同內容的亮色簡中、暗色繁中截圖驗收。
+
+### 產品原型第二版
+- R18 依 [Linear](https://linear.app/changelog/2026-03-12-ui-refresh) 減弱導覽，將偏好收進帳戶。參考 [AWS Glue](https://docs.aws.amazon.com/glue/latest/dg/view-job-runs.html) 與 [Databricks](https://docs.databricks.com/aws/en/jobs/monitor) 用狀態過濾和按需詳情分離巡檢、拓撲、作業。未知獨立計數，拒絕把未採樣當健康或故障。僅以真實綁定建立作業鏈路。
+- R19 依 [Carbon](https://carbondesignsystem.com/components/data-table/usage/) 對齊表頭與列高，[Cloudscape](https://cloudscape.design/patterns/resource-management/view/split-view/) 按需顯示詳情。常用開發入口直接可用，次要變更仍需授權和確認。驗證跨環境、切庫和錯誤恢復。
+- R20 同步七模組頁首、層級與鍵盤路徑。沿用舊網址、在頁記憶體、逐輪同環境證據，不持久化 SQL。獨立驗收仍決定是否繼續。
