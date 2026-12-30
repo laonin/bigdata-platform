@@ -795,3 +795,10 @@ The authenticated worker bridge SHALL preserve HTTP 403 and expose only the fixe
 #### Scenario: 補算重疊與取消核對
 - **WHEN** 預覽後另一批次佔用了部分時刻，或待處理的任務仍在暫停或取消中
 - **THEN** 重新核對已排與尚未物化的時刻，發現衝突時拒絕提交並保留修正入口。不得改寫完成狀態或將取消當作回滾
+
+### Requirement: 實體 MySQL 補算併發驗證
+系統 SHALL 在同時提交或取消尚未確認時避免同一補算時刻重複入隊，保留不同時刻與合法重試。
+
+#### Scenario: 實體 MySQL 補算併發驗證
+- **WHEN** 兩個交易讀完同一時刻的空白批次後同時提交，或一批仍在等候取消
+- **THEN** 相同時刻最多建立一次，已完成時刻可刻意重跑。測試不得接入既有資料庫或真實調度
