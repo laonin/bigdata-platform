@@ -634,6 +634,7 @@ export const ja: Record<TranslationKey, string> = {
   'ux.kbShown': "{count} 件を表示（1 回の検索で最大 50 件）",
   'ux.kbIndexed': "同期時の状態",
   'ux.kbBaseline': "バックフィル",
+  'ux.srIdentity': "StarRocks の物理クラスタを識別できません。信頼済みのデータソース設定を確認してください。",
   'off.history': "実行履歴",
   'off.logs': "実行ログ",
   'off.duration': "所要時間",

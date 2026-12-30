@@ -22,7 +22,7 @@ export function useOffline() {
   const live = useRef(true);
   const report = useCallback((e:unknown) => {
     if (isAbortError(e) || !live.current) return;
-    const hints={SOURCE_REQUIRED:'ux.noSource',SOURCE_NOT_VERIFIED:'ux.srcInvalid',SOURCE_UNMAPPED:'ux.unmapped',INVALID_SOURCE:'ux.noSource',SOURCE_CONFLICT:'ux.srcConflict'} as const;
+    const hints={CLUSTER_IDENTITY_UNAVAILABLE:'ux.srIdentity',SOURCE_REQUIRED:'ux.noSource',SOURCE_NOT_VERIFIED:'ux.srcInvalid',SOURCE_UNMAPPED:'ux.unmapped',INVALID_SOURCE:'ux.noSource',SOURCE_CONFLICT:'ux.srcConflict'} as const;
     const hint=e instanceof ApiError && e.code ? hints[e.code as keyof typeof hints] : undefined;
     changeError(hint?t(hint):e instanceof ApiError ? [e.code,e.message].join(' ') : errorText(e));
     setCycle(e instanceof ApiError && e.code === 'DAG_CYCLE_DETECTED' ? cyclePath(e.details) : []);
@@ -90,6 +90,7 @@ export function useOffline() {
 
   async function execute(action:()=>Promise<unknown>, reload = true) {
     if (busy) return;
+    const trigger = document.activeElement;
     setError(''); setMessage(''); setBusy(true);
     try {
       const changed=await action();
@@ -98,7 +99,17 @@ export function useOffline() {
         setMessage(t('off.applied'));
         await refresh();
       }
-    } catch (e) { report(e); }
+    } catch (e) {
+      report(e);
+      if (e instanceof ApiError && e.status===403 && e.code==='CLUSTER_IDENTITY_UNAVAILABLE') {
+        requestAnimationFrame(()=>{
+          if (!live.current || document.activeElement!==document.body) return;
+          const target = trigger instanceof HTMLButtonElement && trigger.isConnected && !trigger.disabled
+            ? trigger : document.querySelector<HTMLElement>('[data-testid="offline-action-error"]');
+          if (target?.getClientRects().length) target.focus();
+        });
+      }
+    }
     finally { if (live.current) setBusy(false); }
   }
   return {...catalog,...activity,auto,setAuto,refresh,execute,loading,busy,message,error,cycle,setError,report};

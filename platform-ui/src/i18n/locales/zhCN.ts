@@ -634,6 +634,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'ux.kbShown': "显示 {count} 条，每次最多 50 条",
   'ux.kbIndexed': "同步时状态",
   'ux.kbBaseline': "回补",
+  'ux.srIdentity': "无法核对 StarRocks 物理集群身份。请核对受信任的数据源配置。",
   'off.history': "执行历史",
   'off.logs': "执行日志",
   'off.duration': "耗时",

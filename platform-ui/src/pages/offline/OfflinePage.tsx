@@ -39,7 +39,7 @@ export default function OfflinePage({active=true,user,env,datasources,target,fin
     </header>
     {data.sourceError && <div role="alert" className="bd-row bd-error">{t('ux.srcError')}<button className="bd-btn" disabled={data.loading} onClick={data.refresh}>{t('common.retry')}</button></div>}
     {data.loading && <div className="bd-muted bd-row" role="status"><RefreshCw size={14} className="animate-spin"/>{t('common.loading')}</div>}
-    {data.error ? <div className="bd-row bd-error" role="alert"><div className="flex-1">
+    {data.error ? <div className="bd-row bd-error" role="alert" tabIndex={-1} data-testid="offline-action-error"><div className="flex-1">
         {data.error}
         {!!data.cycle.length && <ol className="bd-row mt-1">
           {data.cycle.map(({id,name},index) => <li key={index} className="bd-row">

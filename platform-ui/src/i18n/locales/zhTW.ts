@@ -632,6 +632,7 @@ export const zhTW = {
   'ux.kbShown': "顯示 {count} 筆，每次最多 50 筆",
   'ux.kbIndexed': "同步時狀態",
   'ux.kbBaseline': "回補",
+  'ux.srIdentity': "無法核對 StarRocks 實體叢集身分。請核對受信任的資料來源設定。",
   'off.history': "執行歷史",
   'off.logs': "執行日誌",
   'off.duration': "耗時",

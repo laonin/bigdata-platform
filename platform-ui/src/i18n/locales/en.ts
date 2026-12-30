@@ -634,6 +634,7 @@ export const en: Record<TranslationKey, string> = {
   'ux.kbShown': "Showing {count} results, up to 50 per search",
   'ux.kbIndexed': "Status at sync",
   'ux.kbBaseline': "Backfill",
+  'ux.srIdentity': "Cannot verify the physical StarRocks cluster identity. Check the trusted data source settings.",
   'off.history': "Run history",
   'off.logs': "Logs",
   'off.duration': "Duration",
