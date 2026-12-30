@@ -68,7 +68,9 @@ export function Properties({alternative,errors={},cycle,task,catalog,editable,up
             {numeric('retrySeconds',t('off.retry'),1)}
           </div>
           <label className="bd-row"><input type="checkbox" checked={draft.exponential} onChange={e => update({exponential:e.target.checked})}/>{t('off.exp')}</label>
-          <label className="bd-row"><input type="checkbox" checked={draft.idempotent} onChange={e => update({idempotent:e.target.checked})}/>{t('off.idempotent')}</label>
+          <label className="bd-row"><input type="checkbox" aria-describedby="bd-retry-terms" checked={draft.idempotent} onChange={e => update({idempotent:e.target.checked})}/>{t('off.idempotent')}</label>
+          <p id="bd-retry-terms" className="bd-muted">{t('ux.retryTerms')}</p>
+          {draft.type.endsWith('_SQL') && <p className="bd-muted">{t('ux.retrySql')}</p>}
         </div>
       </details>
       <details><summary className="bd-caption cursor-pointer py-1">{t('off.params')}</summary>

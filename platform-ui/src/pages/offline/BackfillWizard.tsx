@@ -100,7 +100,9 @@ export function BackfillWizard({target,tasks,close,done}: {
         <p>{t('off.parallel')} · {plan.parallel} {plan.serial && t('off.serial')}</p>
         <p>{t('off.impact')} · {impact.taskIds.length}</p>
         {impact.taskIds.map(id => <span key={id} className="bd-badge mr-1">#{id} {taskLabel(tasks,id)}</span>)}
+        {target.run?.reason==='SQL_CANCEL_UNCONFIRMED' && <p className="bd-error">{t('ux.sqlUnconfirmed')}</p>}
         {step===4 && <p className="bd-error">{t('perm.warn')}</p>}
+        <p role="note">{t('ux.replayCheck')}</p>
       </div>}
     </fieldset>
     {target.businessTime!==undefined && <p className="bd-muted">{t('ux.latest')} · {today} · {zone} · {t('ux.checkDate')}</p>}

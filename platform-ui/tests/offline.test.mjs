@@ -639,3 +639,16 @@ test('role inspection separates direct grants, joint availability and global sta
   assert.equal(inspectGrants([btn,api],[btn],{...role,enabled:false})[0].both,false);
   assert.equal(inspectGrants([api],[api],role)[0].both,undefined);
 });
+
+test('rerun review warns about earlier writes and unconfirmed stop without fetching logs',async t=>{
+  const submit=t.mock.method(offlineApi,'submit',async()=>({}));
+  const logs=t.mock.method(offlineApi,'logs',async()=>[]);
+  t.mock.method(offlineApi,'estimate',async()=>({taskIds:[1],count:1,fingerprint:'one'}));
+  const run={id:32,versionNo:2,bizTime:1000,state:'TIMEOUT',reason:'SQL_CANCEL_UNCONFIRMED'};
+  const root=await render(t,BackfillWizard,{target:{taskId:1,run},tasks,done(){},close(){}},[]);
+  for(let i=0;i<4;i++)await click(root,'Next');
+  assert.match(JSON.stringify(root.toJSON()),/duplicate data/);
+  assert.match(JSON.stringify(root.toJSON()),/remote stop unconfirmed/i);
+  assert.equal(logs.mock.callCount(),0);
+  assert.equal(submit.mock.callCount(),0);
+});

@@ -397,3 +397,14 @@ Worker 55、前端 73、Maven 60 項通過。獨立真 Doris 兩次未通過，�
 獨立實機兩次取消在 R39 均未認出 FE 的來源位址尾碼，詳見 [原始複驗](../../../docs/ux-review/lab-olap36/R39.md)。保留同次 KILL 發送、回應與引擎中斷三項檢查，僅增加精確數字 IP 與合法埠解析，不記錄位址。SQL 子集 12 項、完整 Worker 56 項通過。實機複跑另記。正式 Worker 未替換。
 
 R40 後端先驗。獨立 [兩次 FE 實測](../../../docs/ux-review/lab-olap36/R40.md) 均正確區分取消與缺表。控制面收到 TIMEOUT 只採信同派發有序雙證據，明示未確認或紀錄衝突均停止自動重試。既有權限拒絕、版本、冪等、次數及取消狀態限制保留。Maven 74 項通過（調度 18、任務 4、血緣 52），含分頁、前次證據不可沿用、舊版空原因、負向對照及非 SQL。尚未解決已完成語句的重播風險，列入 R41。
+
+
+## 第 40 輪
+
+環境 56472 僅以專用 TLS MySQL 來源 #22 執行 SELECT 1 與 SELECT SLEEP(8)。#516 v1 經一次單日補算形成 #4，TIMEOUT 且無遠端中止確認，超過重試間隔仍只有一次派發。#3 原試跑保留。重跑與失敗批次確認均以 Esc 取消。設定增加重試上限及作者聲明，警示先前成功的寫入不保證回滾。前端 74、Java 74、Worker 56，建置完成。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 13/9/13/13/8/9/4/4/4/9。確認對話仍擠成單段，未重測手機全流程。獨立 V6 回放對照發現明確取消後仍有可能重播先前完成的語句，Hive affected 0 也有風險，R41 優先處理。外部全鏈路 9.4 未關閉。
+
+[七模組操作矩陣](../../../docs/ux-review/r40/matrix.md) · [rules-before](../../../docs/ux-review/r40/r40-rules-before.png) · [rules-after](../../../docs/ux-review/r40/r40-rules-after.png) · [run-before](../../../docs/ux-review/r40/r40-run-before.png) · [run-after](../../../docs/ux-review/r40/r40-run-after.png) · [detail](../../../docs/ux-review/r40/r40-detail.png) · [review](../../../docs/ux-review/r40/r40-review.png) · [batch](../../../docs/ux-review/r40/r40-batch.png)
+
+18080 2026-12-30 14:26:33 +08:00 R40 99524 -> 125780 assets/index-feWEzuLm.js assets/index-DTxE6fhL.css jar=4A50697B60772CAD03A8B802564A42ADEDD97D2189C915CDEA865E9DF5563868 catalog=85,89 gapMs=1023 /ops JS CSS hashes health csrf auth rbac jobs OK

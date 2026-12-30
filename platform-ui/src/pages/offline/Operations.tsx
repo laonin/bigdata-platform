@@ -56,7 +56,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
   }
   function batchChange(batch:Batch,op:keyof typeof batchOperations) {
     confirm({title:t(batchOperations[op]),description:(op==='retry'?t('ux.original')+' · '+t('ux.retriable')+' '+(retryCount(batch)??'—')+' · ':'')+'#'+batch.id+' · '+t('off.instances')+' '+batch.total+
-      ' · '+t('ux.unsuccessful')+' '+batch.failed+' · '+t('off.waiting')+' '+batch.waiting,
+      ' · '+t('ux.unsuccessful')+' '+batch.failed+' · '+t('off.waiting')+' '+batch.waiting+(op==='retry'?' · '+t('ux.replayCheck'):''),
       apply:() => api.batch(batch.id,op)});
   }
   function switchView(next:View) {
@@ -171,6 +171,10 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
       </>}
       {run && <>
         <h3 className="bd-caption">#{run.id} · {run.state} · {formatDateTime(run.bizTime)}</h3>
+        {run.reason==='SQL_CANCEL_UNCONFIRMED' && !act('scheduler:instance:log') &&
+          <p role="alert" className="bd-error">{t('ux.sqlUnconfirmed')}</p>}
+        {run.versionNo>0 && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) && canBackfill &&
+          <p className="bd-muted">{t('ux.replayCheck')}</p>}
         {failed(run.state) && !!run.versionNo && canBackfill && <div className="bd-muted">{t('ux.original')} · v{run.versionNo}</div>}
         <div className="bd-row">
           {current && !!current.publishedNo && canBackfill && failed(run.state) && !!run.versionNo && current.publishedNo!==run.versionNo &&
