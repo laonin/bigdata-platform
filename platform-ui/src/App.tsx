@@ -501,15 +501,17 @@ export default function App() {
       if (isAbortError(err) || !isCurrent()) return;
       const msg = err instanceof Error ? err.message : String(err);
       setOpsError(msg);
-      // The overview renders this error with its own retry action. Background
-      // polling must not cover the current page with unrelated failure toasts.
+      // Resolve the visible route when the request settles, not when polling started.
+      if (resolveNavFromPathname(window.location.pathname) === 'ops') {
+        notify('error', t('ops.loadErrorTitle'), t('ops.loadErrorHint'));
+      }
     } finally {
       if (isCurrent()) {
         setOpsInitialized(true);
         setLoadingOps(false);
       }
     }
-  }, [grants]);
+  }, [grants, notify, t]);
 
   const refreshClusters = useCallback(async () => {
     if (!grants.has('admin:cluster:view')) return;
