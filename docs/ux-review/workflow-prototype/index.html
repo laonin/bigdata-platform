@@ -1,0 +1,1030 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8" />
+  <meta name="referrer" content="no-referrer" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BDP · 工作流程原型</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #1c2632;
+      background: white;
+      font:
+        14px/1.55 "Segoe UI",
+        "Microsoft JhengHei",
+        sans-serif;
+      --line: #e3e7ec;
+      --ink: #2257c7;
+      --dim: #586678;
+      --pale: #edf3fd;
+      --tint: #f6f8fa;
+      --mono: Consolas, monospace;
+    }
+    button,
+    input,
+    textarea,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button {
+      border: 0;
+      background: transparent;
+      padding: 6px 10px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+    button:hover {
+      background: #e9eef4;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible {
+      outline: 2px solid #376dd5;
+      outline-offset: 2px;
+    }
+    input,
+    select {
+      padding: 6px 10px;
+      border: 1px solid #cfd6de;
+      background: white;
+      border-radius: 5px;
+      min-width: 0;
+    }
+    svg {
+      width: 17px;
+      height: 17px;
+      vertical-align: middle;
+      flex-shrink: 0;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    #shell {
+      display: grid;
+      grid-template-columns: 195px minmax(0, 1fr);
+      min-height: 100dvh;
+    }
+    nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      background: var(--tint);
+      padding: 0 12px 18px;
+      border-right: 1px solid var(--line);
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 18px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      padding: 0 10px;
+      height: 64px;
+      letter-spacing: 0.5px;
+    }
+    .brand svg {
+      width: 25px;
+      height: 25px;
+      stroke-width: 3.5;
+      color: var(--ink);
+    }
+    nav > button {
+      justify-content: flex-start;
+      height: 37px;
+      gap: 12px;
+      color: #3f4e60;
+    }
+    nav > button.sel {
+      background: #e4ebf6;
+      color: #16489f;
+      font-weight: 600;
+    }
+    nav small {
+      margin: 24px 10px 5px;
+    }
+    .note {
+      margin: auto 8px 0;
+      padding-top: 24px;
+    }
+    small,
+    sub,
+    .sub {
+      font-size: 12px;
+      color: var(--dim);
+    }
+    .sub {
+      display: block;
+      margin-top: 3px;
+    }
+    header,
+    .row,
+    .tools,
+    .end,
+    .top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header {
+      height: 54px;
+      border-bottom: 1px solid var(--line);
+      padding: 0 28px;
+      font-size: 13px;
+    }
+    header i {
+      color: #a6afba;
+      font-style: normal;
+    }
+    .end {
+      margin-left: auto;
+    }
+    .top {
+      margin-bottom: 25px;
+    }
+    .tools {
+      gap: 4px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .tools button {
+      font-size: 13px;
+      padding: 5px 11px;
+    }
+    .tools .sel,
+    .selrow,
+    .tasks .sel {
+      background: var(--pale);
+      color: #164ba6;
+    }
+    .tools input {
+      width: 230px;
+      font-size: 13px;
+    }
+    main {
+      min-width: 0;
+    }
+    .page {
+      padding: 30px clamp(24px, 3.3vw, 66px);
+      max-width: 1520px;
+      margin: auto;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 23px;
+      letter-spacing: -0.4px;
+      font-weight: 650;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 20px 0 12px;
+    }
+    h3 {
+      font-size: 14px;
+      font-weight: 600;
+    }
+    p {
+      color: var(--dim);
+      font-size: 13px;
+      margin: 4px 0;
+    }
+    b {
+      font-weight: 600;
+    }
+    .link {
+      color: #1b52ad;
+      padding: 4px 5px;
+      font-size: 13px;
+    }
+    .solid {
+      background: var(--ink);
+      color: white;
+    }
+    .solid:hover {
+      background: #1646a8;
+    }
+    .outline {
+      border: 1px solid #ced5dd;
+      background: white;
+      font-size: 13px;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      text-align: left;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    th,
+    td {
+      padding: 10px 12px;
+      border-block: 1px solid var(--line);
+      height: 48px;
+    }
+    th {
+      font-weight: 500;
+      background: var(--tint);
+      font-size: 12px;
+      color: var(--dim);
+      height: 38px;
+      padding-block: 6px;
+    }
+    tr td:last-child,
+    th:last-child {
+      text-align: right;
+    }
+    tbody tr:hover {
+      background: #f1f5fb;
+    }
+    td button.name {
+      font-weight: 600;
+      padding: 2px 0;
+      text-align: left;
+    }
+    td button.name:hover {
+      background: transparent;
+      text-decoration: underline;
+    }
+    .state {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .state:before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .s0 {
+      color: #b22929;
+    }
+    .s1 {
+      color: #845106;
+    }
+    .s2 {
+      color: #167453;
+    }
+    .s3 {
+      color: var(--dim);
+    }
+    .s3:before {
+      background: white;
+      border: 1px solid currentColor;
+    }
+    .trace {
+      display: flex;
+      gap: 3px;
+      align-items: center;
+    }
+    .trace span {
+      height: 16px;
+      width: 5px;
+      background: #acc2bb;
+      border-radius: 1px;
+    }
+    .trace .bad {
+      background: #cb5151;
+    }
+    .trace .unk {
+      background: #dee3ea;
+    }
+    .trace .slow {
+      background: #d7a351;
+    }
+    .num {
+      text-align: right;
+      font: 13px var(--mono);
+    }
+    .detail {
+      border-top: 2px solid #526780;
+      margin-top: 28px;
+      padding-top: 16px;
+    }
+    .datapair {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 40px;
+      margin-top: 14px;
+    }
+    .datapair > div + div {
+      padding-left: 24px;
+      border-left: 1px solid var(--line);
+    }
+    .event {
+      display: flex;
+      gap: 18px;
+      align-items: baseline;
+      padding-block: 8px;
+      border-bottom: 1px solid var(--line);
+      font-size: 13px;
+    }
+    .event time,
+    code {
+      font: 13px/1.5 var(--mono);
+      color: var(--dim);
+    }
+    .event:last-child {
+      border: 0;
+    }
+    .empty {
+      margin: 64px 0;
+      text-align: center;
+    }
+    .workspace {
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      min-height: calc(100dvh - 54px);
+    }
+    .tasks {
+      border-right: 1px solid var(--line);
+      padding: 16px 12px;
+      overflow: auto;
+    }
+    .tasks input {
+      display: block;
+      width: 100%;
+      font-size: 13px;
+      margin: 12px 0 16px;
+    }
+    .tasks button {
+      width: 100%;
+      display: block;
+      text-align: left;
+      font-size: 13px;
+      padding: 9px 10px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tasks small {
+      display: block;
+      margin-top: 2px;
+    }
+    .ide {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .ide .row {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .ide .title {
+      font-size: 13px;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    .bar {
+      font-size: 13px;
+    }
+    .editor {
+      display: grid;
+      grid-template-columns: 44px 1fr;
+      flex: 1;
+      min-height: 300px;
+      overflow: hidden;
+    }
+    .editor pre,
+    .editor textarea {
+      font: 14px/24px var(--mono);
+      margin: 0;
+      padding: 20px 14px;
+      border: 0;
+      resize: none;
+      white-space: pre;
+    }
+    .editor pre {
+      text-align: right;
+      color: #778495;
+      background: #fafbfd;
+      overflow: hidden;
+    }
+    .editor textarea {
+      width: 100%;
+      color: #162e55;
+      outline-offset: -2px;
+    }
+    .bottom {
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+    }
+    .bottom .sel {
+      color: var(--ink);
+      font-weight: 600;
+    }
+    .bottom pre {
+      font: 13px/1.8 var(--mono);
+      padding: 18px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin: 0;
+      background: #fafbfd;
+    }
+    .props {
+      padding: 14px 18px;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--line);
+    }
+    @media (max-width: 1050px) {
+      #shell {
+        grid-template-columns: 148px minmax(0, 1fr);
+      }
+      .workspace {
+        grid-template-columns: 202px minmax(0, 1fr);
+      }
+      .trace span {
+        width: 3px;
+      }
+      .page {
+        padding: 24px 18px;
+      }
+      th,
+      td {
+        padding-inline: 7px;
+      }
+    }
+    @media (max-width: 820px) {
+      #shell,
+      .workspace,
+      .datapair {
+        display: block;
+      }
+      nav {
+        padding: 5px 10px;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        border-bottom: 1px solid var(--line);
+        justify-content: space-around;
+      }
+      .brand {
+        height: auto;
+        font-size: 14px;
+      }
+      .brand svg,
+      nav small,
+      .note,
+      header .location,
+      .hide {
+        display: none;
+      }
+      nav > button {
+        font-size: 13px;
+        gap: 4px;
+        padding: 4px 6px;
+      }
+      .page {
+        padding: 20px 14px;
+      }
+      header {
+        height: 40px;
+        padding: 0 15px;
+      }
+      .top {
+        align-items: flex-start;
+        margin-bottom: 15px;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .tools input {
+        width: 100%;
+        margin-top: 8px;
+      }
+      .tools button {
+        padding: 6px 8px;
+      }
+      .datapair > div + div {
+        padding: 12px 0 0;
+        border: none;
+      }
+      thead {
+        display: none;
+      }
+      table,
+      tbody {
+        display: block;
+      }
+      tr {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        border-bottom: 1px solid var(--line);
+        padding: 8px 4px;
+        gap: 6px;
+      }
+      td {
+        min-width: 0;
+        border: 0;
+        padding: 0;
+        height: auto;
+      }
+      td:last-child,
+      td:nth-child(2) {
+        text-align: right;
+      }
+      td:nth-child(3) {
+        font-size: 12px;
+        color: var(--dim);
+        overflow-wrap: anywhere;
+      }
+      .tasks {
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        padding: 10px 14px;
+      }
+      .tasks input {
+        margin: 8px 0;
+      }
+      .tasklist {
+        max-height: 100px;
+        overflow: auto;
+      }
+      .ide .row {
+        padding: 8px 12px;
+      }
+      .editor pre,
+      .editor textarea {
+        font-size: 13px;
+      }
+      .editor {
+        min-height: 325px;
+      }
+      .detail .row {
+        flex-wrap: wrap;
+      }
+      button {
+        min-height: 35px;
+      }
+      .num {
+        text-align: left;
+      }
+      .end {
+        gap: 5px;
+      }
+      .event {
+        gap: 10px;
+      }
+      h1 {
+        font-size: 21px;
+      }
+    }
+  </style>
+  <div id="shell">
+    <nav aria-label="工作區"></nav>
+    <main></main>
+  </div>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const icon = (name) =>
+      '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' +
+      {
+        logo: "M3 6h18M3 12h13M3 18h8",
+        ops: "M2 12h5l3-9 4 18 3-9h5",
+        sources: "M3 6a9 3.5 0 0 0 18 0 9 3.5 0 0 0-18 0v12a9 3.5 0 0 0 18 0V6M3 12a9 3.5 0 0 0 18 0",
+        dev: "m7 7-5 5 5 5m10-10 5 5-5 5M14 3l-4 18",
+        arrow: "M4 12h16m-6-6 6 6-6 6",
+        close: "M6 6l12 12M18 6 6 18",
+        gear: "M3 8h5m4 0h9M3 16h10m4 0h4M8 6h4v4H8zM13 14h4v4h-4z",
+        log: "M4 5h16M4 12h10M4 19h13",
+      }[name] +
+      '"/></svg>';
+    const views = { ops: "運維巡檢", sources: "數據源", dev: "數據開發" };
+    const comps = [
+      [
+        "Doris",
+        "finance-01",
+        0,
+        "連線逾時",
+        "6,013",
+        "22222222222222110000",
+        "探測逾時，尚未確認資料庫服務是否離線。",
+        "先核對受影響資料來源和最近一次成功時間。",
+      ],
+      [
+        "Kafka",
+        "events-02",
+        1,
+        "回應變慢",
+        "826",
+        "22222222221222121111",
+        "近四次探測延遲超出 500 ms。",
+        "檢查消費積壓與節點負載。",
+      ],
+      [
+        "HBase",
+        "profiles-01",
+        3,
+        "尚未探測",
+        "—",
+        "33333333333333333333",
+        "新接入的節點尚無探測樣本。",
+        "待下一次排程探測後再判斷健康狀態。",
+      ],
+      [
+        "Flink",
+        "compute-01",
+        2,
+        "運行正常",
+        "84",
+        "22222222222222222222",
+        "兩個作業均有心跳。",
+        "最近 20 次探測成功。",
+      ],
+      [
+        "Doris",
+        "growth-01",
+        2,
+        "運行正常",
+        "39",
+        "22222222222222222222",
+        "連線成功。",
+        "最近 20 次探測成功。",
+      ],
+      [
+        "Kafka",
+        "orders-01",
+        2,
+        "運行正常",
+        "63",
+        "22222222222222222222",
+        "連線成功。",
+        "最近 20 次探測成功。",
+      ],
+    ];
+    const assets = [
+      ["財務流水", "bdp_demo.fin_ledger", 85, 0, "僅開發"],
+      ["日終對帳", "bdp_demo.daily_recon", 93, 0, "僅開發"],
+      ["交易明細", "analytics.dex_trades", 89, 4, "可試跑"],
+      ["日結結果", "bdp_demo.daily_result", 5, 0, "結果庫"],
+      ["訂單事件", "events.orders", 37, 5, "即時流"],
+      ["風控事件", "events.risk", 73, 1, "即時流"],
+      ["客戶畫像", "profiles.base", 64, 2, "維表"],
+    ];
+    let samples = [0, 1, 2].map((a, i) => ({
+      a,
+      name: ["dws_fin_ledger_daily", "dws_recon_daily", "dws_trades_daily"][i],
+      sql:
+        "INSERT INTO " +
+        ["dws_fin_ledger_daily", "dws_recon_daily", "dws_trades_daily"][i] +
+        "\nSELECT\n    business_date,\n    account_id,\n    COUNT(*) AS records,\n    SUM(amount) AS total_amount\nFROM " +
+        assets[a][1] +
+        "\nWHERE business_date = '2026-09-29'\nGROUP BY business_date, account_id\nORDER BY account_id;",
+    }));
+    let page = "ops",
+      filter = -1,
+      comp = 0,
+      scope = -1,
+      q = "",
+      selected = -1,
+      task = 0,
+      panel = "condition",
+      props = false,
+      taskQ = "";
+    const state = (i, t) => '<span class="state s' + i + '">' + t + "</span>";
+    const btn = (t, act, cls = "", label = "") =>
+      '<button class="' +
+      cls +
+      '" data-act="' +
+      act +
+      '"' +
+      (label ? ' aria-label="' + label + '"' : "") +
+      ">" +
+      t +
+      "</button>";
+    const trace = (t) =>
+      '<div class="trace" role="img" aria-label="最近二十次探測，成功 ' +
+      (t.split("2").length - 1) +
+      ' 次">' +
+      [...t].map((x) => '<span class="' + ["bad", "slow", "", "unk"][x] + '"></span>').join("") +
+      "</div>";
+    function render() {
+      $("nav").innerHTML =
+        '<div class="brand">' +
+        icon("logo") +
+        "BDP</div><small>工作區</small>" +
+        Object.entries(views)
+          .map(([v, n]) => btn(icon(v) + n, "page:" + v, v === page ? "sel" : ""))
+          .join("") +
+        '<div class="note"><b>商業分析部</b><p>開發環境</p></div>';
+      $("main").innerHTML =
+        '<header><span class="location">商業分析部　/　</span><b>' +
+        views[page] +
+        '</b><span class="end sub">互動原型 · 範例資料</span></header>' +
+        (page === "ops" ? ops() : page === "sources" ? list() : ide());
+      if (page === "sources") {
+        $("#query").value = q;
+        drawAssets();
+      }
+      if (page === "dev") {
+        let ed = $("textarea");
+        ed.value = samples[task].sql;
+        ed.setSelectionRange(samples[task].pos ?? 0, samples[task].pos ?? 0);
+        ed.onscroll = () => {
+          $(".editor pre").scrollTop = ed.scrollTop;
+        };
+        $("#find").value = taskQ;
+        drawTasks();
+        nums();
+      }
+    }
+
+    function ops() {
+      let c = comps[comp];
+      return (
+        '<div class="page"><div class="top"><div><h1>組件健康狀態</h1><p>6 個組件 · 最近探測 09:42:00 · 間隔 30 秒</p></div></div>' +
+        '<div class="tools">' +
+        ["全部 6", "異常 1", "延遲 1", "正常 3", "未知 1"]
+          .map((n, i) => btn(n, "filter:" + (i - 1), filter === i - 1 ? "sel" : ""))
+          .join("") +
+        "</div>" +
+        '<table><thead><tr><th>組件</th><th>狀態</th><th>叢集</th><th class="hide">近 10 分鐘</th><th class="num hide">延遲 (ms)</th><th>詳情</th></tr></thead><tbody>' +
+        comps
+          .map(([engine, cluster, s, desc, ms, h], i) =>
+            filter !== -1 && filter !== s
+              ? ""
+              : '<tr class="' +
+                (comp === i ? "selrow" : "") +
+                '"><td>' +
+                btn(engine, "comp:" + i, "name", cluster + " " + engine) +
+                "</td><td>" +
+                state(s, desc) +
+                "</td><td><code>" +
+                cluster +
+                '</code></td><td class="hide">' +
+                trace(h) +
+                '</td><td class="num hide">' +
+                ms +
+                "</td><td>" +
+                btn(comp === i ? "收合" : "查看", "comp:" + i, "link", cluster + " 詳情") +
+                "</td></tr>",
+          )
+          .join("") +
+        "</tbody></table>" +
+        (c
+          ? '<section class="detail"><div class="row"><h3>' +
+            c[0] +
+            "　" +
+            c[1] +
+            "</h3>" +
+            state(c[2], c[3]) +
+            '<div class="end">' +
+            (assets.some((x) => x[3] === comp)
+              ? btn(
+                  "相關來源 " + assets.filter((x) => x[3] === comp).length + icon("arrow"),
+                  "related:" + comp,
+                  "link",
+                )
+              : "<small>沒有綁定來源</small>") +
+            '</div></div><div class="datapair"><div><h3>最後一次探測</h3><div class="event"><time>09:42:00</time>' +
+            c[6] +
+            "</div>" +
+            (comp === 0
+              ? '<div class="event"><time>09:40:30</time>首次逾時，上一次成功為 09:40:00。</div>'
+              : "") +
+            "</div><div><h3>排查建議</h3><p>" +
+            c[7] +
+            "</p></div></div></section>"
+          : "") +
+        "</div>"
+      );
+    }
+    function list() {
+      return (
+        '<div class="page"><div class="top"><div><h1>數據源</h1><p>選擇來源，確認用途和執行條件。</p></div><div class="end">' +
+        btn("返回巡檢", "page:ops", "outline") +
+        '</div></div><div class="tools">' +
+        btn("全部來源", "all", scope === -1 ? "sel" : "") +
+        (scope !== -1 ? btn(comps[scope][1] + icon("close"), "all", "sel", "清除叢集條件") : "") +
+        '<input class="end" type="search" aria-label="搜尋來源" id="query" placeholder="搜尋名稱、資料表或編號"></div><div id="assets"></div></div>'
+      );
+    }
+    function drawAssets() {
+      let a = assets[selected],
+        body = assets
+          .map(([n, table, id, k, use], i) => {
+            let c = comps[k],
+              dev = i <= 2;
+            if (
+              (scope !== -1 && scope !== k) ||
+              !(n + " " + table + " #" + id).toLowerCase().includes(q.toLowerCase().trim())
+            )
+              return "";
+            return (
+              '<tr class="' +
+              (selected === i ? "selrow" : "") +
+              '"><td>' +
+              btn(n, "asset:" + i, "name") +
+              '<span class="sub">#' +
+              id +
+              " · " +
+              c[0] +
+              "</span></td><td>" +
+              state(c[2], c[3]) +
+              "</td><td><code>" +
+              table +
+              '</code></td><td class="hide">' +
+              use +
+              "</td><td>" +
+              (dev
+                ? btn("開發 SQL " + icon("arrow"), "task:" + i, "link", n + " 開發 SQL")
+                : btn("查看用途", "asset:" + i, "link", n + " 查看用途")) +
+              "</td></tr>"
+            );
+          })
+          .join("");
+      $("#assets").innerHTML = body
+        ? '<table><thead><tr><th>來源</th><th>連線狀態</th><th>物件</th><th class="hide">開發資格</th><th>操作</th></tr></thead><tbody>' +
+          body +
+          "</tbody></table>" +
+          (a
+            ? '<div class="detail"><h3>' +
+              a[0] +
+              "　" +
+              a[4] +
+              "</h3><p>" +
+              a[1] +
+              " · " +
+              comps[a[3]][1] +
+              "</p><p>" +
+              (selected < 2
+                ? "可編輯及儲存 SQL。試跑需先建立執行映射並恢復連線。"
+                : selected === 2
+                  ? "已設定執行映射。"
+                  : selected === 3
+                    ? "僅供寫入結果，無法作為離線開發來源。"
+                    : "此類型由即時作業使用。") +
+              "</p></div>"
+            : "")
+        : '<div class="empty">找不到符合條件的來源<p>' + btn("清除條件", "all", "link") + "</p></div>";
+    }
+    function ide() {
+      let cur = samples[task],
+        a = assets[cur.a],
+        c = comps[a[3]];
+      return (
+        '<div class="workspace"><div class="tasks"><b>任務目錄</b><input type="search" id="find" aria-label="搜尋任務" placeholder="名稱或編碼"><div class="tasklist"></div></div><div class="ide">' +
+        '<div class="row"><span class="title">' +
+        cur.name +
+        '</span><small id="dirty">' +
+        (cur.changed ? "草稿已修改" : "範例草稿") +
+        '</small><div class="end">' +
+        btn(icon("gear") + "設定", "props", props ? "outline" : "") +
+        "</div></div>" +
+        '<div class="row bar">' +
+        btn("Doris · #" + a[2] + " / " + a[1].split(".")[0], "source:" + cur.a, "link") +
+        state(c[2], a[4]) +
+        '<div class="end">' +
+        btn("查看來源", "source:" + cur.a, "outline") +
+        "</div></div>" +
+        (props
+          ? '<div class="props"><b>任務設定</b><p>負責人　數倉組　　　排程　每日 02:00（台北）</p><p>引擎　Doris SQL　　　發佈前需確認血緣。</p></div>'
+          : "") +
+        '<div class="editor"><pre aria-hidden="true"></pre><textarea spellcheck="false" wrap="off" aria-label="範例 SQL"></textarea></div><div class="bottom"><div class="row">' +
+        btn("執行條件", "panel:condition", panel === "condition" ? "sel" : "") +
+        btn("血緣範例", "panel:lineage", panel === "lineage" ? "sel" : "") +
+        '<small class="end">僅保留於本頁，無實際執行</small></div>' +
+        (panel
+          ? "<pre>" +
+            (panel === "condition"
+              ? task < 2
+                ? "試跑暫停　｜　" +
+                  c[1] +
+                  " 連線逾時，尚無執行映射。\n可繼續編輯草稿。恢復連線後請管理員完成映射。"
+                : "可試跑　｜　" + c[1] + " 連線正常，已建立執行映射。"
+              : a[1] + "    →    " + cur.name + "   （原始範例）") +
+            "</pre>"
+          : "") +
+        "</div></div></div>"
+      );
+    }
+    function drawTasks() {
+      $(".tasklist").innerHTML =
+        samples
+          .map(({ a, name }, i) =>
+            name.includes(taskQ.toLowerCase().trim())
+              ? btn(
+                  name + "<small>Doris · #" + assets[a][2] + " / " + assets[a][0] + "</small>",
+                  "task:" + i,
+                  task === i ? "sel" : "",
+                )
+              : "",
+          )
+          .join("") || btn("無符合任務，清除搜尋", "clearTasks", "link");
+    }
+    function nums() {
+      $(".editor pre").textContent = $("textarea")
+        .value.split("\n")
+        .map((_, i) => i + 1)
+        .join("\n");
+    }
+    document.addEventListener("input", ({ target: t }) => {
+      if (t.id === "query") {
+        q = t.value;
+        selected = -1;
+        drawAssets();
+      }
+      if (t.id === "find") {
+        taskQ = t.value;
+        drawTasks();
+      }
+      if (t.tagName === "TEXTAREA") {
+        samples[task].sql = t.value;
+        samples[task].changed = true;
+        $("#dirty").textContent = "草稿已修改";
+        nums();
+      }
+    });
+    document.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-act]");
+      if (!b) return;
+      let [action, v] = b.dataset.act.split(":"),
+        n = Number(v),
+        last = page;
+      if ($("textarea")) samples[task].pos = $("textarea").selectionStart;
+      switch (action) {
+        case "page":
+          page = v;
+          break;
+        case "filter":
+          filter = n;
+          comp = -1;
+          break;
+        case "comp":
+          comp = comp === n ? -1 : n;
+          break;
+        case "related":
+          scope = n;
+          selected = -1;
+          q = "";
+          page = "sources";
+          break;
+        case "all":
+          scope = -1;
+          q = "";
+          selected = -1;
+          break;
+        case "asset":
+          selected = selected === n ? -1 : n;
+          break;
+        case "task":
+          task = n;
+          taskQ = "";
+          page = "dev";
+          panel = "condition";
+          break;
+        case "source":
+          selected = n;
+          page = "sources";
+          if (scope !== assets[n][3]) scope = -1;
+          q = "";
+          break;
+        case "panel":
+          panel = panel === v ? "" : v;
+          break;
+        case "props":
+          props = !props;
+          break;
+        case "clearTasks":
+          taskQ = "";
+          break;
+      }
+      render();
+      if (page !== last) {
+        window.scrollTo(0, 0);
+        $("main").setAttribute("tabindex", "-1");
+        $("main").focus({ preventScroll: true });
+      } else
+        document.querySelector('[data-act="' + b.dataset.act + '"]')?.focus({ preventScroll: true });
+      if (innerWidth < 821 && ["comp", "asset"].includes(action))
+        $(".detail")?.scrollIntoView({ block: "nearest" });
+    });
+    render();
+  </script>
+</html>
