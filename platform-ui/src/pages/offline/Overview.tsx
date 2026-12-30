@@ -10,6 +10,8 @@ export function Overview({runs,drill,open,showRuns,...activity}:Activity & {show
   const tomorrow=new Date(today);tomorrow.setDate(tomorrow.getDate()+1);
   const window = runs.filter(r => r.createdAt>=today && r.createdAt<tomorrow.getTime() && r.versionNo>0 && !r.batchId);
   const count = (state:string) => window.filter(r => r.state===state).length;
+  const retrying=window.filter(r=>r.state==='RETRY_WAIT');
+  const cancelling=window.filter(r=>r.state==='CANCEL_REQUESTED');
   const success = count('SUCCESS');
   const failures = window.filter(r => failed(r.state));
   const stats = {
@@ -37,6 +39,12 @@ export function Overview({runs,drill,open,showRuns,...activity}:Activity & {show
         <div className="bd-muted">{label(key)}</div><div className="text-xl font-semibold tabular-nums">{stats[key]}</div>
       </button>)}
     </div>
+    {(retrying.length>0||cancelling.length>0) && <div className="bd-row">
+      {retrying.length>0 && <button className="bd-btn" data-testid="retry-drill"
+        onClick={()=>drill(t('ux.awaitRetry'),retrying)}>{t('ux.awaitRetry')} · {retrying.length}</button>}
+      {cancelling.length>0 && <button className="bd-btn"
+        onClick={()=>drill(t('ux.awaitCancel'),cancelling)}>{t('ux.awaitCancel')} · {cancelling.length}</button>}
+    </div>}
     {!window.length ? <div className="ops-empty">
       <p>{t('ux.noCycles')}</p>
       {showRuns && <button className="ops-link" onClick={showRuns}>{t('off.instances')} ({runs.length})</button>}

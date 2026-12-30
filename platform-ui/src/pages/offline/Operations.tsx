@@ -1,3 +1,4 @@
+import {RunRecovery} from './RunRecovery';
 import {RunClock,clockCopy} from './RunClock';
 import {RunSummary} from './RunSummary';
 import {ReplayRisk} from './ReplayRisk';
@@ -196,7 +197,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
               const list=await api.versions(current.id);
               setVersions({owner:detail,entry:list.find(v=>v.versionNo===versionNo)});
             },false)}>{clockWords.load} · v{versionNo}</button>}
-          {canBackfill && !!current.publishedNo && <button className="bd-btn" onClick={() => {
+          {canBackfill && !!current.publishedNo && (!run||ended(run.state)) && <button data-testid="detail-backfill" className="bd-btn" onClick={() => {
             setDetail(undefined);setWizard({taskId:current.id});
           }}>{t('off.batch')}</button>}
         </div>
@@ -206,6 +207,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
       {run && <>
         <h3 className="bd-caption">#{run.id} · {run.state} · {run.versionNo?'v'+run.versionNo:t('off.run')}</h3>
         <RunClock run={run} zone={latestVersion?.snapshot.zone}/>
+        <RunRecovery key={run.id} run={run} version={latestVersion} data={data}/>
         {!act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&
           <ReplayRisk run={run}/>}
         {run.versionNo>0 && canBackfill && act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&
@@ -218,7 +220,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
             }}>{t('ux.latest')} · v{current.publishedNo}</button>}
           {canBackfill && !!run.versionNo && ended(run.state) && act('scheduler:instance:rerun') &&
             [false,true].filter(cascade => !cascade || act('scheduler:instance:cascade')).map(cascade =>
-              <button key={String(cascade)} className="bd-btn" onClick={() => {
+              <button key={String(cascade)} data-testid={cascade?"cascade-replay":"manual-replay"} className="bd-btn" onClick={() => {
                 setDetail(undefined);setWizard({taskId:run.taskId,run,cascade});
               }}>{t(cascade?'off.cascade':'off.rerun')}</button>)}
           {!ended(run.state) && run.state !== 'CANCEL_REQUESTED' && act('scheduler:instance:kill') &&

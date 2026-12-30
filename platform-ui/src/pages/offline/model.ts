@@ -192,3 +192,11 @@ export function heartbeatStatus(heartbeat:number, now:number): 'missing'|'ahead'
   if (heartbeat-now>5000) return 'ahead';
   return now-heartbeat>60000 ? 'stale' : 'recent';
 }
+
+export function workerEvidence(data:Pick<Activity,'workerState'|'workers'>,now:number){
+  if(data.workerState!=='ready')return data.workerState??'loading';
+  const signals=data.workers.map(w=>heartbeatStatus(w.heartbeat,now));
+  if(!signals.length)return 'empty';
+  if(signals.includes('recent'))return 'recent';
+  return signals.every(v=>v==='stale')?'stale':'uncertain';
+}
