@@ -172,6 +172,76 @@ class EditorRunTest {
     }
 
     @Test
+    void instanceListSeparatesInitialWaitFromLatestAttemptWithoutMixingEnvironments() {
+        long id = submit(request("SELECT 42"));
+        var runs = new RunStore(store);
+        var queued = runs.list(1, id + 1).get(0);
+        assertNull(queued.firstDispatchAt());
+        assertNull(queued.attemptStartedAt());
+        assertNull(queued.attemptFinishedAt());
+        long first = queued.createdAt() + 500;
+        db.update("update bdp_offline_task_instance set attempt_no=2 where id=?",id);
+        for (int n : List.of(1, 2)) {
+            db.update("""
+                    insert into bdp_offline_task_attempt(dispatch_id,instance_id,attempt_no,worker_id,started_at,heartbeat)
+                    values(?,?,?,'fixture',?,?)
+                    """, "test-" + n, id, n, first + (n-1)*900, first + n*900);
+        }
+        db.update("update bdp_offline_task_attempt set finished_at=? where attempt_no=1",first+200);
+        assertTrue(runs.list(2, id+1).isEmpty());
+        assertTrue(runs.list(1, id).isEmpty());
+        var rows = runs.list(1, id+1);
+        assertEquals(1, rows.size());
+        assertEquals(first, rows.get(0).firstDispatchAt());
+        assertEquals(first+900, rows.get(0).attemptStartedAt());
+        assertNull(rows.get(0).attemptFinishedAt());
+        db.update("update bdp_offline_task_attempt set finished_at=? where attempt_no=2",first+1025);
+        assertEquals(first+1025, runs.list(1,id+1).get(0).attemptFinishedAt());
+    }
+
+    @Test
+    void wholeScriptReplayDoesNotDispatchAgainOrDependOnASecondProbe() throws Exception {
+        var api=new TaskController(tasks, store, actor, sources, null);
+        var method=TaskController.class.getDeclaredMethod("trial",long.class,long.class,String.class);
+        assertEquals("scheduler:task:testrun",method.getAnnotation(RequirePermission.class).value());
+        for(String bad:Arrays.asList(null,"","bad","0-0-0-0-0"))
+            assertThrows(BdpException.class,()->api.trial(task.id(),task.revision(),bad));
+        assertEquals(0,probes.get());
+        long first=api.trial(task.id(),task.revision(),uuid).getData();
+        probeStatus="FAILED";
+        assertEquals(first,api.trial(task.id(),task.revision(),uuid.toUpperCase(Locale.ROOT)).getData());
+        assertEquals(1,probes.get());
+        probeStatus="SUCCESS";
+        assertNotEquals(first,api.trial(task.id(),task.revision(),UUID.randomUUID().toString()).getData());
+        when(actor.username()).thenReturn("other");
+        assertNotEquals(first,api.trial(task.id(),task.revision(),uuid).getData());
+        when(actor.username()).thenReturn("tester");
+        var changed=tx.execute(s->tasks.save(task.id(),new Edit(task.code(),task.revision(),task.draft())));
+        assertThrows(BdpException.class,()->api.trial(task.id(),task.revision(),uuid));
+        assertThrows(BdpException.class,()->api.trial(task.id(),changed.revision(),uuid));
+        assertEquals(3,new RunStore(store).list(1,Long.MAX_VALUE).size());
+    }
+
+    @Test
+    void concurrentWholeScriptSubmissionsSerializeAfterProbe() throws Exception {
+        UUID key=UUID.fromString(uuid);
+        var ready=new CyclicBarrier(2);
+        Callable<Long> submit=()->{
+            assertNull(tasks.findTrial(task.id(),task.revision(),key));
+            tasks.preflight(task.id(),task.revision());
+            ready.await(5,TimeUnit.SECONDS);
+            return tx.execute(s->tasks.trial(task.id(),task.revision(),key));
+        };
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            var a=pool.submit(submit);
+            var b=pool.submit(submit);
+            assertEquals(a.get(10,TimeUnit.SECONDS),b.get(10,TimeUnit.SECONDS));
+            assertEquals(1,new RunStore(store).list(1,Long.MAX_VALUE).size());
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test
     void doubleClickReplaysButChangesConflictAndStaleRevisionAlwaysLoses() {
         var body = request("select 2");
         long id = submit(body);

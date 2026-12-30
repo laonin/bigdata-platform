@@ -29,8 +29,9 @@ export const offlineApi = {
     method:id ? 'PUT' : 'POST', body:JSON.stringify({code,revision,draft}),
   }),
   remove: (task:Task) => request(base + '/' + task.id + '?revision=' + task.revision, {method:'DELETE'}),
-  action: (task:Task, action:'publish'|'pause'|'resume'|'testrun') =>
-    post('/' + task.id + '/' + action + '?revision=' + task.revision).catch(error=>{
+  action: (task:Task, action:'publish'|'pause'|'resume'|'testrun',requestId?:string) =>
+    post<unknown>('/' + task.id + '/' + action + '?revision=' + task.revision +
+      (action==='testrun' && requestId ? '&requestId='+encodeURIComponent(requestId) : '')).catch(error=>{
       if(action==='publish' && error instanceof ApiError && error.status===403)throw new PublishDenied(task,error);
       throw error;
     }),

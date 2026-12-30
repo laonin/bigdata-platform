@@ -9,7 +9,7 @@ import { runText } from './editorRunPolicy';
 import { ended, errorText, failed, type Run, type Engine } from './model';
 
 /** 畫面與一次嘗試綁定，重試時從序號零重新追趕。每輪只在上一輪結束後排程。 */
-export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engine?:Engine}) {
+export function RunLogs({run,locate=false,engine,compact=false}:{run:Run;locate?:boolean;engine?:Engine;compact?:boolean}) {
   const { t,locale } = useI18n();
   const { grants,has,act }=usePermission();
   // Only a verified run snapshot can identify the engine. The open draft is mutable.
@@ -79,7 +79,7 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
   return <div className="space-y-2">
     {line && <button className="bd-btn" onClick={()=>window.dispatchEvent(new CustomEvent('bdp-studio-line',{detail:line[1]}))}>
       {t('ux.line')} {line[1]}</button>}
-    <div className="bd-muted">#{run.id} · {run.versionNo?'v'+run.versionNo:run.slot?.startsWith('E')?runText[locale].snapshot:t('ux.trialSnapshot')} · {run.state} · {t('off.logsLimit')}</div>
+    {!compact && <div className="bd-muted">#{run.id} · {run.versionNo?'v'+run.versionNo:run.slot?.startsWith('E')?runText[locale].snapshot:t('ux.trialSnapshot')} · {run.state} · {t('off.logsLimit')}</div>}
     {run.attemptNo>1 && <select value={attempt} aria-label={t('off.history')} onChange={e => setChoice({run:run.id,attempt:Number(e.target.value)})}>
       <option value={0}>{t('off.logs')} · {attemptLabel(run.attemptNo)}</option>
       {Array.from({length:run.attemptNo-1},(_,i) => <option key={i} value={i+1}>{attemptLabel(i+1)}</option>)}
@@ -92,13 +92,14 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
     {hint && <p role="alert" className="bd-error">{t(hint)}</p>}
     {latest && !changes && <RunSummary run={run}/>}
     {error && <p role="alert" className="bd-error">{error} <button className="ops-link" onClick={()=>setRetry(x=>x+1)}>{t('common.retry')}</button></p>}
-    <details open={!changes || undefined}>
+    {(!compact || displayed>0) && <details open={!changes || undefined}>
       <summary className="cursor-pointer">{t('off.logs')} · {attemptLabel(attempt||run.attemptNo)} · {matches.length} / {chunks.length}</summary>
+      {compact && <div className="bd-muted">{run.slot?.startsWith('E')?runText[locale].snapshot:t('ux.trialSnapshot')} · {t('off.logsLimit')}</div>}
       {changes && <code>{run.reason}</code>}
     {!locate && <input ref={search} type="search" placeholder={t('ux.logs')} aria-label={t('ux.logs')} value={query} onChange={e=>setQuery(e.target.value)}/>}
     {loading ? <p role="status">{t('common.loading')}</p> : matches.length ?
       <pre className="max-h-80 overflow-auto">{matches.map(c=>c.message).join('\n')}</pre> :
       !error && <p role="status">{t(query?'ux.noMatch':'off.empty')} {query&&<button className="ops-link" onClick={()=>{setQuery('');search.current?.focus()}}>{t('ux.clearFilter')}</button>}</p>}
-    </details>
+    </details>}
   </div>;
 }

@@ -117,3 +117,40 @@ test('source and revision must both match, current task must exist and use a map
   for(const availability of ['UNMAPPED','CONFLICT','UNVERIFIED',undefined])assert.equal(executionTarget(task,saved,{...source,availability}),false);
   assert.match(requestKey(),/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });
+
+const {ApiError}=await import('../src/api/client.ts');
+function reject(status,code){
+  return Object.assign(new ApiError('synthetic'),{status,code});
+}
+test('display rename does not create a second write after transport or 5xx, changed script or physical destination must',async t=>{
+  const pending=new Map(),u=setup(t,{uncertain:pending});
+  const requests=[];
+  globalThis.submit=async(_url,options)=>{
+    requests.push(JSON.parse(options.body));
+    if(requests.length===1)throw new Error('transport');
+    throw reject(503,'SERVICE_UNAVAILABLE');
+  };
+  async function retry(){
+    u.open();assert.equal(u.confirm().disabled,true);
+    u.check();await act(async()=>{u.confirm().onClick();});
+    act(()=>u.buttons()[1].props.onClick());
+  }
+  await retry();u.update({source:{...source,name:'renamed',cluster:'new label'}});await retry();
+  await retry();assert.equal(pending.size,1);
+  assert.equal(new Set(requests.map(r=>r.requestId)).size,1);
+  u.update({getSql:()=>sql+' '});await retry();
+  u.update({source:{...source,database:'second'}});await retry();
+  u.update({source:{...source,physicalClusterId:'other'}});await retry();
+  assert.equal(new Set(requests.map(r=>r.requestId)).size,4);
+});
+test('an explicit SQL rejection is not an unknown outcome, transport-like errors retain the key',async t=>{
+  for(const [status,code,keep] of [[400,'INVALID_EDITOR_SQL',false],[400,'WRITE_FILTER_REQUIRED',false],
+    [409,'STALE_REVISION',false],[408,'HTTP_TIMEOUT',true],[502,'INVALID_EDITOR_SQL',true],[400,'HTTP_ERROR',true]]){
+    const pending=new Map(),u=setup(t,{uncertain:pending});
+    globalThis.submit=async()=>{throw reject(status,code)};
+    u.open();u.check();await act(async()=>{u.confirm().onClick()});
+    assert.equal(pending.size,Number(keep),code);
+    act(()=>u.buttons()[1].props.onClick());u.open();
+    assert.equal(u.buttons()[0].parent.findAllByProps({role:'alert'}).length,Number(keep));
+  }
+});

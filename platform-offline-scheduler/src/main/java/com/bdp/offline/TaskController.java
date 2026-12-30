@@ -110,9 +110,15 @@ public class TaskController {
     /** 預檢後建立試跑實例。 */
     @PostMapping("/{id}/testrun")
     @RequirePermission("scheduler:task:testrun")
-    ApiResponse<?> trial(@PathVariable long id,@RequestParam long revision) {
+    ApiResponse<Long> trial(@PathVariable long id,@RequestParam long revision,
+                            @RequestParam(name="requestId",required=false) String requestId) {
+        check(requestId!=null && requestId.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"),
+                "INVALID_TRIAL_REQUEST");
+        UUID key = UUID.fromString(requestId);
+        Long prior = service.findTrial(id,revision,key);
+        if (prior!=null) return ApiResponse.ok(prior);
         service.preflight(id,revision);
-        return ApiResponse.ok(service.trial(id,revision));
+        return ApiResponse.ok(service.trial(id,revision,key));
     }
 
     /** 停用並保留可追溯歷史。 */

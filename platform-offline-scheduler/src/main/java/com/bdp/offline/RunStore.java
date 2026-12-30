@@ -24,7 +24,8 @@ public class RunStore {
         join bdp_offline_task t on t.id=i.task_id
         """;
     record Run(long id,long taskId,int versionNo,String slot,Long batchId,long bizTime,InstanceState state,
-               int attemptNo,long createdAt,long updatedAt,String reason,long environmentId) {}
+               int attemptNo,long createdAt,long updatedAt,String reason,long environmentId,
+               Long firstDispatchAt,Long attemptStartedAt,Long attemptFinishedAt) {}
     record Log(long seq,String message) {}
     record Worker(String workerId,long heartbeat,int capacity) {}
     private final TaskStore tasks;
@@ -39,14 +40,28 @@ public class RunStore {
     }
 
     Run map(java.sql.ResultSet r,int i) throws java.sql.SQLException {
+        return mapWithTimes(r,null,null,null);
+    }
+
+    private Run mapWithTimes(java.sql.ResultSet r,Long first,Long started,Long finished) throws java.sql.SQLException {
         return new Run(r.getLong("id"),r.getLong("task_id"),r.getInt("version_no"),r.getString("slot"),
                 r.getObject("batch_id",Long.class),r.getLong("biz_time"),valueOf(r.getString("state")),
                 r.getInt("attempt_no"),r.getLong("created_at"),r.getLong("updated_at"),
-                r.getString("reason"),r.getLong("environment_id"));
+                r.getString("reason"),r.getLong("environment_id"),first,started,finished);
     }
 
     List<Run> list(long env,long before) {
-        return db.query(SELECT+" where t.environment_id=? and i.id<? order by i.id desc limit 500",this::map,env,before);
+        // Unique (instance_id, attempt_no) lookups. Do not join attempt data to
+        // the scheduler's locking queries or expose any worker identifiers here.
+        return db.query("""
+                select i.*,t.environment_id,a1.started_at as first_dispatch,
+                       a.started_at as attempt_start,a.finished_at as attempt_finish
+                from bdp_offline_task_instance i join bdp_offline_task t on t.id=i.task_id
+                left join bdp_offline_task_attempt a1 on a1.instance_id=i.id and a1.attempt_no=1 and i.attempt_no>0
+                left join bdp_offline_task_attempt a on a.instance_id=i.id and a.attempt_no=i.attempt_no
+                where t.environment_id=? and i.id<? order by i.id desc limit 500
+                """,(r,n)->mapWithTimes(r,r.getObject("first_dispatch",Long.class),
+                        r.getObject("attempt_start",Long.class),r.getObject("attempt_finish",Long.class)),env,before);
     }
 
     Run get(long env,long id) {

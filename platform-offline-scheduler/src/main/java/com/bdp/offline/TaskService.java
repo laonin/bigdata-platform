@@ -128,16 +128,47 @@ public class TaskService {
     /** 試跑不使用正式週期槽，保留當時草稿並停用自動重試。 */
     @Transactional
     public long trial(long id,long revision) {
+        return trial(id,revision,UUID.randomUUID());
+    }
+
+    private String trialPrefix(long env,UUID key) {
+        // 42 characters plus a positive long revision fit in the existing 64-character slot.
+        return "T"+digest(store.json(Arrays.asList(env,access.username(),key))).substring(0,40)+":";
+    }
+
+    private Long priorTrial(long id,long revision,String prefix) {
+        return store.db.query("""
+                select id,slot from bdp_offline_task_instance where task_id=? and slot like ? limit 1
+                """,(row,n)->{
+                    if (!row.getString("slot").equals(prefix+revision))
+                        throw new BdpException("TRIAL_REQUEST_CONFLICT","請求編號已用於其他修訂",409);
+                    return row.getLong("id");
+                },id,prefix+"%").stream().findFirst().orElse(null);
+    }
+
+    // A lost acknowledgement must remain recoverable even when the Worker is now offline.
+    public Long findTrial(long id,long revision,UUID key) {
+        long env=access.environment();
+        var draft=store.current(env,id,revision).draft();
+        validate(env,draft);
+        return priorTrial(id,revision,trialPrefix(env,key));
+    }
+
+    @Transactional
+    public long trial(long id,long revision,UUID key) {
         long env=access.environment();
         store.lock(env);
         var d=store.current(env,id,revision).draft();
+        String prefix=trialPrefix(env,key);
+        Long prior=priorTrial(id,revision,prefix);
+        if (prior!=null) return prior;
         sources.resolve(env,d);
         sources.execution(env,d);
         long now=System.currentTimeMillis();
         return store.insert("""
             insert into bdp_offline_task_instance(task_id,version_no,trial,slot,biz_time,priority,state,
             attempt_no,ready_at,created_at,updated_at) values(?,0,?,?,?,?, 'QUEUED',0,?,?,?)
-            """,id,store.json(d),"T"+UUID.randomUUID(),now,d.priority(),now,now,now);
+            """,id,store.json(d),prefix+revision,now,d.priority(),now,now,now);
     }
 
     /** 軟刪除保留歷史，阻止刪除仍被有效版本引用的上游。恢復時從下一個未來週期開始。 */

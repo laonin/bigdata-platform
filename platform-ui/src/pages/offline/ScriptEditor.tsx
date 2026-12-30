@@ -20,7 +20,9 @@ const words:Record<string,string>={
 
 /** 只在頁籤、方言或主題變更時重建編輯器，外部回填內容時保持游標與歷史可用。 */
 export type EditorRangeReader=()=>{from:number;to:number;text:string}|null|undefined;
-export function ScriptEditor({value,type,change,schema,readOnly,report,cursorKey,cursors,actions,rangeReader}: {
+export type ReturnToEditor=(range?:{from:number;to:number})=>void;
+export function ScriptEditor({returnToEditor,value,type,change,schema,readOnly,report,cursorKey,cursors,actions,rangeReader}: {
+  returnToEditor?:{current:ReturnToEditor|null};
   rangeReader?:{current:EditorRangeReader|null};
   actions?:(selected:boolean,getSql:()=>string|undefined)=>ReactNode;
   cursorKey:number; cursors:Map<number,{anchor:number;head:number}>;
@@ -57,6 +59,14 @@ export function ScriptEditor({value,type,change,schema,readOnly,report,cursorKey
     if(caret && Math.max(caret.anchor,caret.head)<=value.length)editor.dispatch({selection:caret,scrollIntoView:true});
     setSelected(!editor.state.selection.main.empty);
     view.current = editor;
+    if(returnToEditor)returnToEditor.current=range=>{
+      if(view.current!==editor)return;
+      if(range && range.to<=editor.state.doc.length)
+        editor.dispatch({selection:{anchor:range.from,head:range.to},scrollIntoView:true});
+      editor.focus();
+      editor.dispatch({effects:EditorView.scrollIntoView(editor.state.selection.main,{y:'center'})});
+      root.current?.closest('.bd-editor')?.scrollIntoView({block:'center'});
+    };
     if (rangeReader) rangeReader.current=()=>{
       const state=editor.state;
       if (view.current!==editor || state.selection.ranges.length!==1) return null;
@@ -78,6 +88,7 @@ export function ScriptEditor({value,type,change,schema,readOnly,report,cursorKey
       const {anchor,head}=editor.state.selection.main;
       cursors.set(cursorKey,{anchor,head});
       if(rangeReader)rangeReader.current=null;
+      if(returnToEditor)returnToEditor.current=null;
       window.removeEventListener('bdp-fonts',measure);
       window.removeEventListener('bdp-studio-line',jump); editor.destroy(); view.current = undefined; };
   },[type,isDark,schema,readOnly,locale]);
@@ -101,15 +112,15 @@ export function ScriptEditor({value,type,change,schema,readOnly,report,cursorKey
     } catch (e) { report(e); }
   }
   return <div className="bd-editor">
-    <div ref={root}/>
-    <div className="bd-row px-2 py-1 border-y border-slate-200 dark:border-slate-800">
+    <div className="bd-row bd-editor-tools px-2 py-1 border-y border-slate-200 dark:border-slate-800">
       {actions?.(selected,readSql)}
       <span className="mr-auto"/>
-      {type.endsWith('_SQL') && !readOnly && <button className="bd-btn" onClick={formatDocument}>
-        <WandSparkles size={13}/>{t('off.format')}</button>}
-      <button className="bd-btn" onClick={() => { if (view.current) openSearchPanel(view.current); }}>
-        <Search size={13}/>{t('off.replace')}</button>
+      {type.endsWith('_SQL') && !readOnly && <button className="bd-btn" aria-label={t('off.format')} title={t('off.format')} onClick={formatDocument}>
+        <WandSparkles size={16}/><span>{t('off.format')}</span></button>}
+      <button className="bd-btn" aria-label={t('off.replace')} title={t('off.replace')} onClick={() => { if (view.current) openSearchPanel(view.current); }}>
+        <Search size={16}/><span>{t('off.replace')}</span></button>
     </div>
+    <div ref={root} className="bd-editor-body"/>
   </div>;
 }
 

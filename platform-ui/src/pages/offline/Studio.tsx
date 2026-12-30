@@ -8,11 +8,12 @@ import { usePermission } from '../../security/PermissionGate';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
 import { SettingsDiff } from './ReviewDetails';
-import { ScriptDiff, ScriptEditor, type EditorRangeReader } from './ScriptEditor';
+import { runCopy, runTiming } from './runTiming';
+import { ScriptDiff, ScriptEditor, type EditorRangeReader, type ReturnToEditor } from './ScriptEditor';
 import { PublishReview } from './PublishReview';
 import { ScriptAssistant } from './ScriptAssistant';
 import { EditorRun } from './EditorRun';
-import { executionTarget, runText } from './editorRunPolicy';
+import { executionTarget, requestKey, runText } from './editorRunPolicy';
 import { Properties } from './Properties';
 import { TaskTree } from './TaskTree';
 import { RunLogs } from './RunLogs';
@@ -120,10 +121,27 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [business,setBusiness] = useState(() => utcInput(Date.now()));
   const [review,setReview] = useState<Review>();
   const [version,setVersion] = useState(0);
-  const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>; trial?:boolean; wholeAck?:boolean; publish?:boolean}>();
+  const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>; trial?:boolean; wholeAck?:boolean; retry?:boolean; binding?:string; publish?:boolean}>();
   const [newFolder,setNewFolder] = useState<{parentId:number;name:string}>();
   const [runId,setRunId] = useState(0);
   const rangeReader=useRef<EditorRangeReader|null>(null);
+  const wholeRequests=useRef(new Map<string,string>());
+  const sending=useRef(new Set<string>());
+  const viewIdentity=useRef({});
+  useLayoutEffect(()=>{viewIdentity.current={};},[selected,runId,storageKey]);
+  const returnToEditor=useRef<ReturnToEditor|null>(null);
+  const consoleRoot=useRef<HTMLDivElement>(null);
+  const focusResult=useRef<number>();
+  // Only the most recent receipt for each open buffer, in this mounted workspace.
+  const receipts=useRef(new Map<number,{id:number;doc:string;sql:string;from?:number;revision:number;target:string}>());
+  const words=runCopy[locale];
+  function showRun(id:number,sql?:string,from?:number) {
+    if(task && sql)receipts.current.set(task.id,{id,doc:task.draft.script,sql,from,revision:task.revision,
+      target:'#'+task.draft.datasourceId+' / '+source?.database});
+    focusResult.current=id;
+    setRunId(id);setPanel('history');setFocused(false);maximize(false);
+    setSizes(prev=>({...prev,output:true}));
+  }
   const uncertainRuns=useRef(new Map<string,string>());
   function tabLabel({task,key}:Buffer) {
     const source=data.sources.find(s=>s.id===task.draft.datasourceId && s.type===task.draft.type);
@@ -140,17 +158,22 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [pinned,setPinned]=useState<Workspace['runs'][number]>();
   const latestRuns=useMemo(()=>data.runs.filter(r=>r.taskId===task?.id).sort((a,b)=>b.createdAt-a.createdAt || b.id-a.id),[data.runs,task?.id]);
   const missing=!!runId && !latestRuns.some(r=>r.id===runId);
-  // Other tasks may have filled all 500 slots since submission. Locate the requested ID using the existing cursor.
+  // A new page array is a refresh signal, not a reason to abort an in-flight
+  // cursor lookup. Only a change of identity invalidates its response.
+  const lookup=useRef<{busy:boolean}>();
   useEffect(()=>{
-    if(!historyAllowed || !missing || !task?.id || !Number.isSafeInteger(runId+1)){
-      setPinned(undefined);return;
-    }
-    let cancelled=false;
+    lookup.current=undefined;
+    setPinned(undefined);
+  },[historyAllowed,missing,task?.id,runId,storageKey]);
+  useEffect(()=>{
+    if(!historyAllowed || !missing || !task?.id || !Number.isSafeInteger(runId+1) || lookup.current?.busy)return;
+    const read={busy:true};
+    lookup.current=read;
     void api.runs(runId+1).then(rows=>{
-      if(!cancelled)setPinned(rows.find(r=>r.id===runId && r.taskId===task.id));
-    },e=>{if(!cancelled)data.report(e);});
-    return ()=>{cancelled=true;};
-  },[historyAllowed,missing,task?.id,runId,data.runs,data.report]);
+      if(lookup.current===read)setPinned(rows.find(r=>r.id===runId && r.taskId===task.id));
+    },e=>{if(lookup.current===read)data.report(e);}).finally(()=>{read.busy=false;});
+  },[historyAllowed,missing,task?.id,runId,storageKey,data.runs,data.report]);
+  useEffect(()=>()=>{lookup.current=undefined;},[]);
   const runs=missing && historyAllowed && pinned && pinned.id===runId && pinned.taskId===task?.id ? [pinned,...latestRuns] : latestRuns;
   const run=runId ? runs.find(r=>r.id===runId) : runs[0];
   const visiblePanel=panel??(run && historyAllowed?'history':undefined);
@@ -162,6 +185,43 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   }
   useEffect(()=>{setPanel(undefined);maximize(false);setRunId(0);},[selected]);
   const editable = act(task?.id ? 'scheduler:task:edit' : 'scheduler:task:create');
+  const recallAllowed=historyAllowed && act('scheduler:task:edit') && act('scheduler:task:testrun');
+  useLayoutEffect(()=>{
+    if(!recallAllowed)receipts.current.clear();
+  },[recallAllowed]);
+  useLayoutEffect(()=>()=>{
+    receipts.current.clear();
+    wholeRequests.current.clear();
+    uncertainRuns.current.clear();
+  },[storageKey]);
+  const last=task && recallAllowed && data.tasks.some(t=>t.id===task.id) ? receipts.current.get(task.id) : undefined;
+  const receipt=last && last.id===run?.id ? last : undefined;
+  const unchanged=!!receipt && receipt.doc===task?.draft.script;
+  const timing=run?runTiming(run,locale):'';
+  function backToEditor(){
+    maximize(false);setSection('script');
+    const range=unchanged && receipt?.from!==undefined ? {from:receipt.from,to:receipt.from+receipt.sql.length} : undefined;
+    const original=viewIdentity.current;
+    requestAnimationFrame(()=>{if(viewIdentity.current===original)returnToEditor.current?.(range);});
+  }
+  useEffect(()=>{
+    if(!focusResult.current || focusResult.current!==runId)return;
+    focusResult.current=undefined;
+    const node=consoleRoot.current;
+    if(!node || !node.getClientRects().length)return;
+    const output=node.querySelector('.bd-output');
+    if(output)output.scrollTop=0;
+    node.focus({preventScroll:true});
+    node.scrollIntoView({block:'center'});
+  },[runId]);
+  useLayoutEffect(()=>{
+    const node=consoleRoot.current;
+    const output=node?.querySelector('.bd-output');
+    if(output)output.scrollTop=0;
+    // The accepted ID can arrive before the instance page expands. Re-align
+    // only if the user has not already returned to the editor or another tab.
+    if(run && node && document.activeElement===node)node.scrollIntoView({block:'center'});
+  },[run?.id]);
   const schema = useMemo(() => Object.fromEntries(datasources.flatMap(d => d.tableName
     ? [[d.tableName, Object.keys(d.schemaMetadata ?? {})]] : [])), [datasources]);
 
@@ -210,6 +270,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   }
   function removeTab(item:Buffer) {
     if(!buffers.includes(item)) return;
+    receipts.current.delete(item.key);
     const rest = buffers.filter(b => b.key !== item.key);
     setBuffers(rest);
     requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>(
@@ -268,23 +329,45 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   },[dirty,t]);
 
   function action(task:Task, type:'publish'|'pause'|'resume'|'testrun') {
-    const ok = async () => {
-      await api.action(task,type);
-      if (type!=='testrun') {
-        const saved = (await api.tasks()).find(x => x.id === task.id);
-        if (saved) setBuffers(prev => prev.map(b => b.task.id===task.id && !b.dirty ? {...b,task:saved} : b));
-      } else setRunId(0);
-    };
-    if (type === 'testrun') {
+    if (type==='testrun') {
+      const intent=JSON.stringify([storageKey,task.id,task.revision,task.draft.type,task.draft.datasourceId]);
+      const outstanding=wholeRequests.current.get(intent);
+      const key=outstanding??requestKey();
+      const origin=viewIdentity.current;
       const launch = async () => {
-        setPanel('history');setFocused(false);setSizes(prev=>({...prev,output:true}));
-        return ok();
+        if(sending.current.has(intent))return false;
+        sending.current.add(intent);
+        wholeRequests.current.set(intent,key);
+        try {
+          const id=await api.action(task,type,key);
+          if(typeof id!=='number'||!Number.isSafeInteger(id)||id<=0)throw new Error(words.wholeUnknown);
+          wholeRequests.current.delete(intent);
+          if(viewIdentity.current===origin && historyAllowed)showRun(id,task.draft.type.endsWith('_SQL')?task.draft.script:undefined);
+        }catch(e){
+          if(e instanceof ApiError && e.status && e.status>=400 && e.status<500 && e.status!==408 && e.code && e.code!=='HTTP_ERROR'){
+            wholeRequests.current.delete(intent);
+            throw e;
+          }
+          throw new Error(words.wholeUnknown);
+        }finally{sending.current.delete(intent);}
+        // Queue acceptance is not completion. Let the instance status speak for
+        // this submission instead of displaying the generic mutation success.
+        if(historyAllowed){
+          await data.refresh();
+          return false;
+        }
       };
       if (task.draft.type.endsWith('_SQL')) setConfirm({title:runLabels.whole,task,ok:launch,trial:true,
-        wholeAck:rangeReader.current?.()===undefined?undefined:false});
+        binding, retry:!!outstanding, wholeAck:rangeReader.current?.()===undefined?undefined:false});
       else void data.execute(launch);
+      return;
     }
-    else setConfirm({title:t(`off.${type}`),task,ok,publish:type==='publish'});
+    const ok = async () => {
+      await api.action(task,type);
+      const saved = (await api.tasks()).find(x => x.id === task.id);
+      if (saved) setBuffers(prev => prev.map(b => b.task.id===task.id && !b.dirty ? {...b,task:saved} : b));
+    };
+    setConfirm({title:t(`off.${type}`),task,ok,publish:type==='publish'});
   }
   function remove(task:Task) {
     setConfirm({title:t('common.delete'),task,ok:async () => {
@@ -333,6 +416,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const unavailable=invalidSource || source?.availability==='UNMAPPED';
   const persisted = !!task?.id && !current?.dirty && !latest;
   const savedTask=data.tasks.find(item=>item.id===task?.id);
+  const binding=JSON.stringify([source?.id,source?.type,source?.physicalClusterId,source?.database]);
+  const trialChanged=!!confirm?.trial && (confirm.task!==task || binding!==confirm.binding || !persisted || unavailable || !act('scheduler:task:testrun'));
   const offerRun=!!task && editable && historyAllowed && act('scheduler:task:testrun') && task.draft.type.endsWith('_SQL');
   const noWorker=data.enabled===false && !data.workers.some(w=>Math.abs(Date.now()-w.heartbeat)<=60000);
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
@@ -437,14 +522,13 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
               <button className="font-semibold underline mr-3 underline-offset-2" disabled={data.busy || !task.draft.script.trim()} onClick={()=>inspect(task,'lineage')}>{t('ux.nameFrom')}</button>}
             {current.checked && errors.script?<span className="bd-error" role="alert">{errors.script}</span>:null}</span>}
           </div>
-          <ScriptEditor key={selected} cursorKey={selected} rangeReader={rangeReader} cursors={cursors.current} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
+          <ScriptEditor key={selected} returnToEditor={returnToEditor} cursorKey={selected} rangeReader={rangeReader} cursors={cursors.current} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
             actions={offerRun ?
               (hasSelection,getSql)=><EditorRun task={task} saved={savedTask}
-                source={source} selected={hasSelection} getSql={getSql} busy={data.busy} uncertain={uncertainRuns.current}
+                source={source} selected={hasSelection} getSql={getSql} getRange={()=>rangeReader.current?.()} busy={data.busy} uncertain={uncertainRuns.current}
                 blocked={noWorker}
-                onSubmitted={id=>{
-                  setRunId(id);setPanel('history');setFocused(false);maximize(false);
-                  setSizes(prev=>({...prev,output:true}));void data.refresh();
+                onSubmitted={(id,sql,from)=>{
+                  showRun(id,sql,from);void data.refresh();
                 }}/> : undefined}
             readOnly={!editable || data.busy} schema={schema} report={data.report}/>
           {expanded && !maximized && <div className="bd-split" role="separator" aria-orientation="horizontal" tabIndex={0}
@@ -452,7 +536,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             onPointerDown={e=>{pointer.current=sizes.result+e.clientY;e.currentTarget.setPointerCapture(e.pointerId);}}
             onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))resize(pointer.current-e.clientY);}}
             onKeyDown={e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();resize(sizes.result+(e.key==='ArrowUp'?20:-20));}}}/>}
-          {!focused && <div className="bd-console">
+          {!focused && <div className="bd-console" role="region" ref={consoleRoot} tabIndex={-1} aria-label={t('ux.results')}>
             <div className="bd-console-tabs">
               {!!runs.length && historyAllowed && <button aria-expanded={expanded && visiblePanel==='history'} onClick={()=>togglePanel('history')}>{t('off.history')} ({runs.length})</button>}
               <button aria-expanded={expanded && visiblePanel==='preview'} onClick={()=>togglePanel('preview')}>{t('off.preview')}</button>
@@ -469,13 +553,22 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             <button className="bd-btn self-end" disabled={data.busy || !business} onClick={() => inspect(task,'preview')}>{t('off.preview')}</button>
           </div>}
           {visiblePanel==='history' && historyAllowed && run && <div className="bd-results p-3 space-y-2">
-            <label className="bd-label">{t('off.history')}
-              <select value={run.id} onChange={e => setRunId(Number(e.target.value))}>
+            <div className="bd-run-head">
+              <select aria-label={words.history} value={run.id} onChange={e => setRunId(Number(e.target.value))}>
                 {runs.map(r => <option key={r.id} value={r.id}>
-                  #{r.id} · {r.state} · {formatDateTime(r.createdAt)} · {(r.updatedAt-r.createdAt)/1000}s</option>)}
+                  #{r.id} · {r.state} · {formatDateTime(r.createdAt)}</option>)}
               </select>
-            </label>
-            {run && act('scheduler:instance:log') && <RunLogs key={run.id} run={run} locate={!current?.dirty && !run.versionNo && !run.slot?.startsWith('E')}/>}
+              <button type="button" data-testid="return-editor" className="ops-link" onClick={backToEditor}>
+                {unchanged && receipt?.from!==undefined?words.selection:words.back}</button>
+            </div>
+            {timing && <p data-testid="run-timing" className="bd-muted" title={words.note}>{timing}</p>}
+            {receipt && <details key={'receipt-'+run.id} className="bd-receipt">
+              <summary>{words.sent} · r{receipt.revision} · {receipt.target}</summary>
+              {!unchanged && <p>{words.changed}</p>}
+              <pre>{receipt.sql}</pre>
+              <p className="bd-muted">{words.note}</p>
+            </details>}
+            {run && act('scheduler:instance:log') && <RunLogs key={run.id} run={run} compact={!!receipt} locate={!current?.dirty && !run.versionNo && !run.slot?.startsWith('E') && (!receipt||unchanged)}/>}
           </div>}
           </div>}</div>}
         </> : <div className="grid place-items-center min-h-80 p-6">
@@ -540,6 +633,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       <PublishReview key={confirm.task.id+':'+confirm.task.revision} task={confirm.task} sources={data.sources} lineage={has('scheduler:lineage:view')}/> :
       confirm?.trial ?
       <><strong className="block">{runLabels.trial}</strong>
+        {confirm.retry && <p role="alert">{words.wholeUnknown}</p>}
+        {trialChanged && <p role="alert">{runLabels.changed}</p>}
         <span className="block my-2">{confirm.task.code} · r{confirm.task.revision} · #{confirm.task.draft.datasourceId} / {source?.database}</span>
         <code className="block max-h-[35dvh] overflow-auto whitespace-pre-wrap break-all text-xs">{confirm.task.draft.script}</code>
         {confirm.wholeAck!==undefined && <label className="mt-3 flex min-h-11 items-center gap-2">
@@ -548,8 +643,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         </label>}</> :
       confirm ? confirm.task.code + ' · ' + confirm.task.draft.name +
       ' · ' + confirm.task.draft.type + ' · ' + confirm.task.draft.cron + ' · ' + confirm.task.draft.zone : ''}
-      confirmLabel={confirm?.trial?runLabels.whole:t('common.confirm')} confirmDisabled={confirm?.wholeAck===false}
+      confirmLabel={confirm?.trial?runLabels.whole:t('common.confirm')} confirmDisabled={trialChanged || confirm?.wholeAck===false}
       cancelLabel={t('common.cancel')} busy={data.busy}
-      onCancel={() => setConfirm(undefined)} onConfirm={() => {if (confirm && confirm.wholeAck!==false) void data.execute(confirm.ok);setConfirm(undefined);}}/>
+      onCancel={() => setConfirm(undefined)} onConfirm={() => {if (confirm && !trialChanged && confirm.wholeAck!==false) void data.execute(confirm.ok);setConfirm(undefined);}}/>
   </>;
 }
