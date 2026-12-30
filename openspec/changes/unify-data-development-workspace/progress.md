@@ -607,3 +607,16 @@ R56 已完成。525a83d 合入四個 Java 檔案，匯率比對先整理幣別�
 [七模組操作矩陣](../../../docs/ux-review/r56/matrix.md) · [before](../../../docs/ux-review/r56/r56-before.png) · [desktop-before](../../../docs/ux-review/r56/r56-desktop-before.png) · [desktop](../../../docs/ux-review/r56/r56-desktop.png) · [zh-TW](../../../docs/ux-review/r56/r56-zh-TW.png) · [zh-CN](../../../docs/ux-review/r56/r56-zh-CN.png) · [en](../../../docs/ux-review/r56/r56-en.png) · [ja](../../../docs/ux-review/r56/r56-ja.png) · [count](../../../docs/ux-review/r56/r56-count.png) · [channel](../../../docs/ux-review/r56/r56-channel.png) · [conflict-zh-TW](../../../docs/ux-review/r56/r56-conflict-zh-TW.png) · [conflict-zh-CN](../../../docs/ux-review/r56/r56-conflict-zh-CN.png) · [conflict-en](../../../docs/ux-review/r56/r56-conflict-en.png) · [conflict-ja](../../../docs/ux-review/r56/r56-conflict-ja.png) · [scripts](../../../docs/ux-review/r56/r56-scripts.png) · [owner](../../../docs/ux-review/r56/r56-owner.png) · [empty](../../../docs/ux-review/r56/r56-empty.png)
 
 18080 2026-12-30 16:43:42 +08:00 R56 87476 -> 99324 assets/index-DBCrwDSe.js assets/index-DU2PzOlI.css jar=FA9FE82507BFB58990A1CF2559DB784B505CED108CA112C46A670F5DF817CB69 catalog=85,89 gapMs=1025 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 57 輪
+
+R57 已完成。163b18a 將幣別首尾的正規式替換拆開，控制字元範圍與 Java trim 相同。b9a1e64 對齊手動和結構化意圖的 COUNT(1)、名稱、條件與兩份腳本，長名稱保留短標題及完整定義，穩定編碼與手填名稱不變。941f6d8 四語複查先看出金、正金額及每筆計 1，綁定的維表仍參與離線衝突檢查。Edge 在 375 和 1366 同情境對照，另測不綁維表的入金計數。16:55 部署前專用 QA 共 28 份未確認草稿，正式特徵及作業提交均 0。
+
+前端 83 項通過，後端完整測試 343 通過、3 跳過。長名稱回退後重新建置並重跑 13 項特徵測試。JAR 兩個變更類別與建置結果逐位元一致。[獨立回歸](../../../docs/ux-review/lab-lookup52/R57.md) 涵蓋合成 Doris 和 StarRocks 各 24 條 SQL 及 HBase/H2 對照 24 項，均通過。沒有變動業務引擎或授權。 16:56:04 僅切換 18080 一次，PID 99324 → 8452，V4 保留、V6 健康 UP。主站與回環 QA 同版，38 份資產吻合，重啟後 Edge 兩站七模組實際操作完成。16:56:21 #13、#14 均 RUNNING 且心跳小於 15 秒。保留 QA 供複驗。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。技術編碼沿用原有 usd 片段，需搭配計數說明。未驗真實模型、業務高負載及端到端回補。側欄及 Worker 頁的其他審查留待後續。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r57/matrix.md) · [before](../../../docs/ux-review/r57/r57-before.png) · [desktop-before](../../../docs/ux-review/r57/r57-desktop-before.png) · [desktop-after](../../../docs/ux-review/r57/r57-desktop-after.png) · [zh-TW](../../../docs/ux-review/r57/r57-zh-TW.png) · [zh-CN](../../../docs/ux-review/r57/r57-zh-CN.png) · [en](../../../docs/ux-review/r57/r57-en.png) · [ja](../../../docs/ux-review/r57/r57-ja.png) · [deposit](../../../docs/ux-review/r57/r57-deposit.png)
+
+18080 2026-12-30 16:56:04 +08:00 R57 99324 -> 8452 assets/index-B2epaC6C.js assets/index-DU2PzOlI.css jar=EACFF3932800B6B33F3CF5814D8CF44D96C8119613E60015F4C927ED4DC66A09 catalog=85,89 gapMs=1018 /ops JS CSS hashes health csrf auth rbac jobs OK

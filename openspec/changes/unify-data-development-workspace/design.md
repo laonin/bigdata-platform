@@ -145,3 +145,7 @@ R44 手機固定四個平台常用入口與「更多」。先依既有菜單、�
 
 ## R56 Distinguish missing and conflicting exchange rates
 換算前統一幣別空白處理，維表按標準化幣別合併同值，不對交易去重。對匹配到衝突匯率的基線與對帳中止。確認單依彙總方式和分組顯示，無法判斷的腳本保留原始公式與核對入口。歷史對帳紀錄需標示為先前結果。
+
+
+## R57 Describe qualifying event counts and trim both currency boundaries
+產生器保留穩定代碼、手填名稱、既有條件、維表及衝突檢查。手動和結構化意圖共用 COUNT(1) 和正金額篩選說明。離線與對帳 SQL 分開清理首尾，對齊 Java trim 的控制字元範圍，不改引擎支援。

@@ -449,3 +449,15 @@ Generated templates SHALL preserve transaction multiplicity, exclude missing cur
 #### Scenario: Count and missing currency
 - **WHEN** counting qualifying events or grouping by currency
 - **THEN** count each retained event once and exclude blank currency groups without implying that an excluded row contributes zero
+
+
+### Requirement: Describe qualifying event counts and trim both currency boundaries
+New COUNT definitions SHALL describe one count per retained event and preserve the reviewed lookup for conflict checks. SQL normalization SHALL remove surrounding U+0000–U+0020 characters without altering interior or non-breaking spaces.
+
+#### Scenario: Withdrawals with a lookup
+- **WHEN** generating a count for positive withdrawals with a lookup
+- **THEN** show COUNT(1), amount and withdrawal filters, and the retained verification binding without describing a converted amount
+
+#### Scenario: Both ends padded
+- **WHEN** fact and lookup currency values contain spaces and tabs on both ends
+- **THEN** match equivalent keys and flag differing rates even on engines that replace only the first match

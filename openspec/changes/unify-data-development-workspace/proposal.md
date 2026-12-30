@@ -101,3 +101,7 @@ R44 從 R43 的行動端實測出發。375px 日文數據源寬度需求 75px，
 
 ## R56 Distinguish missing and conflicting exchange rates
 分開處理幣別缺失、匯率缺失和同一幣別多個不同匯率，避免重複維表列擴大交易金額。
+
+
+## R57 Describe qualifying event counts and trim both currency boundaries
+COUNT 草稿應明示通過條件的交易筆數，不得用匯率換算金額描述筆數。幣別的兩端空白皆須移除。
