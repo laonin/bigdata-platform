@@ -56,9 +56,12 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
   }
   const filtered=!!(scope || query || filter || batchId);
   const showBackfill=view==='batch' || view==='instances';
+  const published=data.tasks.filter(task=>task.publishedNo>0);
+  const offerPreview=view==='batch' && !data.batches.length && !filtered && canBackfill && published.length>0;
   const empty=<div className="ops-empty" role="status">
     <p>{t(filtered?'ux.noMatch':view==='failed'?'ux.noFailedRuns':view==='instances'?'ux.noLoadedRuns':
       view==='batch'?'ux.noBatches':'off.empty')}</p>
+    {offerPreview && <button className="bd-btn primary" onClick={()=>setWizard({taskId:0})}>{t('ux.previewBatch',{count:published.length})}</button>}
     {filtered ? <button className="ops-link" onClick={()=>switchView(view)}>{t('ux.resetAssets')}</button>
       : view==='failed' ? <button className="ops-link" onClick={()=>switchView('instances')}>{t('off.instances')}</button>
       : (view==='instances'||view==='batch') && has('tab:scheduler:task') && has('scheduler:task:view') &&
@@ -74,7 +77,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
       }).map(v => <button className="bd-btn" key={v} aria-pressed={v===view} onClick={() => switchView(v)}>
         {t(`off.${v}`)}</button>)}
       {showBackfill && canBackfill && !data.tasks.some(x=>x.publishedNo) && <span className="bd-muted ml-auto">{t('ux.noPublished')}</span>}
-      {showBackfill && canBackfill && data.tasks.some(x=>x.publishedNo) && <button className="bd-btn primary ml-auto" onClick={() => setWizard({taskId:0})}>+ {t('off.batch')}</button>}
+      {showBackfill && !offerPreview && canBackfill && published.length>0 && <button className="bd-btn primary ml-auto" onClick={() => setWizard({taskId:0})}>+ {t('off.batch')}</button>}
     </div>
     {view==='overview' && <Overview {...data} showRuns={()=>switchView('instances')} drill={(label,items)=>{switchView('instances');setScope({label,items})}}
       open={r=>{setVersions(undefined);setDetail({taskId:r.taskId,runId:r.id})}}/>}

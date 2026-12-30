@@ -1,3 +1,4 @@
+import {JobTime} from '../components/JobTime';
 import { launchRequest } from '../utils/jobContracts';
 import { usePermission } from '../security/PermissionGate';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -638,14 +639,14 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                       <div><dt>{t('jobs.metaParallelism')}</dt><dd>{formatNumber(job.parallelism)}</dd></div>
                       <div><dt>{t('jobs.metaCheckpoint')}</dt><dd>{formatCheckpointSummary(job)}</dd></div>
                       <div><dt>{t('jobs.metaEngine')}</dt><dd>Flink {String(job.jobConfig?.clusterFlinkVersion || '')}</dd></div>
-                      <div><dt>{t('jobs.metaUpdated')}</dt><dd>{job.updatedAt ? formatDateTime(job.updatedAt) : '—'}</dd></div>
+                      <div><dt>{t('jobs.metaUpdated')}</dt><dd><JobTime value={job.updatedAt}/></dd></div>
                     </dl>
                     <div className="job-routes">
                       <span>Flink · {boundCluster || t('common.unknown')} · {flinkHealth}</span>
                       {[...(job.datasourceIds??[]),...(job.sinkIds??[])].map(id=>{
                         const ds=dsMap.get(id);
                         const cluster=ds && propClusters?.find(c=>c.id===ds.clusterId);
-                        return <span key={id}>{ds?.datasourceCode || 'DS#'+id} · {cluster?.healthStatus||t('ops.statusUnknown')}</span>
+                        return <span key={id}>{ds?'#'+id+' · '+ds.datasourceType+' · '+ds.datasourceCode:'DS#'+id} · {cluster?.healthStatus||t('ops.statusUnknown')}</span>
                       })}
                     </div>
                     {checkHealth && <p className="bd-muted">{t('ux.verifyBindings')}</p>}

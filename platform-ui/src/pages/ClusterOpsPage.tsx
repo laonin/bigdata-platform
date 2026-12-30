@@ -1,3 +1,4 @@
+import {JobTime} from '../components/JobTime';
 import {capacity,collect,sample,probeSignals,healthGroup,type Sample} from './measurements';
 import React,{useEffect,useMemo,useState} from 'react';
 import { RefreshCw, ExternalLink, ChevronRight, ChevronDown, Lock, Puzzle, Search } from 'lucide-react';
@@ -165,9 +166,9 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   const jobState=(job: ComputeJob)=>job.attemptStatus || job.status;
   const byFailure=(a:ComputeJob,b:ComputeJob)=>Number(jobState(b)==='FAILED')-Number(jobState(a)==='FAILED');
   const listed=jobs.filter(j=>(!jobStatus||jobState(j)===jobStatus) &&
-    [j.jobName,j.jobCode,j.flinkClusterCode,j.flinkJobId].join(' ').toLowerCase().includes(jobQuery.toLowerCase().trim())).sort(byFailure);
+    ['#'+j.id,j.jobName,j.jobCode,j.flinkClusterCode,j.flinkJobId].join(' ').toLowerCase().includes(jobQuery.toLowerCase().trim())).sort(byFailure);
   const linkedAssets=(ids:number[])=>assets.filter(d=>ids.includes(d.id));
-  const assetLink=(d:typeof assets[number],origin:string)=><button key={d.id} className="ops-link" onClick={()=>{setBack(origin);onAsset?.(d.datasourceCode);}}>#{d.id} {d.datasourceCode}</button>;
+  const assetLink=(d:typeof assets[number],origin:string)=><button key={d.id} className="ops-link" onClick={()=>{setBack(origin);onAsset?.(d.datasourceCode);}}>#{d.id} · {d.datasourceType} · {d.datasourceCode}</button>;
   function reset(){setFilter('all');setQuery('');setJobQuery('');setJobStatus('');}
   function inspectJob(id:number){setJobQuery('');setJobStatus('');selectJob(id);setView('jobs');requestAnimationFrame(()=>document.getElementById('job-'+id)?.focus());}
   const handleSingleProbe = async (code: string) => {
@@ -408,14 +409,15 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
           <option value="">{t('off.all')}</option>
           {[...new Set(jobs.map(jobState))].map(status=><option key={status}>{status}</option>)}
         </select>
-        {(jobStatus||jobQuery) && <button className="ops-link" onClick={reset}>{t('ux.resetAssets')}</button>}
+        <span role="status" data-testid="inspection-scope">{t('ux.jobScope',{count:listed.length,total:jobs.length})}</span>
+        {(jobStatus||jobQuery) && <button className="ops-link" onClick={()=>{setJobQuery('');setJobStatus('');}}>{t('ux.resetAssets')}</button>}
         <button className="ops-link" onClick={()=>onNavigate('jobs')}>{t('ops.allJobs')}</button>
       </div>
       <div className="ops-table">
         {!listed.length && <p className="p-5">{t(jobs.length?'ux.noMatch':'ux.noJobs')}</p>}
         {listed.map(j=><article key={j.id}>
           <button className="ops-job" id={'job-'+j.id} aria-expanded={jobId===j.id} onClick={()=>selectJob(jobId===j.id?undefined:j.id)}>
-            <b>{j.jobName}</b><code>{j.jobCode}</code><span>{jobState(j)}</span><span>{j.flinkClusterCode||'—'}</span><time>{j.updatedAt?formatDateTime(j.updatedAt):'—'}</time>
+            <b>{j.jobName}</b><code>{j.jobCode}</code><span>{jobState(j)}</span><span>{j.flinkClusterCode||'—'}</span><JobTime value={j.updatedAt}/>
           </button>
           {jobId===j.id && <div className="ops-context">
             {expandedCode && <button className="ops-link" onClick={()=>{setView('components');requestAnimationFrame(()=>document.getElementById('instance-'+expandedCode)?.focus());}}>← {t('ops.sectionComponents')}</button>}

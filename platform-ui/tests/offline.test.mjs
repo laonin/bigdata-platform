@@ -513,3 +513,13 @@ test('retained workspace closes its portal when hidden and never replays a confi
   assert.equal(cancel.mock.callCount(),1);
   assert.equal(focus.mock.callCount(),1);
 });
+
+
+test('job instants preserve API offsets and mark clock skew without correcting history',async()=>{
+  const {jobTime}=await import('../src/components/JobTime.tsx');
+  const now=Date.parse('2026-12-30T03:38:27Z');
+  assert.deepEqual(jobTime('2026-12-30T11:38:27+08:00',now),{iso:'2026-12-30T03:38:27.000Z',future:false});
+  assert.deepEqual(jobTime('2026-12-30T11:38:27Z',now),{iso:'2026-12-30T11:38:27.000Z',future:true});
+  assert.equal(jobTime('2026-12-30T03:39:27Z',now).future,false);
+  for(const input of [undefined,'','2026-12-30T11:38:27','badZ'])assert.equal(jobTime(input,now),null);
+});

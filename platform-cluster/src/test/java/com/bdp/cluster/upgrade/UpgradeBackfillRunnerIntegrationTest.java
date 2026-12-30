@@ -157,6 +157,9 @@ class UpgradeBackfillRunnerIntegrationTest {
                 defaultEnvId
         );
 
+        jdbcTemplate.update("UPDATE bdp_compute_job SET updated_at=? WHERE job_code='job_legacy_rt'",
+                java.sql.Timestamp.from(java.time.Instant.parse("2000-01-01T00:00:00Z")));
+        java.time.Instant beforeLink = java.time.Instant.now().minusSeconds(1);
         // Legacy confirmed feature without sink_datasource_id pointing to HBASE target_table
         Long kafkaDsId = jdbcTemplate.queryForObject(
                 "SELECT id FROM bdp_datasource WHERE datasource_code = 'kafka_fin_ledger_rt'", Long.class);
@@ -229,6 +232,9 @@ class UpgradeBackfillRunnerIntegrationTest {
         Long linkedFlinkClusterId = jdbcTemplate.queryForObject(
                 "SELECT flink_cluster_id FROM bdp_compute_job WHERE job_code = 'job_legacy_rt'", Long.class);
         assertNotNull(linkedFlinkClusterId);
+        java.time.Instant linkedAt = jdbcTemplate.queryForObject(
+                "SELECT updated_at FROM bdp_compute_job WHERE job_code='job_legacy_rt'", java.sql.Timestamp.class).toInstant();
+        assertTrue(!linkedAt.isBefore(beforeLink) && !linkedAt.isAfter(java.time.Instant.now().plusSeconds(1)));
 
         Long linkedSinkDsId = jdbcTemplate.queryForObject(
                 "SELECT sink_datasource_id FROM bdp_feature_meta WHERE feature_code = 'user_usd_sum'", Long.class);

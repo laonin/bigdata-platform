@@ -185,7 +185,7 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
     {policy && !busy && view === 'matrix' && <>
       <p className="bd-muted">{t('ux.meaning')}</p><p>{t('ux.authLayers')}</p>
       <div className="bd-row"><label className="flex-1"><input type="search" aria-label={t('perm.search')} value={query} placeholder={t('perm.search')} onChange={e => setQuery(e.target.value)}/></label>
-      <button className="bd-btn" aria-pressed={risk} onClick={()=>setRisk(!risk)}>{t("ux.sensitive")}</button><span>{visible.length}</span></div>
+      <button className="bd-btn" aria-pressed={risk} onClick={()=>setRisk(!risk)}>{t("ux.sensitiveApi")}</button><span>{visible.length}</span></div>
       <div className="bd-scroll bd-matrix"><table>
         <thead><tr><th>{t('perm.tree')}</th><th className="global-resource">{t('ux.globalResource')}</th>{policy.roles.map(r => <th key={r.code}>{r.code}</th>)}</tr></thead>
         <tbody>{visible.map(p => <tr key={p.code}>

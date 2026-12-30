@@ -728,8 +728,11 @@ public class UpgradeBackfillRunner {
             }
             if (matched != null) {
                 jdbcTemplate.update(
-                        "UPDATE bdp_compute_job SET flink_cluster_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        "UPDATE bdp_compute_job SET flink_cluster_id = ?, updated_at = ? WHERE id = ?",
                         matched.getId(),
+                        // Bind the same absolute time as the JPA callbacks. A database default
+                        // may follow a different session zone from the connector.
+                        java.sql.Timestamp.from(Instant.now()),
                         jobId
                 );
             }

@@ -80,7 +80,7 @@ export function FontSettings({open, close}: {open:boolean; close:()=>void}) {
     onClick={e=>{if(e.target===e.currentTarget)cancel();}}>
     <div className="type-sheet" ref={modal}>
       <h2 id="font-heading">{t('ux.fonts')}</h2>
-      <p>{t('ux.fontHint')}</p>
+      <p>{t('ux.fontHint')} {t('ux.fontLocal')}</p>
       {field('ui',interfaces)}
       <div className="type-preview" data-testid="preview-ui">{t('nav.schedulerFull')}  ·  Orders 2026 / 12 / 30</div>
       {field('code',editors)}

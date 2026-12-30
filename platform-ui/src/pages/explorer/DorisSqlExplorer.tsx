@@ -890,7 +890,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
           </div>
 
           <details className="query-examples">
-            <summary><span>{t('ux.syntax')}</span> · {t('ux.executeOne')} · 1,000 / 15s</summary>
+            <summary><span>{t('ux.syntax')}</span> · {t('ux.executeOne')} · {t('ux.maxQuery')}</summary>
           <div className="text-sm bd-muted">
             <p>{t('exp.d.readOnlyNotice')}</p>
             <p>{t('exp.d.multiStmtHint')}</p>
@@ -939,7 +939,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-mono text-slate-400">{t('exp.s.shortcutHint')}</span>
               <label className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                <span>{t('exp.d.limitLabel')}:</span>
+                <span>{t('ux.thisLimit')}</span>
                 <select
                   value={limit}
                   onChange={(e) => setLimit(Number(e.target.value))}
