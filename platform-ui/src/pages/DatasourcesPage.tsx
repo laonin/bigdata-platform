@@ -1,4 +1,5 @@
 import { CatalogIssue } from '../components/CatalogIssue';
+import { AssetChecks, assetCopy } from './AssetChecks';
 import { assetProbeKey,registrationKey } from '../utils/assetStatus';
 import { offlineApi } from '../api/offline';
 import { developmentSource,type Source } from './offline/model';
@@ -124,7 +125,8 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   onRefresh,
   onNotify,
 }) => {
-  const { t, formatNumber } = useI18n();
+  const { t, formatNumber, locale } = useI18n();
+  const copy = assetCopy[locale];
   const { act } = usePermission();
   const create = act('datasources:datasource:create');
   const edit = act('datasources:datasource:edit');
@@ -239,6 +241,16 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [probeResult, setProbeResult] = useState<ConnectivityCheckResult | null>(null);
+  // A probe belongs to one form revision, even when switching A → B → A.
+  const probeRevision = React.useRef(0);
+  React.useLayoutEffect(() => {
+    setProbeResult(null);
+    setTesting(false);
+    return () => { ++probeRevision.current; };
+  }, [modalOpen, editingAsset, dsType, selectedClusterId, clusterById.get(selectedClusterId ?? 0)?.configVersion,
+    dsCode, dsName, eventFormat, discriminatorField, bootstrapServers, topic, tableName, dimensions,
+    zkQuorum, zkPort, rowKeyRule, columnFamily, qualifiers, cacheTtl, dorisHost, dorisQueryPort,
+    dorisFeHttpPort, dorisDb, secretPassword, verifyConn]);
 
   const compatibleClusters = useMemo(() => {
     const targetType = requiredClusterTypeForDatasource(dsType);
@@ -497,15 +509,17 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   };
 
   const handleTestConnection = async () => {
+    const revision = ++probeRevision.current;
     setTesting(true);
     setProbeResult(null);
     try {
       const res = await bdpApi.testDatasourceConnection(buildPayload());
-      setProbeResult(res);
+      if (revision === probeRevision.current) setProbeResult(res);
     } catch (err) {
+      if (revision !== probeRevision.current || isAbortError(err)) return;
       onNotify('error', t('ds.toastTestFail'), err instanceof Error ? err.message : String(err));
     } finally {
-      setTesting(false);
+      if (revision === probeRevision.current) setTesting(false);
     }
   };
 
@@ -785,11 +799,15 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
           </div>
           {filtered.map(ds=>{
             const cluster=clusterById.get(ds.clusterId??0);
+            const health=cluster && (!ds.clusterCode || ds.clusterCode===cluster.clusterCode)
+              && (ds.environmentId==null || ds.environmentId===cluster.environmentId)
+              && cluster.clusterType===requiredClusterTypeForDatasource(ds.datasourceType)
+              ? cluster.healthStatus : undefined;
             const source=!ds.catalogIssue && develop && developmentSource(ds,environment,cluster,options);
             const isDoris=ds.datasourceType==='DORIS';
             const db=ds.datasourceType.startsWith('DORIS')?String(ds.connectionConfig?.database||''):'';
             const object=String(ds.tableName||ds.connectionConfig?.topic||ds.connectionConfig?.tableName||ds.connectionConfig?.table||'—');
-            const state=ds.catalogIssue?t('ux.regUnavailable'):source?t(source.availability==='UNMAPPED'?'ux.designOnly':'ux.probeAtRun'):
+            const state=ds.catalogIssue?t('ux.regUnavailable'):source?(source.availability==='UNMAPPED'?copy.unmapped:copy.mapped):
               ds.datasourceType.endsWith('_SINK')?t('ux.outputOnly'):!isDoris?'—':pending?t('common.loading'):optionsFailed?t('common.loadFailed'):
               !ds.physicalVerified||(cluster && !cluster.physicalClusterId)?t('ux.notVerified'):t('ux.noDev');
             const expanded=detail===ds.id;
@@ -806,9 +824,9 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
               <code className="asset-purpose">{db && <>{db}.<wbr/></>}{object}</code>
               <div><code>{ds.clusterCode||cluster?.clusterCode||'—'}</code>
                 {ds.catalogIssue ? <CatalogIssue asset={ds} /> :
-                <small className="asset-health" data-state={cluster?.healthStatus} title={cluster?.healthStatus}>
+                <small className="asset-health" data-state={health} title={health}>
                   {ds.clusterId==null && !ds.clusterCode?t('ux.noClusterBinding'):
-                    t('ux.regProbe')+' · '+t(assetProbeKey(cluster?.healthStatus))}
+                    copy.probe+' · '+t(assetProbeKey(health))}
                 </small>}
               </div>
               {develop && <div className="asset-eligibility">
@@ -820,11 +838,13 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
               </div>
               {expanded && ds.catalogIssue && <section className="asset-detail" aria-label={ds.datasourceName}>
                 <code>{environment} / #{ds.id} / {ds.clusterCode} (#{ds.clusterId})</code>
+                <AssetChecks asset={ds} health={health}/>
                 <button className="ops-link" type="button" onClick={onRefresh}>{t('common.retry')}</button>
               </section>}
               {expanded && !ds.catalogIssue && <section className="asset-detail" aria-label={ds.datasourceName}>
                 <div><h3>{t('ds.colPurpose')}</h3>{renderPurposeSummary(ds)}</div>
-                <div><h3 title={ds.status}>v{ds.version} · {t('ux.registration')} · {t(registrationKey(ds.status))}{ds.physicalVerified?' · '+t('badge.physicalVerified'):''}</h3>
+                <div><h3 title={ds.status}>v{ds.version} · {t('ux.registration')} · {t(registrationKey(ds.status))}</h3>
+                  <AssetChecks asset={ds} health={health}/>
                   {develop && isDoris && <div className="source-coordinate">
                     <code>{environment} / #{ds.id} / {cluster?.clusterCode || ds.clusterCode || '—'} / {db || '—'}</code>
                     <button className="ops-link" type="button" onClick={async()=>{
@@ -1341,7 +1361,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
 
                 {/* Connectivity Probe Result */}
                 {probeResult && (
-                  <div
+                  <div role="status"
                     className={`rounded-xl px-4 py-3 border text-sm flex items-start gap-2.5 ${
                       probeResult.reachable
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-500/10 dark:border-emerald-500/35 dark:text-emerald-200'
@@ -1362,6 +1382,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                       <div className="text-xs font-mono opacity-85 mt-0.5 break-all">
                         {probeResult.endpoint} — {probeResult.diagnostic}
                       </div>
+                      <p className="mt-1 text-xs leading-5" data-testid="probe-scope">{copy.scope}</p>
                     </div>
                   </div>
                 )}
