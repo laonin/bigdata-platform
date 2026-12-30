@@ -93,3 +93,21 @@ pwsh -NoProfile -File (Join-Path $release 'roll.ps1') -Round 2
 | [41](r41/matrix.md) | 阻止部分執行後自動重播，批次與手機確認 | [單筆](r41/r41-review-combined.png) · [批次](r41/r41-batch-combined.png) · [調度器到 Doris](lab-olap41/R41.md) |
 | [42](r42/matrix.md) | 作業與來源、輸出之間的排障往返 | [輸入](r42/r42-bindings-source.png) · [輸出](r42/r42-return-sink.png) |
 | [43](r43/matrix.md) | 依可見範圍呈現符合筆數、用途及探測狀態 | [輸出](r43/r43-zh-TW-sink-after.png) · [無匹配](r43/r43-zh-TW-empty-after.png) · [空環境](r43/r43-zero.png) |
+
+## 第 44 輪起逐頁操作
+
+[Chrome 獨立複驗、重啟紀錄及未驗項目](independent-review-r44.md) · [生產驗收狀態](../../openspec/changes/track-platform-quality-acceptance/review.md)
+
+| 輪次 | 審查重點 | 選讀 |
+| --- | --- | --- |
+| [44](r44/matrix.md) | 手機導覽與鍵盤 | [更多](r44/r44-menu-after.png) · [排程到 Spark](lab-hs44/README.md) |
+| [45](r45/matrix.md) | 手動規則及 HBase 維表補件 | [返回](r45/r45-restore.png) · [取消回報時序](lab-hs45/README.md) |
+| [46](r46/matrix.md) | 特徵編輯與查閱分流 | [範例](r46/r46-templates-after.png) |
+| [47](r47/matrix.md) | HBase 範圍求交、文字及二進位鍵續頁 | [六項差異](lab-hbase44/R44.md) · [實機複測](lab-hbase44/R47.md) |
+| [48](r48/matrix.md) | 值班首屏與失敗作業追查 | [關聯](r48/r48-375-unknown-after.png) · [匯率實測](lab-lookup48/R48.md) |
+| [49](r49/matrix.md) | 換帳戶及直達路徑 | [登入](r49/r49-home-after.png) · [Kafka 與 Flink](lab-kafka49/README.md) |
+| [50](r50/matrix.md) | HBase 工作區、前後翻頁及錯誤重試 | [手機](r50/r50-phone-after.png) · [桌面](r50/r50-work-after.png) |
+| [51](r51/matrix.md) | Kafka 重試、分區樣本與有序標頭 | [錯誤](r51/r51-375-error-after.png) · [實機證據](lab-kafka49/R51.md) |
+| [52](r52/matrix.md) | 多欄匯率選擇、草稿與兩端計算 | [舊稿](r52/r52-stale.png) · [金額對照](lab-lookup52/R52.md) |
+| [53](r53/matrix.md) | 開發工作區面板與可用高度 | [1366](r53/r53-1366-after.png) · [375](r53/r53-phone.png) |
+| [54](r54/matrix.md) | 叢集表單、返回焦點與字體預覽 | [手機](r54/r54-375-after.png) · [進階](r54/r54-advanced.png) |

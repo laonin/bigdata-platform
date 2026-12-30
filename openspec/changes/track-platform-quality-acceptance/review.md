@@ -152,3 +152,12 @@ Carbon High 第三次文字評審比較固定工作台與按任務逐步展開�
 - [Spark HS2](../../../docs/ux-review/lab-hs36/R39.md) 手動取消後遠端工作最晚 744 ms 才結束。舊 Worker 或錯缺證據時不應自動重派。新派發 ID 重跑整段仍會重複寫入第一句。調度器的[八案對照](../../../docs/ux-review/lab-replay40/README.md)在第 40 輪有四項失敗，第 41 輪全部通過。部分執行保護依賴已回報的完成事件，不能取代資料端去重。
 - [腳本容器](../../../docs/ux-review/lab-script29/README.md) 實測單槽及雙槽，並行三批各九個任務，正常、失敗、飽和、取消、重送符合預期。極端負載曾出現 LOST，仍需跨機和多租戶複驗。
 - 4.3、原調度 9.4 保持未完成。尚缺受限 StarRocks 成功派發、獨立 Hive 與 Spark 的完整平台派發、實際 Kafka 與 Flink 到 HBase 等端點的整合、不同身份實際操作、跨主機故障切換與生產負載及回退。不得用前端角色矩陣、既有心跳或單機試驗代替。
+
+## 第 44 輪起的增量證據
+
+[逐輪實操與重啟](../../../docs/ux-review/independent-review-r44.md) · [矩陣索引](../../../docs/ux-review/README.md)
+
+- [Spark Thrift Server 排程](../../../docs/ux-review/lab-hs44/README.md) 已從合成排程到雙向 TLS Worker，再讀回部分寫入。缺表和逾時均沒有重播首句。[時序對照](../../../docs/ux-review/lab-hs45/README.md) 顯示引擎回報取消與子程序退出是兩個獨立事件，3 秒界線仍可能得到未確認。重試策略保持保守。
+- [HBase 3.0.1 瀏覽](../../../docs/ux-review/lab-hbase44/R47.md) 六項差異已複驗。[實體維表、Groovy 及基線](../../../docs/ux-review/lab-lookup48/R48.md) 涵蓋空行、更新及快取。[多欄匯率](../../../docs/ux-review/lab-lookup52/R52.md) 修復第一欄順序造成的金額高估，原始 130 對照回到 39。未更動舊快照。正式歷史重算須另外核對與授權。
+- [Kafka 到 Flink MiniCluster](../../../docs/ux-review/lab-kafka49/README.md) 核對回放和即時輸入。[三分區與同名標頭](../../../docs/ux-review/lab-kafka49/R51.md) 由正式 Explorer 服務連隔離 broker，17 個單元及 51 個實機斷言通過。前端使用受控訊息樣本與真實連線失敗，尚缺由瀏覽器一路到活躍 broker 的授權讀取。
+- 角色操作已覆蓋獨立審查、開發、唯讀三種合成身份。4.3 和原調度 9.4 仍開放。獨立 HiveServer2、StarRocks、Doris 雙版本、跨機故障切換、完整串流到實體目標、企業負載與回退尚未全部驗收。不得以本機隔離實驗推斷正式環境結果。
