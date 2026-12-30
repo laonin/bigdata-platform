@@ -17,8 +17,7 @@ export function mayOpen(grants: Grants, module: string): boolean {
     grants.has(item.slice(4) + ':view'));
 }
 
-/** 手機最多五格；從抽屜切入其他模組時保留前四格與當前模組。 */
-export function mobileItems<T extends {id: string}>(menus: T[], active: string): T[] {
-  const selected = menus.findIndex(menu => menu.id === active);
-  return selected >= 5 ? [...menus.slice(0, 4), menus[selected]] : menus.slice(0, 5);
+/** 傳入已授權的順序。切頁不會改動入口位置，保留末格供更多與帳戶設定使用。 */
+export function mobileItems<T extends {id:string}>(menus:readonly T[]) {
+  return {primary:menus.slice(0,4),more:menus.slice(4)};
 }

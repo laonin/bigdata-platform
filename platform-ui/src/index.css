@@ -764,3 +764,31 @@
 .dark .job-bindings button b {color:#7dd3fc}
 .job-bindings button:focus-visible {outline:2px solid currentColor;outline-offset:2px}
 @media(max-width:700px){.job-routes .job-bindings{grid-template-columns:minmax(0,1fr);gap:3px}}
+
+
+/* Compact navigation keeps the content scroll area above the device safe inset. */
+.mobile-page-title {font-size:15px;line-height:19px;font-weight:600;color:var(--ws-text);overflow-wrap:anywhere}
+.mobile-dock {display:grid;max-width:560px;margin:auto;padding:3px 4px 0;border-top:1px solid var(--ws-stroke);gap:2px}
+.mobile-dock button {display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;min-width:0;min-height:52px;color:var(--ws-muted);padding:4px 1px}
+.mobile-dock button span {max-width:100%;font-size:13px;line-height:16px;overflow-wrap:anywhere}
+.mobile-dock button:is([aria-current=page],[data-active=true]) {background:var(--ws-hover);color:var(--ws-accent);font-weight:600;border-radius:4px;box-shadow:inset 0 2px var(--ws-accent)}
+.mobile-more-backdrop {position:fixed;inset:0;z-index:80;background:#0f172a65}
+.mobile-more {position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,520px);max-height:94dvh;overflow-y:auto;overscroll-behavior:contain;padding:6px 16px max(10px,env(safe-area-inset-bottom));background:var(--ws-paper);color:var(--ws-text);border-radius:14px 14px 0 0}
+.mobile-more h2 {font-size:16px;font-weight:600}
+.mobile-more .mobile-close {height:44px;width:44px;display:grid;place-items:center}
+.mobile-more .mobile-option {width:100%;min-height:46px;font-size:15px;display:flex;align-items:center;text-align:left;gap:12px;padding:7px 8px;border-radius:5px}
+.mobile-option svg {flex:none}
+.mobile-option small {margin-left:auto;color:var(--ws-accent);font-size:12px}
+.mobile-option[aria-current=page] {color:var(--ws-accent);background:var(--ws-hover)}
+.mobile-preferences,.mobile-identity {display:grid;gap:8px;margin-top:8px;padding-top:10px;border-top:1px solid var(--ws-stroke);font-size:14px;align-items:center}
+.mobile-preferences {grid-template-columns:1fr auto}
+.mobile-preferences label {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.mobile-preferences select {min-height:44px;color:var(--ws-text);background:var(--ws-paper);padding:4px 8px;border:1px solid var(--ws-stroke);border-radius:5px}
+.mobile-identity {grid-template-columns:minmax(0,1fr) auto;overflow-wrap:anywhere;color:var(--ws-muted)}
+.mobile-identity button {display:flex;align-items:center;gap:8px;min-height:44px}
+.mobile-more :focus-visible,.mobile-dock button:focus-visible {outline:2px solid var(--ws-accent);outline-offset:-2px}
+@media(max-width:767px){
+  .app-canvas [data-testid=header-env-switcher] {min-height:40px;max-width:122px}
+  .app-canvas > div > header {height:auto;padding-block:5px}
+  .app-canvas [data-testid=header-refresh-btn] {min-height:42px;min-width:42px}
+}

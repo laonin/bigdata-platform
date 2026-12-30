@@ -455,3 +455,14 @@ R41 服務端。批次清單依當前環境統計 FAILED 和 TIMEOUT 的數量�
 回收前查得合成任務 506、實例及派發各 5、補算 2、活動實例 0、計算作業 12、正式特徵與計算作業提交均為 0。由原驗收程序正常結束（退出碼 0）。回環 QA 56472、測試 Worker 50902 及臨時 MySQL 50895 均無監聽，對應程序已退出。專用 schema 查詢為 0，含 R39 額外身分在內的三個合成身分隨庫移除。臨時資料及 TLS 目錄、登入說明與停止標記不存在。
 
 保留本機 MySQL 3306、V4 與持久 V6。主站 R43 未再重啟，PID 116964，/ops 實際載入 index-Bugn3Mnu.js 與 index-DghLsigM.css，39 份檔案逐位元相符，健康 UP。#13、#14 均 RUNNING，心跳由 14:48:52 前進到 14:49:03。9.4 仍開放。
+
+
+## 第 44 輪
+
+R43 的日文來源需 75 px、只有 67 px，切換模組會替換第五項。R44 日文短標籤 38/38 px，固定入口加更多，375/390 第五格分別位於 x299/311，高 52 px。完整頁名留在頁首。移除選單難解讀的執行中計數。檢視前後圖確認桌面作業表與導覽空間不變。前端 77 項及建置、Java 129 項通過，含 128 種導航授權組合。隔離站有 20 組件、12 作業、503 任務。主站 #13、#14 心跳仍更新。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。短標籤仍需完整頁名，低頻入口多一步，尚缺低階實機、完整鍵盤讀屏與故障環境驗證。下一步修正特徵依賴跳轉及唯讀指引。原 9.4 保留。
+
+[七模組操作矩陣](../../../docs/ux-review/r44/matrix.md) · [ja-before](../../../docs/ux-review/r44/r44-ja-before.png) · [ja-after](../../../docs/ux-review/r44/r44-ja-after.png) · [admin-before](../../../docs/ux-review/r44/r44-admin-before.png) · [admin-after](../../../docs/ux-review/r44/r44-admin-after.png) · [menu-after](../../../docs/ux-review/r44/r44-menu-after.png) · [wide-before](../../../docs/ux-review/r44/r44-wide-before.png) · [wide-after](../../../docs/ux-review/r44/r44-wide-after.png) · [en-before](../../../docs/ux-review/r44/r44-en-before.png) · [explorer-after](../../../docs/ux-review/r44/r44-explorer-after.png) · [zh-CN-after](../../../docs/ux-review/r44/r44-zh-CN-after.png) · [zh-TW-after](../../../docs/ux-review/r44/r44-zh-TW-after.png) · [more-current](../../../docs/ux-review/r44/r44-more-current.png)
+
+18080 2026-12-30 15:00:17 +08:00 R44 116964 -> 125392 assets/index-Cy9GRADK.js assets/index-ClQIMbHd.css jar=811B1B0FFEBAF2367944CCC1A20C710FDF82987E4431ED5751F237935070F2C9 catalog=85,89 gapMs=1045 /ops JS CSS hashes health csrf auth rbac jobs OK

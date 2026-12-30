@@ -55,7 +55,7 @@ test('multi-environment preview combines enabled grants and excludes local gover
   assert.deepEqual(preview(policy,bindings,'2'),[]);
 });
 
-test('route requires menu, tab and matching API; narrow navigation retains focus', () => {
+test('route requires menu, tab and matching API; mobile destinations have a fixed non-overlapping order', () => {
   const all = new Set([...codes,'scheduler:task:view']);
   assert.ok(mayOpen(all, 'scheduler'));
   assert.ok(!mayOpen(all, 'admin'));
@@ -65,7 +65,15 @@ test('route requires menu, tab and matching API; narrow navigation retains focus
   all.delete(codes[2]);
   assert.ok(!canAct(all,codes[3]));
   const menus = 'abcdefg'.split('').map(id => ({id}));
-  assert.equal(mobileItems(menus,'g').map(x => x.id).join(''),'abcdg');
+  const {primary,more}=mobileItems(menus);
+  assert.equal(primary.map(x=>x.id).join(''),'abcd');
+  assert.equal(more.map(x=>x.id).join(''),'efg');
+  for(let mask=0;mask<128;mask++){
+    const filtered=menus.filter((_,i)=>mask&(1<<i));
+    const nav=mobileItems(filtered);
+    assert.deepEqual([...nav.primary,...nav.more],filtered);
+    assert.equal(nav.primary.length,Math.min(4,filtered.length));
+  }
 });
 
 test('PermissionGate requires both button and API', () => {

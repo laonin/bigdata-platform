@@ -14,7 +14,7 @@ import {
   RefreshCw,
   Globe,
   Lock,
-  Menu,
+  MoreHorizontal,
   X,
   Sparkles,
   Search,
@@ -166,6 +166,18 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
 
   const mobileDrawerRef = useModalBehavior(mobileDrawerOpen, () => setMobileDrawerOpen(false));
+  useEffect(()=>{
+    if(!mobileDrawerOpen)return;
+    const desktop=window.matchMedia('(min-width:768px)');
+    const restoreRail=()=>{
+      if(!desktop.matches)return;
+      setMobileDrawerOpen(false);
+      requestAnimationFrame(()=>document.querySelector<HTMLElement>('.app-rail-item[aria-current=page],main')?.focus());
+    };
+    desktop.addEventListener('change',restoreRail);
+    restoreRail();
+    return ()=>desktop.removeEventListener('change',restoreRail);
+  },[mobileDrawerOpen]);
 
   // Close user menu popover when clicking outside
   useEffect(() => {
@@ -281,6 +293,7 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
+      setMobileDrawerOpen(false);
       if(resolveNavFromPathname(window.location.pathname)!=='datasources')setAssetTarget(undefined);
       if (window.location.pathname === '/login') {
         setIsLoginRoute(true);
@@ -297,6 +310,7 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && currentUser) {
         e.preventDefault();
+        setMobileDrawerOpen(false);
         setCommandOpen((prev) => !prev);
       }
     };
@@ -651,6 +665,8 @@ export default function App() {
   const isAdmin = mayOpen(grants, 'admin');
   const sidebarNavItems = [...NAV_ITEMS, ADMIN_NAV_ITEM].filter(menu => mayOpen(grants, menu.id));
 
+  const {primary,more}=mobileItems(sidebarNavItems);
+  const activeInMore=more.some(item=>item.id===activeNav);
   const upCount = components.filter((c) => c.status === 'UP').length;
   const totalComponents = components.length;
   const runningJobs = jobs.filter(
@@ -664,7 +680,7 @@ export default function App() {
   ).length;
   const onlineFeatures = features.filter((f) => f.status === 1 || f.lifecycleStage === 'ONLINE').length;
   const isLocal = isLocalBrowserHost();
-  const healthRatio = totalComponents > 0 ? Math.round((upCount / totalComponents) * 100) : 0;
+
 
   const activeNavMeta =
     activeNav === 'admin' ? ADMIN_NAV_ITEM : NAV_ITEMS.find((n) => n.id === activeNav) || NAV_ITEMS[0];
@@ -704,35 +720,6 @@ export default function App() {
       </>
     );
   }
-
-  const statusToneClass = opsError
-    ? 'text-amber-600 dark:text-amber-300'
-    : totalComponents === 0
-      ? 'text-slate-500 dark:text-slate-400'
-      : upCount === totalComponents
-        ? 'text-emerald-600 dark:text-emerald-400'
-        : 'text-amber-600 dark:text-amber-300';
-
-  const getBadgeForNav = (id: NavModule) =>
-    id === 'ops'
-      ? `${upCount}/${totalComponents}`
-      : id === 'datasources'
-        ? String(datasources.length)
-        : id === 'jobs'
-          ? String(runningJobs)
-          : id === 'features'
-            ? String(features.length)
-            : id === 'admin'
-              ? String(clusters.length)
-              : id === 'scheduler' ? 'DAG' : 'SQL';
-
-  const clusterDotClass = opsError
-    ? 'bg-amber-400'
-    : totalComponents === 0
-      ? 'bg-slate-400'
-      : upCount === totalComponents
-        ? 'bg-emerald-500 dark:bg-emerald-400'
-        : 'bg-amber-500';
 
   const roleBadgeCls =
     currentUser.role === 'ADMIN'
@@ -786,7 +773,7 @@ export default function App() {
           </div>
 
           {/* Primary + Admin Nav */}
-          <nav className="p-3 space-y-1.5" aria-label="Main navigation">
+          <nav className="p-3 space-y-1.5" aria-label={t('ux.primaryNav')}>
             {sidebarNavItems.map((item) => {
               const Icon = item.icon;
               const active = activeNav === item.id;
@@ -819,23 +806,9 @@ export default function App() {
         <header style={{backgroundColor:'var(--ws-paper)'}} className="shrink-0 h-14 md:h-16 px-2.5 sm:px-4 md:px-6 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-1.5 sm:gap-2 sticky top-0 z-30">
           {/* Left: Brand + Active Module on Mobile; Page Title on Desktop */}
           <div className="flex items-center gap-2 min-w-0">
-            <div className="flex md:hidden items-center gap-2 min-w-0">
-              <span className="hidden sm:flex w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 via-indigo-500 to-cyan-400 items-center justify-center text-white shadow-sm shrink-0">
-                <Layers className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                    {t(activeNavMeta.shortKey)}
-                  </span>
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${clusterDotClass}`} />
-                </div>
-                <div className="text-[10px] font-mono text-sky-600 dark:text-cyan-400 leading-none truncate">
-                  {activeEnvCode || t('env.none')}
-                </div>
-              </div>
-            </div>
-
+            <span className="mobile-page-title md:hidden" data-testid="mobile-page-title">
+              {t(activeNavMeta.fullKey)}
+            </span>
             <div className="hidden md:flex items-center gap-3 min-w-0">
               <div className="min-w-0">
                 <div className="text-[15px] font-bold text-slate-900 dark:text-white truncate leading-tight">
@@ -1003,21 +976,11 @@ export default function App() {
               )}
             </div>
 
-            {/* Mobile Slide-Over Menu Button (< md) */}
-            <button
-              type="button"
-              onClick={() => setMobileDrawerOpen(true)}
-              aria-label={t('app.menu')}
-              data-testid="mobile-menu-btn"
-              className="md:hidden min-h-[36px] min-w-[36px] rounded-xl bg-white/90 hover:bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center transition shadow-sm"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
           </div>
         </header>
 
         {/* Main Page Workspace (keyed by activeEnvCode to cleanly reset selections on env switch) */}
-        <main tabIndex={-1} key={envGeneration} className="flex-1 w-full max-w-[1680px] mx-auto px-3.5 sm:px-5 md:px-6 pt-4 md:pt-6 pb-24 md:pb-10 min-w-0">
+        <main aria-label={t(activeNavMeta.fullKey)} tabIndex={-1} key={envGeneration} className="flex-1 w-full max-w-[1680px] mx-auto px-3.5 sm:px-5 md:px-6 pt-4 md:pt-6 pb-24 md:pb-10 min-w-0">
           {'pending' in policy ? (
             <div role="status" className="p-6 text-sm">{t('common.loading')}</div>
           ) : policy.error ? (
@@ -1165,212 +1128,69 @@ export default function App() {
         </main>
       </div>
 
-      {/* Mobile Floating Glass Bottom Tab Bar (< 768px — strictly 5 items!) */}
-      <nav
-        aria-label="Mobile bottom navigation"
-        data-testid="mobile-bottom-nav"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 px-3 pb-2 pt-1 pointer-events-none safe-bottom-nav"
-      >
-        <div className="pointer-events-auto max-w-md mx-auto rounded-2xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 shadow-xl shadow-slate-900/10 dark:shadow-black/50 p-1 grid grid-cols-5 gap-0.5">
-          {mobileItems(sidebarNavItems, activeNav).map((item) => {
-            const Icon = item.icon;
-            const active = activeNav === item.id;
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigate(item.id)}
-                data-testid={`mobile-nav-${item.id}`}
-                aria-current={active ? 'page' : undefined}
-                className={`relative min-h-[50px] flex flex-col items-center justify-center gap-1 rounded-xl transition-all duration-150 ${
-                  active
-                    ? 'bg-gradient-to-br from-sky-500/15 to-indigo-500/15 text-sky-700 dark:text-cyan-300 font-semibold shadow-sm ring-1 ring-sky-500/25 dark:ring-cyan-400/25'
-                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
-                }`}
-              >
-                <div className="relative">
-                  <Icon className="w-[18px] h-[18px]" />
-                </div>
-                <span className="text-[10px] leading-none truncate max-w-full px-0.5">{t(item.shortKey)}</span>
-              </button>
-            );
+      <nav aria-label={t('ux.primaryNav')} data-testid="mobile-bottom-nav" className="md:hidden safe-bottom-nav">
+        <div className="mobile-dock" style={{gridTemplateColumns:'repeat('+(primary.length+1)+',minmax(0,1fr))'}}>
+          {primary.map(item=>{
+            const Icon=item.icon;
+            const label=item.id==='datasources'?t('ux.navAssets'):item.id==='scheduler'?t('ux.navDevelop'):t(item.shortKey);
+            return <button type="button" key={item.id} onClick={()=>navigate(item.id)}
+              data-testid={'mobile-nav-'+item.id} aria-label={t(item.fullKey)}
+              aria-current={activeNav===item.id?'page':undefined}>
+              <Icon className="size-[19px]" aria-hidden/><span>{label}</span>
+            </button>;
           })}
+          <button type="button" data-testid="mobile-menu-btn" aria-haspopup="dialog" aria-expanded={mobileDrawerOpen}
+            aria-controls={mobileDrawerOpen?'mobile-more':undefined} data-active={activeInMore}
+            aria-label={t('ux.navMore')+(activeInMore?' · '+t(activeNavMeta.fullKey):'')}
+            onClick={e=>{e.currentTarget.focus();setMobileDrawerOpen(true)}}>
+            <MoreHorizontal size={19} aria-hidden/><span>{t('ux.navMore')}</span>
+          </button>
         </div>
       </nav>
 
-      {/* Mobile Slide-Over Navigation Drawer (< md) */}
-      {mobileDrawerOpen &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-50 md:hidden bg-slate-900/50 dark:bg-black/70 backdrop-blur-sm flex justify-end"
-            onClick={() => setMobileDrawerOpen(false)}
-          >
-            <div
-              ref={mobileDrawerRef}
-              role="dialog"
-              aria-modal="true"
-              aria-label={t('app.menu')}
-              className="w-[84vw] max-w-xs h-full bg-white dark:bg-slate-950 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col justify-between p-4 safe-bottom overflow-y-auto"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-500 text-white flex items-center justify-center shadow-sm shrink-0">
-                      <Layers className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{t('app.title')}</div>
-                      <div className="text-[10px] font-mono text-sky-600 dark:text-cyan-400 truncate">
-                        {t('app.subtitle')}
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setMobileDrawerOpen(false)}
-                    aria-label={t('common.close')}
-                    className="min-w-[38px] min-h-[38px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* User Identity & Logout Card inside Mobile Drawer */}
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                        {currentUser.displayName || currentUser.username}
-                      </span>
-                      <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold border ${roleBadgeCls}`}>
-                        {currentUser.role}
-                      </span>
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
-                      @{currentUser.username}
-                    </div>
-                  </div>
-                  {currentUser.authEnabled !== false && (
-                    <button
-                      type="button"
-                      onClick={handleLogout}
-                      data-testid="drawer-logout-btn"
-                      className="min-h-[34px] px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30 text-xs font-semibold inline-flex items-center gap-1 shrink-0"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>{t('auth.signOutBtn')}</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Environment Switcher inside Mobile Drawer */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
-                    {t('env.label')}
-                  </label>
-                  <select
-                    aria-label={t('env.selectAria')}
-                    data-testid="drawer-env-switcher"
-                    value={activeEnvCode}
-                    onChange={(e) => {
-                      handleSwitchEnvironment(e.target.value);
-                      setMobileDrawerOpen(false);
-                    }}
-                    className="min-h-[40px] w-full px-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/85 border border-emerald-300/80 dark:border-emerald-500/35 text-xs font-mono font-semibold text-emerald-900 dark:text-emerald-200"
-                  >
-                    {selectableEnvs.length > 0 ? (
-                      selectableEnvs.map((env) => (
-                        <option key={env.envCode} value={env.envCode}>
-                          {env.envCode} · #{env.id}
-                        </option>
-                      ))
-                    ) : (
-                      <option value={activeEnvCode}>{activeEnvCode || t('env.none')}</option>
-                    )}
-                  </select>
-                </div>
-
-                {/* Nav List (includes /admin when currentUser.role === 'ADMIN') */}
-                <div className="space-y-1.5">
-                  {sidebarNavItems.map((item) => {
-                    const Icon = item.icon;
-                    const active = activeNav === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        data-testid={`drawer-nav-${item.id}`}
-                        onClick={() => {
-                          navigate(item.id);
-                          setMobileDrawerOpen(false);
-                        }}
-                        className={`w-full min-h-[44px] px-3 rounded-xl flex items-center gap-3 transition ${
-                          active
-                            ? 'bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-cyan-500/30 font-semibold'
-                            : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="flex-1 text-left text-sm">{t(item.fullKey)}</span>
-                        <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                          {getBadgeForNav(item.id)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <FontButton onClick={()=>setMobileDrawerOpen(false)}/>
-                {/* Theme & Language Controls inside Drawer */}
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400 inline-flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      {t('theme.day')} / {t('theme.night')}
-                    </span>
-                    <ThemeToggle />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-                      {t('app.language')}
-                    </label>
-                    <select
-                      aria-label={t('app.language')}
-                      value={locale}
-                      onChange={(e) => setLocale(e.target.value as Locale)}
-                      className="min-h-[40px] w-full px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100"
-                    >
-                      {LOCALE_OPTIONS.map((opt) => (
-                        <option key={opt.code} value={opt.code}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {/* Drawer Footer Status */}
-              <div className="mt-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-500 dark:text-slate-400">{t('app.engineBase')}</span>
-                  <span className={`font-mono font-semibold ${statusToneClass}`}>
-                    {totalComponents === 0
-                      ? t('ops.unconfiguredShort')
-                      : t('app.onlineSummary', { up: upCount, total: totalComponents })}
-                  </span>
-                </div>
-                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
-                  env:{activeEnvCode || t('env.none')} · Kafka · HBase · Flink · Doris
-                </div>
-              </div>
+      {mobileDrawerOpen && createPortal(
+        <div className="mobile-more-backdrop md:hidden" onClick={()=>setMobileDrawerOpen(false)}>
+          <div id="mobile-more" ref={mobileDrawerRef} className="mobile-more" role="dialog" aria-modal="true"
+            aria-labelledby="mobile-more-title" onClick={e=>e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h2 id="mobile-more-title">{t('ux.navMore')}</h2>
+              <button type="button" className="mobile-close" onClick={()=>setMobileDrawerOpen(false)} aria-label={t('common.close')}><X size={19}/></button>
             </div>
-          </div>,
-          document.body,
-        )}
+            {more.length>0 && <nav aria-label={t('ux.moreNav')}>
+              {more.map(item=>{
+                const Icon=item.icon;
+                return <button key={item.id} type="button" className="mobile-option" data-testid={'drawer-nav-'+item.id}
+                  aria-current={activeNav===item.id?'page':undefined}
+                  onClick={()=>{
+                    setMobileDrawerOpen(false);
+                    navigate(item.id);
+                    requestAnimationFrame(()=>document.querySelector<HTMLElement>('main')?.focus());
+                  }}>
+                  <Icon className="size-[18px]" aria-hidden/><span>{t(item.fullKey)}</span>
+                  {activeNav===item.id&&<small>{t('ux.currentPage')}</small>}
+                </button>;
+              })}
+            </nav>}
+            <button type="button" className="mobile-option" onClick={()=>{setMobileDrawerOpen(false);setCommandOpen(true)}}>
+              <Search size={18} aria-hidden/>{t('cmd.open')}
+            </button>
+            <div className="mobile-preferences">
+              <FontButton onClick={()=>setMobileDrawerOpen(false)}/>
+              <ThemeToggle/>
+              <label>{t('app.language')}
+                <select value={locale} onChange={e=>setLocale(e.target.value as Locale)}>
+                  {LOCALE_OPTIONS.map(opt=><option key={opt.code} value={opt.code}>{opt.label}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="mobile-identity">
+              <span>{currentUser.displayName || currentUser.username}</span>
+              {currentUser.authEnabled!==false&&<button type="button" data-testid="drawer-logout-btn" onClick={handleLogout}>
+                <LogOut size={16} aria-hidden/>{t('auth.signOutBtn')}
+              </button>}
+            </div>
+          </div>
+        </div>,document.body)}
 
       <CommandPalette
         key={envGeneration}
