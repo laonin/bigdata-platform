@@ -446,7 +446,11 @@ public class FeatureOnboardingService implements JobCutoverProvider {
 
         entity.setJobId(confirmedJob(entity.getJobId(), confirmReq));
         var active = lockJob(entity);
-        if (active != null) checkSource(entity, subscription(active).sources());
+        if (active != null) {
+            checkSource(entity, subscription(active).sources());
+            // LIFETIME commits this reservation before dispatch. Reject a known bad attempt now.
+            requireAttachableAttempt(active);
+        }
         // Reserve the code and consume the draft in the same commit as the fence.
         // A failed first publication is retried through the persisted feature ID.
         draftEntity.setStage("CONFIRMED");
@@ -1006,9 +1010,14 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         f.setErrorMessage(null);
     }
 
-    private void attachDynamicFeature(BdpFeatureMetaEntity f, Map<String,Object> attempt) {
+    private void requireAttachableAttempt(Map<String,Object> attempt) {
         if (!Set.of("SUBMITTING", "REPLAYING", "RUNNING", "WARMING_UP", "ONLINE").contains(attempt.get("status")))
             throw staleAck();
+    }
+
+    private void attachDynamicFeature(BdpFeatureMetaEntity f, Map<String,Object> attempt) {
+        // The active attempt may have changed while the backfill was running.
+        requireAttachableAttempt(attempt);
         var plan = subscription(attempt);
         if (!eligible(f)) return;
         if ("LIFETIME".equals(f.getWindowType())) {

@@ -1465,6 +1465,103 @@ class FeatureIsolationIntegrationTest {
         error("OFFLINE_LOOKUP_TABLE_REQUIRED",400,() -> inspection.verifyFeature(f.getId(),diagnostic));
     }
 
+    private void mockFirstBaselineWrite() throws Exception {
+        when(storage.resolveCutover(eq(1L), any(), anyLong())).thenReturn(1000L);
+        when(storage.writeDorisBaselines(eq(1L), eq(12L), anyString(), eq(1), anyList(), any(Runnable.class))).thenReturn(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UNKNOWN", "CANCEL_REQUESTED", "DANGLING", "FOREIGN_JOB", "FOREIGN_ENV"})
+    void lifetimeRejectsInvalidActiveAttemptBeforeReservation(String state) throws Exception {
+        var id = lifetimeDraft().getDraftId();
+        startAttempt();
+        versionedWorker();
+        mockFirstBaselineWrite();
+        switch (state) {
+            case "DANGLING" -> jdbc.update("UPDATE bdp_compute_job SET active_attempt_id=101 WHERE id=10");
+            case "FOREIGN_JOB" -> jdbc.update("UPDATE bdp_job_submission_attempt SET job_id=20 WHERE id=100");
+            case "FOREIGN_ENV" -> jdbc.update("UPDATE bdp_job_submission_attempt SET environment_id=2 WHERE id=100");
+            default -> jdbc.update("UPDATE bdp_job_submission_attempt SET status=? WHERE id=100", state);
+        }
+
+        error("STALE_ATTEMPT_OR_VERSION_ACK", 409, () -> service.confirmDraft(id, cutoff(1000)));
+        assertEquals("DRAFT_REVIEW", drafts.findById(id).orElseThrow().getStage());
+        assertEquals(0, features.count());
+        verifyNoInteractions(executor, storage);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SUBMITTING", "REPLAYING", "RUNNING", "WARMING_UP", "ONLINE"})
+    void lifetimeAllowsFirstBaselineButNotRebuildDuringActiveAttempt(String state) throws Exception {
+        startAttempt();
+        jdbc.update("UPDATE bdp_job_submission_attempt SET status=? WHERE id=100", state);
+        jdbc.update("UPDATE bdp_compute_job SET status=?, sink_ids_json='[14]' WHERE id=10", state);
+        versionedWorker();
+        mockFirstBaselineWrite();
+
+        var result = service.confirmDraft(lifetimeDraft().getDraftId(), cutoff(1000));
+        assertEquals("READY", result.getBackfillStatus());
+        assertEquals("PENDING_LOAD", result.getLifecycleStage());
+        assertEquals("REDEPLOY_REQUIRED", result.getErrorMessage());
+        assertEquals(12L, result.getSinkDatasourceId());
+        error("JOB_ACTIVE_ATTEMPT_EXISTS", 409, () -> service.rebackfill(result.getId(), cutoff(2000)));
+        verify(executor).execute(anyMap());
+        assertTrue(service.getFeature(result.getId()).isBaselineValid());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"NONE", "CANCELED", "FINISHED", "FAILED", "LEGACY_MIGRATED"})
+    void lifetimeWithoutLiveAttemptCanAwaitDeployment(String state) throws Exception {
+        if (!"NONE".equals(state)) {
+            startAttempt();
+            jdbc.update("UPDATE bdp_job_submission_attempt SET status=? WHERE id=100", state);
+        }
+        versionedWorker();
+        mockFirstBaselineWrite();
+
+        var result = service.confirmDraft(lifetimeDraft().getDraftId(), cutoff(1000));
+        assertEquals("READY", result.getBackfillStatus());
+        assertEquals("PENDING_LOAD", result.getLifecycleStage());
+        assertNull(result.getErrorMessage());
+    }
+
+    @Test void lifetimePreviewDoesNotRequireAnAttachableAttempt() throws Exception {
+        startAttempt();
+        jdbc.update("UPDATE bdp_job_submission_attempt SET status='UNKNOWN' WHERE id=100");
+        var id = lifetimeDraft().getDraftId();
+        var preview = cutoff(1000);
+        preview.setDryRunBackfill(true);
+        when(executor.execute(anyMap())).thenReturn(Map.of("dry_run", true, "backfill_status", "DRY_RUN_COMPLETED"));
+
+        assertEquals("DRY_RUN_COMPLETED", service.confirmDraft(id, preview).getBackfillStatus());
+        verify(executor).execute(argThat(payload -> Boolean.TRUE.equals(payload.get("dryRun"))));
+        verifyNoInteractions(storage);
+        assertEquals("DRAFT_REVIEW", drafts.findById(id).orElseThrow().getStage());
+        assertEquals(0, features.count());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UNKNOWN", "CANCEL_REQUESTED"})
+    void attemptChangeDuringWriteStillFencesPublication(String state) throws Exception {
+        startAttempt();
+        jdbc.update("UPDATE bdp_job_submission_attempt SET status='SUBMITTING' WHERE id=100");
+        var id = lifetimeDraft().getDraftId();
+        versionedWorker();
+        when(storage.resolveCutover(eq(1L), any(), anyLong())).thenReturn(1000L);
+        when(storage.writeDorisBaselines(eq(1L), eq(12L), anyString(), eq(1), anyList(), any(Runnable.class)))
+                .thenAnswer(call -> {
+                    assertEquals(1, jdbc.update("UPDATE bdp_job_submission_attempt SET status=? WHERE id=100", state));
+                    return 1;
+                });
+
+        error("STALE_ATTEMPT_OR_VERSION_ACK", 409, () -> service.confirmDraft(id, cutoff(1000)));
+        assertEquals("CONFIRMED", drafts.findById(id).orElseThrow().getStage());
+        var feature = features.findByEnvironmentIdAndFeatureCode(1L, "same_code").orElseThrow();
+        assertBlocked(feature.getId(), 1);
+        error("JOB_ACTIVE_ATTEMPT_EXISTS", 409, () -> service.rebackfill(feature.getId(), cutoff(2000)));
+        verify(executor).execute(anyMap());
+    }
+
     @Test void formalPublicationRequiresAnExplicitJob() {
         var req = request(12);
         req.setJobId(null);
