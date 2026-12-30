@@ -122,6 +122,13 @@ export function configChanges(before:Draft, after:Draft) {
     .filter(k=>before[k]!==after[k]).map(key=>({key,label:configLabels[key],before:before[key],after:after[key]}));
 }
 
+/** 以本環境可見任務與未存頁籤為範圍，最終唯一性仍由服務端核對。 */
+export function availableCode(base:string,used:Set<string>){
+  let code=base;
+  for(let i=2;used.has(code.toLowerCase());i++)code=base.slice(0,63-String(i).length)+'_'+i;
+  return code;
+}
+
 /** 僅採用解析器確認的持久輸出。保留手填欄位，不以註解提示猜測任務名稱。 */
 export function targetNames(task:Task, analysis:Lineage, occupied:string[]) {
   if (task.id || !task.draft.type.endsWith('_SQL') || analysis.confidence!=='AST' ||
@@ -131,10 +138,9 @@ export function targetNames(task:Task, analysis:Lineage, occupied:string[]) {
     const label=database+'.'+table;
     const stem=label.normalize('NFKC').replace(/[^a-zA-Z0-9_.-]+/g,'_').replace(/^[._-]+|[._-]+$/g,'') || 'task';
     const short=stem.length>64 ? stem.slice(0,28)+'_'+stem.slice(-35) : stem;
-    let code=short;
-    for(let i=2;used.has(code.toLowerCase());i++) code=short.slice(0,63-String(i).length)+'_'+i;
+    const code=availableCode(short,used);
     used.add(code.toLowerCase());
-    return {label,code:task.code.trim()?task.code:code,name:task.draft.name.trim()?task.draft.name:Array.from(table).reduce((s,c)=>s.length+c.length<=128?s+c:s,'')};
+    return {label,collision:!task.code.trim()&&code!==short,code:task.code.trim()?task.code:code,name:task.draft.name.trim()?task.draft.name:Array.from(table).reduce((s,c)=>s.length+c.length<=128?s+c:s,'')};
   });
 }
 

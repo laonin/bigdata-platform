@@ -1,3 +1,4 @@
+import {useState,useEffect} from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import { failed, type Run, type Activity } from './model';
 
@@ -68,13 +69,19 @@ export function Overview({runs,workers,enabled,drill,open,showRuns}:Activity & {
 
 export function WorkerList({workers,enabled}:Pick<Activity,'workers'|'enabled'>) {
   const {t,formatDateTime} = useI18n();
-  return <div className="bd-scroll">
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{
+    if(!workers.length)return;
+    const tick=globalThis.setInterval(()=>setNow(Date.now()),1000);
+    return ()=>globalThis.clearInterval(tick);
+  },[workers.length]);
+  return <div className="bd-scroll worker-activity">
     {enabled!==false && !!workers.length && <p className="p-3 bd-muted">{t('ux.capacityHint')}</p>}
     {enabled===false ? <p className="p-3 bd-muted">{t('ux.offWorker')}</p>
-      : !!workers.length && workers.every(w=>Date.now()-w.heartbeat>60000) && <p className="p-3 bd-error">{t('ux.noWorker')}</p>}
+      : !!workers.length && workers.every(w=>now-w.heartbeat>60000) && <p className="p-3 bd-error">{t('ux.noWorker')}</p>}
     <table>
     <thead><tr><th>{t('off.workers')}</th><th>{t('off.heartbeat')}</th><th>{t('ux.maxConcurrent')}</th></tr></thead>
     <tbody>{workers.map(worker => <tr key={worker.workerId}><td>{worker.workerId}</td>
-      <td>{formatDateTime(worker.heartbeat)} · {Math.max(0,Math.floor((Date.now()-worker.heartbeat)/1000))} s</td><td>{t('ux.workerCount',{count:worker.capacity})}</td></tr>)}</tbody>
+      <td><time>{formatDateTime(worker.heartbeat)}</time><br/>{worker.heartbeat>now+5000?t('ux.clockAhead'):t('ux.sinceBeat',{count:Math.max(0,Math.floor((now-worker.heartbeat)/1000))})}</td><td>{t('ux.workerCount',{count:worker.capacity})}</td></tr>)}</tbody>
   </table>{enabled!==false && !workers.length && <p className="p-4 bd-muted">{t('ux.workerEmpty')}</p>}</div>;
 }

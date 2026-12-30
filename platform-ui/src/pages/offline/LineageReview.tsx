@@ -7,7 +7,7 @@ import { decisionKeys, type Source, putEdge, taskLabel, type Task, type Lineage,
 
 /** 解析結果是暫存差異，明確確認後才回填草稿。多個候選只能由使用者選擇。 */
 export function LineageReview({analysis,tasks,apply,close,current,sources,suggestions=[],adopt}: {
-  suggestions?:{label:string;code:string;name:string}[]; adopt?:(code:string,name:string)=>void;
+  suggestions?:{label:string;code:string;name:string;collision?:boolean}[]; adopt?:(code:string,name:string)=>void;
   current:Task; sources:Source[];
   analysis:Lineage; tasks:Task[]; apply?:(edges:Dependency[])=>void; close:()=>void;
 }) {
@@ -21,8 +21,10 @@ export function LineageReview({analysis,tasks,apply,close,current,sources,sugges
     <p>{t('off.confidence')} <code className="bd-badge">{analysis.confidence==='AST'?t('ux.parse'):analysis.confidence}</code></p>
     {!current.id && adopt && current.draft.type.endsWith('_SQL') && (!current.code.trim() || !current.draft.name.trim()) &&
       <section className="bd-panel p-3 space-y-2 break-all"><h3 className="bd-caption">{t(suggestions.length?'ux.adopt':'ux.manual')}</h3>
-        {suggestions.map(({code,name,label},i)=><div key={i} className="space-y-1">
-          <p>{label} → <strong>{code}</strong> · {name}</p>
+        {suggestions.map(({code,name,label,collision},i)=><div key={i} className="space-y-1">
+          <p>{t('off.code')}　<strong>{code}</strong></p>
+          <p>{t('off.name')}　{name}</p>
+          {collision&&<p className="bd-muted">{t('ux.codeCollision')}</p>}
           <button className="bd-btn primary" onClick={()=>adopt(code,name)}>{t('ux.useTarget')} · {label}</button>
         </div>)}</section>}
     {sources.filter(s=>s.id===current.draft.datasourceId && s.type===current.draft.type).map(s=><p className="bd-muted break-all" key={s.id}>{t('ux.connection')} · #{s.id} {s.name} / {s.database}</p>)}

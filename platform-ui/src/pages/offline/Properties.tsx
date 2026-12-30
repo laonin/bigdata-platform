@@ -4,9 +4,9 @@ import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
 import { decisionKeys, engines, putEdge, taskLabel, type Catalog, type Task, type Draft } from './model';
 
-type Props = {errors?:Record<string,string>;cycle:number[];task:Task; catalog:Catalog; editable:boolean; update:(patch:Partial<Draft>)=>void; code:(value:string)=>void};
+type Props = {alternative?:string;errors?:Record<string,string>;cycle:number[];task:Task; catalog:Catalog; editable:boolean; update:(patch:Partial<Draft>)=>void; code:(value:string)=>void};
 /** 編輯草稿的排程、來源和依賴偏移，透過父層更新當前頁籤，已發佈版本不受影響。 */
-export function Properties({errors={},cycle,task,catalog,editable,update,code}: Props) {
+export function Properties({alternative,errors={},cycle,task,catalog,editable,update,code}: Props) {
   const { t } = useI18n();
   const { act,has } = usePermission();
   const note=(field:string)=>errors[field] && <span role="alert" className="bd-error">{errors[field]}</span>;
@@ -27,6 +27,10 @@ export function Properties({errors={},cycle,task,catalog,editable,update,code}: 
     <fieldset disabled={!editable} className="space-y-3">
       <h3 className="bd-caption">{t('off.basic')}</h3>
       <label className="bd-label">{t('off.code')}<span className="bd-muted">{t(!task.id && act('scheduler:lineage:view') && draft.type.endsWith('_SQL')?'ux.codeHint':'ux.fixed')}</span>{note('code')}<input data-field="code" aria-invalid={!!errors.code} value={task.code} disabled={!!task.id} maxLength={64} required onChange={e => code(e.target.value)}/></label>
+      {alternative&&<button type="button" className="ops-link break-all" data-testid="use-free-code" onClick={()=>{
+        code(alternative);
+        requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('.bd-studio [data-field="code"]')?.select());
+      }}>{t('ux.useFree')} · {alternative}</button>}
       <label className="bd-label">{t('off.name')}{note('name')}<input data-field="name" aria-invalid={!!errors.name} value={draft.name} required onChange={e => update({name:e.target.value})}/></label>
       <label className="bd-label">{t('off.owner')}{note('owner')}<input data-field="owner" aria-invalid={!!errors.owner} value={draft.owner} onChange={e => update({owner:e.target.value})}/></label>
       <label className="bd-label">{t('off.folder')}<select value={draft.folderId} onChange={e => update({folderId:Number(e.target.value)})}>
@@ -46,6 +50,11 @@ export function Properties({errors={},cycle,task,catalog,editable,update,code}: 
          : !has('datasources:datasource:view') ? <span className="bd-muted">{t('ux.srcDenied')}</span>
          : !sources.length ? <span className="bd-muted">{t('ux.srcEmpty')}</span>
          : <span className="bd-muted">{!errors.source && t('ux.noSource')}</span>}
+        {selected?.availability==='UNMAPPED'&&!catalog.sourceError&&<details id="source-handoff">
+          <summary className="cursor-pointer ops-link">{t('ux.executionHelp')}</summary>
+          <p>{t('ux.handoff')}</p>
+          <code className="break-all">#{selected.id} · {selected.type} / {selected.cluster} / {selected.database} / {selected.physicalClusterId}</code>
+        </details>}
         {!!blocked.length && !catalog.sourceError && <details><summary className="cursor-pointer bd-muted">{t('ux.blocked')} · {blocked.length}</summary>
           {blocked.map(s=><p key={s.id}>#{s.id} · {s.name} · {status(s)}</p>)}</details>}
         </div>}

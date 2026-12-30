@@ -13,7 +13,7 @@ import { Properties } from './Properties';
 import { TaskTree } from './TaskTree';
 import { RunLogs } from './RunLogs';
 import { LineageReview } from './LineageReview';
-import { sameSource, copyLocal, targetNames, newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
+import { sameSource, copyLocal, availableCode, targetNames, newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
 import type { Workspace } from './useOffline';
 
 interface Buffer { key:number; task:Task; dirty:boolean; checked?:boolean }
@@ -282,10 +282,12 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const required=task?.draft.type.endsWith('_SQL') || !!task?.draft.datasourceId;
   const invalidSource=required && (!source || source.availability==='CONFLICT' || source.availability==='UNVERIFIED');
   const occupied=[...data.tasks.filter(x=>x.id!==task?.id).map(x=>x.code),...buffers.filter(b=>b.key!==selected && !b.task.id).map(b=>b.task.code)];
+  const used=new Set(occupied.map(code=>code.toLowerCase()));
+  const duplicate=task&&!task.id&&used.has(task.code.toLowerCase())&&/^[A-Za-z0-9_.-]{1,64}$/.test(task.code);
   const errors:Record<string,string>={};
   if(task){
     if(!/^[A-Za-z0-9_.-]{1,64}$/.test(task.code)) errors.code=t('ux.validCode');
-    else if(!task.id && occupied.some(c=>c.toLowerCase()===task.code.toLowerCase())) errors.code=t('ux.duplicate');
+    else if(duplicate) errors.code=t('ux.duplicate');
     if(!task.draft.name.trim() || task.draft.name.length>128) errors.name=t('ux.needName');
     if(!task.draft.owner.trim()) errors.owner=t('ux.required');
     if(invalidSource) errors.source=t('ux.noSource');
@@ -364,7 +366,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             </button>
             {editable && <button className="bd-btn primary" title="Ctrl+S" disabled={data.busy || !current?.dirty} onClick={save}>
               <Save size={14}/>{t('common.save')}</button>}
-            {act('scheduler:task:testrun') && <button className="bd-btn" title={!persisted ? t('off.saveFirst') : ''}
+            {act('scheduler:task:testrun') && <button className="bd-btn" title={invalidSource?t('ux.noSource'):unavailable?t('ux.unmapped'):!persisted?t('off.saveFirst'):''}
               disabled={!persisted || data.busy || unavailable} onClick={() => action(task,'testrun')}><Play size={14}/>{t('off.run')}</button>}
             {act('scheduler:lineage:view') && <button className="bd-btn" disabled={data.busy} onClick={() => inspect(task,'lineage')}>
               <GitBranch size={14}/>{t('off.lineage')}</button>}
@@ -380,8 +382,14 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             </div>
           </div>
           <div className="bd-edit-note">
-            {(!persisted||unavailable) && (act('scheduler:task:testrun')||act('scheduler:task:publish')) &&
-              <span className="bd-muted">{invalidSource?t('ux.noSource'):unavailable?t('ux.unmapped'):t('off.saveFirst')}</span>}
+            {(!persisted||unavailable) && (act('scheduler:task:testrun')||act('scheduler:task:publish')) && (
+              unavailable&&!invalidSource?<button className="ops-link" data-testid="execution-help" onClick={()=>{
+                setFocused(false);setSection('basic');reveal(selected);
+                requestAnimationFrame(()=>{
+                  const node=document.getElementById('source-handoff') as HTMLDetailsElement|null;
+                  if(node){node.open=true;node.querySelector('summary')?.focus();node.scrollIntoView({block:'nearest'})}
+                });
+              }}>{t('ux.executionHelp')}</button>:<span className="bd-muted">{invalidSource?t('ux.noSource'):t('off.saveFirst')}</span>)}
             {current?.dirty && <span className="bd-muted">{!task.id && task.draft.type.endsWith('_SQL') && act('scheduler:lineage:view') && (!task.code.trim() || !task.draft.name.trim()) &&
               <button className="font-semibold underline mr-3 underline-offset-2" disabled={data.busy || !task.draft.script.trim()} onClick={()=>inspect(task,'lineage')}>{t('ux.nameFrom')}</button>}
             {current.checked && errors.script?<span className="bd-error" role="alert">{errors.script}</span>:null}</span>}
@@ -431,7 +439,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       </section>
       <Divider side="right" set={settings => setSizes({...sizes,settings})}/>
       <aside className="bd-side bd-panel" data-active={section==='basic'}>
-        {task ? <Properties errors={current?.checked?errors:{}} cycle={data.cycle.map(x => x.id)} key={selected} task={task} catalog={data} editable={editable && !data.busy}
+        {task ? <Properties alternative={duplicate?availableCode(task.code,used):undefined} errors={current?.checked?errors:duplicate?{code:errors.code}:{}} cycle={data.cycle.map(x => x.id)} key={selected} task={task} catalog={data} editable={editable && !data.busy}
           update={patch} code={code => change({...task,code})}/> : null}
       </aside>
     </div>

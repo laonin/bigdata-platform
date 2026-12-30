@@ -41,6 +41,8 @@ export default function DagCanvas({tasks,runs,open}: {tasks:Task[]; runs:Run[]; 
   const [reset,rearrange] = useState(0);
   const selection=graphSelection(tasks,stateOf,search,mode,status,focus,depth);
   const {matches,current}=selection;
+  const shown=new Set(selection.visible.map(task=>task.id));
+  const boundary=topology(tasks,0,0).links.filter(edge=>shown.has(edge.source)!==shown.has(edge.target)).length;
   const structure=JSON.stringify(selection.visible.map(x=>({id:x.id,publishedEdges:x.publishedEdges ?? x.draft.edges})));
   const root=current?.id ?? 0;
   const layout = useMemo(() => {
@@ -135,9 +137,14 @@ export default function DagCanvas({tasks,runs,open}: {tasks:Task[]; runs:Run[]; 
         <select value={depth} disabled={!focus} onChange={e => setDepth(Number(e.target.value))}>
           <option value={0}>{t('off.all')}</option>{[1,2,3,4,5].map(n => <option key={n}>{n}</option>)}
         </select></label>
-      <span className="bd-muted" aria-live="polite">{matches.length} / {tasks.length}</span>
+      <span aria-hidden="true" />
       <button className="bd-btn dag-layout" onClick={()=>rearrange(n=>n+1)}>{t('ux.layout')}</button>
     </div>
+    <p className="dag-range bd-muted" role="status">
+      {t('ux.matchRange',{hits:matches.length,shown:selection.visible.length,total:tasks.length})}
+      {' · '}{t('ux.soloTasks')} {tasks.length-selection.connected.size}
+      {!!boundary&&<> · {t('ux.hiddenEdges',{count:boundary})}</>}
+    </p>
     {(search || status || focus || mode!==defaultMode) && <div className="bd-row">
       <button className="bd-btn" onClick={clear}>{t('ux.resetAssets')}</button>
       {current && <button className="ops-link break-all" onClick={()=>open(current)}>#{current.id} · {current.code} · {current.draft.name}</button>}

@@ -245,6 +245,7 @@ test('worker and run overview separates trials and backfills from daily metrics'
   assert.match(content(root.root),/Success rate50%/);
   assert.match(content(root.root),/SOURCE_NOT_VERIFIED/);
   assert.match(content(root.root),/worker-test/);
+  assert.match(content(root.root),/s ago/);
 });
 
 test('four locales translate the scheduler, governance and operational controls',async () => {
@@ -589,4 +590,14 @@ test('inspection and job list use exact IDs and only search available assets',as
   assert.equal(matchesJob(job,'daily'),true);
   assert.equal(matchesJob(job,'ledger'),false);
   assert.equal(matchesJob(job,'ledger',new Map([[85,{datasourceCode:'QA_Ledger'}]])),true);
+});
+
+test('code repair is case-insensitive, bounded and leaves the SQL target unchanged',async()=>{
+  const {availableCode,targetNames}=await import('../src/pages/offline/model.ts');
+  const full='x'.repeat(64);
+  assert.equal(availableCode(full,new Set([full,full.slice(0,62)+'_2'])),full.slice(0,62)+'_3');
+  const output={database:'warehouse',table:'Daily'};
+  const draft={id:0,code:'',draft:{name:'manual',type:'DORIS_SQL'}};
+  const [item]=targetNames(draft,{confidence:'AST',outputs:[output]},['warehouse.daily']);
+  assert.deepEqual(item,{label:'warehouse.Daily',collision:true,code:'warehouse.Daily_2',name:'manual'});
 });

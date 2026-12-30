@@ -211,3 +211,14 @@ button:focus-visible .bd-task-name .long-title{display:inline}
  .dag-tools~.dag-links {gap:2px 12px}
  .dag-tools~.dag-links button {min-height:34px}
 }
+
+.dag-range {font-size:13px;line-height:1.5}
+#source-handoff {overflow-wrap:anywhere;font-size:13px;line-height:1.65}
+#source-handoff summary {white-space:normal}
+.bd-work .worker-activity td {white-space:normal;overflow-wrap:anywhere}
+@media(max-width:540px){
+ .bd-work .worker-activity table {width:100%;min-width:0;table-layout:fixed}
+ .bd-work .worker-activity :is(td,th) {padding:8px 5px;white-space:normal}
+ .worker-activity td:nth-child(2),.worker-activity th:nth-child(2){width:42%}
+ .bd-edit-note button {text-align:left}
+}
