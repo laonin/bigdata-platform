@@ -10,14 +10,11 @@ import {
   Edit3,
   FileSearch,
   Fingerprint,
-  FlaskConical,
   Globe2,
   KeyRound,
-  Layers,
   Lock,
   PlugZap,
   Plus,
-  Puzzle,
   RefreshCw,
   Search,
   Server,
@@ -56,9 +53,10 @@ const EXPERIMENTAL_MODES = new Set(['YARN_APPLICATION', 'KUBERNETES_APPLICATION'
 const auditResourceTypes = ['AI_SESSION', 'API', 'AUDIT_LOG', 'AUTH', 'CLUSTER', 'COMPONENT', 'COMPUTE_JOB',
   'DATASOURCE', 'ENVIRONMENT', 'EXPLORER', 'FEATURE', 'FLINK_ATTEMPT', 'KNOWLEDGE', 'USER'];
 
-interface AdminPageProps {
-  assetUsage?: import('../types/api').DatasourceAsset[];
-  jobUsage?: import('../types/api').ComputeJob[];
+import {ClusterRegistry,type UsageData} from './ClusterRegistry';
+
+interface AdminPageProps extends UsageData {
+  onRefreshUsage?:()=>Promise<unknown>;
   currentUser: AuthUser | null;
   environments: EnvironmentItem[];
   activeEnvCode: string;
@@ -72,7 +70,7 @@ interface AdminPageProps {
 }
 
 export const AdminPage: React.FC<AdminPageProps> = ({
-  assetUsage,jobUsage,
+  assetUsage,jobUsage,assetError,jobError,clusterState,onRefreshUsage,
   currentUser,
   environments,
   activeEnvCode,
@@ -260,7 +258,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     );
   }
 
-  const activeEnvObj = environments.find((e) => e.envCode === activeEnvCode);
+
   const selectedDescriptor = plugins.find((p) => p.typeCode === clusterType) || null;
 
   // ==================== Environment Handlers ====================
@@ -557,44 +555,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
-  const renderClusterStatusBadge = (status: string) => {
-    switch (status) {
-      case 'ACTIVE':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            {t('badge.active')}
-          </span>
-        );
-      case 'PENDING_VERIFICATION':
-        return (
-          <span
-            title={t('badge.pendingVerificationHint')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/40"
-          >
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            {t('badge.pendingVerification')}
-          </span>
-        );
-      case 'FENCED_COLLISION':
-        return (
-          <span
-            title={t('badge.fencedCollisionHint')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-300 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/45"
-          >
-            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-            {t('badge.fencedCollision')}
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700">
-            {status}
-          </span>
-        );
-    }
-  };
-
   const renderRoleBadge = (role: string) => {
     if (role === 'ADMIN') {
       return (
@@ -774,241 +734,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {/* ==================== TAB 2: CLUSTERS & DYNAMIC SCHEMA ==================== */}
       {tab === 'clusters' && (
         <div className="space-y-4" data-testid="admin-clusters-panel">
-          {/* Active Environment Scope Banner + Create Button */}
-          <div className="surface-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-500 text-white flex items-center justify-center shrink-0">
-                <Layers className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  {t('admin.clusterScopedBanner', {
-                    name: activeEnvObj?.envName || activeEnvCode,
-                    code: activeEnvCode,
-                  })}
-                </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {t('admin.clusterPluginCatalog', { count: plugins.length })}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => Promise.all([onRefreshClusters(), loadPlugins()])}
-                className="min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${pluginsLoading ? 'animate-spin' : ''}`} />
-                <span>{t('common.refresh')}</span>
-              </button>
-              {act('admin:cluster:manage') && (<button
-                type="button"
-                onClick={() => openCreateClusterModal()}
-                data-testid="admin-cluster-create-btn"
-                className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white text-sm font-semibold inline-flex items-center gap-1.5 shadow-md shadow-sky-500/20 transition"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{t('admin.clusterCreateBtn')}</span>
-              </button>)}
-            </div>
-          </div>
-
-          {/* Registered Plugin Quick Chips */}
-          {plugins.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {act('admin:cluster:manage') && plugins.map((p) => (
-                <button
-                  key={p.typeCode}
-                  type="button"
-                  onClick={() => openCreateClusterModal(p.typeCode)}
-                  className="px-3 py-1.5 rounded-xl bg-white/85 hover:bg-sky-50 dark:bg-slate-900/80 dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-800 text-xs inline-flex items-center gap-2 transition shadow-sm"
-                >
-                  <Puzzle className="w-3.5 h-3.5 text-sky-600 dark:text-cyan-400 shrink-0" />
-                  <span className="font-mono font-bold text-slate-900 dark:text-white">{p.typeCode}</span>
-                  <span className="text-slate-500 dark:text-slate-400">{p.displayName}</span>
-                  {p.experimental && (
-                    <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
-                      {t('badge.experimental')}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Cluster Cards */}
-          {clusters.length === 0 ? (
-            <div className="surface-card rounded-2xl p-10 text-center space-y-2">
-              <Server className="w-9 h-9 text-slate-400 mx-auto" />
-              <div className="text-base font-semibold text-slate-900 dark:text-white">{t('admin.clusterEmpty')}</div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {clusters.map((c) => {
-                const pluginDesc = plugins.find((p) => p.typeCode === c.clusterType);
-                const mode = c.deploymentMode || String(c.connectionConfig?.deploymentMode || '');
-                const isExperimental = Boolean(pluginDesc?.experimental || EXPERIMENTAL_MODES.has(mode));
-                const isVerifying = verifyingClusterId === c.id;
-
-                return (
-                  <div
-                    key={c.id}
-                    data-testid={`admin-cluster-card-${c.clusterCode}`}
-                    className="surface-card surface-interactive rounded-2xl overflow-hidden flex flex-col justify-between"
-                  >
-                    <div
-                      className={`h-1 bg-gradient-to-r ${
-                        c.status === 'FENCED_COLLISION'
-                          ? 'from-rose-600 via-rose-500 to-amber-500'
-                          : c.status === 'PENDING_VERIFICATION'
-                            ? 'from-amber-500 via-orange-400 to-yellow-400'
-                            : 'from-sky-500 via-indigo-500 to-emerald-400'
-                      }`}
-                    />
-                    <div className="p-4 sm:p-5 space-y-3.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/30 text-xs font-mono font-bold">
-                              {c.clusterType}
-                            </span>
-                            {c.version && (
-                              <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                                v{c.version}
-                              </span>
-                            )}
-                            {mode && (
-                              <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300">
-                                {mode}
-                              </span>
-                            )}
-                            {isExperimental && (
-                              <span
-                                title={t('badge.experimentalHint')}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35"
-                              >
-                                <FlaskConical className="w-3 h-3" />
-                                {t('badge.experimental')}
-                              </span>
-                            )}
-                            {c.defaultCluster && (
-                              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/35">
-                                {t('env.defaultBadge')}
-                              </span>
-                            )}
-                          </div>
-                          <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1.5 break-words">
-                            {c.clusterName}
-                          </h3>
-                          <div className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5 break-all">
-                            #{c.id} · {c.clusterCode} · cfg v{c.configVersion}
-                          </div>
-                        </div>
-
-                        <dl className="cluster-evidence">
-                          <div><dt>{t('ux.registration')}</dt><dd>{renderClusterStatusBadge(c.status)}</dd></div>
-                          <div><dt>{t('ux.health')}</dt><dd data-health={c.healthStatus}>{c.healthStatus||t('ops.statusUnknown')}</dd></div>
-                        </dl>
-                      </div>
-
-                      {/* Warning Banners for PENDING_VERIFICATION or FENCED_COLLISION */}
-                      {c.status === 'PENDING_VERIFICATION' && (
-                        <div className="rounded-xl bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
-                          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                          <span>{t('badge.pendingVerificationHint')}</span>
-                        </div>
-                      )}
-                      {c.status === 'FENCED_COLLISION' && (
-                        <div className="rounded-xl bg-rose-50/90 dark:bg-rose-500/15 border border-rose-300 dark:border-rose-500/40 px-3 py-2 text-xs text-rose-900 dark:text-rose-200 flex items-start gap-2">
-                          <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                          <span>{t('badge.fencedCollisionHint')}</span>
-                        </div>
-                      )}
-
-                      {/* Physical Cluster ID & Connection Summary */}
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono border ${
-                            c.physicalClusterId
-                              ? 'bg-emerald-50/80 text-emerald-800 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30'
-                              : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
-                          }`}
-                        >
-                          <Fingerprint className="w-3.5 h-3.5 shrink-0" />
-                          <span className="break-all">
-                            {c.physicalClusterId || t('badge.physicalUnverified')}
-                          </span>
-                        </span>
-
-                        {(c.secretKeys || []).length > 0 && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono">
-                            <KeyRound className="w-3 h-3 text-amber-500" />
-                            <span>{c.secretKeys.length} secret(s)</span>
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs font-mono text-slate-600 dark:text-slate-300 break-all">
-                        {Object.entries(c.connectionConfig || {})
-                          .slice(0, 4)
-                          .map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') : String(v)}`)
-                          .join(' · ') || '—'}
-                      </div>
-
-                      {(assetUsage || jobUsage) && <details className="cluster-usage">
-                        <summary>{t('ux.usage')}</summary>
-                        {assetUsage && <p>{t('nav.datasourcesFull')} · {assetUsage.filter(s=>s.clusterId===c.id).map(s=>'#'+s.id+' '+s.datasourceName).join(', ')||t('common.none')}</p>}
-                        {jobUsage && c.clusterType==='FLINK' && <p>{t('nav.jobsFull')} · {jobUsage.filter(j=>j.flinkClusterId===c.id).map(j=>'#'+j.id+' '+j.jobName).join(', ')||t('common.none')}</p>}
-                      </details>}
-                      {/* Actions */}
-                      <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                        {act('admin:cluster:test') && (<button
-                          type="button"
-                          disabled={isVerifying}
-                          onClick={() => handleVerifyPersistedCluster(c)}
-                          data-testid={`admin-cluster-verify-${c.clusterCode}`}
-                          className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition disabled:opacity-60 ${
-                            c.status === 'ACTIVE'
-                              ? 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/35'
-                              : 'bg-amber-500 hover:bg-amber-400 text-white border-amber-500 shadow-sm'
-                          }`}
-                        >
-                          <PlugZap className={`w-3.5 h-3.5 ${isVerifying ? 'animate-pulse' : ''}`} />
-                          <span>
-                            {isVerifying
-                              ? t('admin.clusterTestingBtn')
-                              : c.status === 'ACTIVE'
-                                ? t('admin.clusterProbeHealthBtn')
-                                : t('admin.clusterVerifyActivateBtn')}
-                          </span>
-                        </button>)}
-
-                        <div className="flex items-center gap-2">
-                          {act('admin:cluster:manage') && (<button
-                            type="button"
-                            onClick={() => openEditClusterModal(c)}
-                            className="min-h-[38px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700 text-xs font-semibold inline-flex items-center gap-1"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                            <span>{t('common.edit')}</span>
-                          </button>)}
-                          {act('admin:cluster:manage') && (<button
-                            type="button"
-                            onClick={() => setDeleteClusterTarget(c)}
-                            aria-label={t('common.delete')}
-                            className="min-h-[38px] px-2.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 text-xs inline-flex items-center"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>)}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <ClusterRegistry clusters={clusters} env={activeEnvCode} plugins={plugins}
+            assetUsage={assetUsage} jobUsage={jobUsage} clusterState={clusterState} assetError={assetError} jobError={jobError}
+            loading={pluginsLoading} checking={verifyingClusterId}
+            refresh={()=>Promise.all([onRefreshClusters(),loadPlugins(),onRefreshUsage?.()])}
+            create={openCreateClusterModal} edit={openEditClusterModal} remove={setDeleteClusterTarget} probe={handleVerifyPersistedCluster}/>
         </div>
       )}
 
@@ -1805,7 +1535,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         title={t('admin.clusterDeleteTitle')}
         description={
           deleteClusterTarget
-            ? t('admin.clusterDeleteDesc', {
+            ? (deleteClusterTarget.defaultCluster?t('ux.regDefault')+' ':'') + t('admin.clusterDeleteDesc', {
                 name: deleteClusterTarget.clusterName,
                 code: deleteClusterTarget.clusterCode,
               })

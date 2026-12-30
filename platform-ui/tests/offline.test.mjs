@@ -531,3 +531,25 @@ test('only the explicit Python availability rule recommends environment recovery
   for(const details of [null,'PYTHON_AST_UNAVAILABLE',{}, {violations:'error'}, {violations:[{ruleCode:'PYTHON_SYNTAX_ERROR',message:'PYTHON_AST_UNAVAILABLE'}]}])
     assert.equal(pythonCheckUnavailable(details),false);
 });
+
+
+test('registry keeps reference visibility, environment and readiness independent',async()=>{
+  const {registryEntries,clusterCondition}=await import('../src/pages/ClusterRegistry.tsx');
+  const base={id:41,environmentId:1,clusterType:'DORIS',status:'ACTIVE',physicalClusterId:'p',healthStatus:'DOWN'};
+  assert.equal(clusterCondition(base),'regCheck');
+  assert.equal(clusterCondition({...base,physicalClusterId:null,healthStatus:'UP'}),'regConfig');
+  assert.equal(clusterCondition({...base,healthStatus:'UNKNOWN'}),'regUnknown');
+  const [limited]=registryEntries([base],[{clusterId:41,id:85,datasourceCode:'ledger'},{clusterId:41,environmentId:2,id:99,datasourceCode:'excluded'}]);
+  assert.equal(limited.complete,false);
+  assert.equal(limited.count,1);
+  assert.match(limited.search,/ledger/);
+  for(const needle of ['#41','#85','LEDG','dor']) assert.equal(limited.matches(needle),true);
+  for(const needle of ['#4','#8','#99','#1']) assert.equal(limited.matches(needle),false);
+  const [job]=registryEntries([{...base,id:101}],[],[{id:1,flinkClusterId:101}]);
+  assert.ok(job.matches('#1')&&job.matches('#101')&&!job.matches('#10'));
+  assert.doesNotMatch(limited.search,/excluded/);
+  assert.equal(limited.bound,undefined);
+  const [ready]=registryEntries([base],[],[]);
+  assert.equal(ready.count,0);
+  assert.equal(ready.complete,true);
+});

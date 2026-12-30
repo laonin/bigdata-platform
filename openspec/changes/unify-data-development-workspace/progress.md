@@ -249,3 +249,14 @@ RunStore.draft 以 versionNo=0 讀取試跑快照，DispatchLedger 記錄異動�
 獨立複驗另使用內建日環比產稿成功。清點為開發自測 1 份、複驗 1 份，兩份均為 DRAFT_REVIEW。無正式特徵、作業提交或載入確認。明細見[收尾核對表](../../../docs/ux-review/r28/matrix.md)。2026-12-30 12:24 +08:00 收到完成通知後，隔離服務與 Worker 正常結束，56472、51931 已停止監聽，專用資料庫及其合成登入、提示檔和臨時 Python 設定檔均不存在。未停止其他服務。
 
 清理後 18080 PID 127936 仍在，/ops 登入頁可載入、健康 UP、42 份前端資產逐一一致，V4 保留，V6 預設環境、角色和保護檢查通過，兩筆既有身分最近 15 秒內都有心跳。功能提交 f947938，驗收索引 d963f6d。未推送、合併或歸檔。原調度變更 9.4 仍需獨立授權的 Doris、StarRocks、Hive 及 Linux Podman 隔離與出口實測。
+
+
+## 第 29 輪
+
+註冊中心改為可搜尋清單和可返回的詳情，區分設定、探測、直接引用與使用條件。權限不足、尚未取得與失敗不算零。管理操作先看到預設與引用風險，不展示任意連線配置。只用 QA 擴充到 20 個合成集群。相同三個預設集群面板高度桌面 784→312、390 手機 1282→601 px。獨立預驗指出 #1 命中 18 筆，第一版 12:38:35 PID 127936→123936（index-Csqz1i7r.js，間隔 1016ms）後修正為精確 ID，再驗 #1 只找到作業 #1 的 Flink。兩次重啟均 42/42、健康 UP、授權及兩心跳正常。UI 65、後端 60 通過。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/10/14/14/9/10/5/4/4/9。長名較高、關聯詳情需展開、僅直接引用、未量測大規模延遲或全角色斷線，未執行破壞操作。後續複查手動產稿。
+
+[七模組操作矩陣](../../../docs/ux-review/r29/matrix.md) · [registry-before](../../../docs/ux-review/r29/r29-registry-before.png) · [registry-after](../../../docs/ux-review/r29/r29-registry-after.png) · [phone-before](../../../docs/ux-review/r29/r29-phone-before.png) · [phone-after](../../../docs/ux-review/r29/r29-phone-after.png) · [new-before](../../../docs/ux-review/r29/r29-new-before.png) · [new-after](../../../docs/ux-review/r29/r29-new-after.png) · [bindings](../../../docs/ux-review/r29/r29-bindings.png) · [empty](../../../docs/ux-review/r29/r29-empty.png) · [job-phone](../../../docs/ux-review/r29/r29-job-phone.png) · [three](../../../docs/ux-review/r29/r29-three.png) · [three-phone](../../../docs/ux-review/r29/r29-three-phone.png) · [long](../../../docs/ux-review/r29/r29-long.png) · [problem](../../../docs/ux-review/r29/r29-problem.png) · [id](../../../docs/ux-review/r29/r29-id.png)
+
+18080 2026-12-30 12:40:46 +08:00 R29 123936 -> 31380 assets/index-DeKxchVg.js assets/index-Bwx_d_oK.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=1020 /ops JS CSS hashes health csrf auth rbac jobs OK

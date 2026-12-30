@@ -306,6 +306,8 @@ export default function App() {
   // ==================== Environment-Scoped Data States ====================
   const [components, setComponents] = useState<ComponentHealthReport[]>([]);
   const [providers, setProviders] = useState<OpsProviderInfo[]>([]);
+  const [clusterState,setClusterState]=useState<'loading'|'error'|'ready'>('loading');
+  const clusterSequence=useRef(0);
   const [clusters, setClusters] = useState<ClusterItem[]>([]);
   const [datasources, setDatasources] = useState<DatasourceAsset[]>([]);
   const [jobs, setJobs] = useState<ComputeJob[]>([]);
@@ -337,6 +339,8 @@ export default function App() {
     setComponents([]);
     setProviders([]);
     setClusters([]);
+    setClusterState('loading');
+    clusterSequence.current++;
     setDatasources([]);
     setJobs([]);
     setFeatures([]);
@@ -457,13 +461,16 @@ export default function App() {
 
   const refreshClusters = useCallback(async () => {
     if (!grants.has('admin:cluster:view')) return;
+    const sequence=++clusterSequence.current;
     const epoch = envEpochRef.current;
     try {
       const list = await bdpApi.listClusters();
-      if (epoch !== envEpochRef.current) return;
+      if (epoch !== envEpochRef.current || sequence!==clusterSequence.current) return;
       setClusters(list);
+      setClusterState('ready');
     } catch (err) {
-      if (isAbortError(err) || epoch !== envEpochRef.current) return;
+      if (isAbortError(err) || epoch !== envEpochRef.current || sequence!==clusterSequence.current) return;
+      setClusterState('error');
     }
   }, [grants]);
 
@@ -1129,6 +1136,9 @@ export default function App() {
           {activeNav === 'admin' && (
             <AdminPage
               key={`admin-${activeEnvCode}`}
+              clusterState={clusterState}
+              onRefreshUsage={()=>Promise.all([mayOpen(grants,'datasources')&&refreshDatasources(),mayOpen(grants,'jobs')&&refreshJobs()])}
+              assetError={!!loadState.datasources.error} jobError={!!loadState.jobs.error}
               assetUsage={mayOpen(grants,'datasources') && loadState.datasources.initialized && !loadState.datasources.error ? datasources : undefined}
               jobUsage={mayOpen(grants,'jobs') && loadState.jobs.initialized && !loadState.jobs.error ? jobs : undefined}
               currentUser={currentUser}
