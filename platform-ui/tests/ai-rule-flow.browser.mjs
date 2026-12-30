@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {isolated} from './ai-isolated.browser.mjs';
 
 export const original='我需要统计最近3天用户出金的最大折U金额';
-export async function ruleFlow(round,run){
+export async function ruleFlow(round,run,configure=()=>({})){
   const [phase,port,source,sink]=process.argv.slice(2);
   assert.ok(Number.isInteger(+port)&&+port>0&&+port!==18080);
   assert.ok([round+'-before',round+'-after'].includes(phase));
@@ -11,6 +11,7 @@ export async function ruleFlow(round,run){
   await isolated(round,before?'before':'after',async ui=>{
     const {open,activate,get,send,input}=ui;
     const turns=[],requests=[];
+    const fixtures=configure(ui,source,sink);
     await open(async({path,req,route,ok})=>{
       if(req.method()==='GET')return ok([]);
       assert.match(path,/^\/ai\/sessions(\/[\w-]+\/turns)?$/);
@@ -20,15 +21,15 @@ export async function ruleFlow(round,run){
       const json=await res.json();
       if(path.endsWith('/turns'))turns.push(json.data);
       return route.fulfill({status:res.status,json});
-    },source,sink,false);
+    },source,sink,false,fixtures);
     await input.fill(original);
     await activate(send);
     await get('ai-source-select').selectOption(source);
     await activate(send);
-    await get('usd-scope').waitFor();
+    await get('usd-scope').waitFor({timeout:20000});
     assert.equal(turns.length,1);
     assert.equal(turns[0].status,'READY_FOR_DRAFT');
     assert.equal(turns[0].draft.coreLogicSummary.windowSizeSeconds,259200);
-    await run({...ui,turns,requests,before,source});
+    await run({...ui,turns,requests,before,source,fixtures});
   });
 }
