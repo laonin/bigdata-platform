@@ -66,6 +66,71 @@ class FxQualifierTest {
         assertEquals(code, ex.getErrorCode());
     }
 
+    @Test void countDescribesPositiveWithdrawalsAndPreservesExistingIdentity() {
+        request.setPrompt("withdraw by user_id");
+        request.setMetricType("COUNT");
+        request.setFxQualifier("usd_rate");
+        var count = compiler.generate(request, metadata);
+        var summary = count.summary();
+        assertEquals("user_id_usd_withdraw_count", summary.getFeatureCode());
+        assertEquals("COUNT(1)", summary.getFormulaDescription());
+        assertEquals("COUNT(1) · WITHDRAW · amount > 0 · [user_id] · LIFETIME", summary.getFeatureName());
+        assertEquals(List.of(3L), count.lookupDatasourceIds());
+        assertEquals("usd_rate", summary.getFxQualifier());
+        for (String script : List.of(count.groovyScript(), count.pythonScript())) {
+            assertTrue(script.contains(summary.getFeatureName()));
+            assertTrue(script.contains("COUNT(1) per matching event after amount > 0 and biz_type = WITHDRAW"));
+            assertTrue(script.contains("reject conflicting rates for usd_rate"));
+            assertFalse(script.contains("USD折算"));
+            assertFalse(script.contains("COUNT(BigDecimal"));
+        }
+        assertTrue(count.pythonScript().contains("AND UPPER(t.biz_type) = 'WITHDRAW'"));
+        assertTrue(count.pythonScript().contains("AND t.amount > 0"));
+        assertTrue(count.pythonScript().contains("FX_RATE_CONFLICT"));
+        assertTrue(count.groovyScript().contains("return BigDecimal.ONE.setScale"));
+        request.setFeatureName("稽核自訂");
+        request.setFeatureCode("audit_count");
+        request.setPrompt("count events");
+        request.setLookupDatasourceIds(List.of());
+        request.setFxQualifier(null);
+        var custom = compiler.generate(request, metadata);
+        assertEquals("稽核自訂", custom.summary().getFeatureName());
+        assertEquals("audit_count", custom.summary().getFeatureCode());
+        assertEquals("COUNT(1)", custom.summary().getFormulaDescription());
+        assertFalse(custom.groovyScript().contains("WITHDRAW"));
+        assertFalse(custom.pythonScript().contains("conflicting rates"));
+        request.setFeatureName(null);
+        request.setAmountField("amount_" + "a".repeat(100));
+        var compact = compiler.generate(request, metadata);
+        assertEquals("COUNT(1) · LIFETIME", compact.summary().getFeatureName());
+        assertTrue(compact.groovyScript().contains(request.getAmountField() + " > 0"));
+    }
+
+    @Test void structuredCountsUseTheSameDefinitionAndKeepCustomNames() {
+        lookup.setQualifiers(List.of("usd_rate"));
+        var intent = new StructuredFeatureIntent();
+        intent.setSourceTable("events");
+        intent.setDimensions(List.of("user_id", "currency"));
+        intent.setMetricType("COUNT");
+        intent.setWindowType("LIFETIME");
+        intent.setAmountField("amount");
+        intent.setUseFxConversion(true);
+        intent.setFilterBizType("deposit");
+        intent.setTargetTable("metrics");
+        intent.setStorageType("HBASE");
+        intent.setSinkDatasourceId(4L);
+        var trace = new FeatureScriptGeneratorService.AiTraceabilityMeta("test", "test", "1", "session", 1);
+        var kafka = metadata.getKafkaSources().get(0);
+        var result = compiler.compileFromStructuredIntent(intent, metadata, kafka, lookup, trace);
+        assertEquals("COUNT(1)", result.summary().getFormulaDescription());
+        assertTrue(result.summary().getFeatureName().contains("DEPOSIT"));
+        assertTrue(result.pythonScript().contains("biz_type = DEPOSIT and nonblank currency"));
+        assertFalse(result.groovyScript().contains("USD折算"));
+        intent.setFeatureName("custom count");
+        assertEquals("custom count", compiler.compileFromStructuredIntent(intent, metadata, kafka, lookup, trace)
+                .summary().getFeatureName());
+    }
+
     @Test void multiColumnNeedsSelectionEvenIfPromptNamesOne() {
         request.setPrompt("convert using usd_rate");
         expectError("FX_QUALIFIER_REQUIRED");

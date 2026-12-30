@@ -83,7 +83,7 @@ public class FeatureScriptGeneratorService {
         String featureCode = deriveFeatureCode(dimensions, metricType, !lookups.isEmpty(), filterTypeVal) + windowCodeSuffix;
         String featureName = (intent.getFeatureName() != null && !intent.getFeatureName().isBlank())
                 ? intent.getFeatureName().trim()
-                : deriveFeatureName(dimensions, metricType, windowType, !lookups.isEmpty());
+                : deriveFeatureName(dimensions, metricType, windowType, !lookups.isEmpty(), amountField, filterTypeVal);
 
         var offlineSource = resolveOfflineSource(metadata, kafka, sourceTable, requiresBackfill);
         String dorisDb = offlineSource == null ? "" : offlineSource.getDatabase();
@@ -188,7 +188,7 @@ public class FeatureScriptGeneratorService {
             throw new BdpException("INVALID_FEATURE_CODE", "Feature code conflicts with reserved storage keys", 400);
         String featureName = (req.getFeatureName() != null && !req.getFeatureName().isBlank())
                 ? req.getFeatureName().trim()
-                : deriveFeatureName(dimensions, metricType, windowType, !lookups.isEmpty());
+                : deriveFeatureName(dimensions, metricType, windowType, !lookups.isEmpty(), amountField, filterTypeVal);
         String targetTable = requireTarget(req.getSinkDatasourceId(), req.getTargetTable());
 
         // Resolve Doris offline source database & table
@@ -264,6 +264,8 @@ public class FeatureScriptGeneratorService {
         sb.append(" * @HBaseLookups ").append(lookupsFormatted).append("\n");
         sb.append(" * @Accumulators ").append(summary.getAccumulatorType()).append("\n");
         sb.append(" * @Formula      ").append(summary.getFormulaDescription()).append("\n");
+        if ("COUNT".equals(summary.getMetricType()))
+            sb.append(" * @CountRule    ").append(countRule(summary)).append("\n");
         sb.append(" */\n");
         sb.append("import com.bdp.common.spi.lookup.LookupContext\n");
         sb.append("import com.bdp.common.spi.script.EventRow\n");
@@ -432,6 +434,8 @@ public class FeatureScriptGeneratorService {
         sb.append("@FeatureName:  ").append(summary.getFeatureName()).append("\n");
         sb.append("@Dimensions:   [").append(String.join(", ", summary.getDimensions())).append("]\n");
         sb.append("@MetricType:   ").append(summary.getMetricType()).append("\n");
+        if ("COUNT".equals(summary.getMetricType()))
+            sb.append("@CountRule:    ").append(countRule(summary)).append("\n");
         sb.append("@WindowType:   ").append(summary.getWindowType()).append("\n");
         sb.append("@TargetTable:  ").append(summary.getTargetTable()).append(" (").append(summary.getTargetStorage()).append(")\n");
         sb.append("\"\"\"\n");
@@ -756,6 +760,14 @@ public class FeatureScriptGeneratorService {
         return null;
     }
 
+    private static String countRule(CoreLogicSummary summary) {
+        return "COUNT(1) per matching event after " + summary.getAmountField() + " > 0"
+                + (summary.getFilterBizType() == null ? "" : " and biz_type = " + summary.getFilterBizType())
+                + (summary.getDimensions().contains("currency") ? " and nonblank currency" : "")
+                + (summary.getFxQualifier() == null ? "" : ". Rate does not weight counts. "
+                + "Offline checks reject conflicting rates for " + summary.getFxQualifier());
+    }
+
     private String deriveFeatureCode(List<String> dims, String metricType, boolean hasFx, String filterType) {
         String dimPart = String.join("_", dims).toLowerCase(Locale.ROOT);
         String fxPart = hasFx ? "_usd" : "";
@@ -763,7 +775,14 @@ public class FeatureScriptGeneratorService {
         return dimPart + fxPart + bizPart + "_" + metricType.toLowerCase(Locale.ROOT);
     }
 
-    private String deriveFeatureName(List<String> dims, String metricType, String windowType, boolean hasFx) {
+    private String deriveFeatureName(List<String> dims, String metricType, String windowType, boolean hasFx,
+                                     String amountField, String filterType) {
+        if ("COUNT".equals(metricType)) {
+            String label = "COUNT(1) · " + (filterType == null ? "" : filterType + " · ") + amountField + " > 0 · ["
+                    + String.join("+", dims) + "] · " + windowType;
+            // Keep long identifiers intact in the review, even if the display name must be shorter.
+            return label.length() <= 128 ? label : "COUNT(1) · " + windowType;
+        }
         return "按 [" + String.join("+", dims) + "] " + windowType + (hasFx ? " USD折算" : "") + " " + metricType + " 特徵";
     }
 
@@ -836,7 +855,7 @@ public class FeatureScriptGeneratorService {
             case "DOD" -> "(CurrentDaySum - PrevDaySum) / PrevDaySum over " + baseMetric + " (zero-guarded)" + fxNote;
             case "MOM" -> "(CurrentMonthSum - PrevMonthSum) / PrevMonthSum over " + baseMetric + " (zero-guarded)" + fxNote;
             case "YOY" -> "(CurrentBucketSum - PrevYearBucketSum) / PrevYearBucketSum over " + baseMetric + " (zero-guarded)" + fxNote;
-            case "COUNT" -> "COUNT(" + baseMetric + ")";
+            case "COUNT" -> "COUNT(1)";
             case "MIN" -> "MIN(" + baseMetric + ")" + fxNote;
             case "MAX" -> "MAX(" + baseMetric + ")" + fxNote;
             default -> "SUM(" + baseMetric + ") with BigDecimal HALF_UP precision" + fxNote;
