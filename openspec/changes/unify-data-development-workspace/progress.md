@@ -367,3 +367,14 @@ R36 獨立複驗通過。R37 重整清單時卸載舊連線與結果，保留相
 [七模組操作矩陣](../../../docs/ux-review/r37/matrix.md) · [mobile-before](../../../docs/ux-review/r37/r37-mobile-before.png) · [mobile-after](../../../docs/ux-review/r37/r37-mobile-after.png) · [wide-before](../../../docs/ux-review/r37/r37-wide-before.png) · [wide-after](../../../docs/ux-review/r37/r37-wide-after.png) · [retry-before](../../../docs/ux-review/r37/r37-retry-before.png) · [retry-after](../../../docs/ux-review/r37/r37-retry-after.png) · [open](../../../docs/ux-review/r37/r37-open.png) · [missing](../../../docs/ux-review/r37/r37-missing.png) · [failed](../../../docs/ux-review/r37/r37-failed.png) · [restored](../../../docs/ux-review/r37/r37-restored.png) · [hbase](../../../docs/ux-review/r37/r37-hbase.png)
 
 18080 2026-12-30 14:03:43 +08:00 R37 128060 -> 123464 assets/index-eyNQ6eBj.js assets/index-BxcEHjNa.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=822 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 38 輪
+
+R37 獨立複驗通過。R38 依角色檢視直接授權、角色是否啟用與全域資源狀態，手機合併同碼按鈕與 API 查核，管理動作收合，確認流程共用。全程未改動授權。前端 73 項及 Maven 60 項通過，建置與 38 份資產、健康、授權及 #13、#14 心跳已核對。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/10/14/14/9/10/5/4/4/9。手機逐角色切換，未壓測大型權限目錄、未用真實帳權送出或撤銷權限。接續 SQL 取消判定與重試風險。
+
+[七模組操作矩陣](../../../docs/ux-review/r38/matrix.md) · [375-before](../../../docs/ux-review/r38/r38-375-before.png) · [375-after](../../../docs/ux-review/r38/r38-375-after.png) · [390-before](../../../docs/ux-review/r38/r38-390-before.png) · [390-after](../../../docs/ux-review/r38/r38-390-after.png) · [wide-before](../../../docs/ux-review/r38/r38-wide-before.png) · [wide-after](../../../docs/ux-review/r38/r38-wide-after.png) · [super](../../../docs/ux-review/r38/r38-super.png) · [global](../../../docs/ux-review/r38/r38-global.png) · [zh-TW-375](../../../docs/ux-review/r38/r38-zh-TW-375.png) · [zh-TW-390](../../../docs/ux-review/r38/r38-zh-TW-390.png) · [zh-CN-375](../../../docs/ux-review/r38/r38-zh-CN-375.png) · [zh-CN-390](../../../docs/ux-review/r38/r38-zh-CN-390.png) · [en-375](../../../docs/ux-review/r38/r38-en-375.png) · [en-390](../../../docs/ux-review/r38/r38-en-390.png) · [ja-375](../../../docs/ux-review/r38/r38-ja-375.png) · [ja-390](../../../docs/ux-review/r38/r38-ja-390.png)
+
+18080 2026-12-30 14:08:05 +08:00 R38 123464 -> 88740 assets/index-tSllkXFW.js assets/index-DTxE6fhL.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=1012 /ops JS CSS hashes health csrf auth rbac jobs OK

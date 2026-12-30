@@ -62,3 +62,24 @@ export function preview(policy: Policy, bindings: Binding[], scope: string): str
   }
   return [...grants].sort();
 }
+
+
+// Match the same resource code at both layers. A filtered-out row is still
+// considered for the joint check, but does not become a management target.
+export function inspectGrants(all:Permission[], visible:Permission[], role:Role){
+  const catalog=new Map(all.map(p=>[p.code,p]));
+  const granted=new Set(role.permissions);
+  const groups=new Map<string,Permission[]>();
+  for(const p of visible){
+    const key=p.kind==='BUTTON'?p.code.replace(/^button:/,''):p.code;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key)!.push(p);
+  }
+  return Array.from(groups,([code,rows])=>{
+    const api=catalog.get(code),button=catalog.get('button:'+code);
+    const both=api?.kind==='API' && button?.kind==='BUTTON'
+      ? role.enabled && api.enabled && button.enabled && granted.has(code) && granted.has(button.code)
+      : undefined;
+    return {code,both,rows:rows.map(resource=>({resource,assigned:granted.has(resource.code)}))};
+  });
+}

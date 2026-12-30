@@ -7,7 +7,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
 import type { EnvironmentItem, UserItem } from '../../types/api';
-import { diff, preview, type Audit, type Binding, type Policy, type Role } from './model';
+import { inspectGrants, type Permission, diff, preview, type Audit, type Binding, type Policy, type Role } from './model';
 import { Changes, RoleDrawer } from './RoleDrawer';
 
 type View = 'role' | 'matrix' | 'bind' | 'audit';
@@ -110,6 +110,9 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
   const [saved,setSaved] = useState(false);
   const [confirm, setConfirm] = useState<{description:React.ReactNode; action?:string; change:()=>Promise<void>}>();
   const [query,setQuery] = useState('');
+  const [roleCode,setRoleCode]=useState('');
+  const searchBox=useRef<HTMLInputElement>(null);
+  const selectedRole=policy?.roles.find(r=>r.code===roleCode)??policy?.roles[0];
   const sequence = useRef(0);
   const reload = useCallback(async () => {
     const id = ++sequence.current;
@@ -149,6 +152,25 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
   }
   const visible=policy?.permissions.filter(p=>(!risk || sensitive(p.code)) &&
     (p.code+' '+label(p.code)).toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+  const globalAction=(p:Permission)=>policy && editable && !p.protectedResource && (
+    <button type="button" className="ops-link"
+              aria-label={t('ux.globalResource')+' · '+p.code+' · '+t(p.enabled?'perm.inactive':'perm.active')}
+              onClick={() => {
+                const affected=policy.roles.filter(r=>r.permissions.includes(p.code));
+                setConfirm({
+                  action:t(p.enabled?'ux.globalOff':'ux.globalOn'),
+                  description:<span className="grant-impact">
+                    <strong>{label(p.code)}</strong>
+                    <code>{p.kind} · {p.code}</code>
+                    <span>{t(p.enabled?'perm.active':'perm.inactive')} → {t(p.enabled?'perm.inactive':'perm.active')}</span>
+                    <span>{t('ux.globalImpact')}</span>
+                    <span>{t('ux.directRoles')} ({affected.length})</span>
+                    <span>{affected.map(r=><span key={r.code} className={r.code==='SUPER_ADMIN'?'grant-admin':''}>{r.code} </span>)}</span>
+                  </span>,
+                  change: async () => { await accessApi.togglePermission(p.code,!p.enabled,policy.revision); },
+                });
+              }}>{t(p.enabled?'perm.inactive':'perm.active')}</button>
+  );
   const records=audit.filter(x=>[x.actor,x.action,x.outcome,x.detail].join(' ').toLowerCase().includes(historyQuery.trim().toLowerCase()));
   const views: View[] = ['role','matrix'];
   if (has('admin:user:view')) views.push('bind');
@@ -183,32 +205,44 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
       </tr>)}</tbody>
     </table></div>}
     {policy && !busy && view === 'matrix' && <>
-      <p className="bd-muted">{t('ux.meaning')}</p><p>{t('ux.authLayers')}</p>
-      <div className="bd-row"><label className="flex-1"><input type="search" aria-label={t('perm.search')} value={query} placeholder={t('perm.search')} onChange={e => setQuery(e.target.value)}/></label>
-      <button className="bd-btn" aria-pressed={risk} onClick={()=>setRisk(!risk)}>{t("ux.sensitiveApi")}</button><span>{visible.length}</span></div>
+      <div className="matrix-explain"><p className="bd-muted">{t('ux.meaning')}</p><p>{t('ux.authLayers')}</p></div>
+      <div className="bd-row matrix-filter"><label className="flex-1"><input ref={searchBox} type="search" aria-label={t('perm.search')} value={query} placeholder={t('perm.search')} onChange={e => setQuery(e.target.value)}/></label>
+      <button className="bd-btn" aria-pressed={risk} onClick={()=>setRisk(!risk)}>{t("ux.sensitiveApi")}</button><span role="status">{visible.length}</span>
+      {(query||risk)&&<button className="ops-link" data-testid="clear-matrix" onClick={()=>{setQuery('');setRisk(false);searchBox.current?.focus()}}>{t('ux.clearFilter')}</button>}</div>
+      <section className="matrix-inspect" aria-label={t('perm.matrix')}>
+        {selectedRole && <>
+          <label>{t('perm.role')}
+            <select data-testid="check-role" value={selectedRole.code} onChange={e=>setRoleCode(e.target.value)}>
+              {policy.roles.map(r=><option key={r.code} value={r.code}>{r.code}</option>)}
+            </select>
+          </label>
+          <p><strong>{selectedRole.code}</strong> · {t(selectedRole.enabled?'perm.active':'perm.inactive')}</p>
+          <p className="bd-muted">{t('ux.roleScope')}</p>
+          {inspectGrants(policy.permissions,visible,selectedRole).map(({code,both,rows})=>
+            <article key={selectedRole.code+'/'+code} data-resource={code}>
+              <h3>{label(code)}</h3>
+              {both!==undefined && <p data-paired={both}>BUTTON + API · {t(both?'ux.pairYes':'ux.pairNo')}</p>}
+              {rows.map(({resource:p,assigned})=><div className="grant-row" key={p.code}>
+                <div><strong>{p.kind}</strong> · {t(assigned?'ux.assignedYes':'ux.assignedNo')}</div>
+                <span>{t('ux.globalResource')} · {t(p.enabled?'perm.active':'perm.inactive')}</span>
+                <code>{p.code}</code>
+              </div>)}
+              {editable && rows.some(({resource})=>!resource.protectedResource) &&
+                <details><summary>{t('ux.globalManage')}</summary><p>{t('ux.globalImpact')}</p>
+                  {rows.map(({resource:p})=>!p.protectedResource&&<div key={p.code}>{p.kind} · {globalAction(p)}</div>)}
+                </details>}
+            </article>
+          )}
+        </>}
+        {(!visible.length||!selectedRole)&&<p role="status">{t('common.none')}</p>}
+      </section>
       <div className="bd-scroll bd-matrix"><table>
         <thead><tr><th>{t('perm.tree')}</th><th className="global-resource">{t('ux.globalResource')}</th>{policy.roles.map(r => <th key={r.code}>{r.code}</th>)}</tr></thead>
         <tbody>{visible.map(p => <tr key={p.code}>
           <td className="min-w-44"><span className={'bd-badge '+(sensitive(p.code)?'fail':'')}>{p.kind}</span> {label(p.code)}<code className="block bd-muted">{p.code}</code></td>
           <td className="global-resource">
             <span>{t(p.enabled?'perm.active':'perm.inactive')}</span>
-            {editable && !p.protectedResource && <button type="button" className="ops-link"
-              aria-label={t('ux.globalResource')+' · '+p.code+' · '+t(p.enabled?'perm.inactive':'perm.active')}
-              onClick={() => {
-                const affected=policy.roles.filter(r=>r.permissions.includes(p.code));
-                setConfirm({
-                  action:t(p.enabled?'ux.globalOff':'ux.globalOn'),
-                  description:<span className="grant-impact">
-                    <strong>{label(p.code)}</strong>
-                    <code>{p.kind} · {p.code}</code>
-                    <span>{t(p.enabled?'perm.active':'perm.inactive')} → {t(p.enabled?'perm.inactive':'perm.active')}</span>
-                    <span>{t('ux.globalImpact')}</span>
-                    <span>{t('ux.directRoles')} ({affected.length})</span>
-                    <span>{affected.map(r=><span key={r.code} className={r.code==='SUPER_ADMIN'?'grant-admin':''}>{r.code} </span>)}</span>
-                  </span>,
-                  change: async () => { await accessApi.togglePermission(p.code,!p.enabled,policy.revision); },
-                });
-              }}>{t(p.enabled?'perm.inactive':'perm.active')}</button>}
+            {globalAction(p)}
           </td>
           {policy.roles.map(r => <td key={r.code}>{r.enabled && p.enabled && r.permissions.includes(p.code)
             ? <Check size={16} aria-label={t('perm.active')} className="text-emerald-600"/> : '—'}</td>)}

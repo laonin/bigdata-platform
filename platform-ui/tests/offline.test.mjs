@@ -621,3 +621,21 @@ test('triage uses the effective job state and never reflects arbitrary error tex
     assert.equal(jobGuidance('FAILED',message),'ux.'+key);
   }
 });
+
+test('role inspection separates direct grants, joint availability and global state',async()=>{
+  const {inspectGrants}=await import('../src/pages/access/model.ts');
+  const api={code:'scheduler:task:publish',enabled:true,kind:'API'};
+  const btn={...api,code:'button:'+api.code,kind:'BUTTON'};
+  const role={enabled:true,permissions:[btn.code,api.code]};
+  assert.equal(inspectGrants([btn,api],[api],role)[0].both,true);
+  assert.equal(inspectGrants([btn,api],[btn,api],role).length,1);
+  for(const permissions of [[btn.code],[api.code],[]]){
+    assert.equal(inspectGrants([btn,api],[api],{...role,permissions})[0].both,false);
+  }
+  const disabled={...btn,enabled:false};
+  const [row]=inspectGrants([disabled,api],[disabled,api],role);
+  assert.equal(row.both,false);
+  assert.equal(row.rows[0].assigned,true);
+  assert.equal(inspectGrants([btn,api],[btn],{...role,enabled:false})[0].both,false);
+  assert.equal(inspectGrants([api],[api],role)[0].both,undefined);
+});

@@ -723,3 +723,22 @@
  .query-main [data-testid=doris-sql-editor] {height:150px;min-height:120px}
  .explorer-warning {padding:5px 8px;font-size:13px}
 }
+
+
+.matrix-inspect {display:none}
+.matrix-filter label {min-width:100px}
+@media(max-width:800px){
+ .access-view .bd-matrix,.access-view .matrix-explain {display:none}
+ .access-view .matrix-inspect {display:grid;gap:6px;overflow-wrap:anywhere;color:var(--ws-text);font-size:13px}
+ .matrix-inspect label {display:flex;align-items:center;gap:10px}
+ .matrix-inspect select {flex:1;min-width:0;min-height:40px}
+ .matrix-inspect article {border-top:1px solid var(--ws-stroke);padding:10px 0}
+ .matrix-inspect h3 {font-size:14px;font-weight:600}
+ .matrix-inspect [data-paired] {font-weight:500;margin:5px 0}
+ .matrix-inspect [data-paired=true] {color:var(--ws-accent)}
+ .grant-row {display:flex;justify-content:space-between;gap:3px 8px;flex-wrap:wrap;padding:6px 0}
+ .grant-row code {width:100%;white-space:normal;font-size:12px;color:var(--ws-muted)}
+ .matrix-inspect details {border-top:1px solid var(--ws-stroke)}
+ .matrix-inspect summary {padding:10px 0;color:var(--ws-muted);cursor:pointer}
+ .matrix-inspect details button,.matrix-filter button {min-height:38px}
+}
