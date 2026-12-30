@@ -347,6 +347,10 @@ public class AiFeatureDialogueService {
         if (!"ACTIVE".equals(sessionSnap.getStatus())) throw new BdpException("AI_SESSION_ARCHIVED", "Archived sessions are read-only", 409);
         final Long expectedSessionOptVersion = sessionSnap.getOptVersion();
         final int expectedTurnCount = sessionSnap.getTurnCount() == null ? 0 : sessionSnap.getTurnCount();
+        if (req.getExpectedTurnCount() != null && req.getExpectedTurnCount() != expectedTurnCount) {
+            throw new BdpException("AI_SESSION_CONCURRENT_MODIFICATION",
+                    "Conversation changed. Read the latest turns before submitting again.", 409);
+        }
         Long preferredDsId = req.getDatasourceId() != null ? req.getDatasourceId() : sessionSnap.getDefaultDatasourceId();
         Long preferredJobId = req.getJobId() != null ? req.getJobId() : sessionSnap.getDefaultJobId();
         Long preferredSink = req.getSinkDatasourceId() != null ? req.getSinkDatasourceId() : sessionSnap.getDefaultSinkDatasourceId();

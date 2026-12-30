@@ -467,7 +467,7 @@ export const bdpApi = {
       signal,
     });
   },
-  listAiSessions: () => request<AiSessionSummary[]>('/api/v1/ai/sessions'),
+  listAiSessions: (signal?: AbortSignal) => request<AiSessionSummary[]>('/api/v1/ai/sessions', {signal}),
   createAiSession: (body?: {
     datasourceId?: number;
     sinkDatasourceId?: number;
@@ -475,18 +475,20 @@ export const bdpApi = {
     storageType?: string;
     targetTable?: string;
     locale?: string;
-  }) =>
+  }, signal?: AbortSignal) =>
     request<AiSessionResponse>('/api/v1/ai/sessions', {
+      signal,
       method: 'POST',
       body: JSON.stringify(body || {}),
     }),
-  getAiSession: (sessionId: string) =>
-    request<AiSessionResponse>(`/api/v1/ai/sessions/${encodeURIComponent(sessionId)}`),
+  getAiSession: (sessionId: string, signal?: AbortSignal) =>
+    request<AiSessionResponse>(`/api/v1/ai/sessions/${encodeURIComponent(sessionId)}`, {signal}),
   sendAiTurn: (
     sessionId: string,
     body: {
       message: string;
       rulesOnly?: boolean;
+      expectedTurnCount?: number;
       datasourceId?: number;
       sinkDatasourceId?: number;
       jobId?: number;
@@ -494,9 +496,10 @@ export const bdpApi = {
       targetTable?: string;
       locale?: string;
     },
+    signal?: AbortSignal,
   ) =>
     request<AiDialogueTurnResponse>(`/api/v1/ai/sessions/${encodeURIComponent(sessionId)}/turns`, {
-      method: 'POST',
+      signal, method: 'POST',
       body: JSON.stringify(body),
     }),
   resetAiSession: (sessionId: string) =>

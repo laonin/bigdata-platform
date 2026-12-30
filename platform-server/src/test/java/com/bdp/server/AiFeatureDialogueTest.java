@@ -541,6 +541,23 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void retryWithStalePrefixCannotAppendAnotherTurn() throws Exception {
+        MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
+        String session = createSession("zh-TW");
+        String path = "/api/v1/ai/sessions/" + session;
+        String body = objectMapper.writeValueAsString(Map.of("message", "最近3天用戶出金的最大折U金額",
+                "datasourceId", kafkaId, "sinkDatasourceId", hbaseSinkId, "expectedTurnCount", 0));
+        for (int expected : List.of(200, 409)) {
+            mockMvc.perform(post(path + "/turns").header("X-BDP-Environment", "default")
+                    .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().is(expected));
+        }
+        var response = mockMvc.perform(get(path).header("X-BDP-Environment", "default").cookie(ownerCookie))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertEquals(1, objectMapper.readTree(response.getContentAsString()).path("data").path("turns").size());
+    }
+
+    @Test
     void completeUsdMaximumDoesNotAskTheModelOrInheritHistory() throws Exception {
         String session = createSession("zh-CN");
         MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("CLARIFY", "需要换汇吗？",

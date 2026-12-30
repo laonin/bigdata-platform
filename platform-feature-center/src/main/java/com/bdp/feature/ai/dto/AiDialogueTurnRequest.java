@@ -3,6 +3,11 @@ package com.bdp.feature.ai.dto;
 public class AiDialogueTurnRequest extends com.bdp.feature.dto.EnvironmentRequest {
     private Long sinkDatasourceId;
 
+    // Optional for older clients. A retry must refer to the same conversation prefix.
+    private Integer expectedTurnCount;
+    public Integer getExpectedTurnCount() { return expectedTurnCount; }
+    public void setExpectedTurnCount(Integer value) { expectedTurnCount = value; }
+
     private boolean rulesOnly;
     public boolean isRulesOnly() { return rulesOnly; }
     public void setRulesOnly(boolean rulesOnly) { this.rulesOnly = rulesOnly; }
