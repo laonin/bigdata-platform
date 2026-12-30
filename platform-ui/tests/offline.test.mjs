@@ -561,3 +561,13 @@ test('manual draft replacement protects edits in either script',async()=>{
   assert.equal(hasScriptEdits(draft,'a','b'),false);
   for (const [g,p] of [['a',''],['a ','b'],['','b'],['a','c']]) assert.equal(hasScriptEdits(draft,g,p),true);
 });
+
+test('graph ID lookup is exact and direct neighbors retain direction across cycles',async()=>{
+  const {graphSelection,directLinks}=await import('../src/pages/offline/graph.ts');
+  const rows=[task(2),task(3,[2]),task(20),task(203),task(503)];
+  assert.deepEqual(graphSelection(rows,t=>t.state,'#2','all','',0,0).matches.map(t=>t.id),[2]);
+  assert.deepEqual(directLinks(rows,503),{upstream:[],downstream:[]});
+  assert.equal(directLinks(rows,2).downstream[0].task.id,3);
+  rows[1].publishedEdges[0].cycleOffset=-1;
+  assert.equal(directLinks(rows,3).upstream[0].offset,-1);
+});

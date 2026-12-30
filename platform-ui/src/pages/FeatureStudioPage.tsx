@@ -83,7 +83,7 @@ interface RuleMemory {
 }
 interface FeatureStudioPageProps {
   clusters?: import('../types/api').ClusterItem[];
-  notes?: {manual?:string;chat?:string;review?:RuleMemory};
+  notes?: {manual?:string;chat?:string;review?:RuleMemory;resumeManual?:boolean};
   sourcesPage?:()=>void;
   jobsPage?:()=>void;
   datasources: DatasourceAsset[];
@@ -197,7 +197,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       d.physicalVerified !== false,
   );
 
-  const [subTab, setSubTab] = useState<'registry' | 'ai' | 'knowledge' | 'studio'>('registry');
+  const [subTab, setSubTab] = useState<'registry' | 'ai' | 'knowledge' | 'studio'>(() => notes?.resumeManual ? 'studio' : 'registry');
+  useEffect(()=>{
+    if(notes&&subTab!=='studio')notes.resumeManual=false;
+  },[notes,subTab]);
 
   // ==================== AI Multi-Turn Dialogue State (MySQL Persisted) ====================
   const [aiStatus, setAiStatus] = useState<AiStatusResponse | null>(null);
@@ -279,9 +282,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const codeEdited=hasScriptEdits(draft,editedGroovy,editedPython);
   useEffect(()=>{
     if(!notes||subTab!=='studio')return;
+    notes.resumeManual=!!draft||promptDirty;
     notes.review={prompt, draft, reviewedRequest, reviewing, selectedKafkaId, selectedSinkId, selectedJobId,
       selectedDims, selectedLookups, metricOverride, windowOverride, editedGroovy, editedPython, codeTab, validation, dryRunBackfill};
-  },[notes,subTab,prompt,draft,reviewedRequest,reviewing,selectedKafkaId,selectedSinkId,selectedJobId,
+  },[notes,subTab,prompt,promptDirty,draft,reviewedRequest,reviewing,selectedKafkaId,selectedSinkId,selectedJobId,
     selectedDims,selectedLookups,metricOverride,windowOverride,editedGroovy,editedPython,codeTab,validation,dryRunBackfill]);
   const returnToInputs=()=>{
     setReviewing(false);
@@ -1289,7 +1293,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     <div className="space-y-4 sm:space-y-5">
       <ConfirmDialog open={replaceCode} title={t('ux.overwriteScripts')} description={t('ux.overwriteScriptsHint')}
         destructive={false} cancelLabel={t('common.cancel')} confirmLabel={t('feat.generateBtn')}
-        onCancel={()=>setReplaceCode(false)} onConfirm={()=>{setReplaceCode(false);void handleGenerateDraft()}}/>
+        onCancel={()=>{setReplaceCode(false);setReviewing(true)}} onConfirm={()=>{setReplaceCode(false);void handleGenerateDraft()}}/>
       <ConfirmDialog open={!!chatReplacement} title={t('ux.replaceMessage')} description={chatReplacement??''}
         destructive={false} cancelLabel={t('common.cancel')} confirmLabel={t('common.confirm')}
         onCancel={()=>setChatReplacement(undefined)} onConfirm={()=>{if(chatReplacement){setAiInput(chatReplacement);setSubTab('ai');}setChatReplacement(undefined);}}/>

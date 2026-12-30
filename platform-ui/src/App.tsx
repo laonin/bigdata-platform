@@ -814,7 +814,7 @@ export default function App() {
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Sticky Glass Top Header (Desktop + Mobile 390px Safe) */}
-        <header className="shrink-0 h-14 md:h-16 px-2.5 sm:px-4 md:px-6 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[#080d1a]/80 backdrop-blur-xl flex items-center justify-between gap-1.5 sm:gap-2 sticky top-0 z-30">
+        <header style={{backgroundColor:'var(--ws-paper)'}} className="shrink-0 h-14 md:h-16 px-2.5 sm:px-4 md:px-6 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-1.5 sm:gap-2 sticky top-0 z-30">
           {/* Left: Brand + Active Module on Mobile; Page Title on Desktop */}
           <div className="flex items-center gap-2 min-w-0">
             <div className="flex md:hidden items-center gap-2 min-w-0">

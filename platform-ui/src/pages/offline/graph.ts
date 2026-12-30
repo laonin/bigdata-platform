@@ -55,7 +55,7 @@ export function graphSelection(tasks:Task[], stateOf:(task:Task)=>string, search
   const connected=new Set(graph.links.flatMap(edge=>[edge.source,edge.target]));
   const term=search.trim().toLowerCase();
   const matches=tasks.filter(task=>(!status || stateOf(task)===status) &&
-    (term ? [task.code,task.draft.name,'#'+task.id].some(text=>text.toLowerCase().includes(term))
+    (/^#\d+$/.test(term)?task.id===Number(term.slice(1)):term ? [task.code,task.draft.name].some(text=>text.toLowerCase().includes(term))
       : mode==='all' || (mode==='linked' ? connected.has(task.id) : !connected.has(task.id))));
   const current=matches.find(task=>task.id===focus);
   const ids=current ? topology(tasks,focus,depth).path : new Set(matches.map(task=>task.id));
@@ -65,4 +65,13 @@ export function graphSelection(tasks:Task[], stateOf:(task:Task)=>string, search
 export function graphName(value:string, max=26) {
   const chars=Array.from(value);
   return chars.length<=max ? value : chars.slice(0,max-10).join('')+'…'+chars.slice(-9).join('');
+}
+
+export function directLinks(tasks:Task[],id:number){
+  const byId=new Map(tasks.map(task=>[task.id,task]));
+  const edges=topology(tasks,0,0).links;
+  return {
+    upstream:edges.filter(edge=>edge.target===id).map(edge=>({task:byId.get(edge.source)!,offset:edge.offset})),
+    downstream:edges.filter(edge=>edge.source===id).map(edge=>({task:byId.get(edge.target)!,offset:edge.offset})),
+  };
 }

@@ -189,3 +189,25 @@ button:is(:focus,:hover) .bd-task-name {direction:inherit;white-space:normal;tex
 .bd-task-name .long-title,button:focus-visible .bd-task-name .short-title{display:none}
 button:focus-visible .bd-task-name .long-title{display:inline}
 .bd-task-name:has(.short-title){white-space:normal;direction:inherit;overflow-wrap:anywhere;text-wrap:balance}
+
+.dag-links,.dag-runs {display:flex;gap:6px 16px;align-items:center;flex-wrap:wrap;font-size:13px}
+.dag-links>div {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;min-width:0;max-height:150px;overflow:auto}
+.dag-links button,.dag-runs button {overflow-wrap:anywhere;text-align:left;white-space:normal}
+.dag-runs {max-height:225px;overflow:auto;padding:4px}
+.dag-runs h3 {width:100%}
+@media(max-width:539px){
+ .bd-work .ops-views {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+ .bd-work .ops-views .bd-btn {padding:4px 1px;white-space:normal;font-size:13px;min-height:36px}
+ .ops-views>*:nth-child(n+8) {grid-column:1/-1}
+ .dag-tools {gap:6px}
+ .dag-tools .dag-toggle {grid-column:1/2;grid-row:2;min-height:36px}
+ .dag-tools[data-folded=true]>:is(select,label:not(:first-of-type),.dag-layout){display:none}
+ .dag-tools[data-folded=true] {grid-template-columns:minmax(0,1fr) auto auto}
+ .dag-tools[data-folded=true]>label:first-of-type {grid-column:1;grid-row:1}
+ .dag-tools[data-folded=true] .dag-toggle {grid-column:2;grid-row:1;max-width:105px;white-space:normal;overflow-wrap:anywhere}
+ .dag-tools[data-folded=true]>span {grid-column:3;grid-row:1;font-size:12px}
+ .dag-tools[data-folded=false]>.dag-layout {grid-row:auto;grid-column:auto}
+ .dag-tools~.bd-flow {height:clamp(282px,calc(100dvh - 432px),520px)}
+ .dag-tools~.dag-links {gap:2px 12px}
+ .dag-tools~.dag-links button {min-height:34px}
+}

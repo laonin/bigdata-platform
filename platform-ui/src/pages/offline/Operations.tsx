@@ -1,3 +1,4 @@
+import {Neighbors} from './Neighbors';
 import {ModuleBoundary} from '../../components/ModuleBoundary';
 import { lazy, useState } from 'react';
 import { offlineApi as api } from '../../api/offline';
@@ -41,7 +42,14 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
   const selected = (scope?.items ?? all).filter(run => (!batchId || run.batchId===batchId) &&
     (!filter || filter===run.state) && (view!=='failed' || failed(run.state) || (!!batchId && ['KILLED','SKIPPED'].includes(run.state))) && matches(label(run.taskId)+' '+run.id+' '+(run.reason??'')));
   const latestVersion = versions?.find(x => x.versionNo===(run?.versionNo ?? current?.publishedNo));
-  function open(task:Task) { setVersions(undefined);setDetail({taskId:task.id}); }
+  const [trail,setTrail]=useState<{taskId:number;runId?:number}[]>([]);
+  const samples=all.filter(item=>item.taskId===detail?.taskId);
+  function follow(task:Task){
+    if(detail&&detail.taskId!==task.id){
+      setTrail([...trail.slice(-49),detail]);setVersions(undefined);setDetail({taskId:task.id});
+    }
+  }
+  function open(task:Task) { setTrail([]);setVersions(undefined);setDetail({taskId:task.id}); }
   function retryCount(batch:Batch) {
     const runs=all.filter(r=>r.batchId===batch.id);
     return runs.length===batch.total ? runs.filter(r=>['FAILED','TIMEOUT'].includes(r.state)).length : undefined;
@@ -52,7 +60,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
       apply:() => api.batch(batch.id,op)});
   }
   function switchView(next:View) {
-    setView(next);setScope(undefined);setFilter('');setQuery('');setBatchId(0);
+    setTrail([]);setView(next);setScope(undefined);setFilter('');setQuery('');setBatchId(0);
   }
   const filtered=!!(scope || query || filter || batchId);
   const showBackfill=view==='batch' || view==='instances';
@@ -68,7 +76,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
         <button className="ops-link" onClick={()=>switchView('tasks')}>{t('off.tasks')}</button>}
   </div>;
   return <div className="space-y-3">
-    <div className="bd-row">
+    <div className="bd-row ops-views">
       {views.filter(v => {
         if (v==='batch') return has('tab:scheduler:backfill');
         if (v==='tasks') return has('tab:scheduler:task') && has('scheduler:task:view');
@@ -133,13 +141,22 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
         </div></td>
       </tr>)}</tbody>
     </table>{!data.batches.length && empty}</div>}
-    {detail && <WorkbenchDrawer title={label(detail.taskId)} close={() => setDetail(undefined)}>
+    {detail && <WorkbenchDrawer title={label(detail.taskId)} close={() => {setDetail(undefined);setTrail([])}}>
       {data.error && <p className="bd-error" role="alert">{data.error}</p>}
       {current && <>
-        <p>{current.code} · {current.state} · v{current.publishedNo} · {current.draft.owner}</p>
-        <p>{t('off.upstream')} · {(current.publishedEdges ?? current.draft.edges).map(x => label(x.upstreamId)+' ('+x.cycleOffset+')').join(', ') || '—'}</p>
-        <p>{t('off.downstream')} · {data.tasks.filter(x => (x.publishedEdges ?? x.draft.edges).some(e => e.upstreamId===current.id))
-          .map(x => x.draft.name).join(', ') || '—'}</p>
+        <p>#{current.id} · {current.code} · {current.state} · {current.publishedNo?'v'+current.publishedNo:t('off.draft')} · {current.draft.owner}</p>
+        {has('scheduler:lineage:view')&&<Neighbors tasks={data.tasks} id={current.id} open={follow}/>}
+        {trail.length>0&&<button className="bd-btn" onClick={()=>{
+          setDetail(trail[trail.length-1]);setVersions(undefined);setTrail(trail.slice(0,-1));
+        }}>← {t('ux.previousTask')} #{trail[trail.length-1].taskId}</button>}
+        {view==='dag'&&<div className="dag-runs">
+          <h3>{t('ux.loadedRuns')}</h3>
+          {!samples.length&&<p className="bd-muted">{t('ux.noTaskRuns')}</p>}
+          {samples.map(item=><button key={item.id} className="bd-btn" aria-pressed={run?.id===item.id}
+            onClick={()=>{setVersions(undefined);setDetail({taskId:current.id,runId:item.id})}}>
+            #{item.id} · {item.versionNo?'v'+item.versionNo:t('off.run')} · {item.state} · {formatDateTime(item.createdAt)}
+          </button>)}
+        </div>}
         <details><summary className="cursor-pointer">{t('off.draft')} · {t('off.script')}</summary><pre>{current.draft.script}</pre></details>
         <div className="bd-row">
           {edit && act('scheduler:task:edit') && <button className="bd-btn primary" onClick={()=>{setDetail(undefined);edit(current.id)}}>{t('ux.fix')}</button>}

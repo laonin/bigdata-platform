@@ -271,3 +271,14 @@ RunStore.draft 以 versionNo=0 讀取試跑快照，DispatchLedger 記錄異動�
 [七模組操作矩陣](../../../docs/ux-review/r30/matrix.md) · [template-before](../../../docs/ux-review/r30/r30-template-before.png) · [template-after](../../../docs/ux-review/r30/r30-template-after.png) · [review-before](../../../docs/ux-review/r30/r30-review-before.png) · [review-after](../../../docs/ux-review/r30/r30-review-after.png) · [mobile-before](../../../docs/ux-review/r30/r30-mobile-before.png) · [mobile-after](../../../docs/ux-review/r30/r30-mobile-after.png) · [arrival](../../../docs/ux-review/r30/r30-arrival.png) · [replace](../../../docs/ux-review/r30/r30-replace.png) · [stale](../../../docs/ux-review/r30/r30-stale.png)
 
 18080 2026-12-30 12:45:04 +08:00 R30 31380 -> 11584 assets/index-DbXQpzD6.js assets/index-YUmMOkNY.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=998 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 31 輪
+
+手機篩選收合，依賴改成縱向佈局，375／390 的畫布起點 433→247 px，高度 292→380 與 304→412 px。#2 搜尋 111→1，聚焦後能開上下游與實例，無橫溢。修正特徵頁 Esc 和跨模組子頁恢復，調整全域標題。UI 67、Java 60 通過，40/40 資產，健康、授權、雙心跳正常。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/10/14/14/9/10/5/4/4/9。桌面聚焦多一行關聯資訊、只展示可見範圍及已載入紀錄，未實測密集大圖及外部作業。後續驗證 Worker 清理。
+
+[七模組操作矩陣](../../../docs/ux-review/r31/matrix.md) · [375-before](../../../docs/ux-review/r31/r31-375-before.png) · [375-after](../../../docs/ux-review/r31/r31-375-after.png) · [390-before](../../../docs/ux-review/r31/r31-390-before.png) · [390-after](../../../docs/ux-review/r31/r31-390-after.png) · [isolated-before](../../../docs/ux-review/r31/r31-isolated-before.png) · [isolated-after](../../../docs/ux-review/r31/r31-isolated-after.png) · [related-before](../../../docs/ux-review/r31/r31-related-before.png) · [related-after](../../../docs/ux-review/r31/r31-related-after.png) · [wide-before](../../../docs/ux-review/r31/r31-wide-before.png) · [wide-after](../../../docs/ux-review/r31/r31-wide-after.png) · [filters](../../../docs/ux-review/r31/r31-filters.png) · [empty](../../../docs/ux-review/r31/r31-empty.png) · [run](../../../docs/ux-review/r31/r31-run.png) · [upstream](../../../docs/ux-review/r31/r31-upstream.png) · [resumed](../../../docs/ux-review/r31/r31-resumed.png) · [arrival](../../../docs/ux-review/r31/r31-arrival.png) · [cancel](../../../docs/ux-review/r31/r31-cancel.png) · [light](../../../docs/ux-review/r31/r31-light.png) · [light-phone](../../../docs/ux-review/r31/r31-light-phone.png)
+
+18080 2026-12-30 12:50:45 +08:00 R31 11584 -> 108984 assets/index-CMPVpKsj.js assets/index-m8MLwyrj.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=1013 /ops JS CSS hashes health csrf auth rbac jobs OK

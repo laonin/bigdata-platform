@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {Neighbors} from './Neighbors';
 import dagre from '@dagrejs/dagre';
 import { Controls, MarkerType, MiniMap, Position, ReactFlow, useNodesState, type Node, type ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -26,7 +27,8 @@ export default function DagCanvas({tasks,runs,open}: {tasks:Task[]; runs:Run[]; 
     media.addEventListener('change',update);
     return ()=>media.removeEventListener('change',update);
   },[]);
-  const width=compact?190:258;
+  const [filters,setFilters]=useState(false);
+  const width=compact?228:258;
   const defaultMode=topology(tasks,0,0).links.length?'linked':'all';
   const [mode,setMode]=useState<'linked'|'isolated'|'all'>(defaultMode);
   const [status,setStatus]=useState('');
@@ -47,7 +49,7 @@ export default function DagCanvas({tasks,runs,open}: {tasks:Task[]; runs:Run[]; 
     const attached=new Set(links.flatMap(edge=>[edge.source,edge.target]));
     let gridIndex=0;
     const graph = new dagre.graphlib.Graph();
-    graph.setGraph({rankdir:'LR',nodesep:compact?20:36,ranksep:compact?38:76,marginx:24,marginy:24});
+    graph.setGraph({rankdir:compact?'TB':'LR',nodesep:compact?20:36,ranksep:compact?38:76,marginx:24,marginy:24});
     graph.setDefaultEdgeLabel(() => ({}));
     for (const id of attached) graph.setNode(String(id),{width,height});
     links.filter(edge => edge.offset === 0).forEach(edge => graph.setEdge(String(edge.source),String(edge.target)));
@@ -59,7 +61,7 @@ export default function DagCanvas({tasks,runs,open}: {tasks:Task[]; runs:Run[]; 
       const cols=compact?1:3;
       const {x,y} = point ?? {x:24+width/2+(slot%cols)*(width+18),
         y:(graph.graph().height??0)+24+height/2+Math.floor(slot/cols)*(height+18)};
-      return {id,data:{},position:{x:x-width/2,y:y-height/2},sourcePosition:Position.Right,targetPosition:Position.Left};
+      return {id,data:{},position:{x:x-width/2,y:y-height/2},sourcePosition:compact?Position.Bottom:Position.Right,targetPosition:compact?Position.Top:Position.Left};
     });
     return {positions,links,tasks};
   },[structure,root,depth,reset,width,compact]);
@@ -82,7 +84,7 @@ export default function DagCanvas({tasks,runs,open}: {tasks:Task[]; runs:Run[]; 
     const handle = requestAnimationFrame(() => {
       const anchor=flow?.getNode(String(focus)) ?? layout.positions.find(n=>Number(n.id)===focus) ?? layout.positions[0];
       if (!anchor || !flow) return;
-      if ((focus && !depth) || layout.positions.length>8) {
+      if ((!compact && focus && !depth) || layout.positions.length>(compact?2:8)) {
         void flow.setCenter(anchor.position.x+width/2,anchor.position.y+height/2,{zoom:1});
       } else void flow.fitView({padding:compact?0.06:0.14,minZoom:0.85,maxZoom:1});
     });
@@ -105,9 +107,13 @@ export default function DagCanvas({tasks,runs,open}: {tasks:Task[]; runs:Run[]; 
   },[nodes,tasks,runs,open,focus,width,compact,t]);
 
   return <div className="space-y-2">
-    <div className="dag-tools">
+    <div className="dag-tools" data-folded={compact&&!filters}>
+      {compact&&<button type="button" className="bd-btn dag-toggle" aria-expanded={filters} onClick={()=>setFilters(v=>!v)}>
+        {t('ux.dagFilter')}{status?' · '+status:''}
+      </button>}
       <label><input type="search" ref={input} aria-label={t('off.search')} placeholder={t('off.search')} value={search} onChange={e => {setSearch(e.target.value);setFocus(0);}}
         onKeyDown={e=>{if(e.key==='Enter' && !e.nativeEvent.isComposing && matches.length) {
+          if(compact){setFilters(false);input.current?.blur();}
           setFocus((matches.find(m=>m.code===search.trim())??matches[0]).id);center(x=>x+1);
         }}}/></label>
       <select className="max-w-40" aria-label={t('ux.graphScope')} value={search.trim()?'all':mode} disabled={!!search.trim()}
@@ -130,12 +136,13 @@ export default function DagCanvas({tasks,runs,open}: {tasks:Task[]; runs:Run[]; 
           <option value={0}>{t('off.all')}</option>{[1,2,3,4,5].map(n => <option key={n}>{n}</option>)}
         </select></label>
       <span className="bd-muted" aria-live="polite">{matches.length} / {tasks.length}</span>
-      <button className="bd-btn" onClick={()=>rearrange(n=>n+1)}>{t('ux.layout')}</button>
+      <button className="bd-btn dag-layout" onClick={()=>rearrange(n=>n+1)}>{t('ux.layout')}</button>
     </div>
     {(search || status || focus || mode!==defaultMode) && <div className="bd-row">
       <button className="bd-btn" onClick={clear}>{t('ux.resetAssets')}</button>
-      {current && <button className="ops-link break-all" onClick={()=>open(current)}>{current.code} · {current.draft.name}</button>}
+      {current && <button className="ops-link break-all" onClick={()=>open(current)}>#{current.id} · {current.code} · {current.draft.name}</button>}
     </div>}
+    {current && <Neighbors tasks={tasks} id={current.id} open={open}/>}
     {!matches.length ? <p className="p-6 bd-muted" role="status">{t('ux.noMatch')}</p> : <div className="bd-flow bd-panel">
       <ReactFlow nodes={display} edges={edges} onInit={setFlow} onNodesChange={onNodesChange} nodesConnectable={false}
         onlyRenderVisibleElements colorMode={isDark ? 'dark':'light'} minZoom={0.04} maxZoom={2}
