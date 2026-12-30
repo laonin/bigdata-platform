@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePermission } from '../../security/PermissionGate';
 import { mayOpen } from '../../security/policy';
 import { offlineApi } from '../../api/offline';
@@ -14,6 +14,8 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
   const browseDoris=engine==='DORIS_SQL' && mayOpen(grants,'explorer') &&
     has('tab:explorer:doris') && has('explorer:doris:view') && act('explorer:doris:sql');
   const [query,setQuery]=useState('');
+  const search=useRef<HTMLInputElement>(null);
+  const attemptLabel=(n:number)=>n>0?t('ux.attemptLabel',{count:n}):'—';
   const [retry,setRetry]=useState(0);
   const [loading,setLoading]=useState(true);
   const [choice,setChoice] = useState<{run:number;attempt:number}>();
@@ -58,8 +60,8 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
       {t('ux.line')} {line[1]}</button>}
     <div className="bd-muted">#{run.id} · {run.versionNo?'v'+run.versionNo:t('ux.trialSnapshot')} · {run.state} · {t('off.logsLimit')}</div>
     {run.attemptNo>1 && <select value={attempt} aria-label={t('off.history')} onChange={e => setChoice({run:run.id,attempt:Number(e.target.value)})}>
-      <option value={0}>{t('off.logs')} · #{run.attemptNo}</option>
-      {Array.from({length:run.attemptNo-1},(_,i) => <option key={i} value={i+1}>#{i+1}</option>)}
+      <option value={0}>{t('off.logs')} · {attemptLabel(run.attemptNo)}</option>
+      {Array.from({length:run.attemptNo-1},(_,i) => <option key={i} value={i+1}>{attemptLabel(i+1)}</option>)}
     </select>}
     {changes && <p>{t('ux.affected',{count:changes[1]})} · {t('ux.noResultSet')}</p>}
     {changes && <p className="bd-muted">{browseDoris?'Doris SQL · '+t('ux.browseHint'):t('ux.queryTool')}</p>}
@@ -67,12 +69,12 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
     {!changes && reason && <p className={failed(run.state) ? 'bd-error' : 'bd-muted'}>{reason}</p>}
     {error && <p role="alert" className="bd-error">{error} <button className="ops-link" onClick={()=>setRetry(x=>x+1)}>{t('common.retry')}</button></p>}
     <details open={!changes || undefined}>
-      <summary className="cursor-pointer">{t('off.logs')} · #{attempt||run.attemptNo} · {matches.length} / {chunks.length}</summary>
+      <summary className="cursor-pointer">{t('off.logs')} · {attemptLabel(attempt||run.attemptNo)} · {matches.length} / {chunks.length}</summary>
       {changes && <code>{run.reason}</code>}
-    {!locate && <input type="search" placeholder={t('ux.logs')} aria-label={t('ux.logs')} value={query} onChange={e=>setQuery(e.target.value)}/>}
+    {!locate && <input ref={search} type="search" placeholder={t('ux.logs')} aria-label={t('ux.logs')} value={query} onChange={e=>setQuery(e.target.value)}/>}
     {loading ? <p role="status">{t('common.loading')}</p> : matches.length ?
       <pre className="max-h-80 overflow-auto">{matches.map(c=>c.message).join('\n')}</pre> :
-      !error && <p role="status">{t(query?'ux.noMatch':'off.empty')} {query&&<button className="ops-link" onClick={()=>setQuery('')}>{t('ux.clearFilter')}</button>}</p>}
+      !error && <p role="status">{t(query?'ux.noMatch':'off.empty')} {query&&<button className="ops-link" onClick={()=>{setQuery('');search.current?.focus()}}>{t('ux.clearFilter')}</button>}</p>}
     </details>
   </div>;
 }

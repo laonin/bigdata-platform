@@ -1043,6 +1043,7 @@ export default function App() {
           {(activeNav==='ops'||overview===envGeneration) && mayOpen(grants,'ops') && (
             <div hidden={activeNav!=='ops'}>
             <ClusterOpsPage active={activeNav==='ops'}
+              associationsReady={mayOpen(grants,'datasources') && loadState.datasources.initialized && !loadState.datasources.error && loadState.jobs.initialized && !loadState.jobs.error}
               assets={mayOpen(grants,'datasources')?datasources:[]}
               onAsset={code=>{setAssetTarget({code,generation:envGeneration});navigate('datasources');}}
               develop={mayOpen(grants,'scheduler') && grants.has('scheduler:task:view')?()=>navigate('scheduler'):undefined}

@@ -1,3 +1,4 @@
+import {matchesJob} from '../utils/jobSearch';
 import {JobTime} from '../components/JobTime';
 import { launchRequest } from '../utils/jobContracts';
 import { usePermission } from '../security/PermissionGate';
@@ -141,6 +142,17 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
       return b.id - a.id;
     });
   }, [jobs]);
+  const dsMap = new Map(datasources.map((d) => [d.id, d]));
+  const [term,setTerm]=useState('');
+  const [statusFilter,setStatusFilter]=useState('');
+  const [order,setOrder]=useState('incident');
+  const input=React.useRef<HTMLInputElement>(null);
+  const [selected,setSelected]=useState<number>();
+  const stateOf=(j:ComputeJob)=>j.attemptStatus||j.status;
+  const severity=(job:ComputeJob)=>['FAILED','UNKNOWN'].includes(stateOf(job))?0:ACTIVE_JOB_STATES.has(stateOf(job))?1:2;
+  const listing=sortedJobs.filter(job=>(!statusFilter||stateOf(job)===statusFilter)&&matchesJob(job,term,dsMap)).sort((a,b)=>order==='name'?a.jobName.localeCompare(b.jobName):
+      (order==='incident'?severity(a)-severity(b):0)||String(b.updatedAt).localeCompare(String(a.updatedAt))||b.id-a.id);
+  const clearJobs=()=>{setTerm('');setStatusFilter('');setSelected(undefined);input.current?.focus()};
 
   const selectedFlinkCluster = useMemo(
     () => flinkClusters.find((c) => c.id === selectedFlinkClusterId) || null,
@@ -366,7 +378,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
     return t('common.unknown');
   };
 
-  const dsMap = new Map(datasources.map((d) => [d.id, d]));
+
   const flinkClusterMap = new Map(flinkClusters.map((c) => [c.id, c]));
   const inputClass =
     'min-h-[44px] w-full px-3.5 rounded-xl bg-white dark:bg-slate-950/75 border border-slate-300/80 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500';
@@ -400,10 +412,20 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
 
       {/* Managed Jobs List */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between px-0.5">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            {t('jobs.listHeading', { count: sortedJobs.length })}
-          </h2>
+        <div className="job-find">
+          <input ref={input} type="search" aria-label={t('ux.findJobs')} placeholder={t('ux.findJobs')} value={term}
+            onChange={e=>{setTerm(e.target.value);setSelected(undefined)}}/>
+          <select aria-label={t('off.status')} value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setSelected(undefined)}}>
+            <option value="">{t('off.status')} · {t('off.all')}</option>
+            {[...new Set(jobs.map(stateOf))].map(s=><option key={s} value={s}>{formatJobStatus(s).text}</option>)}
+          </select>
+          <select aria-label={t('ux.orderBy')} value={order} onChange={e=>setOrder(e.target.value)}>
+            <option value="incident">{t('ux.incidentFirst')}</option>
+            <option value="time">{t('jobs.metaUpdated')}</option>
+            <option value="name">{t('jobs.formJobName')}</option>
+          </select>
+          <span role="status">{listing.length} / {jobs.length}</span>
+          {(term||statusFilter)&&<button className="ops-link" onClick={clearJobs}>{t('ux.clearFilter')}</button>}
         </div>
 
         {loadError && (
@@ -446,8 +468,12 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
             <p className="text-sm text-slate-500 dark:text-slate-400">{t('jobs.emptyHint')}</p>
           </div>
         ) : (
-          <div className="space-y-3.5">
-            {sortedJobs.map((job) => {
+          !listing.length?<p role="status">{t('ux.noMatch')}</p>:
+          <table className="job-index" aria-label={t('ops.sectionJobs')}><thead><tr>
+            <th>{t('jobs.formJobName')}</th><th>{t('off.status')}</th><th>Flink · {t('ux.regProbe')}</th>
+            <th>{t('ux.jobInputs')} → {t('ux.jobOutputs')}</th><th>{t('jobs.metaUpdated')}</th>
+          </tr></thead><tbody>
+            {listing.map((job) => {
               const effectiveStatus = job.attemptStatus || job.status;
               const isActive = ACTIVE_JOB_STATES.has(effectiveStatus);
               const isStoppable =
@@ -475,62 +501,23 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                 (job.flinkClusterId ? flinkClusterMap.get(job.flinkClusterId)?.deploymentMode : null);
 
               return (
-                <div
-                  key={job.id}
-                  data-testid={`job-card-${job.id}`}
-                  className="surface-card surface-interactive rounded-2xl overflow-hidden relative"
-                >
-
-                  <div className="p-4 sm:p-5 space-y-3.5">
-                    {/* Top Row */}
-                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
-                      <div className="flex items-start gap-3 min-w-0">
-                        <span
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-sm shrink-0 ${
-                            isActive
-                              ? 'bg-gradient-to-br from-indigo-500 to-cyan-500 text-white'
-                              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                          }`}
-                        >
-                          <Cpu className="w-5 h-5" />
-                        </span>
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${statusMeta.color}`}
-                            >
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full bg-current ${statusMeta.pulse ? 'animate-pulse' : ''}`}
-                              />
-                              {statusMeta.text}
-                            </span>
-                            <span className="text-xs font-mono text-slate-500 dark:text-slate-400 break-all">
-                              {job.jobCode}
-                            </span>
-                            {boundCluster && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300">
-                                <Server className="w-3 h-3 text-indigo-500 shrink-0" />
-                                <span>{boundCluster}</span>
-                              </span>
-                            )}
-                            {mode && (
-                              <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/15 text-[11px] font-mono text-indigo-700 dark:text-indigo-300">
-                                {mode}
-                              </span>
-                            )}
-                            {mode && EXPERIMENTAL_FLINK_MODES.has(mode) && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35">
-                                <FlaskConical className="w-3 h-3" />
-                                {t('badge.experimental')}
-                              </span>
-                            )}
-                          </div>
-                          <h3 className="text-base font-bold text-slate-900 dark:text-white break-words">
-                            {job.jobName}
-                          </h3>
-                        </div>
-                      </div>
-
+                <React.Fragment key={job.id}>
+                  <tr data-testid={`job-card-${job.id}`} data-selected={selected===job.id}>
+                    <td><button type="button" className="ops-link" aria-expanded={selected===job.id} id={'job-ref-'+job.id}
+                      onClick={()=>{setOpenMenuJobId(null);setSelected(selected===job.id?undefined:job.id)}}>
+                      {job.jobName}<small>#{job.id} · {job.jobCode}</small></button></td>
+                    <td data-state={effectiveStatus}>{statusMeta.text}</td>
+                    <td>{boundCluster||'—'}<small>{flinkHealth}</small></td>
+                    <td data-title={t('ux.jobInputs')+' → '+t('ux.jobOutputs')}>{job.datasourceIds?.length??'—'} → {job.sinkIds?.length??'—'}{checkHealth&&<small>{t('ux.regCheck')}</small>}</td>
+                    <td><JobTime value={job.updatedAt}/></td>
+                  </tr>
+                  {selected===job.id&&<tr><td colSpan={5}>
+                    <div className="job-inspect" onKeyDown={e=>{if(e.key==='Escape'){
+                      if(menuOpen)setOpenMenuJobId(null);
+                      else{setSelected(undefined);document.getElementById('job-ref-'+job.id)?.focus()}
+                    }}}>
+                    <div className="flex gap-2 items-center flex-wrap justify-between">
+                      <b>{mode} {mode&&EXPERIMENTAL_FLINK_MODES.has(mode)&&t('badge.experimental')}</b>
                       {/* Action Bar */}
                       <div className="flex items-center gap-2 shrink-0">
                         {sync && (
@@ -688,11 +675,12 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                         )}
                       </div>
                     )}
-                  </div>
-                </div>
+                    </div>
+                  </td></tr>}
+                </React.Fragment>
               );
             })}
-          </div>
+          </tbody></table>
         )}
       </section>
 
@@ -919,6 +907,11 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                 <div role="status" className="job-summary">
                   {selectedSources.length ? chosen(selectedSources) : t('ux.noJobInput')} · {selectedFlinkCluster?.clusterCode || t('ux.noJobCluster')} · {selectedSinkIds.length ? chosen(selectedSinkIds) : t('ux.noJobOutput')}
                   {selectedFlinkCluster && selectedFlinkCluster.healthStatus!=='UP' && <p className="text-amber-800 dark:text-amber-300">{selectedFlinkCluster.healthStatus || 'UNKNOWN'} · {t('ux.checkCluster')}</p>}
+                  {[...selectedSources,...selectedSinkIds].map(id=>{
+                    const item=dsMap.get(id);
+                    const status=propClusters?.find(c=>c.id===item?.clusterId)?.healthStatus;
+                    return status==='UP'?null:<p key={id}>#{id} · {item?.datasourceCode} · {status||'UNKNOWN'} · {t('ux.checkCluster')}</p>
+                  })}
                   {missing.length>0 && <button type="button" className="job-required" data-testid="jobs-missing" onClick={locateMissing}>
                     {t('ux.locateMissing')} · {missing[0]} ({missing.length})
                   </button>}

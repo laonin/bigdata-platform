@@ -293,3 +293,14 @@ Worker e484755 在實際容器內核對配額再讀腳本。清理核對本次�
 [七模組操作矩陣](../../../docs/ux-review/r32/matrix.md) · [logs-before](../../../docs/ux-review/r32/r32-logs-before.png) · [logs-after](../../../docs/ux-review/r32/r32-logs-after.png) · [logs-phone-before](../../../docs/ux-review/r32/r32-logs-phone-before.png) · [logs-phone-after](../../../docs/ux-review/r32/r32-logs-phone-after.png) · [no-log](../../../docs/ux-review/r32/r32-no-log.png)
 
 18080 2026-12-30 12:57:57 +08:00 R32 108984 -> 113672 assets/index-CCxfdztz.js assets/index-m8MLwyrj.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=1262 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 33 輪
+
+對照圖以同 20 組件及 12 筆隔離終態作業驗收。概覽區分組件健康與失敗作業綁定，載入不完整提示。作業表格折疊單項明細及生命週期操作，375、390、1366 實測文件無橫溢。Doris 建立入口與狀態分層。獨立 R32 所見搜尋失焦、嘗試編號均已修正。前端 69、Java 60、38/38 資產，健康、授權與雙心跳通過。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/10/14/14/9/10/5/4/4/9。未操作正式作業控制，僅測 12 筆作業，長名稱換行，未測所有探測錯誤。下一輪重走 Doris 入門。
+
+[七模組操作矩陣](../../../docs/ux-review/r33/matrix.md) · [ops-before](../../../docs/ux-review/r33/r33-ops-before.png) · [ops-after](../../../docs/ux-review/r33/r33-ops-after.png) · [jobs-before](../../../docs/ux-review/r33/r33-jobs-before.png) · [jobs-after](../../../docs/ux-review/r33/r33-jobs-after.png) · [jobs-phone-before](../../../docs/ux-review/r33/r33-jobs-phone-before.png) · [jobs-phone-after](../../../docs/ux-review/r33/r33-jobs-phone-after.png) · [sources-before](../../../docs/ux-review/r33/r33-sources-before.png) · [sources-after](../../../docs/ux-review/r33/r33-sources-after.png) · [bound-tested](../../../docs/ux-review/r33/r33-bound-tested.png) · [context-tested](../../../docs/ux-review/r33/r33-context-tested.png) · [watch-tested](../../../docs/ux-review/r33/r33-watch-tested.png) · [empty-tested](../../../docs/ux-review/r33/r33-empty-tested.png) · [long-tested](../../../docs/ux-review/r33/r33-long-tested.png) · [missing-tested](../../../docs/ux-review/r33/r33-missing-tested.png) · [source-create-tested](../../../docs/ux-review/r33/r33-source-create-tested.png) · [develop-tested](../../../docs/ux-review/r33/r33-develop-tested.png) · [no-log](../../../docs/ux-review/r33/r33-no-log.png) · [logs-phone-test](../../../docs/ux-review/r33/r33-logs-phone-test.png)
+
+18080 2026-12-30 13:05:12 +08:00 R33 113672 -> 127908 assets/index-BPn8UJKG.js assets/index-BYFROBrV.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=1013 /ops JS CSS hashes health csrf auth rbac jobs OK

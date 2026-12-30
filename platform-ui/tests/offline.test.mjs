@@ -579,3 +579,14 @@ test('run logs explain unavailable cluster identity without upgrading access',as
   assert.match(content(view.root),/Cluster identity unavailable/);
   assert.match(content(view.root),/CLUSTER_IDENTITY_UNAVAILABLE/);
 });
+
+
+test('inspection and job list use exact IDs and only search available assets',async()=>{
+  const {matchesJob}=await import('../src/utils/jobSearch.ts');
+  const job={id:101,jobCode:'x',jobName:'Daily',sinkIds:[85]};
+  assert.equal(matchesJob(job,'#1'),false);
+  assert.equal(matchesJob(job,' #101 '),true);
+  assert.equal(matchesJob(job,'daily'),true);
+  assert.equal(matchesJob(job,'ledger'),false);
+  assert.equal(matchesJob(job,'ledger',new Map([[85,{datasourceCode:'QA_Ledger'}]])),true);
+});

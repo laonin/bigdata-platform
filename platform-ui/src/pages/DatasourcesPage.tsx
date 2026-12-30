@@ -622,17 +622,10 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         {!canMutate && <span>{t('rbac.viewerReadOnly')}</span>}
         {create && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+
             <button
               type="button"
-              onClick={() => openCreateModal('HBASE_LOOKUP')}
-              className="min-h-[42px] px-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-200 dark:border-emerald-500/35 text-sm font-semibold inline-flex items-center gap-2 transition"
-            >
-              <Flame className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>{t('ds.hotRegisterHbase')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openCreateModal('KAFKA')}
+              onClick={() => openCreateModal(filterType==='ALL'?'KAFKA':filterType)}
               data-testid="ds-add-btn"
               className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white text-sm font-semibold inline-flex items-center gap-1.5 shadow-md shadow-sky-500/20 transition"
             >
@@ -767,7 +760,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                 <small className="asset-health" data-state={cluster?.healthStatus}>{cluster?.healthStatus||t('ops.statusUnknown')}</small>
               </div>
               {develop && <div className="asset-eligibility">
-                {isDoris?<button type="button" onClick={toggle} aria-expanded={expanded}>{state}</button>:state}
+                <span>{state}</span>
               </div>}
               <div className="asset-actions">
                 {source && <button type="button" className="asset-start" onClick={()=>develop?.(source)}>{t('ux.startSql')}</button>}
