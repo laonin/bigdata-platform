@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 
 // UI-only protocol test. Does not contact an HBase server or run SQL.
-export async function checkWorkspace(page, shot, before=false) {
-  const base='http://127.0.0.1:56472';
+export async function checkWorkspace(page, shot, before=false, base='http://127.0.0.1:56472') {
+  assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
   assert.equal(new URL(page.url()).origin,base);
   const get=k=>page.getByTestId(k);
   const packed=String.raw`sku:\x00\x00\x00\x02`;

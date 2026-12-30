@@ -11,7 +11,8 @@ import type {
 } from '../../types/api';
 import { useI18n } from '../../i18n/I18nContext';
 import { useModalBehavior } from '../../hooks/useModalBehavior';
-import { ResultGrid } from '../../components/explorer/ResultGrid';
+import { HBaseRows } from './HBaseRows';
+import { binaryKeyHex, hbaseCopy } from './hbaseDisplay';
 import { ValueViewer } from '../../components/explorer/ValueViewer';
 
 interface HBaseExplorerProps {
@@ -22,7 +23,10 @@ interface HBaseExplorerProps {
 
 export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenInSql, onNotify }) => {
   const { act } = usePermission();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = hbaseCopy[locale];
+  const [family,setFamily] = useState('');
+  const [hex,setHex] = useState(false);
   const [namespaces, setNamespaces] = useState<HBaseNamespaceInfo[]>([]);
   const [selectedNs, setSelectedNs] = useState<string>('');
   const [tables, setTables] = useState<HBaseTableSummary[]>([]);
@@ -38,6 +42,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
 
   const [cellModal, setCellModal] = useState<{
     rowkey: string;
+    rowkeyBinary: boolean;
     column: string;
     value: string;
     ts?: number;
@@ -47,13 +52,15 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
   } | null>(null);
   const cellModalRef = useModalBehavior(Boolean(cellModal), () => setCellModal(null));
 
+  const preview = cellModal?.column === 'rowkey'
+    ? binaryKeyHex(cellModal.rowkey, cellModal.rowkeyBinary) : undefined;
   const inventorySeq = React.useRef(0);
   const request = React.useRef<AbortController>();
   const pageStatus=React.useRef<HTMLSpanElement>(null);
   const [catalog,setCatalog]=useState(false);
   const [trail,setTrail]=useState<string[]>([]);
   const pageNumber=trail.length+1;
-  const [rowError,setRowError] = useState(false);
+  const [rowError,setRowError] = useState<'scan'|'mismatch'>();
   const [inventoryError,setInventoryError] = useState(false);
   const [inventoryLoading,setInventoryLoading] = useState(false);
 
@@ -62,7 +69,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
     setCellModal(null);
     setRowPage(null);
     setTrail([]);
-    setRowError(false);
+    setRowError(undefined);
     setLoading(false);
   };
   const loadNamespacesAndTables = useCallback(async () => {
@@ -105,7 +112,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
     const ctrl=new AbortController();
     request.current=ctrl;
     setLoading(true);
-    setRowError(false);
+    setRowError(undefined);
     setCellModal(null);
 
     try {
@@ -114,6 +121,12 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
         ...range, prefix:scanPrefix||undefined, limit,
       },ctrl.signal);
       if(ctrl.signal.aborted)return;
+      if (page.table !== selectedTable) {
+        setRowError('mismatch');
+        return;
+      }
+      // A user can reopen the previous page's cell while awaiting the response.
+      setCellModal(null);
       setRowPage(page);
       setTrail(pages);
       if(paging)requestAnimationFrame(()=>{
@@ -123,22 +136,25 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
       });
     } catch(err) {
       if(ctrl.signal.aborted||isAbortError(err))return;
-      setRowError(true);
+      setRowError('scan');
       onNotify('error',selectedTable,err instanceof Error?err.message:String(err));
     } finally {
       if(!ctrl.signal.aborted)setLoading(false);
     }
   };
 
-  useEffect(()=>{
+  // Inventory refresh can select a different table without a click. Clear the
+  // former table's rows and scan inputs before painting the new heading.
+  React.useLayoutEffect(()=>{
     let current=true;
     resetRows();
     setStartRow('');
     setPrefix('');
     setDetail(null);
+    setFamily('');
     if(selectedTable){
       void bdpApi.hbaseTableDetail(clusterId,selectedTable).then(data=>{
-        if(current)setDetail(data);
+        if(current && data.name === selectedTable)setDetail(data);
       }).catch(err=>{
         if(current&&!isAbortError(err))onNotify('error',selectedTable,err instanceof Error?err.message:String(err));
       });
@@ -152,39 +168,23 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
     return q ? tables.filter((item) => item.name.toLowerCase().includes(q)) : tables;
   }, [tables, tableFilter]);
 
-  const gridData = useMemo(() => {
-    if (!rowPage) return { cols: [], rows: [], binFlags: {}, rkFlags: {} };
-    const cols = ['rowkey', ...rowPage.columns];
-    const binFlags: Record<string, Record<string, boolean>> = {};
-    const rkFlags: Record<number, boolean> = {};
-    const rows = rowPage.rows.map((r, idx) => {
-      if (r.rowkeyBinary) rkFlags[idx] = true;
-      const obj: Record<string, string | null> = { rowkey: r.rowkey };
-      rowPage.columns.forEach((c) => {
-        const cell = r.cells[c];
-        obj[c] = cell ? cell.value : null;
-        if (cell?.binary) {
-          binFlags[String(idx)] = binFlags[String(idx)] || {};
-          binFlags[String(idx)][c] = true;
-        }
-      });
-      return obj;
-    });
-    return { cols, rows, binFlags, rkFlags };
-  }, [rowPage]);
+  const families = tables.find(table => table.name === selectedTable)?.columnFamilies ?? [];
+  const visibleFamily = families.includes(family) ? family : '';
 
   const handleCellClick = (rIdx: number, col: string) => {
     if (!rowPage) return;
     const row = rowPage.rows[rIdx];
     if (!row) return;
+    setHex(false);
     if (col === 'rowkey') {
-      setCellModal({ rowkey: row.rowkey, column: 'rowkey', value: row.rowkey, binary: row.rowkeyBinary });
+      setCellModal({ rowkey: row.rowkey, rowkeyBinary: row.rowkeyBinary, column: 'rowkey', value: row.rowkey, binary: row.rowkeyBinary });
       return;
     }
     const cell = row.cells[col];
     if (cell) {
       setCellModal({
         rowkey: row.rowkey,
+        rowkeyBinary: row.rowkeyBinary,
         column: col,
         value: cell.value,
         ts: cell.timestamp,
@@ -221,6 +221,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
             <input
               type="text"
               value={tableFilter}
+              aria-label={t('exp.h.searchTable')}
               onChange={(e) => setTableFilter(e.target.value)}
               placeholder={t('exp.h.searchTable')}
               className="w-full min-h-[36px] pl-8 pr-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
@@ -386,16 +387,18 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                   </button>
                 </div>
 
-                {rowError&&<p role="alert">{t(rowPage?'ux.nextFailed':'ux.scanFailed')}</p>}
+                {families.length > 0 && <label className="hb-family">
+                  {copy.family}
+                  <select data-testid="hbase-family" value={visibleFamily} onChange={e=>setFamily(e.target.value)}>
+                    <option value="">{copy.all}</option>
+                    {families.map(name=><option key={name} value={name}>{name}</option>)}
+                  </select>
+                </label>}
+                {rowError&&<p role="alert">{rowError==='mismatch'?copy.mismatch:t(rowPage?'ux.nextFailed':'ux.scanFailed')}</p>}
                 {rowPage?.hasMore&&!rowPage.nextCursor&&<p role="alert">{t('ux.cursorMissing')}</p>}
-                <ResultGrid key={pageNumber}
-                  columns={gridData.cols}
-                  rows={gridData.rows}
-                  binaryFlags={gridData.binFlags}
-                  rowkeyBinaryFlags={gridData.rkFlags}
-                  onCellClick={handleCellClick}
+                <HBaseRows key={pageNumber+':'+visibleFamily} page={rowPage} family={visibleFamily}
+                  onOpen={handleCellClick}
                   emptyText={t(rowPage?'exp.h.noRows':loading?'common.loading':'ux.scanPending')}
-                  testId="hbase-rows-grid"
                 />
 
                 <div className="hb-pager">
@@ -502,13 +505,13 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
           <div
             className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
             role="dialog"
-            aria-modal="true"
+            aria-modal="true" aria-label={t('exp.h.cellDetail')}
             onClick={() => setCellModal(null)}
           >
             <div
               ref={cellModalRef}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 space-y-3 shadow-2xl"
+              className="hb-detail w-full max-w-xl max-h-[90dvh] overflow-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 space-y-3 shadow-2xl"
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">{t('exp.h.cellDetail')}</h3>
@@ -517,16 +520,27 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                 </button>
               </div>
               <div className="text-xs font-mono space-y-1 text-slate-600 dark:text-slate-300 break-all">
-                <div><strong>{t('exp.h.rowkey')}:</strong> {cellModal.rowkey}</div>
-                <div><strong>Column:</strong> {cellModal.column}</div>
+                <div className="max-h-24 overflow-auto whitespace-pre-wrap">
+                  <strong>{t('exp.h.rowkey')}{cellModal.rowkeyBinary && ' · '+t('exp.h.binary')}:</strong> {cellModal.rowkey}
+                </div>
+                <div><strong>{copy.column}:</strong> {cellModal.column}</div>
                 {cellModal.ts !== undefined && (
                   <div><strong>{t('exp.h.cellTs')}:</strong> {new Date(cellModal.ts).toISOString()} ({cellModal.ts})</div>
                 )}
               </div>
-              {cellModal.column==='rowkey'&&cellModal.binary&&<p className="bd-muted">{t('ux.binaryCopy')}</p>}
-              <ValueViewer
-                text={cellModal.value}
-                format={cellModal.binary ? 'BINARY' : cellModal.value.trim().startsWith('{') ? 'JSON' : 'TEXT'}
+              {cellModal.column==='rowkey' && cellModal.binary && <>
+                {preview && <div className="flex flex-wrap gap-2 text-sm">
+                  {[false,true].map(mode=><button type="button" key={String(mode)}
+                    aria-pressed={hex===mode} data-testid={mode?'hbase-hex':'hbase-display'}
+                    className="px-3 py-2 rounded border aria-pressed:bg-sky-700 aria-pressed:text-white"
+                    onClick={()=>setHex(mode)}>{mode?copy.hex:copy.display}</button>)}
+                </div>}
+                <p className="bd-muted">{preview ? copy.preview : copy.unavailable}</p>
+              </>}
+              {!cellModal.value.trim() && <p className="text-sm">{cellModal.value ? copy.spaces : copy.empty}</p>}
+              <ValueViewer key={String(hex)}
+                text={hex && preview ? preview : cellModal.value}
+                format={hex && preview ? 'HEX' : cellModal.binary ? 'BINARY' : 'TEXT'}
                 truncated={cellModal.truncated}
                 originalBytes={cellModal.originalBytes}
                 maxHeightClass="max-h-96"
