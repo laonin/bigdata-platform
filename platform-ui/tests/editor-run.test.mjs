@@ -302,3 +302,27 @@ test('empty result adjustment checks the complete document and range before reop
   assert.equal(u.find({type:'datetime-local'}).props.value,'2026-12-29T16:00');
   assert.ok(u.confirm().disabled);assert.deepEqual(u.calls,[]);
 });
+
+test('same-date input retains minutes, explicit day start invalidates prior write approval',async t=>{
+  const raw="DELETE FROM lab.sales WHERE d='${yyyy-MM-dd}'";
+  const u=setup(t,{saved:{...saved,draft:{...saved.draft,zone:'Asia/Taipei'}},business:'2026-12-26T05:40',getSql:()=>raw});
+  const requests=[];
+  globalThis.submit=async (url,options)=>{
+    requests.push([url,JSON.parse(options.body).context.bizTime]);
+    return {script:raw.replace('${yyyy-MM-dd}','2026-12-26'),write:true,limited:false,mysqlCast:false};
+  };
+  await act(async()=>u.buttons()[0].props.onClick());
+  act(()=>u.find({type:'checkbox'}).props.onChange({target:{checked:true}}));
+  act(()=>u.find({type:'date'}).props.onChange({target:{value:'2026-12-26'}}));
+  assert.equal(u.find({type:'datetime-local'}).props.value,'2026-12-26T05:40');
+  assert.ok(!u.confirm().disabled);
+  act(()=>u.find({'data-testid':'day-start'}).props.onClick());
+  assert.ok(u.confirm().disabled);
+  assert.equal(requests.length,1);
+  assert.equal(u.find({type:'datetime-local'}).props.value,'2026-12-25T16:00');
+  await act(async()=>u.find({'data-testid':'expand-sql'}).props.onClick());
+  assert.equal(requests[1][1],Date.parse('2026-12-25T16:00Z'));
+  assert.ok(u.confirm().disabled);
+  assert.equal(u.find({type:'checkbox'}).props.checked,false);
+  assert.ok(requests.every(([url])=>url.endsWith('/editor-preview')));
+});

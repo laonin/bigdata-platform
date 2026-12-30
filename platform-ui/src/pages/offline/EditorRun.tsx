@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Play} from 'lucide-react';
 import {ApiError, isAbortError, request} from '../../api/client';
 import {WorkbenchDrawer} from '../../components/WorkbenchDrawer';
@@ -54,6 +54,10 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   const catalogChanged=review?.candidates!==undefined && review.candidates!==candidateStamp(candidates);
   const stale=!!review && (!matches(review)||catalogChanged);
   const parameters=!!review?.original.includes('${');
+  const zone=saved?.draft.zone??'';
+  const day=parameters ? localDay(review!.business,zone) : '';
+  const dayStart=useMemo(()=>day?startOfDay(day,zone):'',[day,zone]);
+  const utcDay=review?.business.slice(0,10);
   const direct=task.draft.type==='DORIS_SQL' && operation(review?.original??'')==='SELECT';
   const sql=review?.preview?.script??review?.original??'';
   const op=operation(sql);
@@ -216,16 +220,26 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
           <div className="bd-business">
             <label className="bd-label">{c.calendar} · {saved?.draft.zone}
               <input type="date" ref={dayInput} data-testid="task-day" disabled={sending||!saved?.draft.zone}
-                value={localDay(review.business,saved?.draft.zone??'')}
-                onChange={e=>changeBusiness(startOfDay(e.target.value,saved?.draft.zone??''))}/>
+                value={day}
+                onChange={e=>{if(e.target.value!==day)changeBusiness(startOfDay(e.target.value,zone));}}/>
             </label>
             <label className="bd-label">{c.when}
               <input type="datetime-local" data-testid="editor-business" disabled={sending} value={review.business}
                 onChange={e=>changeBusiness(e.target.value)}/>
             </label>
           </div>
-          <p className="bd-muted">{c.startDay}</p>
-          {localDay(review.business,saved?.draft.zone??'') && <div>{c.zone} · <b>{saved?.draft.zone}</b> · {new Date(input(review).context.bizTime).toLocaleString(locale,{timeZone:saved?.draft.zone,hourCycle:'h23'})}</div>}
+          <div className="flex items-center flex-wrap gap-2">
+            <button type="button" className="bd-btn" data-testid="day-start"
+              disabled={sending||!dayStart||review.business===dayStart}
+              onClick={()=>changeBusiness(dayStart)}>{c.dayStart}</button>
+            <span className="bd-muted flex-1 min-w-40">{c.startDay}</span>
+          </div>
+          {day && <div data-testid="business-instant" role="status" className="break-words">
+            {c.instant} · <b>{day} {new Date(input(review).context.bizTime).toLocaleTimeString(locale,{timeZone:zone,hourCycle:'h23'})}</b> · {zone}
+            <div>UTC · {review.business.replace('T',' ')}
+              {utcDay && utcDay!==day && <strong> · {utcDay<day?c.previousUtc:c.nextUtc}</strong>}
+            </div>
+          </div>}
           {!checked && !loading && !issue && <button className="bd-btn" type="button" data-testid="expand-sql"
             disabled={!Number.isFinite(Date.parse(review.business+'Z'))} onClick={()=>void expand(review)}>{c.expand}</button>}
           <details><summary className="cursor-pointer">{c.original}</summary><pre className="max-h-[32dvh] overflow-auto whitespace-pre-wrap break-all">{review.original}</pre></details>
