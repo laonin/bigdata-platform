@@ -102,7 +102,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
     </div>
     {view==='overview' && <Overview {...data} showRuns={()=>switchView('instances')} drill={(label,items)=>{switchView('instances');setScope({label,items})}}
       open={r=>{setVersions(undefined);setDetail({taskId:r.taskId,runId:r.id})}}/>}
-    {view==='workers' && <WorkerList workers={data.workers} enabled={data.enabled}/>}
+    {view==='workers' && <WorkerList {...data}/>}
     {view==='dag' && (data.tasks.length ? <ModuleBoundary>
       <DagCanvas tasks={data.tasks} runs={all} open={open}/></ModuleBoundary> : empty)}
     {['tasks','instances','failed'].includes(view) && <div className="bd-row">

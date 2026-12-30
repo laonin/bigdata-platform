@@ -1,9 +1,10 @@
-import {useState,useEffect} from 'react';
+import {WorkerList} from './WorkerList';
+export {WorkerList} from './WorkerList';
 import { useI18n } from '../../i18n/I18nContext';
 import { failed, type Run, type Activity } from './model';
 
 /** 僅統計已載入並在瀏覽器當日建立的正式週期。避免試跑及補算污染日常成功率。 */
-export function Overview({runs,workers,enabled,drill,open,showRuns}:Activity & {showRuns?:()=>void;drill:(label:string,runs:Run[])=>void;open:(run:Run)=>void}) {
+export function Overview({runs,drill,open,showRuns,...activity}:Activity & {showRuns?:()=>void;drill:(label:string,runs:Run[])=>void;open:(run:Run)=>void}) {
   const {t,formatDateTime} = useI18n();
   const today = new Date().setHours(0,0,0,0);
   const tomorrow=new Date(today);tomorrow.setDate(tomorrow.getDate()+1);
@@ -63,25 +64,6 @@ export function Overview({runs,workers,enabled,drill,open,showRuns}:Activity & {
           <button className="bd-row w-full text-left hover:underline" key={key} onClick={()=>drill(key,failures.filter(r=>(r.reason||r.state)===key))}><span className="bd-badge fail">{total}</span><span className="flex-1 truncate" title={key}>{key}</span></button>)}
       </section>
     </div>}
-    <WorkerList workers={workers} enabled={enabled}/>
+    <WorkerList {...activity}/>
   </div>;
-}
-
-export function WorkerList({workers,enabled}:Pick<Activity,'workers'|'enabled'>) {
-  const {t,formatDateTime} = useI18n();
-  const [now,setNow]=useState(Date.now);
-  useEffect(()=>{
-    if(!workers.length)return;
-    const tick=globalThis.setInterval(()=>setNow(Date.now()),1000);
-    return ()=>globalThis.clearInterval(tick);
-  },[workers.length]);
-  return <div className="bd-scroll worker-activity">
-    {enabled!==false && !!workers.length && <p className="p-3 bd-muted">{t('ux.capacityHint')}</p>}
-    {enabled===false ? <p className="p-3 bd-muted">{t('ux.offWorker')}</p>
-      : !!workers.length && workers.every(w=>now-w.heartbeat>60000) && <p className="p-3 bd-error">{t('ux.noWorker')}</p>}
-    <table>
-    <thead><tr><th>{t('off.workers')}</th><th>{t('off.heartbeat')}</th><th>{t('ux.maxConcurrent')}</th></tr></thead>
-    <tbody>{workers.map(worker => <tr key={worker.workerId}><td>{worker.workerId}</td>
-      <td><time>{formatDateTime(worker.heartbeat)}</time><br/>{worker.heartbeat>now+5000?t('ux.clockAhead'):t('ux.sinceBeat',{count:Math.max(0,Math.floor((now-worker.heartbeat)/1000))})}</td><td>{t('ux.workerCount',{count:worker.capacity})}</td></tr>)}</tbody>
-  </table>{enabled!==false && !workers.length && <p className="p-4 bd-muted">{t('ux.workerEmpty')}</p>}</div>;
 }

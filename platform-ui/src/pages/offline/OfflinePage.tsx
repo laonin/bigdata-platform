@@ -24,7 +24,7 @@ export default function OfflinePage({active=true,user,env,datasources,target,fin
   useEffect(()=>{if(!editing)setVisited(true);},[editing]);
   useEffect(()=>{if(target && studio){select(target);setEditing(true);}},[target,studio]);
   return <section className="bd-work space-y-3" data-testid="offline-page">
-    <header className="bd-row">
+    <header className="bd-row" data-operations={ops && !editing}>
       {studio && <button className="bd-btn" aria-pressed={editing} onClick={() => setEditing(true)}>
         <Braces size={16}/>{t('ux.batchDev')}</button>}
       {integrate && <button className="bd-btn" onClick={integrate}>{t('ux.integrate')}</button>}
@@ -33,7 +33,7 @@ export default function OfflinePage({active=true,user,env,datasources,target,fin
       <div className="flex-1"/>
       <label className="bd-row bd-muted" title={t('ux.pollHint')}><input type="checkbox" aria-description={t('ux.pollHint')} checked={data.auto} onChange={e => data.setAuto(e.target.checked)}/>
         {t('ux.pollActive')}</label>
-      <button className="bd-btn" disabled={data.busy || data.loading} onClick={data.refresh}>
+      <button className="bd-btn" aria-label={t('common.refresh')} title={t('common.refresh')} disabled={data.busy || data.loading} onClick={data.refresh}>
         <RefreshCw size={14} className={data.loading || data.busy ? 'animate-spin' : ''}/>{t('common.refresh')}
       </button>
     </header>

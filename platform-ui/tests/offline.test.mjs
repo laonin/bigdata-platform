@@ -741,3 +741,36 @@ test('FX column selection is explicit, case sensitive and scoped to the lookup r
   assert.equal(selectedRate(single,undefined),undefined);
   assert.equal(selectRate({...single,schemaMetadata:{qualifiers:[]}}),undefined);
 });
+
+test('heartbeat age is a browser hint, with strict millisecond cutoffs',async () => {
+  const {heartbeatStatus}=await import('../src/pages/offline/model.ts');
+  const now=Date.parse('2026-12-30T00:00:00Z');
+  for (const [delta,expected] of [[-60001,'stale'],[-60000,'recent'],[0,'recent'],[5000,'recent'],[5001,'ahead']])
+    assert.equal(heartbeatStatus(now+delta,now),expected);
+  for (const value of [null,0,-1,NaN,Infinity,Number.MAX_SAFE_INTEGER]) assert.equal(heartbeatStatus(value,now),'missing');
+});
+
+test('worker reports survive local dispatch being disabled or unreadable',async t => {
+  const {WorkerList}=await import('../src/pages/offline/WorkerList.tsx');
+  const workers=[{workerId:'old-node',heartbeat:Date.now()-61000,capacity:0},
+    {workerId:'clock-node',heartbeat:Date.now()+120000,capacity:3},{workerId:'unknown',heartbeat:null,capacity:null}];
+  const panel=await render(t,WorkerList,{workers,enabled:false});
+  const label=content(panel.root);
+  for (const text of ['Local scheduling disabled','old-node','Over 60 s old','Clock ahead','Time unavailable','0 tasks','3 tasks'])
+    assert.ok(label.includes(text),text);
+  assert.doesNotMatch(label,/null tasks|NaN|Invalid Date/);
+  const error=await render(t,WorkerList,{workers,runtimeState:'error'});
+  assert.match(content(error.root),/scheduling status unavailable.*clock-node/);
+});
+
+test('unknown and empty heartbeats do not suggest a count or render stale rows',async t => {
+  const {WorkerList}=await import('../src/pages/offline/WorkerList.tsx');
+  for (const [workerState,expected] of [['loading','Loading platform'],['error','Could not load'],['ready','No worker heartbeats']]) {
+    const workers=workerState==='ready'?[]:[{workerId:'previous',heartbeat:Date.now(),capacity:9}];
+    const panel=await render(t,WorkerList,{workers,enabled:true,workerState});
+    assert.ok(content(panel.root).includes(expected));
+    assert.doesNotMatch(content(panel.root),/previous|Latest platform records/);
+    assert.equal(panel.root.findAllByType('li').length,0);
+    assert.equal(panel.root.findAllByType('table').length,0);
+  }
+});

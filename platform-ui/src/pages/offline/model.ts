@@ -40,7 +40,14 @@ export interface Plan {
 }
 export interface Impact {taskIds:number[]; count:number; fingerprint:string; versions?:Record<number,number>}
 export interface Catalog {sourceError?:boolean; tasks:Task[]; sources:Source[]; folders:Folder[]}
-export interface Activity {enabled?:boolean; runs:Run[]; batches:Batch[]; workers:Worker[]}
+export interface Activity {
+  workerState?: 'loading'|'ready'|'error';
+  runtimeState?: 'loading'|'ready'|'error';
+  enabled?:boolean;
+  runs:Run[];
+  batches:Batch[];
+  workers:Worker[];
+}
 
 export function newTask(owner:string, folderId=0):Task {
   return {id:0,code:'',state:'DRAFT',revision:0,publishedNo:0,nextFire:null,
@@ -176,4 +183,11 @@ export function sameSource(a:Source,b:Source){
   return a.type==='DORIS_SQL' && b.type===a.type && a.id===b.id && a.name===b.name &&
     a.cluster===b.cluster && a.physicalClusterId===b.physicalClusterId && a.database===b.database &&
     (b.availability==='MAPPED'||b.availability==='UNMAPPED');
+}
+
+/** Display thresholds only. A recorded heartbeat cannot prove current connectivity. */
+export function heartbeatStatus(heartbeat:number, now:number): 'missing'|'ahead'|'stale'|'recent' {
+  if (!Number.isSafeInteger(heartbeat) || heartbeat<=0 || !Number.isFinite(new Date(heartbeat).getTime())) return 'missing';
+  if (heartbeat-now>5000) return 'ahead';
+  return now-heartbeat>60000 ? 'stale' : 'recent';
 }

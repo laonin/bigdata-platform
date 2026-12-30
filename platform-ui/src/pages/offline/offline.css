@@ -266,10 +266,33 @@ button:focus-visible .bd-task-name .long-title{display:inline}
 .dag-range {font-size:13px;line-height:1.5}
 #source-handoff {overflow-wrap:anywhere;font-size:13px;line-height:1.65}
 #source-handoff summary {white-space:normal}
-.bd-work .worker-activity td {white-space:normal;overflow-wrap:anywhere}
+.worker-activity {container-type:inline-size;color:var(--ws-text);font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.worker-heading,.worker-summary {display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px}
+.worker-heading {justify-content:space-between;border-bottom:1px solid var(--ws-stroke);padding-block:8px;margin-bottom:12px}
+.worker-heading h3 {font-size:16px;font-weight:600}
+.worker-heading span,.worker-activity details,.worker-labels,.worker-field {color:var(--ws-muted);font-size:13px}
+.worker-activity strong,.worker-activity bdi {font-weight:600}
+.worker-activity [role=alert] strong,.worker-activity [data-runtime=error],
+.worker-activity [data-signal]:not([data-signal=recent]) {color:#91430e}
+.dark .worker-activity :is([role=alert] strong,[data-runtime=error],[data-signal]:not([data-signal=recent])) {color:#f9bd7e}
+.worker-summary,.worker-activity details {margin-bottom:6px}
+.worker-activity summary {cursor:pointer;color:var(--ws-accent);padding-block:6px;width:fit-content}
+.worker-activity summary:focus-visible {outline:2px solid var(--ws-accent)}
+.worker-grid {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.12fr) minmax(0,.65fr);gap:4px 16px;align-items:center;padding:9px 8px;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--ws-stroke)}
+.worker-labels {background:var(--ws-paper)}
+@container (min-width:760px) {
+ .worker-field {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+}
+@container (max-width:759.99px) {
+ .worker-grid {grid-template-columns:1fr;padding:12px 0;gap:3px}
+ .worker-grid > span:not([data-signal]) {display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 8px}
+ .worker-labels {display:none}
+ .worker-activity ul {border-top:1px solid var(--ws-stroke)}
+}
 @media(max-width:540px){
- .bd-work .worker-activity table {width:100%;min-width:0;table-layout:fixed}
- .bd-work .worker-activity :is(td,th) {padding:8px 5px;white-space:normal}
- .worker-activity td:nth-child(2),.worker-activity th:nth-child(2){width:42%}
+ [data-testid=offline-page] > header[data-operations=true] > button:not(:last-child) {flex:1 1 0}
+ [data-testid=offline-page] > header[data-operations=true] > .flex-1 {flex:0 0 100%;height:0}
+ [data-testid=offline-page] > header[data-operations=true] > label {margin-right:auto;font-size:13px}
+ [data-testid=offline-page] > header[data-operations=true] > .bd-btn:last-child {font-size:13px;gap:6px}
  .bd-edit-note button {text-align:left}
 }

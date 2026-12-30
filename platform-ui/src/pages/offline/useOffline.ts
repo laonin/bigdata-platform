@@ -10,7 +10,7 @@ export function useOffline() {
   const { t } = useI18n();
   const { grants } = usePermission();
   const [catalog,setCatalog] = useState<Catalog>({tasks:[],folders:[],sources:[]});
-  const [activity,setActivity] = useState<Activity>({runs:[],workers:[],batches:[]});
+  const [activity,setActivity] = useState<Activity>({runs:[],workers:[],batches:[],workerState:'loading',runtimeState:'loading'});
   const [busy,setBusy] = useState(false);
   const [loading,setLoading] = useState(true);
   const [error,changeError] = useState('');
@@ -27,18 +27,44 @@ export function useOffline() {
     changeError(hint?t(hint):e instanceof ApiError ? [e.code,e.message].join(' ') : errorText(e));
     setCycle(e instanceof ApiError && e.code === 'DAG_CYCLE_DETECTED' ? cyclePath(e.details) : []);
   },[t]);
-  const refreshActivity = useCallback(async () => {
+  const polling = useRef(false);
+  const refreshActivity = useCallback(async (manual = false) => {
     const seq = ++reads.current.activity;
-    const view = grants.has('scheduler:instance:view');
+    if (!grants.has('scheduler:instance:view')) {
+      polling.current = false;
+      setActivity({runs:[],workers:[],batches:[]});
+      return;
+    }
+    polling.current = true;
+    const current = () => live.current && seq === reads.current.activity;
+    const update = (fields:Partial<Activity>) => {
+      if (current()) setActivity(previous => ({...previous,...fields}));
+    };
+    // The runtime flag belongs to this server. Platform reports remain useful even
+    // when local dispatch or the other activity endpoints are unavailable.
+    if (manual) setActivity(previous => ({...previous,
+      workerState: previous.workerState==='ready' ? 'ready' : 'loading',
+      runtimeState: previous.runtimeState==='ready' ? 'ready' : 'loading',
+    }));
     try {
-      const [runs,workers,batches,runtime] = await Promise.all([
-        view ? api.runs() : [], view ? api.workers() : [], view ? api.batches() : [],view ? api.runtime() : undefined,
+      await Promise.all([
+        api.workers().then(workers => {
+          if (!Array.isArray(workers)) throw new Error('Invalid worker list');
+          update({workers,workerState:'ready'});
+        }).catch(() => update({workers:[],workerState:'error'})),
+        api.runtime().then(runtime => {
+          const enabled = runtime?.enabled;
+          if (typeof enabled !== 'boolean') throw new Error('Invalid scheduler flag');
+          update({enabled,runtimeState:'ready'});
+        }).catch(() => update({enabled:undefined,runtimeState:'error'})),
+        Promise.all([api.runs(),api.batches()]).then(([runs,batches]) => update({runs,batches}))
+          .catch(e => { if (current()) report(e); }),
       ]);
-      if (seq === reads.current.activity && live.current) setActivity({runs,workers,batches,enabled:runtime?.enabled});
-    } catch (e) { if (seq === reads.current.activity) report(e); }
+    } finally { if (current()) polling.current = false; }
   }, [grants,report]);
   const refresh = useCallback(async () => {
     const seq = ++reads.current.catalog;
+    const activityRead = refreshActivity(true);
     setLoading(true);
     setError('');
     try {
@@ -46,10 +72,9 @@ export function useOffline() {
         ? await Promise.all([api.tasks(),api.folders(),api.sources().catch(()=>null)]) : [[],[],[]];
       if (seq !== reads.current.catalog || !live.current) return;
       setCatalog({tasks,folders,sources:sources??[],sourceError:sources===null});
-      await refreshActivity();
       return sources;
     } catch (e) { if (seq === reads.current.catalog) report(e); }
-    finally { if (seq === reads.current.catalog && live.current) setLoading(false); }
+    finally { await activityRead; if (seq === reads.current.catalog && live.current) setLoading(false); }
   }, [grants,refreshActivity,report]);
 
   useEffect(() => {
@@ -59,7 +84,7 @@ export function useOffline() {
   }, [refresh]);
   useEffect(() => {
     if (!auto) return;
-    const timer = window.setInterval(() => { if (!document.hidden && !busy && !document.querySelector('[data-testid=offline-page]')?.closest('[hidden]')) void refreshActivity(); },5000);
+    const timer = window.setInterval(() => { if (!polling.current && !document.hidden && !busy && !document.querySelector('[data-testid=offline-page]')?.closest('[hidden]')) void refreshActivity(); },5000);
     return () => window.clearInterval(timer);
   },[auto,busy,refreshActivity]);
 
