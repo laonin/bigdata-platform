@@ -58,6 +58,33 @@ class CheckpointRecoveryAndIdempotencyTest {
     private static final AtomicBoolean CONTROLS_READY = new AtomicBoolean(false);
     private static volatile Path ACTIVE_CP_DIR;
 
+    private static boolean hasCheckpointMetadata(Path checkpointRoot, long checkpointId) throws IOException {
+        // This test owns one job per root. Older checkpoints may disappear concurrently,
+        // so do not traverse their directories or credit their metadata to a later callback.
+        try (var jobs = Files.newDirectoryStream(checkpointRoot)) {
+            for (Path job : jobs) {
+                if (Files.isRegularFile(job.resolve("chk-" + checkpointId).resolve("_metadata"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @Test
+    void metadataMustBelongToTheNotifiedCheckpoint(@TempDir Path cpDir) throws IOException {
+        Path job = Files.createDirectory(cpDir.resolve("job"));
+        Path old = Files.createDirectory(job.resolve("chk-4")).resolve("_metadata");
+        Files.createFile(old);
+        assertFalse(hasCheckpointMetadata(cpDir, 5L));
+        Path current = Files.createDirectory(job.resolve("chk-5")).resolve("_metadata");
+        Files.createFile(current);
+        Files.delete(old);
+        Files.delete(old.getParent());
+        assertTrue(hasCheckpointMetadata(cpDir, 5L));
+        assertFalse(hasCheckpointMetadata(cpDir, 4L));
+    }
+
     @Test
     void configuresPersistentExternalizedCheckpointsAndCommittedOffsetResume(@TempDir Path tempDir) {
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
@@ -369,17 +396,12 @@ class CheckpointRecoveryAndIdempotencyTest {
                 }
 
                 @Override
-                public void notifyCheckpointComplete(long checkpointId) {
+                public void notifyCheckpointComplete(long checkpointId) throws IOException {
                     Integer snapIdx = snapshottedIndexByCp.remove(checkpointId);
                     if (waitCheckpointBeforeIndex >= 0 && snapIdx != null && snapIdx >= waitCheckpointBeforeIndex) {
                         Path dir = ACTIVE_CP_DIR;
-                        if (dir != null) {
-                            try (var walk = Files.walk(dir)) {
-                                if (walk.anyMatch(p -> p.getFileName().toString().equals("_metadata"))) {
-                                    SAW_PERSISTED_METADATA.set(true);
-                                }
-                            } catch (IOException ignored) {
-                            }
+                        if (dir != null && hasCheckpointMetadata(dir, checkpointId)) {
+                            SAW_PERSISTED_METADATA.set(true);
                         }
                         CHECKPOINTS_COMPLETED.incrementAndGet();
                     }

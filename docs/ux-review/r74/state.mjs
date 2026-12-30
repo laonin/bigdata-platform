@@ -295,6 +295,7 @@ async function associations({page, loc, tid, open, responses, dict}) {
   assert.equal(await loc('.ops-filters').getByText(dict['ux.incompleteLink'], {exact:true}).count(), 0);
   await loc('#instance-a').click();
   await loc('.ops-context button').filter({hasText:'test-15'}).click();
+  await tid('inspection-scope').filter({hasText:/1 \/ 1/}).waitFor({state:'visible',timeout:5000});
   assert.match(await tid('inspection-scope').innerText(), /1 \/ 1/);
   responses.set('/clusters', fail);
   await page.keyboard.press('Control+k');
