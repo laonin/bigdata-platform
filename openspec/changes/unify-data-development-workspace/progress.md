@@ -229,3 +229,16 @@ RunStore.draft 以 versionNo=0 讀取試跑快照，DispatchLedger 記錄異動�
 [七模組操作矩陣](../../../docs/ux-review/r27/matrix.md) · [incident-before](../../../docs/ux-review/r27/r27-incident-before.png) · [incident-after](../../../docs/ux-review/r27/r27-incident-after.png) · [filter-before](../../../docs/ux-review/r27/r27-filter-before.png) · [filter-after](../../../docs/ux-review/r27/r27-filter-after.png) · [time-before](../../../docs/ux-review/r27/r27-time-before.png) · [time-after](../../../docs/ux-review/r27/r27-time-after.png) · [batch-before](../../../docs/ux-review/r27/r27-batch-before.png) · [batch-after](../../../docs/ux-review/r27/r27-batch-after.png) · [incident-clock](../../../docs/ux-review/r27/r27-incident-clock.png) · [time-clock](../../../docs/ux-review/r27/r27-time-clock.png) · [preview](../../../docs/ux-review/r27/r27-preview.png) · [limit](../../../docs/ux-review/r27/r27-limit.png) · [sensitive](../../../docs/ux-review/r27/r27-sensitive.png)
 
 18080 2026-12-30 12:15:28 +08:00 R27 87032 -> 107736 assets/index-zf3Ez3A-.js assets/index-I0h4RFbo.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=1006 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 28 輪
+
+重現 400 SCRIPT_PREFLIGHT_FAILED，回傳規則碼 PYTHON_AST_UNAVAILABLE。QA 採 default profile，預設 python3 不存在。ScriptPreFlightValidator 以 UTF-8 寫入 stdin，受限子行程的 PYTHONIOENCODING 亦固定 utf-8。本機 Python 3.10.10 可用。僅啟動隔離站時，透過工作樹暫時的 config/application-default.properties 設 bdp.python.executable 為已確認的絕對路徑。服務啟動後移除該臨時檔。18080 已有同路徑，沒有改全域環境、執行模式或預檢。重現時可在 QA 專用啟動程序設定 BDP_PYTHON_EXE 指向已安裝 Python 3，結束該程序即還原。
+
+相同內建日環比模板、合成 #92 Kafka 與 #5 結果庫，預檢失敗時保稿，路徑正確後 HTTP 200，Groovy 及 Python 檢查通過，複查區取得焦點，手稿修改後防止過期確認。自測之前草稿、正式特徵、作業提交分別是 0/0/0，自測之後 1/0/0。僅產生 DRAFT_REVIEW，未確認、部署或回補。全域權限彈窗已分行列出名稱、代碼、影響角色和具體動作，實測 390 與 1366 鍵盤取消。前端 64 項、後端 118 項（特徵隔離 56、預檢 2、調度 60）及建置通過。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+重啟後 42 份資產一致，兩作業心跳有效。原量表 14/10/14/15/9/10/5/4/5/9，共 95。手機仍需捲動，限合成來源和產稿驗證，未驗真實部署、長時間壓力或外部叢集 9.4。保留獨立複驗窗口，收到明確通知後再核數和清理。
+
+[七模組操作矩陣](../../../docs/ux-review/r28/matrix.md) · [template-before](../../../docs/ux-review/r28/r28-template-before.png) · [template-after](../../../docs/ux-review/r28/r28-template-after.png) · [draft-before](../../../docs/ux-review/r28/r28-draft-before.png) · [draft-unavailable](../../../docs/ux-review/r28/r28-draft-unavailable.png) · [draft-after](../../../docs/ux-review/r28/r28-draft-after.png) · [review](../../../docs/ux-review/r28/r28-review.png) · [stale](../../../docs/ux-review/r28/r28-stale.png) · [mobile](../../../docs/ux-review/r28/r28-mobile.png) · [global](../../../docs/ux-review/r28/r28-global.png) · [global-phone](../../../docs/ux-review/r28/r28-global-phone.png)
+
+18080 2026-12-30 12:21:45 +08:00 R28 107736 -> 127936 assets/index-hziZQitI.js assets/index-DABP3Fck.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=1015 /ops JS CSS hashes health csrf auth rbac jobs OK

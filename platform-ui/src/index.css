@@ -538,3 +538,14 @@
 [data-job-time]{font-variant-numeric:tabular-nums}
 .ops-job time {overflow-wrap:anywhere}
 .ops-search [role=status]{color:var(--text-secondary);font-size:13px}
+
+
+#manual-review {scroll-margin-top:80px}
+#manual-review:focus-visible {outline:2px solid var(--ws-accent);outline-offset:2px}
+
+
+.grant-impact{display:grid;gap:7px;overflow-wrap:anywhere}
+.grant-impact > code {font-size:13px}
+.grant-impact > :last-child{display:flex;flex-wrap:wrap;gap:6px 12px}
+.grant-impact .grant-admin{color:#b42318;font-weight:700}
+.dark .grant-impact .grant-admin{color:#ffaaa3}

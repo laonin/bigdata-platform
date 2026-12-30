@@ -523,3 +523,11 @@ test('job instants preserve API offsets and mark clock skew without correcting h
   assert.equal(jobTime('2026-12-30T03:39:27Z',now).future,false);
   for(const input of [undefined,'','2026-12-30T11:38:27','badZ'])assert.equal(jobTime(input,now),null);
 });
+
+
+test('only the explicit Python availability rule recommends environment recovery',async()=>{
+  const {pythonCheckUnavailable}=await import('../src/utils/featureConfirmation.ts');
+  assert.equal(pythonCheckUnavailable({violations:[null,{ruleCode:'PYTHON_AST_UNAVAILABLE'}]}),true);
+  for(const details of [null,'PYTHON_AST_UNAVAILABLE',{}, {violations:'error'}, {violations:[{ruleCode:'PYTHON_SYNTAX_ERROR',message:'PYTHON_AST_UNAVAILABLE'}]}])
+    assert.equal(pythonCheckUnavailable(details),false);
+});

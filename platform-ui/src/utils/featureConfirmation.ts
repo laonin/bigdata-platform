@@ -50,3 +50,10 @@ export function rebackfillRequest(feature: FeatureMeta, jobId: number, cutoffTs?
     ...(feature.jobId == null ? { jobId } : {}),
   };
 }
+
+
+/** Consume only the public validation rule code. Diagnostics may include host details. */
+export function pythonCheckUnavailable(details:unknown):boolean {
+  if(!details || typeof details!=='object' || !('violations' in details))return false;
+  return Array.isArray(details.violations) && details.violations.some(v=>v?.ruleCode==='PYTHON_AST_UNAVAILABLE');
+}

@@ -51,7 +51,7 @@ import type {
   UserRole,
 } from '../types/api';
 import {
-  backfillErrorDetail, classifyConfirmationResult, defaultDryRun, hasFeatureFailure, needsBackfillRetry,
+  pythonCheckUnavailable, backfillErrorDetail, classifyConfirmationResult, defaultDryRun, hasFeatureFailure, needsBackfillRetry,
 } from '../utils/featureConfirmation';
 import { matchSourceJobs } from '../utils/jobContracts';
 import { CodeViewer } from '../components/CodeViewer';
@@ -232,7 +232,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       notes.chat=aiInput;
     }
   },[prompt,promptDirty,aiInput,notes]);
-  const [preflightFailed,setPreflightFailed]=useState(false);
+  const [preflight,setPreflight]=useState<'ux.pythonCheck'|'ux.preflight'>();
+  const [reviewedRequest,setReviewedRequest]=useState<string>();
   const [selectedKafkaId, setSelectedKafkaId] = useState<number | undefined>(kafkaSources[0]?.id);
   const [selectedSinkId, setSelectedSinkId] = useState<number | undefined>(verifiedSinks[0]?.id);
   const [selectedDims, setSelectedDims] = useState<string[]>(['user_id', 'currency']);
@@ -574,6 +575,20 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const { matches: matchingJobs, job: targetJob } = matchSourceJobs(jobs, activeKafka, selectedJobId);
   const jobHint = matchingJobs.length === 0 ? t('feat.formJobNone') : t('feat.formJobChoose');
 
+  const manualRequest={
+    prompt:prompt.trim(),datasourceId:activeKafka?.id,sinkDatasourceId:activeSink?.id,
+    jobId:targetJob?.id,dimensions:selectedDims.filter(d=>candidateDimensions.includes(d)),
+    lookupDatasourceIds:selectedLookups,metricType:metricOverride||undefined,windowType:windowOverride||undefined,
+    storageType:derivedStorageType,targetTable:derivedTargetTable||undefined,
+  } as const;
+  const requestKey=JSON.stringify(manualRequest);
+  const staleDraft=!!draft && requestKey!==reviewedRequest;
+  useEffect(()=>{
+    if(!draft)return;
+    const review=document.getElementById('manual-review');
+    review?.focus({preventScroll:true});
+    review?.scrollIntoView({block:'start'});
+  },[draft?.draftId]);
   const draftJob = (review: FeatureDraftResponse) => {
     const source = kafkaSources.find(k => k.id === review.datasourceId);
     const selection = source?.id === activeKafka?.id ? selectedJobId : undefined;
@@ -737,7 +752,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const confirmReviewedDraft = async (mode: 'ai' | 'manual') => {
     const ai = mode === 'ai';
     const review = ai ? aiDraft : draft;
-    if (!review || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
+    if ((!ai && (staleDraft || generating)) || !review || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
     const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
     const boundJob = draftJob(review);
     if (!dryRun && (!boundJob || sinkHealth(review.sinkDatasourceId)==='DOWN')) {
@@ -839,21 +854,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       return;
     }
     setDraftLocked(false);
-    setPreflightFailed(false);
+    setPreflight(undefined);
     setGenerating(true);
     try {
-      const res = await bdpApi.createDraft({
-        prompt: prompt.trim(),
-        datasourceId: activeKafka?.id,
-        sinkDatasourceId: activeSink.id,
-        jobId: targetJob?.id,
-        dimensions: selectedDims.filter((d) => candidateDimensions.includes(d)),
-        lookupDatasourceIds: selectedLookups,
-        metricType: metricOverride || undefined,
-        windowType: windowOverride || undefined,
-        storageType: derivedStorageType,
-        targetTable: derivedTargetTable || undefined,
-      });
+      const res = await bdpApi.createDraft(manualRequest);
+      setReviewedRequest(requestKey);
       setDraft(res);
       setEditedGroovy(res.groovyScript);
       setEditedPython(res.pythonScript);
@@ -863,7 +868,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       if (err instanceof ApiError && err.code === 'UPGRADE_MAINTENANCE_LOCKED') {
         setDraftLocked(true);
       } else if (err instanceof ApiError && err.code==='SCRIPT_PREFLIGHT_FAILED') {
-        setPreflightFailed(true);
+        setPreflight(pythonCheckUnavailable(err.details)?'ux.pythonCheck':'ux.preflight');
       } else {
         onNotify('error', t('feat.toastDraftFail'), err instanceof Error ? err.message : String(err));
       }
@@ -873,7 +878,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleValidateScripts = async () => {
-    if (isViewer) return;
+    if (isViewer || staleDraft || generating) return;
     setValidating(true);
     try {
       const effectivePython = isAdmin ? editedPython : draft?.pythonScript || editedPython;
@@ -1004,7 +1009,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   const jobSelector = (
     <label className="block min-w-0 text-[13px] text-slate-600 dark:text-slate-300">
-      {t('feat.formJob')}
+      {t('feat.formJob')} · {t('ux.forLaunch')}
       <select
         value={targetJob?.id ?? ''}
         onChange={e => setSelectedJobId(Number(e.target.value))}
@@ -1017,9 +1022,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           <option key={job.id} value={job.id}>#{job.id} {job.jobCode} · {job.status}</option>
         ))}
       </select>
-      <span className={`block mt-1 text-xs ${targetJob ? '' : 'text-amber-700 dark:text-amber-300'}`}>
-        {targetJob ? t('ux.jobBound') : jobHint}
-      </span>
+      {targetJob && <span className="block mt-1 text-xs">{t('ux.jobBound')}</span>}
     </label>
   );
 
@@ -1232,7 +1235,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             <button
               type="button"
               onClick={opts.onValidate}
-              disabled={isViewer || opts.isValidating}
+              disabled={isViewer || opts.disabled || opts.isValidating}
               data-testid={opts.validateTestId}
               className="min-h-[40px] px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-sm font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-50"
             >
@@ -1322,7 +1325,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-sky-500/20 transition disabled:opacity-50"
             >
               <Rocket className="w-4 h-4" />
-              <span>{opts.isConfirming ? t('feat.confirmingBtn') : t('feat.confirmOnboardBtn')}</span>
+              <span>{opts.isConfirming ? t('feat.confirmingBtn') : opts.dryRun ? t('ux.onlyPreview') : t('feat.confirmOnboardBtn')}</span>
             </button>
           </div>
         </div>
@@ -2509,20 +2512,21 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   <button
                   type="button"
                   onClick={handleGenerateDraft}
-                  disabled={generating || isViewer || !!draftIssue}
+                  disabled={generating || confirming || validating || isViewer || !!draftIssue}
                   data-testid="studio-generate-btn"
                   className="min-h-[46px] w-full px-4 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-sky-500/20 transition disabled:opacity-60"
                 >
                   <SlidersHorizontal className="w-4 h-4" />
                   <span>{generating ? t('feat.generatingBtn') : t('feat.generateBtn')}</span>
                 </button>
-                {preflightFailed && <p role="alert">{t('ux.preflight')}</p>}
+                {preflight && <p role="alert" className="bd-error">{t(preflight)}</p>}
                 {draftLocked && <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">{t('ux.draftLocked')}</p>}
               </div>
             </div>
 
             {draft && (
-              <div className="rule-review">
+              <div className="rule-review" id="manual-review" role="region" aria-label={t('feat.reviewHeading')} tabIndex={-1}>
+                {staleDraft && <p role="alert" className="bd-error p-3">{t('ux.regenerate')}</p>}
                 {renderDraftReviewPanel({
                   activeDraft: draft,
                   activeCodeTab: codeTab,
@@ -2539,7 +2543,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   onConfirm: () => confirmReviewedDraft('manual'),
                   dryRun: dryRunBackfill,
                   setDryRun: setDryRunBackfill,
-                  onDismiss: () => setDraft(null),
+                  disabled: staleDraft || generating,
+                  onDismiss: () => {
+                    setDraft(null);
+                    requestAnimationFrame(()=>document.getElementById('rule-prompt')?.focus());
+                  },
                   confirmTestId: 'studio-confirm-btn',
                 })}
               </div>

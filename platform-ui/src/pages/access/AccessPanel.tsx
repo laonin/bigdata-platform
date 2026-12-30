@@ -108,7 +108,7 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
   const [role, setRole] = useState<Role>();
   const [error,setError] = useState('');
   const [saved,setSaved] = useState(false);
-  const [confirm, setConfirm] = useState<{description:string; change:()=>Promise<void>}>();
+  const [confirm, setConfirm] = useState<{description:React.ReactNode; action?:string; change:()=>Promise<void>}>();
   const [query,setQuery] = useState('');
   const sequence = useRef(0);
   const reload = useCallback(async () => {
@@ -197,9 +197,15 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
               onClick={() => {
                 const affected=policy.roles.filter(r=>r.permissions.includes(p.code));
                 setConfirm({
-                  description: [t('ux.globalImpact'),p.kind,p.code,
-                    t(p.enabled?'perm.active':'perm.inactive')+' → '+t(p.enabled?'perm.inactive':'perm.active'),
-                    t('ux.directRoles')+' ('+affected.length+') '+affected.map(r=>r.code).join(', ')].join(' · '),
+                  action:t(p.enabled?'ux.globalOff':'ux.globalOn'),
+                  description:<span className="grant-impact">
+                    <strong>{label(p.code)}</strong>
+                    <code>{p.kind} · {p.code}</code>
+                    <span>{t(p.enabled?'perm.active':'perm.inactive')} → {t(p.enabled?'perm.inactive':'perm.active')}</span>
+                    <span>{t('ux.globalImpact')}</span>
+                    <span>{t('ux.directRoles')} ({affected.length})</span>
+                    <span>{affected.map(r=><span key={r.code} className={r.code==='SUPER_ADMIN'?'grant-admin':''}>{r.code} </span>)}</span>
+                  </span>,
                   change: async () => { await accessApi.togglePermission(p.code,!p.enabled,policy.revision); },
                 });
               }}>{t(p.enabled?'perm.inactive':'perm.active')}</button>}
@@ -221,6 +227,6 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
       save={next => setConfirm({description:next.code + ' · ' + next.permissions.length + ' · ' + t(next.enabled ? 'perm.active' : 'perm.inactive'),
         change:() => accessApi.saveRole(next,policy.revision)})}/>}
     <ConfirmDialog open={!!confirm} title={t('perm.review')} description={confirm?.description ?? ''}
-      confirmLabel={t('common.confirm')} cancelLabel={t('common.cancel')} busy={busy} onCancel={() => setConfirm(undefined)} onConfirm={submit}/>
+      confirmLabel={confirm?.action??t('common.confirm')} cancelLabel={t('common.cancel')} busy={busy} onCancel={() => setConfirm(undefined)} onConfirm={submit}/>
   </div>;
 }
