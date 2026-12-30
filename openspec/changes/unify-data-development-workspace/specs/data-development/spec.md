@@ -781,3 +781,10 @@ The authenticated worker bridge SHALL preserve HTTP 403 and expose only the fixe
 #### Scenario: 唯讀查詢結果邊界
 - **WHEN** 使用者核對單次查詢結果並切換最大化、來源或任務
 - **THEN** 僅依服務端訊號判別截斷，可鍵盤展開長值與還原面板，不重查或將結果帶至另一目的地
+
+### Requirement: 過期發佈與草稿對照
+系統 SHALL 拒絕過期保存及發佈，保留原視窗的 SQL，顯示伺服器修訂並提供安全的下一步。
+
+#### Scenario: 過期發佈與草稿對照
+- **WHEN** 一個視窗打開發佈核對後，另一個視窗先保存新修訂
+- **THEN** 舊請求遇到 STALE_REVISION 時僅重新讀取清單，標明發佈未完成，呈現版本差異與另存途徑，不得以新修訂自動重送

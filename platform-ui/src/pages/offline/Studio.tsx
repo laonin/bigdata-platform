@@ -177,6 +177,14 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const task = current?.task;
   // 新目錄也可能來自斷線復原。永遠不將遠端修訂號套到未儲存的本地腳本。
   const [compareId,setCompareId]=useState<number>();
+  const [stalePublish,setStalePublish]=useState<{id:number;revision:number}>();
+  const publishBlocked=!!task && stalePublish?.id===task.id && stalePublish.revision===task.revision;
+  const conflictText=publishBlocked ? {
+    'zh-TW':'發佈未完成。請先核對最新修訂。',
+    'zh-CN':'发布未完成。请先核对最新修订。',
+    en:'Not published. Review the latest revision first.',
+    ja:'公開されませんでした。最新の変更を確認してください。'
+  }[locale] : '';
   const latest=task?.id ? data.tasks.find(item=>item.id===task.id && item.revision>task.revision) : undefined;
   const dirty = buffers.some(item => item.dirty);
   const historyAllowed=has('scheduler:instance:view');
@@ -406,8 +414,17 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       else void data.execute(launch);
       return;
     }
+    const origin=viewIdentity.current;
     const ok = async () => {
-      await api.action(task,type);
+      try {
+        await api.action(task,type);
+      } catch(error) {
+        if(type!=='publish' || !(error instanceof ApiError) || error.status!==409 || error.code!=='STALE_REVISION') throw error;
+        setStalePublish({id:task.id,revision:task.revision});
+        await data.refresh();
+        if(viewIdentity.current===origin)setCompareId(task.id);
+        return false;
+      }
       const saved = (await api.tasks()).find(x => x.id === task.id);
       if (saved) setBuffers(prev => prev.map(b => b.task.id===task.id && !b.dirty ? {...b,task:saved} : b));
     };
@@ -467,13 +484,14 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
   return <>
     {restored && dirty && <div className="bd-row text-xs py-1" role="status">{t('ux.recovered')}<button className="bd-btn" onClick={()=>setRestored(false)}>{t('common.close')}</button></div>}
+    {publishBlocked && !latest && <p role="alert" className="bd-error">{conflictText}</p>}
     {latest && task && <div role="status" className="bd-row p-2 text-xs border-l-4 border-amber-500 bg-amber-500/10">
       <strong>{task.code} · r{task.revision} → r{latest.revision}</strong>
-      <span>{t('ux.changedElsewhere')}</span>
+      <span>{conflictText} {t('ux.changedElsewhere')}</span>
       <button className="bd-btn" onClick={()=>setCompareId(task.id)}>{t('ux.compareLatest')}</button>
     </div>}
     {latest && task && compareId===task.id && <WorkbenchDrawer wide title={t('ux.compareLatest')} close={()=>setCompareId(undefined)}>
-      <p className="break-all">{task.code} · {t('ux.changedElsewhere')}</p>
+      <p className="break-all">{task.code} · {conflictText} {t('ux.changedElsewhere')}</p>
       <div className="bd-row">
         <button className="bd-btn" onClick={()=>setCompareId(undefined)}>{t('ux.keepLocal')}</button>
         {act('scheduler:task:create') && <button className="bd-btn primary" onClick={()=>{
@@ -545,7 +563,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
               disabled={!persisted || data.busy || unavailable} onClick={() => action(task,'testrun')}><Play size={14}/>{task.draft.type.endsWith('_SQL')?runLabels.whole:t('off.run')}</button>}
             {act('scheduler:lineage:view') && <button className="bd-btn" disabled={data.busy} onClick={() => inspect(task,'lineage')}>
               <GitBranch size={14}/>{t('off.lineage')}</button>}
-            {act('scheduler:task:publish') && <button className="bd-btn" disabled={!persisted || data.busy || unavailable}
+            {act('scheduler:task:publish') && <button className="bd-btn" disabled={publishBlocked || !persisted || data.busy || unavailable}
               onClick={() => action(task,'publish')}><UploadCloud size={14}/>{t('off.publish')}</button>}
             {!!task.id && <button ref={popup} className="bd-btn bd-more" aria-label={t('common.more')} aria-expanded={more}
               onClick={()=>setMore(!more)}><Ellipsis size={16}/></button>}

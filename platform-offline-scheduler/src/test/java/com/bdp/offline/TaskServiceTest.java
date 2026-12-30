@@ -88,6 +88,25 @@ class TaskServiceTest {
     }
 
     @Test
+    void olderWindowCannotSaveOrPublishAcrossAnotherEditorsSave() {
+        var initial=create("two_windows");
+        var old=store.task(1,initial.id());
+        var fresh=tx.execute(s->service.save(initial.id(),
+                new Edit(initial.code(),initial.revision(),draft("select 10",0,List.of()))));
+        assertEquals(old.revision()+1,fresh.revision());
+        var rejected=assertThrows(BdpException.class,()->tx.execute(s->service.save(old.id(),
+                new Edit(old.code(),old.revision(),draft("select 11",0,List.of())))));
+        assertEquals("STALE_REVISION",rejected.getErrorCode());
+        assertEquals("STALE_REVISION",assertThrows(BdpException.class,()->service.preflight(old.id(),old.revision())).getErrorCode());
+        assertEquals("STALE_REVISION",assertThrows(BdpException.class,()->publish(old)).getErrorCode());
+        assertEquals("select 10",store.task(1,old.id()).draft().script());
+        assertTrue(store.versions(1,old.id()).isEmpty());
+        assertEquals(1,publish(fresh).publishedNo());
+        assertEquals(1,store.versions(1,old.id()).size());
+        assertEquals("select 10",store.snapshot(old.id(),1).script());
+    }
+
+    @Test
     void draftsAndTrialsDoNotMutateProduction() {
         var folder=store.folder(1,new Folder(0,0,"DWD"));
         long nested=store.folder(1,new Folder(0,folder.id(),"子目錄")).id();
