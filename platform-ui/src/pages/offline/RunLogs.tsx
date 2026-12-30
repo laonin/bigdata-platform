@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react';
+import { usePermission } from '../../security/PermissionGate';
+import { mayOpen } from '../../security/policy';
 import { offlineApi } from '../../api/offline';
 import { isAbortError } from '../../api/client';
 import { useI18n } from '../../i18n/I18nContext';
-import { ended, errorText, failed, type Run } from './model';
+import { ended, errorText, failed, type Run, type Engine } from './model';
 
 /** 畫面與一次嘗試綁定，重試時從序號零重新追趕。每輪只在上一輪結束後排程。 */
-export function RunLogs({run,locate=false}:{run:Run;locate?:boolean}) {
+export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engine?:Engine}) {
   const { t } = useI18n();
+  const { grants,has,act }=usePermission();
+  // Only a verified run snapshot can identify the engine. The open draft is mutable.
+  const browseDoris=engine==='DORIS_SQL' && mayOpen(grants,'explorer') &&
+    has('tab:explorer:doris') && has('explorer:doris:view') && act('explorer:doris:sql');
   const [query,setQuery]=useState('');
   const [choice,setChoice] = useState<{run:number;attempt:number}>();
   const attempt = choice?.run === run.id ? choice.attempt : 0;
@@ -35,18 +41,25 @@ export function RunLogs({run,locate=false}:{run:Run;locate?:boolean}) {
     void poll();
     return () => { stale=true;window.clearTimeout(timer); };
   },[run.id,run.attemptNo,run.state,attempt]);
+  const changes=run.state==='SUCCESS' && run.reason?.match(/^affectedRows=(\d+)$/);
   const line=locate && failed(run.state) && [run.reason,...chunks.map(c=>c.message)].join(' ').match(/\bline\s+(\d+)\b/i);
   return <div className="space-y-2">
     {line && <button className="bd-btn" onClick={()=>window.dispatchEvent(new CustomEvent('bdp-studio-line',{detail:line[1]}))}>
       {t('ux.line')} {line[1]}</button>}
-    <div className="bd-muted">#{run.id} · v{run.versionNo} · {run.state} · {t('off.logsLimit')}</div>
+    <div className="bd-muted">#{run.id} · {run.versionNo?'v'+run.versionNo:t('ux.trialSnapshot')} · {run.state} · {t('off.logsLimit')}</div>
     {run.attemptNo>1 && <select value={attempt} aria-label={t('off.history')} onChange={e => setChoice({run:run.id,attempt:Number(e.target.value)})}>
       <option value={0}>{t('off.logs')} · #{run.attemptNo}</option>
       {Array.from({length:run.attemptNo-1},(_,i) => <option key={i} value={i+1}>#{i+1}</option>)}
     </select>}
-    {run.reason && <p className={failed(run.state) ? 'bd-error' : 'bd-muted'}>{run.reason}</p>}
+    {changes && <p>{t('ux.affected',{count:changes[1]})} · {t('ux.noResultSet')}</p>}
+    {changes && <p className="bd-muted">{browseDoris?'Doris SQL · '+t('ux.browseHint'):t('ux.queryTool')}</p>}
+    {!changes && run.reason && <p className={failed(run.state) ? 'bd-error' : 'bd-muted'}>{run.reason}</p>}
     {error && <p role="alert" className="bd-error">{error}</p>}
+    <details open={!changes || undefined}>
+      <summary className="cursor-pointer">{t('off.logs')}</summary>
+      {changes && <code>{run.reason}</code>}
     {!locate && <input type="search" placeholder={t('ux.logs')} aria-label={t('ux.logs')} value={query} onChange={e=>setQuery(e.target.value)}/>}
     <pre className="max-h-80 overflow-auto">{chunks.filter(c=>c.message.toLowerCase().includes(query.toLowerCase())).map(c => c.message).join('\n') || t('off.empty')}</pre>
+    </details>
   </div>;
 }

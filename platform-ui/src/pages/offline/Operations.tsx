@@ -105,7 +105,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
           <td><button className="bd-btn" onClick={() => {setDetail({taskId:r.taskId,runId:r.id});setVersions(undefined);}}>#{r.id}</button></td>
           <td title={label(r.taskId)}>{label(r.taskId)}</td><td><span className={'bd-badge '+tone(r.state)}>{r.state}</span></td>
           <td>{r.versionNo || t('off.run')}</td><td>{formatDateTime(r.bizTime)}</td><td>{formatDateTime(r.createdAt)}</td>
-          <td>{(r.updatedAt-r.createdAt)/1000}s</td><td className="max-w-44 truncate" title={r.reason??''}>{r.reason || '—'}</td>
+          <td>{(r.updatedAt-r.createdAt)/1000}s</td><td className="max-w-44 truncate" title={r.reason??''}>{r.state==='SUCCESS' && /^affectedRows=\d+$/.test(r.reason||'') ? t('ux.affected',{count:r.reason!.split('=')[1]}) : r.reason || '—'}</td>
         </tr>)}</tbody>
       </table>{!selected.length && empty}</div>
       {!scope && !end && data.runs.length===500 && <button className="bd-btn" disabled={data.busy} onClick={() => data.execute(async () => {
@@ -168,7 +168,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
               confirm({title:t('off.kill'),description:'#'+run.id+' · '+label(run.taskId)+' · '+formatDateTime(run.bizTime),apply:() => api.kill(run.id)});
             }}>{t('off.kill')}</button>}
         </div>
-        {act('scheduler:instance:log') && <RunLogs key={run.id} run={run}/>}
+        {act('scheduler:instance:log') && <RunLogs key={run.id} run={run} engine={latestVersion?.snapshot.type}/>}
       </>}
     </WorkbenchDrawer>}
     {wizard && <BackfillWizard target={wizard} tasks={data.tasks} close={() => setWizard(undefined)}

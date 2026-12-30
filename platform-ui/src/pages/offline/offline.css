@@ -184,3 +184,8 @@ button:is(:focus,:hover) .bd-task-name {direction:inherit;white-space:normal;tex
   .dag-tools > span {justify-self:end}
   .dag-tools > label:last-of-type {grid-column:1/3}
 }
+
+
+.bd-task-name .long-title,button:focus-visible .bd-task-name .short-title{display:none}
+button:focus-visible .bd-task-name .long-title{display:inline}
+.bd-task-name:has(.short-title){white-space:normal;direction:inherit;overflow-wrap:anywhere;text-wrap:balance}

@@ -776,12 +776,21 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
               {expanded && <section className="asset-detail" aria-label={ds.datasourceName}>
                 <div><h3>{t('ds.colPurpose')}</h3>{renderPurposeSummary(ds)}</div>
                 <div><h3>v{ds.version} · {ds.status}{ds.physicalVerified?' · '+t('badge.physicalVerified'):''}</h3>
+                  {develop && isDoris && <div className="source-coordinate">
+                    <code>{environment} / #{ds.id} / {cluster?.clusterCode || ds.clusterCode || '—'} / {db || '—'}</code>
+                    <button className="ops-link" type="button" onClick={async()=>{
+                      try {
+                        await navigator.clipboard.writeText([environment,'#'+ds.id,ds.datasourceCode,cluster?.clusterCode,db].filter(Boolean).join(' / '));
+                        onNotify('success',t('common.copied'));
+                      } catch {onNotify('error',t('exp.d.copyFailed'));}
+                    }}>{t('ux.copyCoord')}</button>
+                  </div>}
                   {source && <>
-                    <code>{environment} / #{source.id} / {source.type} / {source.physicalClusterId} / {source.database}</code>
+                    <code>{source.type} / {source.physicalClusterId}</code>
                     {source.availability==='UNMAPPED' && <p>{t('ux.handoff')}</p>}
                   </>}
                   {develop && isDoris && !source && !pending && !optionsFailed &&
-                    <p>{t(!ds.physicalVerified||(cluster && !cluster.physicalClusterId)?'ux.srcInvalid':options.length?'ux.srcConflict':'ux.noDev')}</p>}
+                    <p>{t(!ds.physicalVerified||(cluster && !cluster.physicalClusterId)?'ux.verifySource':options.length?'ux.srcConflict':'ux.noDev')}</p>}
                 </div>
                 <div className="asset-actions">
                   {edit && <button type="button" onClick={()=>openEditModal(ds)}><Edit3 size={14}/>{t('common.edit')}</button>}

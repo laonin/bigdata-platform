@@ -41,6 +41,7 @@ export function useQueryDraft(switchRef?: Ref<SwitchQuery>, active = true) {
   const switching = pending?.source === 'switch' || pending?.source === 'scope';
   const dialog = pending && createElement(ConfirmDialog, {
     open: true,
+    destructive: switching,
     title: t(pending.source === 'scope' ? 'ux.discardExplorer' : switching ? 'ux.discardQuery' : 'ux.replaceQuery'),
     description: t(descriptions[pending.source]),
     cancelLabel: t('common.cancel'),

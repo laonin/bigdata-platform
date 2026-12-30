@@ -53,6 +53,7 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
   }, [authored]);
   const [result, setResult] = useState<HBaseSqlQueryResponse | null>(null);
   const [sqlError, setSqlError] = useState<{ code?: string; message: string } | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [copiedJson, setCopiedJson] = useState(false);
 
@@ -110,11 +111,16 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
       {dialog}
       {/* Main SQL Editor + Results */}
-      <div className="xl:col-span-9 space-y-4 min-w-0">
+      <div className={(historyOpen?'xl:col-span-9':'xl:col-span-12')+' space-y-4 min-w-0'}>
         <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">{t('exp.s.title')}</h2>
+              <button className="ops-link" type="button" data-testid="toggle-sql-history" aria-expanded={historyOpen}
+                onClick={()=>{setHistoryOpen(v=>!v);if(!historyOpen)requestAnimationFrame(()=>document.getElementById('sql-history')?.focus());}}>
+                {t('ux.pageHistory')} ({history.length})
+              </button>
+              {result && <button type="button" className="ops-link" onClick={()=>document.getElementById('hbase-sql-result')?.focus()}>{t('ux.queryResult')}</button>}
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30">
                 <ShieldCheck className="w-3 h-3" />
                 {t('exp.s.readOnlyBadge')}
@@ -123,7 +129,8 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
             <span className="text-[11px] text-slate-500 dark:text-slate-400">{t('exp.s.utf8Notice')}</span>
           </div>
 
-          {/* Example chips */}
+          <details className="query-examples">
+            <summary><span>{t('ux.syntax')}</span> · {t('ux.executeOne')}</summary>
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] text-slate-400 mr-1">{t('exp.s.examples')}:</span>
             {EXAMPLES.map((ex) => (
@@ -138,6 +145,7 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
             ))}
           </div>
 
+          </details>
           <textarea
             rows={5}
             value={sql}
@@ -227,7 +235,7 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
 
         {/* Result & Plan Summary */}
         {result && (
-          <div className="space-y-3" data-testid="hbase-sql-result">
+          <div id="hbase-sql-result" tabIndex={-1} className="space-y-3" data-testid="hbase-sql-result">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
                 <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30 font-semibold">
@@ -269,7 +277,8 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
       </div>
 
       {/* History Sidebar */}
-      <div className="xl:col-span-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-3 space-y-2.5">
+      <div className="xl:col-span-3 query-history" id="sql-history" tabIndex={-1} hidden={!historyOpen}>
+        <button className="ops-link float-right" type="button" onClick={()=>{setHistoryOpen(false);document.querySelector<HTMLButtonElement>('[data-testid=toggle-sql-history]')?.focus();}}>{t('common.close')}</button>
         <div className="flex items-center justify-between">
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
             <History className="w-3.5 h-3.5 text-indigo-500" />
@@ -295,7 +304,11 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
                 key={`${h.at}-${i}`}
                 type="button"
                 data-testid={'hbase-query-history-'+i}
-                onClick={() => request('history', () => replaceEditorSql(h.sql))}
+                onClick={() => request('history', () => {
+                  replaceEditorSql(h.sql);
+                  setHistoryOpen(false);
+                  requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('[data-testid=hbase-sql-editor]')?.focus());
+                })}
                 className="w-full text-left p-2.5 rounded-xl bg-slate-50/80 hover:bg-indigo-50/70 dark:bg-slate-950/60 dark:hover:bg-indigo-500/15 border border-slate-200/60 dark:border-slate-800 transition"
               >
                 <div className="font-mono text-[11px] text-slate-700 dark:text-slate-200 line-clamp-2 break-all">

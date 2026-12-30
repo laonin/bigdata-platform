@@ -117,6 +117,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   // Coupled atomic outcome so executedSql banner and ResultGrid never mismatch during pending queries
   const [queryOutcome, setQueryOutcome] = useState<AtomicQueryOutcome | null>(null);
   const [sqlError, setSqlError] = useState<{ code?: string; message: string } | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [copiedJson, setCopiedJson] = useState(false);
   const [inspectedCell, setInspectedCell] = useState<{ column: string; value: string } | null>(null);
@@ -788,12 +789,12 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
             </div>
           )}
 
-          {!selectedDb ? (
+          {browseError && (!selectedDb || !tables.length) ? null : !selectedDb ? (
             <div className="py-6 text-center text-xs text-slate-400">
               {databases.length === 0 && !loadingDbs ? t('exp.d.noDatabases') : t('exp.d.selectDbHint')}
             </div>
           ) : filteredTables.length === 0 && !loadingTables ? (
-            <div className="py-6 text-center text-xs text-slate-400">{t('exp.d.noTables')}</div>
+            <div className="py-6 text-center text-xs text-slate-400">{tableFilter?t('ux.noMatch'):t('exp.d.noTables')}</div>
           ) : (
             <div className="max-h-[440px] overflow-y-auto space-y-1.5 pr-0.5" data-testid="doris-table-list">
               {filteredTables.map((tbl) => (
@@ -851,11 +852,16 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       </div>
 
       {/* Center: SQL Editor (with Selection/Cursor Execution & Autocomplete), Schema Inspector & ResultGrid */}
-      <div className="xl:col-span-6 space-y-4 min-w-0">
+      <div className={(historyOpen?'xl:col-span-6':'xl:col-span-9')+' space-y-4 min-w-0'}>
         <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">{t('exp.d.title')}</h2>
+              <button className="ops-link" type="button" data-testid="toggle-sql-history" aria-expanded={historyOpen}
+                onClick={()=>{setHistoryOpen(v=>!v);if(!historyOpen)requestAnimationFrame(()=>document.getElementById('sql-history')?.focus());}}>
+                {t('ux.pageHistory')} ({history.length})
+              </button>
+              {result && <button type="button" className="ops-link" onClick={()=>document.getElementById('doris-sql-result')?.focus()}>{t('ux.queryResult')}</button>}
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30">
                 <ShieldCheck className="w-3 h-3" />
                 {t('exp.s.readOnlyBadge')}
@@ -874,7 +880,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
               data-testid="doris-sql-autocomplete-toggle"
               className={`min-h-[28px] px-2.5 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 border transition ${
                 autocompleteEnabled
-                  ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                  ? 'text-sky-700 border-sky-600 dark:text-sky-300'
                   : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
               }`}
             >
@@ -883,9 +889,11 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
             </button>
           </div>
 
-          <div className="space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+          <details className="query-examples">
+            <summary><span>{t('ux.syntax')}</span> · {t('ux.executeOne')} · 1,000 / 15s</summary>
+          <div className="text-sm bd-muted">
             <p>{t('exp.d.readOnlyNotice')}</p>
-            <p className="text-amber-700/90 dark:text-amber-300/90">{t('exp.d.multiStmtHint')}</p>
+            <p>{t('exp.d.multiStmtHint')}</p>
           </div>
 
           {/* Quick Example Chips */}
@@ -903,6 +911,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
             ))}
           </div>
 
+          </details>
           <p className="query-scope"><span>{t('exp.d.currentDb')}</span> <code>{clusterId} / {selectedDb||'—'}</code>{running && <span role="status">{t('common.loading')}</span>}</p>
           {interrupted && <p role="status" className="bd-muted">{t('ux.oldQuery')}</p>}
           {previousDb!==undefined && <div role="alert" className="query-switch">
@@ -1036,7 +1045,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
 
         {/* Atomic Query Result Summary & Grid */}
         {queryOutcome && result && (
-          <div className="space-y-3" data-testid="doris-sql-result">
+          <div className="space-y-3" data-testid="doris-sql-result" id="doris-sql-result" tabIndex={-1}>
             {(running || queryOutcome.showExecutedSqlBanner || sql.trim()!==queryOutcome.executedSql) && (
               <div
                 data-testid="doris-executed-sql-banner"
@@ -1094,7 +1103,8 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       </div>
 
       {/* Right Sidebar: Doris SQL History (scoped per environment & cluster) */}
-      <div className="xl:col-span-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-3 space-y-2.5 min-w-0">
+      <div className="xl:col-span-3 query-history" id="sql-history" tabIndex={-1} hidden={!historyOpen}>
+        <button className="ops-link float-right" type="button" onClick={()=>{setHistoryOpen(false);document.querySelector<HTMLButtonElement>('[data-testid=toggle-sql-history]')?.focus();}}>{t('common.close')}</button>
         <div className="flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 min-w-0">
             <History className="w-3.5 h-3.5 text-amber-500 shrink-0" />
@@ -1130,6 +1140,8 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
                   replaceEditorSql(h.sql);
                   applyDatabaseSelection(h.database,true);
                   authored.current=true;
+                  setHistoryOpen(false);
+                  requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('[data-testid=doris-sql-editor]')?.focus());
                 })}
                 className="w-full text-left p-2.5 rounded-xl bg-slate-50/80 hover:bg-amber-50/70 dark:bg-slate-950/60 dark:hover:bg-amber-500/15 border border-slate-200/60 dark:border-slate-800 transition"
               >

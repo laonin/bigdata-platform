@@ -103,7 +103,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             className={`min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold transition disabled:opacity-60 shadow-sm ${
               destructive
                 ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                : 'bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white'
+                : 'bg-sky-700 hover:bg-sky-800 text-white'
             }`}
           >
             {confirmLabel}

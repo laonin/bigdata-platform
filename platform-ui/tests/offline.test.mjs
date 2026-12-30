@@ -80,7 +80,7 @@ const click = async (root,label) => {
 
 test('task tree retains the chosen parent for creation and loads the selected task',async t => {
   const open=t.mock.fn(), create=t.mock.fn();
-  const root=await render(t,TaskTree,{storageKey:'unit',catalog:{tasks,folders:[{id:18,parentId:0,name:'folder'}]},
+  const root=await render(t,TaskTree,{storageKey:'unit',catalog:{tasks,sources:[],folders:[{id:18,parentId:0,name:'folder'}]},
     open,create,copy(){},remove(){},folder(){}});
   await click(root,'folder');
   await click(root,'New task');
@@ -354,14 +354,19 @@ test('Doris quick start rejects cross-scope, sink, cluster, database and mapping
 test('large task directory pages without losing exact matches beyond the visible slice',async t=>{
   const rows=Array.from({length:501},(_,i)=>{const row=task(i+1);row.draft.folderId=0;return row;});
   const open=t.mock.fn();
-  const root=await render(t,TaskTree,{storageKey:'bulk',catalog:{tasks:rows,folders:[]},open,create(){},copy(){},remove(){},folder(){}});
+  const root=await render(t,TaskTree,{storageKey:'bulk',catalog:{tasks:rows,sources:[],folders:[]},open,create(){},copy(){},remove(){},folder(){}});
   assert.ok(!buttons(root).some(b=>content(b).includes('Task 501')));
   await click(root,'Load more tasks');
   await click(root,'Task 71');
-  const field=root.root.findByType('input');
+  const field=root.root.findByProps({type:'search'});
   await act(async()=>field.props.onChange({target:{value:'#501'}}));
   await click(root,'Task 501');
   assert.deepEqual(open.mock.calls.map(c=>c.arguments[0].id),[71,501]);
+  await act(async()=>root.root.findByProps({type:'checkbox'}).props.onChange({target:{checked:true}}));
+  assert.ok(!buttons(root).some(b=>content(b).includes('Task 501')));
+  await act(async()=>field.props.onChange({target:{value:'JOB_501'}}));
+  await click(root,'Task 501');
+  assert.equal(open.mock.calls.at(-1).arguments[0].code,'job_501');
 });
 
 
@@ -466,4 +471,26 @@ test('graph prioritizes linked tasks but locates isolated codes and drops stale 
   assert.equal(find('missing','linked',500).visible.length,0);
   assert.deepEqual(find('job_4','linked',4).visible.map(t=>t.id),[1,2,3,4,5]);
   assert.match(graphName('qa_daily_orders_east_region_0500'),/….*0500$/);
+});
+
+
+test('trial affected rows never imply a result set and explorer hint requires permission',async t=>{
+  t.mock.method(offlineApi,'logs',async()=>[]);
+  const props={run:{id:8,versionNo:0,state:'SUCCESS',attemptNo:1,reason:'affectedRows=0'}};
+  const view=await render(t,RunLogs,props,[]);
+  assert.match(content(view.root),/Trial draft snapshot/);
+  assert.match(content(view.root),/Affected rows 0/);
+  assert.match(content(view.root),/No result set/);
+  assert.doesNotMatch(content(view.root),/Data Explorer|v0/);
+  assert.ok(!view.root.findByType('details').props.open);
+  const grant=['menu:explorer','tab:explorer:doris','explorer:doris:view','explorer:doris:sql'];
+  for(const engine of [undefined,'MYSQL_SQL','HIVE_SQL','STARROCKS_SQL']){
+    const generic=await render(t,RunLogs,{...props,engine},grant);
+    assert.match(content(generic.root),/authorized query tool/);
+    assert.doesNotMatch(content(generic.root),/Data Explorer/);
+  }
+  const restricted=await render(t,RunLogs,{...props,engine:'DORIS_SQL'},grant.slice(0,3));
+  assert.doesNotMatch(content(restricted.root),/Data Explorer/);
+  const allowed=await render(t,RunLogs,{...props,engine:'DORIS_SQL'},grant);
+  assert.match(content(allowed.root),/Data Explorer/);
 });

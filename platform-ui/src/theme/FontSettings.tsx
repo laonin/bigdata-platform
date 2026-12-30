@@ -24,7 +24,7 @@ export function FontButton({onClick, compact=false}: {onClick?:()=>void; compact
   const show=React.useContext(Preferences);
   return <button type="button" data-testid="font-settings" className="font-launch" aria-haspopup="dialog"
     aria-label={t('ux.fonts')} title={t('ux.fonts')} onClick={()=>{onClick?.();show();}}>
-    <Type size={17}/>{!compact && t('ux.fonts')}
+    <Type size={17}/>{t(compact?'ux.fontShort':'ux.fonts')}
   </button>;
 }
 
@@ -84,7 +84,7 @@ export function FontSettings({open, close}: {open:boolean; close:()=>void}) {
       {field('ui',interfaces)}
       <div className="type-preview" data-testid="preview-ui">{t('nav.schedulerFull')}  ·  Orders 2026 / 12 / 30</div>
       {field('code',editors)}
-      <pre className="type-preview" data-testid="preview-code">SELECT order_id, SUM(total){'\n'}FROM orders GROUP BY order_id</pre>
+      <pre className="type-preview" data-testid="preview-code">-- {t('ux.codeSample')}{'\n'}SELECT COUNT(*) FROM orders{'\n'}WHERE amount &gt;= 100.50</pre>
       {temporary && <p role="status">{t('ux.tempFont')} <button type="button" className="underline" onClick={()=>{setSaved(current);cancel();}}>{t('ux.applyOnce')}</button></p>}
       <footer>
         <button type="button" data-testid="font-reset" onClick={()=>setDraft(automatic)}>{t('ux.fontReset')}</button>

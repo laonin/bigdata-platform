@@ -88,7 +88,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       if(raw[2]===146)delete raw[2];
       raw[4]=0;
     }
-    return {tree:value(0,185,345,236),settings:value(1,185,345,320),result:value(2,105,450,236),
+    return {tree:value(0,185,345,236),settings:value(1,185,345,320),result:value(2,105,450,185),
       left:raw[3]!==0,right:raw[4]===1,output:raw[5]!==0};
   });
   useEffect(()=>{
@@ -380,6 +380,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             </div>
           </div>
           <div className="bd-edit-note">
+            {(!persisted||unavailable) && (act('scheduler:task:testrun')||act('scheduler:task:publish')) &&
+              <span className="bd-muted">{invalidSource?t('ux.noSource'):unavailable?t('ux.unmapped'):t('off.saveFirst')}</span>}
             {current?.dirty && <span className="bd-muted">{!task.id && task.draft.type.endsWith('_SQL') && act('scheduler:lineage:view') && (!task.code.trim() || !task.draft.name.trim()) &&
               <button className="font-semibold underline mr-3 underline-offset-2" disabled={data.busy || !task.draft.script.trim()} onClick={()=>inspect(task,'lineage')}>{t('ux.nameFrom')}</button>}
             {current.checked && errors.script?<span className="bd-error" role="alert">{errors.script}</span>:null}</span>}

@@ -58,3 +58,36 @@ html body :is(pre, .cm-editor .cm-scroller, [data-testid=doris-sql-editor], [dat
   .sign-brand {gap:4px}
   .sign-page main {padding-bottom:14vh}
 }
+
+.task-filters {display:flex;align-items:start;flex-wrap:wrap;gap:4px 10px;margin-top:4px;font-size:12px}
+.task-filters summary,.task-filters button {padding-block:5px;cursor:pointer;color:var(--ws-accent)}
+.task-filters details[open] {width:100%;display:grid}
+.task-filters details[open] select {margin-top:6px}
+.bd-work .bd-task-name {font-size:13px;line-height:1.45}
+.bd-studio .bd-edit-note:not(:empty){padding:3px 10px;font-size:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bd-studio .bd-results {padding:8px 12px;font-size:13px}
+.bd-studio .bd-results .bd-label {display:flex;align-items:center;gap:8px;white-space:nowrap}
+.bd-studio .bd-results .bd-label select {flex:1}
+.bd-studio .bd-actions {padding-block:4px}
+.bd-studio .bd-actions button {min-height:32px}
+.query-history {background:var(--ws-paper);border:1px solid var(--ws-stroke);border-radius:6px;padding:12px;min-width:0}
+.query-history:focus {outline:2px solid var(--ws-accent)}
+.query-history > * {margin-bottom:8px}
+.source-coordinate {margin-bottom:6px;display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.source-coordinate button {min-height:36px}
+.source-coordinate code {overflow-wrap:anywhere}
+@media(max-width:450px) {
+ .sign-page header {padding-inline:10px;gap:6px}
+ .sign-page header select {max-width:100px;font-size:13px;padding-inline:6px}
+ .sign-page .font-launch {gap:2px;font-size:13px}
+ .sign-page .font-launch svg {display:none}
+ .sign-page .sign-brand svg {width:17px}
+ .sign-page .sign-brand {font-size:16px}
+}
+
+
+.query-examples summary{color:var(--text-secondary);font-size:13px;line-height:1.6;cursor:pointer;padding:5px 0}
+.query-examples summary span{color:var(--ws-accent);font-weight:500}
+.query-examples[open] > div{margin-block:8px}
+.query-examples button{overflow-wrap:anywhere;text-align:left;white-space:normal;min-height:34px}
+@media(max-width:640px){.query-examples summary,.query-examples button{min-height:42px}}
