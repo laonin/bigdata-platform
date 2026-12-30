@@ -494,3 +494,22 @@ test('trial affected rows never imply a result set and explorer hint requires pe
   const allowed=await render(t,RunLogs,{...props,engine:'DORIS_SQL'},grant);
   assert.match(content(allowed.root),/Data Explorer/);
 });
+
+
+test('retained workspace closes its portal when hidden and never replays a confirmation',async t=>{
+  const {WorkspaceVisible,useVisibleOverlay}=await import('../src/hooks/useVisibleOverlay.ts');
+  const cancel=t.mock.fn();
+  function Probe(){return h('span',null,useVisibleOverlay(true,cancel)?'open':'hidden');}
+  const tree=active=>h(WorkspaceVisible.Provider,{value:active},h(Probe));
+  const focus=t.mock.fn();
+  globalThis.document={body:{},querySelector:()=>({focus})};
+  document.activeElement=document.body;
+  let root;
+  t.after(()=>{act(()=>root.unmount());delete globalThis.document;});
+  await act(async()=>{root=create(tree(true))});
+  assert.equal(content(root.root),'open');
+  await act(async()=>root.update(tree(false)));
+  assert.equal(content(root.root),'hidden');
+  assert.equal(cancel.mock.callCount(),1);
+  assert.equal(focus.mock.callCount(),1);
+});

@@ -2,6 +2,7 @@ import { X,Maximize2,Minimize2 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { type ReactNode,useState } from 'react';
 import { useI18n } from '../i18n/I18nContext';
+import {useVisibleOverlay} from '../hooks/useVisibleOverlay';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
 /** 工作台共用側欄。沿用平臺的焦點圈選與 Escape 復原。 */
@@ -9,8 +10,10 @@ export function WorkbenchDrawer({title, children, close, wide = false}: {
   title: string; children: ReactNode; close: () => void; wide?: boolean;
 }) {
   const [expanded,setExpanded] = useState(false);
-  const ref = useModalBehavior(true, close);
+  const open=useVisibleOverlay(true,close);
+  const ref = useModalBehavior(open, close);
   const { t } = useI18n();
+  if(!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/35" onMouseDown={e => {
       if (e.currentTarget === e.target) close();

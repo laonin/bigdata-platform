@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, X } from 'lucide-react';
+import {useVisibleOverlay} from '../hooks/useVisibleOverlay';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
 interface ConfirmDialogProps {
@@ -31,12 +32,13 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onConfirm,
 }) => {
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
-  const dialogRef = useModalBehavior(open, onCancel, {
+  const visible=useVisibleOverlay(open,onCancel);
+  const dialogRef = useModalBehavior(visible, onCancel, {
     initialFocusRef: cancelBtnRef,
     closeOnEscape: !busy,
   });
 
-  if (!open) return null;
+  if (!visible) return null;
 
   return createPortal(
     <div

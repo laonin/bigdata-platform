@@ -1,3 +1,4 @@
+import {WorkspaceVisible} from '../../hooks/useVisibleOverlay';
 import {ModuleBoundary} from '../../components/ModuleBoundary';
 import { lazy, useEffect, useState } from 'react';
 import { Braces, CircuitBoard, RefreshCw, X } from 'lucide-react';
@@ -11,7 +12,7 @@ const Studio = lazy(() => import('./Studio'));
 const Operations = lazy(() => import('./Operations'));
 
 /** 環境變更由 App 重新掛載，站內頁籤保留已開啟且未儲存的編輯緩衝。 */
-export default function OfflinePage({user,env,datasources,target,find,integrate,recovery,scope}: {recovery?:React.MutableRefObject<import('./Studio').Recovery|undefined>;scope?:string;integrate?:()=>void;find?:()=>void;target?:{id:number;source?:import('./model').Source};user: AuthUser; env: string; datasources: DatasourceAsset[]}) {
+export default function OfflinePage({active=true,user,env,datasources,target,find,integrate,recovery,scope}: {active?:boolean;recovery?:React.MutableRefObject<import('./Studio').Recovery|undefined>;scope?:string;integrate?:()=>void;find?:()=>void;target?:{id:number;source?:import('./model').Source};user: AuthUser; env: string; datasources: DatasourceAsset[]}) {
   const { t } = useI18n();
   const { has } = usePermission();
   const studio = has('tab:scheduler:task') && has('scheduler:task:view');
@@ -51,9 +52,9 @@ export default function OfflinePage({user,env,datasources,target,find,integrate,
       <button aria-label={t('common.close')} onClick={() => data.setError('')}><X size={15}/></button></div>
       : data.message && <p role="status" className="bd-badge ok">{data.message}</p>}
     <>
-      {studio && <div hidden={!editing}><ModuleBoundary><Studio recovery={recovery} scope={scope} userId={user.id} find={find} target={selection} data={data} actor={user.username}
-        storageKey={env + '/' + user.id} datasources={datasources}/></ModuleBoundary></div>}
-      {ops && (visited || !editing) && <div hidden={editing}><ModuleBoundary back={studio?()=>setEditing(true):undefined}><Operations data={data} edit={studio ? id=>{select({id});setEditing(true)} : undefined}/></ModuleBoundary></div>}
+      {studio && <div hidden={!editing}><WorkspaceVisible.Provider value={active&&editing}><ModuleBoundary><Studio recovery={recovery} scope={scope} userId={user.id} find={find} target={selection} data={data} actor={user.username}
+        storageKey={env + '/' + user.id} datasources={datasources}/></ModuleBoundary></WorkspaceVisible.Provider></div>}
+      {ops && (visited || !editing) && <div hidden={editing}><WorkspaceVisible.Provider value={active&&!editing}><ModuleBoundary back={studio?()=>setEditing(true):undefined}><Operations data={data} edit={studio ? id=>{select({id});setEditing(true)} : undefined}/></ModuleBoundary></WorkspaceVisible.Provider></div>}
     </>
   </section>;
 }

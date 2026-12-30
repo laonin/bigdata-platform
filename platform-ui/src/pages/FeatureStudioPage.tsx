@@ -63,6 +63,10 @@ import { useModalBehavior } from '../hooks/useModalBehavior';
 
 import { usePermission } from '../security/PermissionGate';
 interface FeatureStudioPageProps {
+  clusters?: import('../types/api').ClusterItem[];
+  notes?: {manual?:string;chat?:string};
+  sourcesPage?:()=>void;
+  jobsPage?:()=>void;
   datasources: DatasourceAsset[];
   jobs: ComputeJob[];
   features: FeatureMeta[];
@@ -134,6 +138,7 @@ const AI_QUICK_PROMPTS: TranslationKey[] = [
 const AI_LAST_SESSION_KEY = 'bdp_ai_last_session_id';
 
 export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
+  clusters=[],notes,sourcesPage,jobsPage,
   datasources,
   jobs,
   features,
@@ -195,7 +200,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   });
   const [aiTurns, setAiTurns] = useState<AiDialogueTurnRecord[]>([]);
   const [aiMaxTurns, setAiMaxTurns] = useState(0);
-  const [aiInput, setAiInput] = useState('');
+  const [aiInput, setAiInput] = useState(notes?.chat??'');
   const [aiSending, setAiSending] = useState(false);
   const [aiError, setAiError] = useState<{ code?: string; message: string } | null>(null);
   const [aiDraft, setAiDraft] = useState<FeatureDraftResponse | null>(null);
@@ -218,9 +223,16 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [kbRebuilding, setKbRebuilding] = useState(false);
 
   // ==================== Shared / Manual Rule-Template State ====================
-  const [prompt, setPrompt] = useState(() => t(TEMPLATE_PRESETS[0].promptKey));
+  const [prompt, setPrompt] = useState(() => notes?.manual ?? t(TEMPLATE_PRESETS[0].promptKey));
   const [replacePreset,setReplacePreset]=useState<(typeof TEMPLATE_PRESETS)[number]>();
-  const [promptDirty, setPromptDirty] = useState(false);
+  const [promptDirty, setPromptDirty] = useState(notes?.manual!==undefined);
+  useEffect(()=>{
+    if(notes) {
+      notes.manual=promptDirty ? prompt : undefined;
+      notes.chat=aiInput;
+    }
+  },[prompt,promptDirty,aiInput,notes]);
+  const [preflightFailed,setPreflightFailed]=useState(false);
   const [selectedKafkaId, setSelectedKafkaId] = useState<number | undefined>(kafkaSources[0]?.id);
   const [selectedSinkId, setSelectedSinkId] = useState<number | undefined>(verifiedSinks[0]?.id);
   const [selectedDims, setSelectedDims] = useState<string[]>(['user_id', 'currency']);
@@ -380,6 +392,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   };
 
+  const [chatReplacement,setChatReplacement]=useState<string>();
+  const suggestChat=(text:string)=>{
+    if(aiInput.trim() && aiInput!==text){setChatReplacement(text);return;}
+    setAiInput(text);
+    setSubTab('ai');
+  };
   const handleAskKbInAi = (item: FeatureKnowledgeItem) => {
     const promptByLocale: Record<string, string> = {
       'zh-TW': `請說明 ${item.featureCode} 的計算口徑、維度與公式`,
@@ -387,8 +405,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       ja: `${item.featureCode} の計算定義・ディメンション・式を教えてください`,
       en: `Explain the definition, dimensions, and formula of ${item.featureCode}`,
     };
-    setAiInput(promptByLocale[locale] || promptByLocale['zh-TW']);
-    setSubTab('ai');
+    suggestChat(promptByLocale[locale] || promptByLocale['zh-TW']);
   };
 
   const loadAiStatus = async () => {
@@ -543,7 +560,17 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   const activeKafka = kafkaSources.find((k) => k.id === selectedKafkaId) || kafkaSources[0];
   const candidateDimensions = activeKafka?.candidateDimensions ?? [];
-  const templateDims = TEMPLATE_PRESETS.find(p => t(p.promptKey) === prompt)?.dimensions;
+  const template = TEMPLATE_PRESETS.find(p => t(p.promptKey) === prompt);
+  const templateDims = template?.dimensions;
+  const missingDims=templateDims?.filter(d=>!candidateDimensions.includes(d)||!selectedDims.includes(d))??[];
+  const missingFx=(template?.id==='usd_lifetime'||template?.id==='welford_stddev') &&
+    hbaseLookups.filter(h=>selectedLookups.includes(h.id)).length!==1;
+  const draftIssue=!activeKafka?t('ux.noStream'):!activeSink?t('feat.formNoVerifiedSinks'):
+    missingFx?t('ux.fxGate'):missingDims.length?t('ux.missingDims')+' · '+missingDims.join(', '):'';
+  const sinkHealth=(id?:number|null)=>{
+    const asset=verifiedSinks.find(s=>s.id===id);
+    return clusters.find(c=>c.id===asset?.clusterId)?.healthStatus||'UNKNOWN';
+  };
   const { matches: matchingJobs, job: targetJob } = matchSourceJobs(jobs, activeKafka, selectedJobId);
   const jobHint = matchingJobs.length === 0 ? t('feat.formJobNone') : t('feat.formJobChoose');
 
@@ -578,7 +605,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleSendAiTurn = async () => {
-    if (!dialogue) return;
+    if (!dialogue || !aiReady || aiStatusLoading) return;
     const trimmed = aiInput.trim();
     if (!trimmed) {
       onNotify('error', t('feat.toastPromptRequired'));
@@ -713,7 +740,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     if (!review || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
     const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
     const boundJob = draftJob(review);
-    if (!dryRun && !boundJob) {
+    if (!dryRun && (!boundJob || sinkHealth(review.sinkDatasourceId)==='DOWN')) {
       onNotify('error', t('feat.draftJobMismatch'));
       return;
     }
@@ -807,11 +834,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       onNotify('error',t('feat.toastPromptRequired'));
       return;
     }
-    if (!activeSink) {
-      onNotify('error', t('feat.toastDraftFail'), t('feat.formNoVerifiedSinks'));
+    if (draftIssue || !activeSink || !activeKafka) {
+      onNotify('error', t('feat.toastDraftFail'), draftIssue || t('feat.formNoVerifiedSinks'));
       return;
     }
     setDraftLocked(false);
+    setPreflightFailed(false);
     setGenerating(true);
     try {
       const res = await bdpApi.createDraft({
@@ -834,6 +862,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     } catch (err) {
       if (err instanceof ApiError && err.code === 'UPGRADE_MAINTENANCE_LOCKED') {
         setDraftLocked(true);
+      } else if (err instanceof ApiError && err.code==='SCRIPT_PREFLIGHT_FAILED') {
+        setPreflightFailed(true);
       } else {
         onNotify('error', t('feat.toastDraftFail'), err instanceof Error ? err.message : String(err));
       }
@@ -1102,6 +1132,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               <div role="alert" className="text-sm text-rose-700 dark:text-rose-300">{t('feat.draftJobMismatch')}</div>
             )}
 
+            <p className="bd-muted">{t('ux.sinkCheck')} · {sinkHealth(opts.activeDraft.sinkDatasourceId)} · {boundJob?.status || t('ux.needRun')}</p>
             {/* Model & Skill Traceability Strip */}
             {isAiCompiled && (
               <div
@@ -1281,7 +1312,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               type="button"
               disabled={
                 isViewer || !act('features:feature:confirm') ||
-                (!opts.dryRun && !boundJob) ||
+                (!opts.dryRun && (!boundJob || sinkHealth(opts.activeDraft.sinkDatasourceId)==='DOWN')) ||
                 opts.disabled ||
                 opts.isConfirming ||
                 (opts.activeValidation !== null && !opts.activeValidation.valid)
@@ -1301,6 +1332,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      <ConfirmDialog open={!!chatReplacement} title={t('ux.replaceMessage')} description={chatReplacement??''}
+        destructive={false} cancelLabel={t('common.cancel')} confirmLabel={t('common.confirm')}
+        onCancel={()=>setChatReplacement(undefined)} onConfirm={()=>{if(chatReplacement){setAiInput(chatReplacement);setSubTab('ai');}setChatReplacement(undefined);}}/>
       <ConfirmDialog open={!!replacePreset} title={t('ux.replaceRule')} description={replacePreset?t(replacePreset.titleKey):''}
         confirmLabel={t('common.confirm')} cancelLabel={t('common.cancel')} destructive={false} onCancel={()=>setReplacePreset(undefined)}
         onConfirm={()=>{if(replacePreset)applyPreset(replacePreset);setReplacePreset(undefined);
@@ -1629,11 +1663,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     </div>
                   ) : (
                     <span className="text-xs font-mono font-semibold text-sky-600 dark:text-cyan-300 truncate">
-                      {aiStatus.modelName}
+                      {aiReady && aiStatus.modelName}
                     </span>
                   ))}
                 <span className="hidden sm:inline text-xs font-mono text-emerald-600 dark:text-emerald-400">
-                  {aiStatus?.skillVersion}
+                  {aiReady && aiStatus?.skillVersion}
                 </span>
                 <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                   {aiMaxTurns > 0
@@ -1695,9 +1729,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               </div>
             </div>
 
-            {!aiReady && !aiStatusLoading && aiStatus && (
+            {!aiReady && !aiStatusLoading && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-200 pt-1.5 border-t border-amber-200 dark:border-amber-500/20">
-                <span className="break-words">{aiStatus.message}</span>
+                <span className="break-words">{t('ux.noModel')}</span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {configure && (
                     <button
@@ -1992,7 +2026,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     <button
                       type="button"
                       onClick={handleSendAiTurn}
-                      disabled={aiSending || !dialogue}
+                      disabled={aiSending || !dialogue || !aiReady || aiStatusLoading}
                       data-testid="ai-send-btn"
                       className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white font-semibold text-sm inline-flex items-center justify-center gap-1.5 shadow-md shadow-sky-500/20 transition disabled:opacity-60"
                     >
@@ -2007,7 +2041,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                         <button
                           key={key}
                           type="button"
-                          onClick={() => setAiInput(t(key))}
+                          onClick={() => suggestChat(t(key))}
                           className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-sky-50 hover:text-sky-700 border border-slate-200/80 hover:border-sky-300 dark:bg-slate-800/80 dark:hover:bg-sky-500/15 dark:border-slate-700 dark:text-slate-200 text-xs transition"
                         >
                           {t(key)}
@@ -2458,18 +2492,31 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   </div>
                 </div>
 
+                <div className="rule-gates" data-testid="rule-checks">
+                  <section><h3>{t('ux.reviewStep')}</h3>
+                    <p>{draftIssue || t('ux.previewRules')}</p>
+                    {draftIssue && sourcesPage && <button type="button" className="ops-link" onClick={sourcesPage}>{t('nav.datasourcesFull')}</button>}
+                  </section>
+                  <section><h3>{t('ux.deployStep')}</h3>
+                    <p>{t('ux.sinkCheck')} · {sinkHealth(activeSink?.id)}</p>
+                    <p>{targetJob?.status==='RUNNING' && activeSink && targetJob.sinkIds.includes(activeSink.id) ?
+                      '#'+targetJob.id+' · '+targetJob.status:t('ux.needRun')}</p>
+                    {jobsPage && <button type="button" className="ops-link" onClick={jobsPage}>{t('nav.jobsFull')}</button>}
+                  </section>
+                </div>
                 <div className="rule-footer">
                   <p>{isViewer?t('rbac.viewerReadOnly'):t('ux.ruleGuide')}</p>
                   <button
                   type="button"
                   onClick={handleGenerateDraft}
-                  disabled={generating || isViewer || verifiedSinks.length === 0}
+                  disabled={generating || isViewer || !!draftIssue}
                   data-testid="studio-generate-btn"
                   className="min-h-[46px] w-full px-4 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-sky-500/20 transition disabled:opacity-60"
                 >
                   <SlidersHorizontal className="w-4 h-4" />
                   <span>{generating ? t('feat.generatingBtn') : t('feat.generateBtn')}</span>
                 </button>
+                {preflightFailed && <p role="alert">{t('ux.preflight')}</p>}
                 {draftLocked && <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">{t('ux.draftLocked')}</p>}
               </div>
             </div>

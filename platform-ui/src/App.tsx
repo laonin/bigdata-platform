@@ -368,6 +368,7 @@ export default function App() {
       unsaved.current=undefined;
   },[policy,currentUser,envReady,draftScope]);
   const queryScope = envGeneration + ':' + draftScope;
+  const requirements = React.useMemo<{manual?:string;chat?:string}>(()=>({}),[queryScope]);
   useEffect(() => {
     if (activeNav === 'explorer' && currentUser && envReady && mayOpen(grants, 'explorer')) {
       setExplorerScope(queryScope);
@@ -1007,7 +1008,7 @@ export default function App() {
         </header>
 
         {/* Main Page Workspace (keyed by activeEnvCode to cleanly reset selections on env switch) */}
-        <main key={envGeneration} className="flex-1 w-full max-w-[1680px] mx-auto px-3.5 sm:px-5 md:px-6 pt-4 md:pt-6 pb-24 md:pb-10 min-w-0">
+        <main tabIndex={-1} key={envGeneration} className="flex-1 w-full max-w-[1680px] mx-auto px-3.5 sm:px-5 md:px-6 pt-4 md:pt-6 pb-24 md:pb-10 min-w-0">
           {'pending' in policy ? (
             <div role="status" className="p-6 text-sm">{t('common.loading')}</div>
           ) : policy.error ? (
@@ -1027,7 +1028,7 @@ export default function App() {
           {(activeNav === 'scheduler' || visited===envGeneration) && mayOpen(grants,'scheduler') && (
             <div hidden={activeNav!=='scheduler'}>
               <ModuleBoundary>
-                <OfflinePage recovery={unsaved} scope={draftScope} integrate={mayOpen(grants,'jobs')?()=>navigate('jobs'):undefined} find={()=>setCommandOpen(true)} user={currentUser} env={activeEnvCode} datasources={datasources}
+                <OfflinePage active={activeNav==='scheduler'} recovery={unsaved} scope={draftScope} integrate={mayOpen(grants,'jobs')?()=>navigate('jobs'):undefined} find={()=>setCommandOpen(true)} user={currentUser} env={activeEnvCode} datasources={datasources}
                   target={target?.generation===envGeneration?target:undefined} />
               </ModuleBoundary>
             </div>
@@ -1110,7 +1111,10 @@ export default function App() {
 
           {activeNav === 'features' && (
             <FeatureStudioPage
-              key={`feat-${activeEnvCode}`}
+              key={queryScope}
+              notes={requirements} clusters={clusters}
+              sourcesPage={mayOpen(grants,'datasources')?()=>navigate('datasources'):undefined}
+              jobsPage={mayOpen(grants,'jobs')?()=>navigate('jobs'):undefined}
               datasources={datasources}
               jobs={jobs}
               features={features}
@@ -1125,6 +1129,8 @@ export default function App() {
           {activeNav === 'admin' && (
             <AdminPage
               key={`admin-${activeEnvCode}`}
+              assetUsage={mayOpen(grants,'datasources') && loadState.datasources.initialized && !loadState.datasources.error ? datasources : undefined}
+              jobUsage={mayOpen(grants,'jobs') && loadState.jobs.initialized && !loadState.jobs.error ? jobs : undefined}
               currentUser={currentUser}
               environments={environments}
               activeEnvCode={activeEnvCode}

@@ -91,3 +91,20 @@ html body :is(pre, .cm-editor .cm-scroller, [data-testid=doris-sql-editor], [dat
 .query-examples[open] > div{margin-block:8px}
 .query-examples button{overflow-wrap:anywhere;text-align:left;white-space:normal;min-height:34px}
 @media(max-width:640px){.query-examples summary,.query-examples button{min-height:42px}}
+
+.access-view .bd-matrix .global-resource{border-inline:1px solid var(--ws-stroke);background:var(--bg-surface-solid);min-width:130px}
+.global-resource button{margin-inline-start:12px;padding:6px 2px;text-decoration:underline}
+.cluster-evidence{display:grid;grid-template-columns:repeat(2,minmax(84px,auto));font-size:13px;gap:12px}
+.cluster-evidence dt{color:var(--text-secondary);margin-bottom:5px}
+.cluster-evidence [data-health=DOWN]{color:var(--color-danger,#df534e);font-weight:600}
+.cluster-evidence dd{display:flex;align-items:center;min-height:24px}
+.cluster-evidence:only-child{margin-inline:auto}
+div:has(> .cluster-evidence){flex-wrap:wrap}
+.rule-gates{display:grid;grid-template-columns:1fr 1fr;border-block:1px solid var(--ws-stroke);font-size:13px;margin-top:10px}
+.rule-gates section{padding:10px 12px;min-width:0;overflow-wrap:anywhere}
+.rule-gates h3{font-weight:600;margin-bottom:4px}
+.rule-gates section + section{border-inline-start:1px solid var(--ws-stroke)}
+.rule-gates button{padding:5px 0}
+@media(max-width:620px){.rule-gates{grid-template-columns:1fr}.rule-gates section+section{border:0;border-top:1px solid var(--ws-stroke)}}
+.cluster-usage summary{color:var(--ws-accent);cursor:pointer;padding:7px 0}
+.cluster-usage p{font-size:13px;line-height:1.6;overflow-wrap:anywhere}

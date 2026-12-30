@@ -183,19 +183,27 @@ export function AccessPanel({environments}: {environments: EnvironmentItem[]}) {
       </tr>)}</tbody>
     </table></div>}
     {policy && !busy && view === 'matrix' && <>
-      <p className="bd-muted">{t('ux.meaning')}</p>
+      <p className="bd-muted">{t('ux.meaning')}</p><p>{t('ux.authLayers')}</p>
       <div className="bd-row"><label className="flex-1"><input type="search" aria-label={t('perm.search')} value={query} placeholder={t('perm.search')} onChange={e => setQuery(e.target.value)}/></label>
       <button className="bd-btn" aria-pressed={risk} onClick={()=>setRisk(!risk)}>{t("ux.sensitive")}</button><span>{visible.length}</span></div>
       <div className="bd-scroll bd-matrix"><table>
-        <thead><tr><th>{t('perm.tree')}</th><th>{t('perm.active')} · ALL</th>{policy.roles.map(r => <th key={r.code}>{r.code}</th>)}</tr></thead>
+        <thead><tr><th>{t('perm.tree')}</th><th className="global-resource">{t('ux.globalResource')}</th>{policy.roles.map(r => <th key={r.code}>{r.code}</th>)}</tr></thead>
         <tbody>{visible.map(p => <tr key={p.code}>
           <td className="min-w-44"><span className={'bd-badge '+(sensitive(p.code)?'fail':'')}>{p.kind}</span> {label(p.code)}<code className="block bd-muted">{p.code}</code></td>
-          <td><input type="checkbox" checked={p.enabled} aria-label={p.code + ' · ALL'}
-            disabled={!editable || p.protectedResource} onChange={() => setConfirm({
-              description: p.code + ' · ALL · ' + t(p.enabled ? 'perm.inactive' : 'perm.active') + ' · ' +
-                policy.roles.filter(r => r.permissions.includes(p.code)).map(r => r.code).join(', '),
-              change: async () => { await accessApi.togglePermission(p.code, !p.enabled, policy.revision); },
-            })}/></td>
+          <td className="global-resource">
+            <span>{t(p.enabled?'perm.active':'perm.inactive')}</span>
+            {editable && !p.protectedResource && <button type="button" className="ops-link"
+              aria-label={t('ux.globalResource')+' · '+p.code+' · '+t(p.enabled?'perm.inactive':'perm.active')}
+              onClick={() => {
+                const affected=policy.roles.filter(r=>r.permissions.includes(p.code));
+                setConfirm({
+                  description: [t('ux.globalImpact'),p.kind,p.code,
+                    t(p.enabled?'perm.active':'perm.inactive')+' → '+t(p.enabled?'perm.inactive':'perm.active'),
+                    t('ux.directRoles')+' ('+affected.length+') '+affected.map(r=>r.code).join(', ')].join(' · '),
+                  change: async () => { await accessApi.togglePermission(p.code,!p.enabled,policy.revision); },
+                });
+              }}>{t(p.enabled?'perm.inactive':'perm.active')}</button>}
+          </td>
           {policy.roles.map(r => <td key={r.code}>{r.enabled && p.enabled && r.permissions.includes(p.code)
             ? <Check size={16} aria-label={t('perm.active')} className="text-emerald-600"/> : '—'}</td>)}
         </tr>)}</tbody>

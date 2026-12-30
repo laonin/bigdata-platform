@@ -57,6 +57,8 @@ const auditResourceTypes = ['AI_SESSION', 'API', 'AUDIT_LOG', 'AUTH', 'CLUSTER',
   'DATASOURCE', 'ENVIRONMENT', 'EXPLORER', 'FEATURE', 'FLINK_ATTEMPT', 'KNOWLEDGE', 'USER'];
 
 interface AdminPageProps {
+  assetUsage?: import('../types/api').DatasourceAsset[];
+  jobUsage?: import('../types/api').ComputeJob[];
   currentUser: AuthUser | null;
   environments: EnvironmentItem[];
   activeEnvCode: string;
@@ -70,6 +72,7 @@ interface AdminPageProps {
 }
 
 export const AdminPage: React.FC<AdminPageProps> = ({
+  assetUsage,jobUsage,
   currentUser,
   environments,
   activeEnvCode,
@@ -903,12 +906,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex flex-col items-end gap-1.5 shrink-0">
-                          {renderClusterStatusBadge(c.status)}
-                          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                            Health: {c.healthStatus}
-                          </span>
-                        </div>
+                        <dl className="cluster-evidence">
+                          <div><dt>{t('ux.registration')}</dt><dd>{renderClusterStatusBadge(c.status)}</dd></div>
+                          <div><dt>{t('ux.health')}</dt><dd data-health={c.healthStatus}>{c.healthStatus||t('ops.statusUnknown')}</dd></div>
+                        </dl>
                       </div>
 
                       {/* Warning Banners for PENDING_VERIFICATION or FENCED_COLLISION */}
@@ -955,6 +956,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           .join(' · ') || '—'}
                       </div>
 
+                      {(assetUsage || jobUsage) && <details className="cluster-usage">
+                        <summary>{t('ux.usage')}</summary>
+                        {assetUsage && <p>{t('nav.datasourcesFull')} · {assetUsage.filter(s=>s.clusterId===c.id).map(s=>'#'+s.id+' '+s.datasourceName).join(', ')||t('common.none')}</p>}
+                        {jobUsage && c.clusterType==='FLINK' && <p>{t('nav.jobsFull')} · {jobUsage.filter(j=>j.flinkClusterId===c.id).map(j=>'#'+j.id+' '+j.jobName).join(', ')||t('common.none')}</p>}
+                      </details>}
                       {/* Actions */}
                       <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                         {act('admin:cluster:test') && (<button
@@ -1082,7 +1088,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>{t('admin.auditRedactedNotice')}</span>
+                <span>{t('ux.auditHelp')}</span>
               </span>
               <button
                 type="button"
