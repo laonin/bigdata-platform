@@ -9,7 +9,7 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from verify_worker import ENGINE, PROBE, worker_server
@@ -18,7 +18,8 @@ from offline_process import build_registry
 from test_worker_server import generate_ephemeral_pki
 
 
-def main():
+@contextmanager
+def worker_client(capacity=1):
     if os.getuid()==0 or not ENGINE or not os.getenv("BDP_OFFLINE_SCRIPT_IMAGE"):
         raise RuntimeError("Run as an unprivileged test user with a pinned image")
     os.environ["BDP_OFFLINE_PODMAN"] = ENGINE
@@ -32,7 +33,7 @@ def main():
         secret = secrets.token_hex()
         config = worker_server.WorkerConfig(secret, Path(worker_server.__file__), mtls_enabled=mutual)
         registry = build_registry(sys.executable, worker_server.WindowsJob, worker_server.terminate_process_tree)
-        dispatcher = OfflineDispatcher(root, "qa-29", 1, registry, secret)
+        dispatcher = OfflineDispatcher(root, "qa-29", capacity, registry, secret)
         cleanup.callback(dispatcher.close)
         server = worker_server.BackfillWorkerHTTPServer(("127.0.0.1", 0), config, tls)
         cleanup.callback(server.server_close)
@@ -61,6 +62,11 @@ def main():
             finally:
                 conn.close()
 
+        yield post
+
+
+def main():
+    with worker_client() as post:
         assert post(action="heartbeat")["workerId"] == "qa-29"
         print("Heartbeat over mTLS OK", flush=True)
         for key, kind, script, limit, expect in (
