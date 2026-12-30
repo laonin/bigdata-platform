@@ -607,6 +607,22 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void wallClockRequestCannotBeRewrittenByTheProviderAsEventDays() throws Exception {
+        String session = createSession("zh-CN");
+        MockProviderConfig.HANDLER.set(messages -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id"), "MAX", "amount", "ROLLING", 3, "DAY", "WITHDRAW",
+                true, "dim_fx_rate", "USD", "HBASE", "bdp_rt_feature_store", "wrong anchor")));
+        var ready = selectedTurn(session, "最近3天用户出金的最大折U金额");
+        assertEquals("READY_FOR_DRAFT",ready.path("status").asText());
+        var blocked = selectedTurn(session, "截至當下，包含今天");
+        assertEquals("NEEDS_CLARIFICATION", blocked.path("status").asText());
+        assertFalse(blocked.hasNonNull("draft"));
+        assertTrue(blocked.path("assistantReply").asText().contains("UTC"));
+        mockMvc.perform(get("/api/v1/features/draft/" + ready.path("draft").path("draftId").asText())
+                .cookie(ownerCookie)).andExpect(status().isNotFound());
+    }
+
+    @Test
     void successRevisionPreservesOnlyDisplayContextAndRevokesPriorDraft() throws Exception {
         MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
         String session = createSession("zh-CN");
@@ -651,7 +667,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
 
     // Opt-in isolated browser test. Only the two AI POST routes reach MockMvc and in-memory H2.
     @Test
-    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after|r85-before|r85-after")
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after|r85-before|r85-after|r91-before|r91-after|r91-regression")
     void withdrawalBrowser() throws Exception {
         MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
         var bridge = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
@@ -675,18 +691,29 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         });
         bridge.start();
         try {
-            String script = System.getProperty("r72.browser").startsWith("r85-")
-                    ? "tests/ai-status-r85.browser.mjs" : "tests/ai-withdrawal-r72.browser.mjs";
-            var process = new ProcessBuilder("node", script,
-                    System.getProperty("r72.browser"), String.valueOf(bridge.getAddress().getPort()),
-                    String.valueOf(kafkaId), String.valueOf(hbaseSinkId))
-                    .directory(new java.io.File("../platform-ui")).inheritIO().start();
-            try {
-                assertTrue(process.waitFor(100, java.util.concurrent.TimeUnit.SECONDS));
-                assertEquals(0, process.exitValue());
-                assertEquals(0, featureMetaRepository.count());
-            } finally {
-                if (process.isAlive()) process.destroyForcibly();
+            String mode = System.getProperty("r72.browser");
+            boolean regression = mode.equals("r91-regression");
+            for (String phase : regression ? List.of("after","r85-after","r91-after") : List.of(mode)) {
+                String script = switch (phase.split("-")[0]) {
+                    case "r91" -> "tests/ai-window-r91.browser.mjs";
+                    case "r85" -> "tests/ai-status-r85.browser.mjs";
+                    default -> "tests/ai-withdrawal-r72.browser.mjs";
+                };
+                var builder = new ProcessBuilder("node", script, phase, String.valueOf(bridge.getAddress().getPort()),
+                        String.valueOf(kafkaId), String.valueOf(hbaseSinkId))
+                        .directory(new java.io.File("../platform-ui")).inheritIO();
+                if (regression) {
+                    builder.environment().put("AI_TEST_BUILD","r91");
+                    builder.environment().put("R76_REVIEW","after");
+                }
+                var process = builder.start();
+                try {
+                    assertTrue(process.waitFor(120, java.util.concurrent.TimeUnit.SECONDS));
+                    assertEquals(0, process.exitValue());
+                    assertEquals(0, featureMetaRepository.count());
+                } finally {
+                    if (process.isAlive()) process.destroyForcibly();
+                }
             }
         } finally {
             bridge.stop(0);

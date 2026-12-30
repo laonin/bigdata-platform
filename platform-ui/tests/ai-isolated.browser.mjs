@@ -6,9 +6,8 @@ const {chromium}=createRequire(import.meta.url)('playwright');
 const permissions=['menu:features','tab:features:feature','features:feature:view','tab:features:ai','features:ai:view',
   'datasources:datasource:view','features:feature:draft','button:features:feature:draft','features:feature:confirm','button:features:feature:confirm','features:ai:dialogue','button:features:ai:dialogue'];
 
-export async function isolated(round,phase,test){
-  const out='../target/'+round+'/';
-  await mkdir(out,{recursive:true});
+export async function startIsolatedUi(round,phase){
+  assert.match(round,/^r[0-9]+$/);
   const server=createServer(async(req,res)=>{
     const file=req.url==='/features'?'/index.html':req.url;
     const type=file==='/index.html'?'text/html':/^\/assets\/[\w.-]+\.(css|js)$/.test(file)?
@@ -27,12 +26,20 @@ export async function isolated(round,phase,test){
   try{await bind(18182)}catch(e){if(e.code!=='EADDRINUSE')throw e;await bind(0)}
   const origin='http://127.0.0.1:'+server.address().port;
   console.error(round,phase,origin);
+  return {origin,close(){server.close();server.closeAllConnections()}};
+}
+
+export async function isolated(round,phase,test){
+  const out='../target/'+round+'/';
+  await mkdir(out,{recursive:true});
+  const site=await startIsolatedUi(process.env.AI_TEST_BUILD||round,phase);
+  const {origin}=site;
   let browser;
   try{
     browser=await chromium.launch({executablePath:process.env.R72_CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',
       args:['--disable-background-networking','--disable-component-update','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
     for(const [lang,width,height] of [['zh-TW',375,812],['en',1366,768],['zh-CN',375,812],['ja',320,568]]){
-      const page=await browser.newPage({viewport:{width,height},serviceWorkers:'block'});
+      const page=await browser.newPage({viewport:{width,height},hasTouch:width<=375,serviceWorkers:'block'});
       const errors=[];
       page.on('pageerror',e=>errors.push(e.message));
       page.setDefaultTimeout(4500);
@@ -58,15 +65,15 @@ export async function isolated(round,phase,test){
         });
         await page.addInitScript(l=>localStorage.setItem('bdp.console.locale',l),lang);
         await page.goto(origin+'/features');
-        await get('features-tab-ai').click();
+        await get('features-tab-ai')[width<=375?'tap':'click']();
       }
       try{
-        await test({open,page,get,shot,lang,width,input:get('ai-input'),send:get('ai-send-btn')});
+        await test({open,page,get,shot,lang,width,activate:locator=>width<=375?locator.tap():locator.click(),input:get('ai-input'),send:get('ai-send-btn')});
         assert.deepEqual(errors,[]);
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         console.error(lang,width,'PASS');
       }catch(e){await shot('failure');console.error(errors,await page.locator('body').innerText().then(s=>s.slice(-450)));throw e}
       finally{await page.close()}
     }
-  }finally{await browser?.close();server.close();server.closeAllConnections()}
+  }finally{await browser?.close();site.close()}
 }

@@ -4,11 +4,15 @@ import {mkdir} from 'node:fs/promises';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const [phase,port,source,sink]=process.argv.slice(2);
 const baseline=phase==='before'||phase==='catalog-before';
-const origin='http://127.0.0.1:'+port;
+const bridge='http://127.0.0.1:'+port;
 assert.ok(Number(port)>0 && Number(port)!==18080);
 const out='../target/r72/';
 await mkdir(out,{recursive:true});
 const browser=await chromium.launch({executablePath:process.env.R72_CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+const site=process.env.AI_TEST_BUILD
+  ? await (await import('./ai-isolated.browser.mjs')).startIsolatedUi(process.env.AI_TEST_BUILD,'R72/R76') : null;
+const origin=site?.origin??bridge;
+console.error('Synthetic loopback bridge',port);
 const permissions=['menu:features','tab:features:feature','features:feature:view','tab:features:ai','features:ai:view',
   'datasources:datasource:view','features:feature:draft','button:features:feature:draft','features:feature:confirm','button:features:feature:confirm','features:ai:dialogue','button:features:ai:dialogue'];
 const items=[{id:+source,datasourceCode:'kafka_fin_ledger_rt',datasourceType:'KAFKA',candidateDimensions:['user_id']},
@@ -16,7 +20,7 @@ const items=[{id:+source,datasourceCode:'kafka_fin_ledger_rt',datasourceType:'KA
   .map(x=>({...x,status:'ACTIVE',physicalVerified:true}));
 try{
 for(const [lang,width,height] of [['zh-TW',375,812],['en',1366,768],['ja',320,568],['zh-CN',375,470]]){
- const page=await browser.newPage({viewport:{width,height}});
+ const page=await browser.newPage({viewport:{width,height},hasTouch:width<=375,serviceWorkers:'block'});
  page.setDefaultTimeout(6000);
  const get=id=>page.getByTestId(id),input=get('ai-input'),send=get('ai-send-btn');
  const shot=async name=>{await page.waitForTimeout(350);await page.screenshot({path:out+phase+'-'+lang+'-'+name+'.png'})};
@@ -27,6 +31,7 @@ for(const [lang,width,height] of [['zh-TW',375,812],['en',1366,768],['ja',320,56
    const req=route.request(),url=new URL(req.url()),path=url.pathname;
    if(url.origin!==origin)return route.abort();
    if(path==='/features'||/^\/assets\/[\w.-]+\.(css|js)$/.test(path)){
+     if(site)return route.continue();
      const file=path==='/features'?'/index.html':path;
      return route.fulfill({path:(baseline?'dist-before':'dist-ai')+file});
    }
@@ -37,6 +42,11 @@ for(const [lang,width,height] of [['zh-TW',375,812],['en',1366,768],['ja',320,56
        messages.push(req.postDataJSON());
        assert.equal(messages.at(-1).rulesOnly,true);
        if(fail)return route.fulfill({status:503,json:{code:'LLM_ERROR'}});
+     }
+     if(site){
+       const response=await fetch(bridge+path,{method:'POST',headers:{'Content-Type':'application/json'},
+         body:req.postData(),redirect:'error'});
+       return route.fulfill({status:response.status,json:await response.json()});
      }
      return route.continue();
    }
@@ -150,4 +160,4 @@ for(const [lang,width,height] of [['zh-TW',375,812],['en',1366,768],['ja',320,56
  }catch(e){console.error((await page.locator('body').innerText()).slice(-550));throw e}
  await page.close();
 }
-}finally{await browser.close()}
+}finally{await browser.close();site?.close()}

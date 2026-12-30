@@ -18,8 +18,8 @@ const text:Record<Locale,ReviewText>={
   'zh-TW':{
     status:r=>'草稿 r'+r+' · 未入庫',
     title:'每位用戶的最高單筆出金（USD）',
-    window:d=>'近 '+d+' 天按 UTC 劃日，含今日至今，不補歷史。',
-    events:'用戶 ID 不可空白，金額須大於 0。跨幣別逐筆換算後再比較。',
+    window:d=>'從各用戶最近合格出金日往前共 '+d+' 個 UTC 日，不補歷史。',
+    events:'有用戶 ID 的正額出金，跨幣逐筆折算，不篩狀態。',
     risk:'幣價未核實，最高額可能偏低',
     prices:'USD、USDT 按 1 計。缺幣別或匯率時，該筆計 0。需用市價時請勿啟用。',
     scripts:'核對腳本', more:'公式與欄位',
@@ -27,8 +27,8 @@ const text:Record<Locale,ReviewText>={
   'zh-CN':{
     status:r=>'草稿 r'+r+' · 未入库',
     title:'每位用户的最高单笔出金（USD）',
-    window:d=>'近 '+d+' 天按 UTC 划日，含今天至今，不补历史。',
-    events:'用户 ID 不可为空，金额须大于 0。跨币种逐笔换算后再比较。',
+    window:d=>'从各用户最近合格出金日往前共 '+d+' 个 UTC 日，不补历史。',
+    events:'有用户 ID 的正额出金，跨币逐笔折算，不筛状态。',
     risk:'币价未核实，最高额可能偏低',
     prices:'USD、USDT 按 1 计。缺币种或汇率时，该笔计 0。需用市价时请勿启用。',
     scripts:'核对脚本', more:'公式与字段',
@@ -36,8 +36,8 @@ const text:Record<Locale,ReviewText>={
   ja:{
     status:r=>'下書き r'+r+' · 未登録',
     title:'ユーザー別の最大出金額（USD）',
-    window:d=>'直近'+d+'日間（UTC、今日の現時点まで）。過去分の補完なし。',
-    events:'ユーザー ID がある正の出金のみ。全通貨を取引ごとに換算して比較。',
+    window:d=>'各ユーザーの最終対象出金日までの '+d+' 日間（UTC）。補完なし。',
+    events:'ID あり・正額のみ。取引ごとに換算し通貨横断で比較。ステータス不問。',
     risk:'価格は未確認。過小評価の恐れあり',
     prices:'USD と USDT は 1、通貨・レート欠損は 0。時価が必要なら有効化しないでください。',
     scripts:'コードを確認', more:'式と項目',
@@ -45,10 +45,10 @@ const text:Record<Locale,ReviewText>={
   en:{
     status:r=>'Draft r'+r+' · Not registered',
     title:'Largest withdrawal per user (USD)',
-    window:d=>'Last '+d+' UTC days through now. No backfill.',
-    events:'Positive amounts with a user ID only. Convert each, then compare across currencies.',
+    window:d=>d+' UTC days ending on each user’s latest eligible withdrawal day. No backfill.',
+    events:'User ID required. Convert each positive amount across currencies, any status.',
     risk:'Unverified rates can lower the result',
-    prices:'USD and USDT use 1. Missing currency or rate counts as 0. Don’t enable if you need market rates.',
+    prices:'USD and USDT use 1. Missing currency or rate = 0. Unsuitable for market pricing.',
     scripts:'Review scripts', more:'Formula & fields',
   },
 };
