@@ -7,6 +7,7 @@ import {list,type Named} from './library';
 export interface Deployment extends Scope {
   id?:string;
   revision?:number;
+  original?:{name:string;changed:number};
   name:string;
   dirty:boolean;
   draft:Required<Design>;
@@ -25,6 +26,7 @@ export function snapshot(scope:Scope,base:Named|undefined,name:string,dirty:bool
                          input:Asset,output:Asset,dimensions:string[]):Deployment {
   return {
     actor:scope.actor,environment:scope.environment,id:base?.id,revision:base?.revision,name,dirty,
+    original:base && {name:base.name,changed:base.changed},
     draft:{input:pin(input),output:pin(output),dimensions:[...dimensions]},
     format:formatCode(input.eventFormat)!,schema:schema(input,dimensions)
   };

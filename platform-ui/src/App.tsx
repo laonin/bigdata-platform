@@ -1101,7 +1101,7 @@ export default function App() {
               <ModuleBoundary>
                 <OfflinePage active={activeNav==='scheduler'} recovery={unsaved} scope={draftScope} changeView={open=>navigate('scheduler',open)}
                   integration={canDesign && activeEnvId.current ? {
-                    actor:currentUser.id,environment:activeEnvId.current,visible:design,
+                    actor:currentUser.id,environment:activeEnvId.current,visible:design,handoff:jobView,
                     assets:datasources,initialized:loadState.datasources.initialized,error:!!loadState.datasources.error,
                     refresh:refreshDatasources,reviewDeployment,manage:()=>leaveDesign('datasources'),
                     observe:()=>leaveDesign('jobs'),
@@ -1205,6 +1205,11 @@ export default function App() {
                   navigate('datasources');
                 }:undefined}
               goStudio={mayOpen(grants,'scheduler')?()=>navigate('scheduler'):undefined}
+              returnDesign={canDesign ? plan=>{
+                if(plan.actor!==currentUser.id || plan.environment!==activeEnvId.current)return;
+                jobView.returnPlan=plan;
+                navigate('scheduler',true);
+              }:undefined}
               returnToFeature={mayOpen(grants,'features') && jobView.featureOrigin &&
                 window.history.state?.featureOrigin===jobView.featureOrigin ? ()=>{
                   requirements.returnToJob=true;

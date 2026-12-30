@@ -34,6 +34,7 @@ const ACTIVE_JOB_STATES = new Set(['SUBMITTING', 'REPLAYING', 'WARMING_UP', 'RUN
 
 export interface JobView {
   gate?:LaunchGate;
+  returnPlan?:Deployment;
   seed?:FeatureJobSeed & {deployment?:Deployment};
   featureOrigin?:string;
   term?:string; statusFilter?:string; order?:string; selected?:number; returnFocus?:string;
@@ -47,6 +48,7 @@ interface ComputeJobsPageProps {
   goStudio?:()=>void;
   goFeatures?:()=>void;
   returnToFeature?:()=>void;
+  returnDesign?:(plan:Deployment)=>void;
   jobs: ComputeJob[];
   datasources: DatasourceAsset[];
   clusters?: ClusterItem[];
@@ -63,7 +65,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   jobs,
   datasources,
   clusters: propClusters,
-  goStudio, goFeatures, returnToFeature, view, inspectAsset, environmentId, environment,
+  goStudio, goFeatures, returnToFeature, returnDesign, view, inspectAsset, environmentId, environment,
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
@@ -556,7 +558,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
 
       {launch && createDrawerOpen && <JobCreateDrawer
         jobs={loadError?[]:jobs} datasources={datasources} clusters={propClusters} flinkClusters={flinkClusters}
-        gate={gate} seed={seed} deployment={seed?.deployment} reviewDeployment={reviewDeployment} environmentId={environmentId} readJobs={readJobs}
+        gate={gate} seed={seed} deployment={seed?.deployment} returnDesign={returnDesign} reviewDeployment={reviewDeployment} environmentId={environmentId} readJobs={readJobs}
         close={()=>{if(!gate.pending)delete gate.draft;setCreateDrawerOpen(false)}} inspect={inspectSubmission} refresh={onRefresh}/>}
       {/* Mandatory Two-Step Stop Confirmation Dialog */}
       <ConfirmDialog

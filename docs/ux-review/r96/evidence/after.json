@@ -1,0 +1,142 @@
+{
+  "phase": "after",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "b",
+          200
+        ]
+      ],
+      "shots": [
+        "after-1366-deployment.png",
+        "after-1366-return.png",
+        "after-1366-switch.png",
+        "after-1366-impact.png",
+        "after-1366-mapped.png",
+        "after-1366-guard.png",
+        "after-1366-stale.png",
+        "after-1366-isolation.png"
+      ],
+      "monitor": [
+        "Alpha WIP",
+        "71",
+        "72",
+        "region"
+      ],
+      "directReturn": true,
+      "returned": [
+        "Alpha WIP",
+        "71",
+        "72",
+        "region"
+      ],
+      "prompt": true,
+      "onChange": [
+        "Alpha WIP",
+        "71",
+        "72",
+        "region"
+      ],
+      "impact": "#71 v1 → #73 v1\n將清除以下映射。即使欄位同名，也請重新核對並選取。 region, user_id\n新來源不提供 · user_id",
+      "original": [
+        "Alpha WIP",
+        "71",
+        "72",
+        "region"
+      ],
+      "other": [
+        "",
+        "",
+        ""
+      ],
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "b",
+          200
+        ]
+      ],
+      "shots": [
+        "after-375-deployment.png",
+        "after-375-return.png",
+        "after-375-switch.png",
+        "after-375-impact.png",
+        "after-375-mapped.png",
+        "after-375-guard.png",
+        "after-375-stale.png",
+        "after-375-isolation.png"
+      ],
+      "monitor": [
+        "Alpha WIP",
+        "71",
+        "72",
+        "region"
+      ],
+      "directReturn": true,
+      "returned": [
+        "Alpha WIP",
+        "71",
+        "72",
+        "region"
+      ],
+      "prompt": true,
+      "onChange": [
+        "Alpha WIP",
+        "71",
+        "72",
+        "region"
+      ],
+      "impact": "#71 v1 → #73 v1\n將清除以下映射。即使欄位同名，也請重新核對並選取。 region, user_id\n新來源不提供 · user_id",
+      "original": [
+        "Alpha WIP",
+        "71",
+        "72",
+        "region"
+      ],
+      "other": [
+        "",
+        "",
+        ""
+      ],
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}
