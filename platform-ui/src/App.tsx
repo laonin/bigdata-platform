@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PermissionContext, useScopedPermissions } from './security/PermissionGate';
-import { canAct, mayOpen, mobileItems } from './security/policy';
+import { canAct, loginDestination, mayOpen, mobileItems } from './security/policy';
 import { Workflow } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import {
@@ -129,9 +129,11 @@ export default function App() {
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState<boolean>(false);
   const [userMenuOpen, setUserMenuOpen] = useState<boolean>(false);
   const returnPathRef = useRef<string>(
-    window.location.pathname && window.location.pathname !== '/login' ? window.location.pathname : '/ops',
+    window.location.pathname && window.location.pathname !== '/login' ? window.location.pathname : '',
   );
   const hadAuthenticatedUserRef = useRef<boolean>(false);
+  const lastActor = useRef<number>();
+  const defaultLanding = useRef(false);
 
   // ==================== Global Environment & Anti-Race Epoch State ====================
   const [environments, setEnvironments] = useState<EnvironmentItem[]>([]);
@@ -211,11 +213,17 @@ export default function App() {
     }
   }, [activeNav]);
 
-  const transitionToLogin = useCallback((expired = false) => {
+  const transitionToLogin = useCallback((expired = false, signedOut = false) => {
     setExplorerScope(undefined);
     if(!expired) unsaved.current=undefined;
     const curPath = window.location.pathname;
-    if (curPath && curPath !== '/login') {
+    if(signedOut){
+      lastActor.current=undefined;
+      returnPathRef.current='';
+      setSessionExpiredNotice(false);
+      setCommandOpen(false);
+      setToasts([]);
+    } else if (curPath && curPath !== '/login') {
       returnPathRef.current = curPath;
     }
     envEpochRef.current += 1;
@@ -231,7 +239,8 @@ export default function App() {
       setSessionExpiredNotice(true);
     }
     if (window.location.pathname !== '/login') {
-      window.history.pushState({ login: true }, '', '/login');
+      if(signedOut)window.history.replaceState({login:true},'', '/login');
+      else window.history.pushState({ login: true }, '', '/login');
     }
   }, []);
 
@@ -251,9 +260,11 @@ export default function App() {
         const me = await bdpApi.session();
         if (!mounted) return;
         hadAuthenticatedUserRef.current = true;
+        lastActor.current=me.id;
         setCurrentUser(me);
         setSessionExpiredNotice(false);
         if (window.location.pathname === '/login') {
+          defaultLanding.current=!returnPathRef.current;
           const restored = resolveNavFromPathname(returnPathRef.current);
           setActiveNav(restored);
           setIsLoginRoute(false);
@@ -631,7 +642,10 @@ export default function App() {
     setCurrentUser(user);
     setSessionExpiredNotice(false);
     setIsLoginRoute(false);
-    const restoredNav = resolveNavFromPathname(returnPathRef.current);
+    const destination=loginDestination(returnPathRef.current,lastActor.current,user.id);
+    lastActor.current=user.id;
+    defaultLanding.current=!destination;
+    const restoredNav = resolveNavFromPathname(destination??'/ops');
     setActiveNav(restoredNav);
     const restoredPath = navPath(restoredNav);
     if (window.location.pathname !== restoredPath) {
@@ -657,14 +671,24 @@ export default function App() {
     hadAuthenticatedUserRef.current = false;
     envEpochRef.current += 1;
     clearEnvironmentData();
-    returnPathRef.current = '/ops';
-    transitionToLogin(false);
+    transitionToLogin(false,true);
     notify('info', t('auth.signedOutToast'));
   };
 
   const isAdmin = mayOpen(grants, 'admin');
   const sidebarNavItems = [...NAV_ITEMS, ADMIN_NAV_ITEM].filter(menu => mayOpen(grants, menu.id));
 
+  const landing=sidebarNavItems[0]?.id;
+  const resolvingHome=defaultLanding.current && !!currentUser && !isLoginRoute &&
+    !('pending' in policy) && !policy.error && !!landing && !mayOpen(grants,activeNav);
+  useEffect(()=>{
+    if(!defaultLanding.current||!currentUser||isLoginRoute||'pending' in policy||policy.error)return;
+    defaultLanding.current=false;
+    if(resolvingHome&&landing){
+      setActiveNav(landing);
+      window.history.replaceState({nav:landing},'',navPath(landing));
+    }
+  },[currentUser,isLoginRoute,policy,landing,resolvingHome]);
   const {primary,more}=mobileItems(sidebarNavItems);
   const activeInMore=more.some(item=>item.id===activeNav);
   const upCount = components.filter((c) => c.status === 'UP').length;
@@ -981,7 +1005,7 @@ export default function App() {
 
         {/* Main Page Workspace (keyed by activeEnvCode to cleanly reset selections on env switch) */}
         <main aria-label={t(activeNavMeta.fullKey)} tabIndex={-1} key={envGeneration} className="flex-1 w-full max-w-[1680px] mx-auto px-3.5 sm:px-5 md:px-6 pt-4 md:pt-6 pb-24 md:pb-10 min-w-0">
-          {'pending' in policy ? (
+          {'pending' in policy || resolvingHome ? (
             <div role="status" className="p-6 text-sm">{t('common.loading')}</div>
           ) : policy.error ? (
             <button className="p-4" onClick={invalidate}>{t('common.loadFailed')} · {t('common.retry')}<span className="block text-xs">{t('ux.stay')}</span></button>

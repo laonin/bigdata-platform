@@ -189,3 +189,13 @@ test('App rejects a deep link before rendering, then keeps only the authorized m
   assert.equal(ids('mobile-nav-scheduler').length,0);
   assert.equal(ids('mobile-nav-jobs').length,1);
 });
+
+
+test('logout and identity change clear return routes while manual links and same-actor renewals remain explicit',async()=>{
+  const {loginDestination}=await import('../src/security/policy.ts');
+  assert.equal(loginDestination('',undefined,2),undefined);
+  assert.equal(loginDestination('/login',undefined,2),undefined);
+  assert.equal(loginDestination('/admin',1,2),undefined);
+  assert.equal(loginDestination('/admin',undefined,2),'/admin');
+  assert.equal(loginDestination('/offline-tasks',2,2),'/offline-tasks');
+});

@@ -510,3 +510,14 @@ R43 的日文來源需 75 px、只有 67 px，切換模組會替換第五項。R
 [七模組操作矩陣](../../../docs/ux-review/r48/matrix.md) · [1366-before](../../../docs/ux-review/r48/r48-1366-before.png) · [1366-after](../../../docs/ux-review/r48/r48-1366-after.png) · [1366-unknown-before](../../../docs/ux-review/r48/r48-1366-unknown-before.png) · [1366-unknown-after](../../../docs/ux-review/r48/r48-1366-unknown-after.png) · [390-before](../../../docs/ux-review/r48/r48-390-before.png) · [390-after](../../../docs/ux-review/r48/r48-390-after.png) · [390-unknown-before](../../../docs/ux-review/r48/r48-390-unknown-before.png) · [390-unknown-after](../../../docs/ux-review/r48/r48-390-unknown-after.png) · [375-before](../../../docs/ux-review/r48/r48-375-before.png) · [375-after](../../../docs/ux-review/r48/r48-375-after.png) · [375-unknown-before](../../../docs/ux-review/r48/r48-375-unknown-before.png) · [375-unknown-after](../../../docs/ux-review/r48/r48-375-unknown-after.png) · [detail](../../../docs/ux-review/r48/r48-detail.png) · [back](../../../docs/ux-review/r48/r48-back.png) · [samples](../../../docs/ux-review/r48/r48-samples.png)
 
 18080 2026-12-30 15:25:59 +08:00 R48 111576 -> 106608 assets/index-CAM2KWZy.js assets/index-BrPA1tuU.css jar=CA5301F71AB698F131E9D6F0534334DD68A8423A5322AA79077D6EBE20B67EDB catalog=85,89 gapMs=1018 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 49 輪
+
+主動登出清除舊導向與提示，替換當前歷史項。過期重登只恢復同身分導向，主動開啟受限頁維持拒絕。前端 80、建置、調度 129 通過。主站自驗第一次在環境選單就緒前讀值而斷言失敗，等待概覽組件出現後重跑，保留 default 與原有斷言，七模組通過。沿用 R47 JAR。#13、#14 心跳正常。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。會話失效以另一分頁登出驗證，未長時間等待自然到期，未驗外部身分提供者。下一步 HBase 工作區。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r49/matrix.md) · [home-before](../../../docs/ux-review/r49/r49-home-before.png) · [home-after](../../../docs/ux-review/r49/r49-home-after.png) · [deep](../../../docs/ux-review/r49/r49-deep.png) · [denied](../../../docs/ux-review/r49/r49-denied.png) · [phone](../../../docs/ux-review/r49/r49-phone.png)
+
+18080 2026-12-30 15:30:07 +08:00 R49 106608 -> 124900 assets/index-tJy2BUfl.js assets/index-BrPA1tuU.css jar=CA5301F71AB698F131E9D6F0534334DD68A8423A5322AA79077D6EBE20B67EDB catalog=85,89 gapMs=883 /ops JS CSS hashes health csrf auth rbac jobs OK

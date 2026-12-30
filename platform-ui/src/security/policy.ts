@@ -21,3 +21,9 @@ export function mayOpen(grants: Grants, module: string): boolean {
 export function mobileItems<T extends {id:string}>(menus:readonly T[]) {
   return {primary:menus.slice(0,4),more:menus.slice(4)};
 }
+
+/** Deep links are intentional. Expired sessions may resume only for the same identity. */
+export function loginDestination(path:string, priorId:number|undefined, nextId:number) {
+  if (!path || path==='/login' || (priorId!==undefined && priorId!==nextId)) return undefined;
+  return path;
+}
