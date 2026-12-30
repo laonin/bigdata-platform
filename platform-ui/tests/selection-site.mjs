@@ -6,7 +6,7 @@ import {readFileSync,mkdirSync} from 'node:fs';
 
 const {chromium}=createRequire(import.meta.url)(process.env.BDP_PW||'playwright');
 const dist=fileURLToPath(new URL('../dist/',import.meta.url));
-export async function selectionSite(round){
+export async function selectionSite(round,{preferredPort=0,touch=false,timezoneId}={}){
 const shots=fileURLToPath(new URL('../../target/'+round+'-shots/',import.meta.url));
 mkdirSync(shots,{recursive:true});
 const before=process.argv.includes('--before');
@@ -44,9 +44,14 @@ const server=createServer((req,res)=>{
   if(!['/','/offline-tasks','/jobs','/features','/datasources','/login'].includes(path)){res.writeHead(404);return res.end()}
   res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(readFileSync(dist+'index.html'));
 });
-const serve=port=>new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));
+const serve=port=>new Promise((resolve,reject)=>{
+  const fail=error=>reject(error);
+  server.once('error',fail);
+  server.listen({port,host:'127.0.0.1',exclusive:true},()=>{server.off('error',fail);resolve()});
+});
 const stop=()=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
-await serve(0);
+try {await serve(preferredPort)}
+catch(error){if(!preferredPort||error.code!=='EADDRINUSE')throw error;await serve(0)}
 const port=server.address().port;
 const origin='http://127.0.0.1:'+port;
 const dest=origin+'/offline-tasks';
@@ -56,7 +61,7 @@ const browser=await chromium.launch({channel:'msedge',headless:true});
 async function screenshot(p,key){await p.bringToFront();await p.screenshot({path:shots+key+'.png',animations:'disabled',timeout:15000})}
 
 async function setup(locale,width){
-  const ctx=await browser.newContext({viewport:{width,height:width===375?812:width===390?844:768},serviceWorkers:'block'});
+  const ctx=await browser.newContext({hasTouch:touch&&width===375,timezoneId,viewport:{width,height:width===375?812:width===390?844:768},serviceWorkers:'block'});
   await ctx.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
   ctx.setDefaultTimeout(9000);
   ctx.on('page',p=>p.on('pageerror',error=>errors.push(error.message)));
