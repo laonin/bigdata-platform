@@ -10,8 +10,10 @@ final class FxSql {
     // Match Java String.trim() on the currency dimension. Build the regex escape in SQL so that
     // Python, the client and the database do not each have to re-escape a backslash.
     static String currencyKey(String column) {
-        return "REGEXP_REPLACE(CAST(" + column + " AS STRING), "
-                + "CONCAT('^[', CHAR(92), 'x00- ]+|[', CHAR(92), 'x00- ]+$'), '')";
+        // Some engines replace only the first match. Strip each boundary independently.
+        String left = "REGEXP_REPLACE(CAST(" + column + " AS STRING), "
+                + "CONCAT('^[', CHAR(92), 'x00- ]+'), '')";
+        return "REGEXP_REPLACE(" + left + ", CONCAT('[', CHAR(92), 'x00- ]+$'), '')";
     }
 
     // Project normalized currency once so the selected value, key, join and GROUP BY all see

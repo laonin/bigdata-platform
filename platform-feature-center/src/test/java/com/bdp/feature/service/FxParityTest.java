@@ -169,6 +169,21 @@ class FxParityTest {
         }
     }
 
+    @Test void currencyEdgesTrimSeparatelyAndKeepInternalAndNonAsciiSpaces() throws Exception {
+        var b = generate("SUM", "LIFETIME", List.of("user_id", "currency"));
+        for (String sql : List.of(preview(b), inspect(b))) {
+            assertTrue(sql.contains("REGEXP_REPLACE(REGEXP_REPLACE(CAST(src.currency"));
+            assertTrue(sql.contains("REGEXP_REPLACE(REGEXP_REPLACE(CAST(fx.currency"));
+            String padded = " \tEUR\t ";
+            var value = query(sql, "('\teur \t',1.2)", padded, "\0EUR\037");
+            assertEquals("user_id=A#currency=EUR", value.key());
+            assertEquals(0, new BigDecimal("30").compareTo(value.amount()));
+            assertEquals("FX_RATE_CONFLICT", query(sql, "('eur',1.2),(' EUR ',1.5)", padded).key());
+            assertEquals("user_id=A#currency=E UR", query(sql, "('EUR',1.2)", " E UR ").key());
+            assertEquals("user_id=A#currency=\u00a0EUR\u00a0", query(sql, "('EUR',1.2)", "\u00a0EUR\u00a0").key());
+        }
+    }
+
     @Test void preservesFactMultiplicityForCountAndConstantRates() throws Exception {
         for (String metric : List.of("COUNT", "SUM")) {
             var b = generate(metric, "LIFETIME", List.of("user_id"));
