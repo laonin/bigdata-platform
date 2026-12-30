@@ -64,3 +64,17 @@ pwsh -NoProfile -File (Join-Path $release 'roll.ps1') -Round 2
 |[26](r26/matrix.md)|歷史返回不殘留血緣抽屜|[改前](r26/r26-back-before.png) · [改後](r26/r26-back-after.png)|
 |[27](r27/matrix.md)|作業更新時間與合成資料修正|[原值警示](r27/r27-incident-clock.png) · [同一時刻](r27/r27-time-after.png)|
 |[28](r28/matrix.md)|手動日環比產稿與全域權限確認|[預檢失敗](r28/r28-draft-unavailable.png) · [複查](r28/r28-review.png) · [取消停用](r28/r28-global-phone.png)|
+
+## 第 29 至 35 輪
+
+[逐輪操作與重啟紀錄](independent-review-r29.md) · [授權集群驗收](../../openspec/changes/track-platform-quality-acceptance/review.md)
+
+| 輪次與矩陣 | 實際流程 | 畫面 |
+|---|---|---|
+| [29](r29/matrix.md) | 從集群追查引用及精確編號 | [原版](r29/r29-registry-before.png) · [改版](r29/r29-registry-after.png) |
+| [30](r30/matrix.md) | 手動規則產稿、複查和取代 | [複查](r30/r30-review-after.png) · [確認](r30/r30-replace.png) |
+| [31](r31/matrix.md) | 從手機拓撲到實例、返回手動審核 | [手機](r31/r31-375-after.png) · [保留複查](r31/r31-resumed.png) |
+| [32](r32/matrix.md) | 日誌搜尋、Worker 資源限制及失敗分類 | [無匹配](r32/r32-no-log.png) · [實機證據](r32/worker.md) |
+| [33](r33/matrix.md) | 從值班巡檢進入作業及資產 | [巡檢](r33/r33-ops-after.png) · [作業](r33/r33-jobs-after.png) |
+| [34](r34/matrix.md) | INSERT 目標命名、重複編碼、試跑條件 | [命名](r34/r34-target-after.png) · [試跑](r34/r34-trial.png) |
+| [35](r35/matrix.md) | 清除定位保留搜尋、返回巡檢、單一草稿捨棄 | [切換類別](r35/r35-switch-fresh.png) · [捨棄確認](r35/r35-discard-phone.png) |
