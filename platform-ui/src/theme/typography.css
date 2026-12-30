@@ -10,7 +10,7 @@ table :is(code, kbd), .bd-work .bd-badge {font-family:var(--bdp-ui,system-ui,san
 .app-canvas :is(table, form, .asset-list) .text-xs {font-size:13px}
 .app-canvas .asset-row code {font-size:13px;line-height:1.5}
 .app-canvas .asset-title b {font-weight:500}
-.app-canvas [data-testid=data-explorer-page] :is(h2,label,select,.text-xs) {font-size:13px}
+.app-canvas [data-testid=data-explorer-page] :is(h2,label,select,.text-xs):where(:not([data-testid=doris-sql-editor],[data-testid=hbase-sql-editor])) {font-size:13px}
 html body :is(pre, pre *, .cm-editor .cm-scroller, textarea.font-mono, [data-testid=doris-sql-editor], [data-testid=hbase-sql-editor], .sql-example) {
   font-family:var(--bdp-code,monospace);
   font-variant-ligatures:none;
@@ -22,16 +22,32 @@ html body :is(pre, .cm-editor .cm-scroller, [data-testid=doris-sql-editor], [dat
 [data-testid=header-user-menu-popover] .font-launch {justify-content:flex-start}
 .type-backdrop {position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:14px;background:rgb(3 10 23 / .5)}
 .type-sheet,.sign-page {background:var(--bg-surface-solid);color:var(--text-primary);font-size:14px;line-height:1.55}
-.type-sheet {width:min(440px,100%);min-width:0;max-height:94dvh;overflow:auto;border:1px solid var(--border-strong);padding:24px;border-radius:10px}
+.type-sheet {width:min(460px,100%);min-width:0;max-height:calc(100dvh - 28px);display:flex;flex-direction:column;overflow:auto;border:1px solid var(--border-strong);border-radius:10px}
+.type-content {min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:10px;padding:18px 22px 14px}
 .type-sheet h2 {font-size:19px;font-weight:600}
 .type-sheet p,.sign-page p {margin-top:8px;color:var(--text-secondary)}
-.type-sheet label,.sign-page form label {display:block;margin-top:20px;font-weight:500}
+.type-field {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;margin-top:6px}
+.type-field label {font-weight:600;display:flex;align-items:center;min-height:44px}
+.type-field button {grid-area:1/2;min-height:44px;min-width:44px;padding-inline:8px;border-radius:5px;color:var(--ws-accent,#1859c0);text-decoration:underline}
+.type-field button:hover {background:var(--bg-inset)}
+.type-field select,.type-field p {grid-column:1/-1}
+.type-sheet .type-field select {margin:6px 0 0;min-width:0}
+.type-field p {font-size:13px}
+.type-sheet .type-temporary {padding:4px 16px;margin:0;border-top:1px solid var(--border-strong)}
+.type-temporary button {min-height:44px}
+.sign-page form label {display:block;margin-top:20px;font-weight:500}
 .sign-page :is(input,select),.type-sheet select {font-size:15px;font-weight:400;background:var(--bg-surface-solid);border:1px solid var(--border-strong);border-radius:5px;width:100%;min-height:44px;padding:8px 10px;margin-top:6px}
-.sign-page :focus-visible,.type-sheet :focus-visible,.font-launch:focus-visible {outline:2px solid #3884e9;outline-offset:2px}
+.sign-page :focus-visible {outline:2px solid #3884e9;outline-offset:2px}
 .type-preview {padding:11px 12px;background:var(--bg-inset);margin-top:6px;overflow-wrap:anywhere;white-space:pre-wrap;font-size:15px}
-.type-sheet footer {margin-top:24px;flex-wrap:wrap}
-.type-sheet footer button {min-height:40px;padding:0 12px;border-radius:5px}
-.type-sheet footer button:first-child {margin-right:auto;padding-left:0;color:var(--text-secondary)}
+.type-sheet footer {flex:none;padding:10px 16px;border-top:1px solid var(--border-strong)}
+.type-sheet footer button {min-height:44px;min-width:0;padding:4px 12px;border-radius:5px;border:1px solid var(--border-strong);overflow-wrap:anywhere}
+.type-sheet footer button:first-child {margin-right:auto;color:var(--text-secondary);border-color:transparent}
+.type-sheet :is(button,select):focus-visible,.font-launch:focus-visible {outline:2px solid var(--ws-accent,#1859c0);outline-offset:2px}
+@media (forced-colors:active) {
+  .type-sheet :is(button,select):focus-visible,.font-launch:focus-visible {outline:3px solid Highlight}
+  .type-sheet footer button,.type-sheet footer button:first-child,.type-field button {border:1px solid ButtonText}
+  .type-preview {border-inline-start:3px solid CanvasText}
+}
 .type-sheet footer button:not(.type-primary):hover {background:var(--bg-inset)}
 .type-primary {background:#1859c0;color:white;font-weight:500}
 .type-primary:hover {background:#134da8}
@@ -51,12 +67,26 @@ html body :is(pre, .cm-editor .cm-scroller, [data-testid=doris-sql-editor], [dat
 .sign-password button {position:absolute;right:1px;bottom:1px;height:44px;width:44px;justify-content:center;color:var(--text-secondary)}
 .sign-page [type=submit] {margin-top:26px;justify-content:center;min-height:46px;width:100%;font-size:16px;border-radius:5px}
 @media(max-width:600px) {
-  .sign-page input,.type-sheet select,html body :is([data-testid=doris-sql-editor],[data-testid=hbase-sql-editor]) {font-size:16px}
-  .type-sheet {padding:18px}
-  .type-sheet footer {gap:4px}
+  .sign-page input,.type-sheet select,html body :is(.type-sheet pre.type-preview,textarea[data-testid=doris-sql-editor],textarea[data-testid=hbase-sql-editor]) {font-size:16px}
+  .type-backdrop {padding:8px;grid-template-columns:minmax(0,1fr)}
+  .type-sheet {max-height:calc(100dvh - 16px)}
+  .type-content {padding:12px 14px}
+  .type-preview {padding:8px}
+  .type-sheet footer {gap:8px;padding:10px 12px max(10px,env(safe-area-inset-bottom))}
+  .type-sheet footer button {padding-inline:7px}
+  .mobile-preferences .font-launch {min-height:44px}
   .sign-page header {gap:4px;flex-wrap:wrap}
   .sign-brand {gap:4px}
   .sign-page main {padding-bottom:14vh}
+}
+@media(max-height:600px) {
+  .type-content {padding-block:8px}
+  .type-content>p {font-size:13px;margin-top:4px}
+  .type-field label {min-height:36px}
+  .type-preview {padding-block:6px}
+}
+@media(max-height:320px) {
+  .type-content {flex:none;overflow:visible}
 }
 
 .task-filters {display:flex;align-items:start;flex-wrap:wrap;gap:4px 10px;margin-top:4px;font-size:12px}
