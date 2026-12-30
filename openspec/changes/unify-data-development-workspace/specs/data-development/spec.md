@@ -748,3 +748,14 @@ The authenticated worker bridge SHALL preserve HTTP 403 and expose only the fixe
 #### Scenario: 少量結果
 - **WHEN** 查詢成功且回傳少量資料
 - **THEN** 手機與桌面優先顯示完整小結果，較長內容仍可捲動與返回編輯器
+
+### Requirement: 同日開始與中斷安全核對
+系統 SHALL 提供可明確操作的任務日開始，並對 Hive 中斷顯示分層核對提示。
+
+#### Scenario: 保留時分與同日重設
+- **WHEN** 已顯示目標日期但時刻不是當地日開始
+- **THEN** 可見當地時刻和 UTC 日期差，只有明確操作才更改時刻，重新展開前禁止確認，不存在日期不得套用到下一日
+
+#### Scenario: Hive 中斷後查看與重試
+- **WHEN** 執行快照為 Hive SQL 且被取消或逾時
+- **THEN** 實例詳情及對應重跑確認指引核對操作、執行資源與先前寫入。無日誌權限也能看到風險，不自動重送，不將一般成功或其他引擎當作 Hive 中斷
