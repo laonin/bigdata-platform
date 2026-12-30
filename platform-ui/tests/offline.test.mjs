@@ -363,3 +363,17 @@ test('large task directory pages without losing exact matches beyond the visible
   await click(root,'Task 501');
   assert.deepEqual(open.mock.calls.map(c=>c.arguments[0].id),[71,501]);
 });
+
+
+test('component health counts partition confirmed issues, unknown and healthy',async()=>{
+  const {healthGroup}=await import('../src/pages/measurements.ts');
+  assert.deepEqual(['UP','DOWN','UNKNOWN','DEGRADED','UNREGISTERED'].map(healthGroup),
+    ['ok','incident','unknown','incident','unknown']);
+});
+
+
+test('probe diagnostics expose only allow-listed reasons',async()=>{
+  const {probeSignals}=await import('../src/pages/measurements.ts');
+  assert.deepEqual(probeSignals('Failed JDBC probe-1234 / username=test / Connection refused'),['JDBC','Connection refused']);
+  assert.deepEqual(probeSignals(undefined),[]);
+});

@@ -33,3 +33,20 @@ export function collect(history:Sample[],item:Sample|null) {
   if(!item || (history.length && history[history.length-1].time>=item.time))return history;
   return [...history.slice(-11),item];
 }
+
+
+export function healthGroup(status:string){
+  if(status==='UP')return 'ok';
+  if(status==='DOWN'||status==='DEGRADED')return 'incident';
+  return 'unknown';
+}
+
+
+/** Only fixed diagnostic identifiers can cross into the technical disclosure. */
+export function probeSignals(message?:string) {
+  const known=[
+    'JDBC','Communications link failure','Connection refused','TimeoutException',
+    'UnknownHostException','SSLHandshakeException','Access denied','Authentication failed'
+  ];
+  return known.filter(token=>message?.toLowerCase().includes(token.toLowerCase()));
+}

@@ -95,7 +95,7 @@ export function TaskTree({catalog,storageKey,active,open,copy,create,folder,remo
     {search && <button type="button" aria-label={t('ux.clearSearch')} onClick={()=>{setSearch('');input.current?.focus();}}>×</button>}
     </div>
     </div>
-    {query ? matches.length?items(matches,-1):<p className="bd-muted">{t('off.empty')}</p> : <>
+    {query ? matches.length?items(matches,-1):<p className="bd-muted">{t(catalog.tasks.length?'ux.noTaskMatch':'off.empty')}</p> : <>
       <button className={'bd-row py-1 ' + (!parent ? 'font-bold text-sky-600' : '')} onClick={() => setParent(0)}>
         <FolderClosed size={14}/>{t('off.root')}</button>
       <div>{tree(0)}</div>

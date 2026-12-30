@@ -154,6 +154,8 @@ export default function App() {
   // App 分頁內記憶體。主動離開時清空，只有重新授權後的 Studio 可讀。
   const unsaved=useRef<import('./pages/offline/Studio').Recovery>();
   const [target,setTarget]=useState<{id:number;generation:number;source?:import('./pages/offline/model').Source}>();
+  const [overview,setOverview]=useState<number>();
+  useEffect(()=>{if(activeNav==='ops')setOverview(envGeneration);},[activeNav,envGeneration]);
   const [visited,setVisited]=useState<number>();
   useEffect(()=>{if(activeNav==='scheduler')setVisited(envGeneration);},[activeNav,envGeneration]);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -764,7 +766,7 @@ export default function App() {
             {sidebarNavItems.map((item) => {
               const Icon = item.icon;
               const active = activeNav === item.id;
-              const badge = getBadgeForNav(item.id);
+
 
               return (
                 <button
@@ -774,76 +776,17 @@ export default function App() {
                   title={t(item.fullKey)}
                   data-testid={`sidebar-nav-${item.id}`}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative w-full min-h-[44px] flex items-center rounded-xl transition-all duration-150 ${
-                    sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'
-                  } ${
-                    active
-                      ? 'bg-gradient-to-r from-sky-500/15 via-indigo-500/10 to-transparent text-sky-700 dark:text-cyan-300 border border-sky-300/60 dark:border-cyan-500/30 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/60 border border-transparent'
-                  }`}
+                  className="app-rail-item"
+                  aria-label={t(item.fullKey)}
                 >
-                  {active && (
-                    <span
-                      className={`absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-gradient-to-b ${item.accent}`}
-                    />
-                  )}
-                  <span
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition ${
-                      active
-                        ? `bg-gradient-to-br ${item.accent} text-white shadow-sm`
-                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800/80 dark:text-slate-400'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </span>
-                  {!sidebarCollapsed && (
-                    <>
-                      <span className="flex-1 text-left text-sm font-medium truncate">{t(item.fullKey)}</span>
-                      <span
-                        className={`text-xs font-mono tabular-nums px-2 py-0.5 rounded-full ${
-                          active
-                            ? 'bg-sky-100 text-sky-700 dark:bg-cyan-500/20 dark:text-cyan-200 font-semibold'
-                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                        }`}
-                      >
-                        {badge}
-                      </span>
-                    </>
-                  )}
+                  <Icon className="size-[18px] shrink-0"/>
+                  {!sidebarCollapsed && <span className="truncate">{t(item.fullKey)}</span>}
                 </button>
               );
             })}
           </nav>
         </div>
 
-        {/* Bottom Runtime Summary */}
-        {!sidebarCollapsed && (
-          <div className="p-3.5 border-t border-slate-200/80 dark:border-slate-800/80">
-            <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-600 dark:text-slate-400">{t('app.engineBase')}</span>
-                <span className={`inline-flex items-center gap-1.5 font-semibold tabular-nums ${statusToneClass}`}>
-                  <span className="relative flex h-2 w-2">
-                    <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-60 ${clusterDotClass}`} />
-                    <span className={`relative inline-flex rounded-full h-2 w-2 ${clusterDotClass}`} />
-                  </span>
-                  {totalComponents === 0
-                    ? t('ops.unconfiguredShort')
-                    : t('app.onlineSummary', { up: upCount, total: totalComponents })}
-                </span>
-              </div>
-              <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-400 transition-all duration-500"
-                  style={{ width: `${totalComponents > 0 ? healthRatio : 0}%` }}
-                />
-              </div>
-              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
-                env:{activeEnvCode || t('env.none')} · Kafka · HBase · Flink · Doris
-              </div>
-            </div>
-          </div>
-        )}
       </aside>
 
       {/* Main Column */}
@@ -870,11 +813,6 @@ export default function App() {
             </div>
 
             <div className="hidden md:flex items-center gap-3 min-w-0">
-              <span
-                className={`w-8 h-8 rounded-xl bg-gradient-to-br ${activeNavMeta.accent} text-white flex items-center justify-center shadow-sm shrink-0`}
-              >
-                <activeNavMeta.icon className="w-4 h-4" />
-              </span>
               <div className="min-w-0">
                 <div className="text-[15px] font-bold text-slate-900 dark:text-white truncate leading-tight">
                   {t(activeNavMeta.fullKey)}
@@ -932,11 +870,61 @@ export default function App() {
               </kbd>
             </button>
 
-            {/* Day / Night Segmented Pill Toggle */}
-            <ThemeToggle compact className="xl:hidden" />
-            <ThemeToggle className="hidden xl:inline-flex" />
+            {activeNav!=='scheduler' && activeNav!=='ops' && <button
+              type="button"
+              onClick={refreshAll}
+              disabled={loadingOps}
+              aria-label={t('app.sync')}
+              data-testid="header-refresh-btn"
+              className="min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:px-3 rounded-xl bg-white/90 hover:bg-slate-50 dark:bg-slate-800/90 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-sky-600 dark:text-cyan-300 inline-flex items-center justify-center gap-1.5 text-sm font-medium transition disabled:opacity-60 shadow-sm"
+            >
+              <RefreshCw className={`w-4 h-4 ${loadingOps ? 'animate-spin' : ''}`} />
+              <span className="hidden xl:inline">{loadingOps ? t('app.syncing') : t('app.sync')}</span>
+            </button>}
 
-            {/* Global 4-Language Switcher (Desktop/Tablet inline; also inside Mobile Drawer) */}
+            {/* Desktop User Menu Popover (>= md) */}
+            <div className="relative hidden md:block" onClick={(e) => e.stopPropagation()}
+              onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setUserMenuOpen(false);}}
+              onKeyDown={e=>{if(e.key==='Escape'){setUserMenuOpen(false);e.currentTarget.querySelector('button')?.focus();}}}>
+              <button
+                type="button"
+                onClick={() => setUserMenuOpen((v) => !v)}
+                data-testid="header-user-menu-btn"
+                aria-expanded={userMenuOpen}
+                aria-controls={userMenuOpen?'account-options':undefined}
+                className="min-h-[38px] px-2.5 rounded-xl bg-white/90 hover:bg-slate-50 dark:bg-slate-800/90 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 inline-flex items-center gap-2 text-xs transition shadow-sm"
+              >
+                <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-500 text-white font-bold flex items-center justify-center text-[11px] shrink-0">
+                  {(currentUser.displayName || currentUser.username || 'U').slice(0, 1).toUpperCase()}
+                </span>
+                <span className="font-semibold text-slate-800 dark:text-slate-100 max-w-[96px] truncate hidden xl:inline">
+                  {currentUser.displayName || currentUser.username}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              </button>
+
+              {userMenuOpen && (
+                <div
+                  role="group" onMouseDown={e=>{if(e.target===e.currentTarget)e.preventDefault();}}
+                  id="account-options" data-testid="header-user-menu-popover"
+                  className="absolute right-0 mt-1.5 w-60 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-2 z-40 space-y-1.5"
+                >
+                  <div className="px-3 py-2 border-b border-slate-200/80 dark:border-slate-800 space-y-1">
+                    <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      {currentUser.displayName}
+                    </div>
+                    <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
+                      @{currentUser.username}
+                    </div>
+                    <div className="pt-1">
+                      <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${roleBadgeCls}`}>
+                        {currentUser.role}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-2 p-2">
+                    <ThemeToggle/>
             <label className="relative hidden md:inline-flex items-center">
               <Globe className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 pointer-events-none absolute left-2.5" />
               <select
@@ -954,61 +942,7 @@ export default function App() {
               </select>
             </label>
 
-            {/* Sync Button (Pure Read-Only GETs) */}
-            <button
-              type="button"
-              onClick={refreshAll}
-              disabled={loadingOps}
-              aria-label={t('app.sync')}
-              data-testid="header-refresh-btn"
-              className="min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:px-3 rounded-xl bg-white/90 hover:bg-slate-50 dark:bg-slate-800/90 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-sky-600 dark:text-cyan-300 inline-flex items-center justify-center gap-1.5 text-sm font-medium transition disabled:opacity-60 shadow-sm"
-            >
-              <RefreshCw className={`w-4 h-4 ${loadingOps ? 'animate-spin' : ''}`} />
-              <span className="hidden xl:inline">{loadingOps ? t('app.syncing') : t('app.sync')}</span>
-            </button>
-
-            {/* Desktop User Menu Popover (>= md) */}
-            <div className="relative hidden md:block" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                onClick={() => setUserMenuOpen((v) => !v)}
-                data-testid="header-user-menu-btn"
-                aria-expanded={userMenuOpen}
-                aria-haspopup="menu"
-                className="min-h-[38px] px-2.5 rounded-xl bg-white/90 hover:bg-slate-50 dark:bg-slate-800/90 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 inline-flex items-center gap-2 text-xs transition shadow-sm"
-              >
-                <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-500 text-white font-bold flex items-center justify-center text-[11px] shrink-0">
-                  {(currentUser.displayName || currentUser.username || 'U').slice(0, 1).toUpperCase()}
-                </span>
-                <span className="font-semibold text-slate-800 dark:text-slate-100 max-w-[96px] truncate hidden xl:inline">
-                  {currentUser.displayName || currentUser.username}
-                </span>
-                <span className={`hidden lg:inline px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold border ${roleBadgeCls}`}>
-                  {currentUser.role}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-
-              {userMenuOpen && (
-                <div
-                  role="menu"
-                  data-testid="header-user-menu-popover"
-                  className="absolute right-0 mt-1.5 w-60 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-2 z-40 space-y-1.5"
-                >
-                  <div className="px-3 py-2 border-b border-slate-200/80 dark:border-slate-800 space-y-1">
-                    <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                      {currentUser.displayName}
-                    </div>
-                    <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
-                      @{currentUser.username}
-                    </div>
-                    <div className="pt-1">
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${roleBadgeCls}`}>
-                        {currentUser.role}
-                      </span>
-                    </div>
                   </div>
-
                   {isAdmin && (
                     <button
                       type="button"
@@ -1079,8 +1013,9 @@ export default function App() {
               </React.Suspense>
             </div>
           )}
-          {activeNav === 'ops' && (
-            <ClusterOpsPage
+          {(activeNav==='ops'||overview===envGeneration) && mayOpen(grants,'ops') && (
+            <div hidden={activeNav!=='ops'}>
+            <ClusterOpsPage active={activeNav==='ops'}
               assets={mayOpen(grants,'datasources')?datasources:[]}
               onAsset={code=>{setAssetTarget({code,generation:envGeneration});navigate('datasources');}}
               develop={mayOpen(grants,'scheduler') && grants.has('scheduler:task:view')?()=>navigate('scheduler'):undefined}
@@ -1106,7 +1041,7 @@ export default function App() {
               onProbeAll={handleProbeAll}
               onInspectOne={handleProbeOne}
               onNavigate={navigate}
-            />
+            /></div>
           )}
 
           {activeNav === 'datasources' && (
@@ -1196,7 +1131,7 @@ export default function App() {
           {mobileItems(sidebarNavItems, activeNav).map((item) => {
             const Icon = item.icon;
             const active = activeNav === item.id;
-            const badge = getBadgeForNav(item.id);
+
             return (
               <button
                 key={item.id}
@@ -1212,15 +1147,6 @@ export default function App() {
               >
                 <div className="relative">
                   <Icon className="w-[18px] h-[18px]" />
-                  <span
-                    className={`absolute -top-1.5 -right-3 text-[9px] font-mono font-bold px-1 rounded-full leading-tight ${
-                      active
-                        ? 'bg-sky-600 text-white dark:bg-cyan-400 dark:text-slate-950'
-                        : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                    }`}
-                  >
-                    {badge}
-                  </span>
                 </div>
                 <span className="text-[10px] leading-none truncate max-w-full px-0.5">{t(item.shortKey)}</span>
               </button>
