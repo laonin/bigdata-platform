@@ -1,3 +1,4 @@
+import type {Deployment, Review} from './offline/integration/deployment';
 import {JobDiagnostic} from './JobDiagnostic';
 import {jobState as stateOf,matchesJob,jobStateKey,jobGuidance} from '../utils/jobSearch';
 import {JobBindings} from './JobBindings';
@@ -33,7 +34,7 @@ const ACTIVE_JOB_STATES = new Set(['SUBMITTING', 'REPLAYING', 'WARMING_UP', 'RUN
 
 export interface JobView {
   gate?:LaunchGate;
-  seed?:FeatureJobSeed;
+  seed?:FeatureJobSeed & {deployment?:Deployment};
   featureOrigin?:string;
   term?:string; statusFilter?:string; order?:string; selected?:number; returnFocus?:string;
 }
@@ -53,6 +54,7 @@ interface ComputeJobsPageProps {
   initialized?: boolean;
   loadError?: string | null;
   onRefresh: () => Promise<void>;
+  reviewDeployment:Review;
   readJobs: (signal?:AbortSignal)=>Promise<ComputeJob[]|undefined>;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }
@@ -65,7 +67,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
-  onRefresh, readJobs,
+  onRefresh, readJobs, reviewDeployment,
   onNotify,
 }) => {
   const { t, formatDateTime, formatNumber } = useI18n();
@@ -107,7 +109,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   const inputAsset=datasources.find(d=>d.id===fromFeature?.input);
   const outputAsset=datasources.find(d=>d.id===fromFeature?.output);
   const verified=useSeed && inputAsset && outputAsset ? featureJobSeed(inputAsset,outputAsset,environmentId??null) : undefined;
-  const seed=verified && verified.key===fromFeature?.key ? verified : undefined;
+  const seed=verified && verified.key===fromFeature?.key ? fromFeature : undefined;
   const [createDrawerOpen,setCreateDrawerOpen]=useState(()=>!!seed && launch && !view?.gate?.sending);
   const gate=useMemo<LaunchGate>(()=>view ? (view.gate??={submitted:new Set<string>()}) : {submitted:new Set<string>()},[view]);
   useEffect(()=>{if(!launch){delete gate.draft;delete gate.pending;setCreateDrawerOpen(false)}},[launch,gate]);
@@ -554,7 +556,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
 
       {launch && createDrawerOpen && <JobCreateDrawer
         jobs={loadError?[]:jobs} datasources={datasources} clusters={propClusters} flinkClusters={flinkClusters}
-        gate={gate} seed={seed} environmentId={environmentId} readJobs={readJobs}
+        gate={gate} seed={seed} deployment={seed?.deployment} reviewDeployment={reviewDeployment} environmentId={environmentId} readJobs={readJobs}
         close={()=>{if(!gate.pending)delete gate.draft;setCreateDrawerOpen(false)}} inspect={inspectSubmission} refresh={onRefresh}/>}
       {/* Mandatory Two-Step Stop Confirmation Dialog */}
       <ConfirmDialog

@@ -1,3 +1,5 @@
+import {assetIssue,type Deployment,type Review,type ReviewIssue} from './offline/integration/deployment';
+import {copy} from './offline/integration/copy';
 import { UnavailableSinks } from '../components/CatalogIssue';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -24,6 +26,7 @@ function resolveKafkaTopic(ds: DatasourceAsset): string {
 }
 // Scoped to App.queryScope, in this tab. Store identifiers and versions, never connection details.
 interface FormDraft {
+  deployment?:Deployment;
   initial:{code:string;name:string};
   code:string;name:string;parallelism:number;
   sources:number[];sinks:number[];flink:number|null;
@@ -48,6 +51,8 @@ function matchesDraft(job:ComputeJob,draft:FormDraft,environmentId?:number|null)
     job.jobConfig?.pollIntervalMs===5000;
 }
 type Props = {
+  deployment?:Deployment;
+  reviewDeployment:Review;
   environmentId?:number|null;
   readJobs:(signal?:AbortSignal)=>Promise<ComputeJob[]|undefined>;
   jobs:ComputeJob[]; datasources:DatasourceAsset[]; clusters?:ClusterItem[];
@@ -56,11 +61,16 @@ type Props = {
   inspect:(code:string,id?:number)=>void; refresh:()=>Promise<void>;
 };
 
-export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,close,inspect,refresh,seed,readJobs,environmentId}:Props) {
-  const {t}=useI18n();
+export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,close,inspect,refresh,seed,readJobs,environmentId,deployment,reviewDeployment}:Props) {
+  const {t,locale}=useI18n();
+  const c=copy(locale);
   const {act}=usePermission();
   const allowed=act('jobs:job:launch');
   const [saved]=useState(()=>gate.draft);
+  const [plan]=useState(()=>saved?.deployment??deployment);
+  const [checking,setChecking]=useState(false);
+  const [refused,setRefused]=useState<ReviewIssue>();
+  const problem=plan && (refused??assetIssue(plan,datasources));
   const [initial]=useState(()=>saved?.initial??{code:newJobCode(),name:t('ux.jobLabel')});
   const clusterKey=(id?:number|null)=>{
     const c=flinkClusters.find(row=>row.id===id)??clusters?.find(row=>row.id===id);
@@ -99,7 +109,7 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
     }
     if(gate.pending || gate.sending)return;
     if(!allowed || !dirty || receipt){delete gate.draft;return}
-    gate.draft={initial,code:jobCode,name:jobName,parallelism,sources:selectedSources,sinks:selectedSinkIds,
+    gate.draft={initial,deployment:plan,code:jobCode,name:jobName,parallelism,sources:selectedSources,sinks:selectedSinkIds,
       flink:selectedFlinkClusterId,coordinates:fingerprint,collision};
   });
   const mounted=useRef(true);
@@ -232,10 +242,23 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
   const handleLaunch=async(e:React.FormEvent)=>{
     e.preventDefault();
     if (!allowed || gate.sending || launching || receipt || discard || rejected || missing.length) return;
-    if(invalidated)return;
+    if(invalidated || problem)return;
     gate.sending=code;
     setLaunching(true);
     focusArea('pending');
+    if(plan){
+      setChecking(true);
+      const issue=await reviewDeployment(plan);
+      setChecking(false);
+      if(!mounted.current || issue || selectedSources.length!==1 || selectedSources[0]!==plan.draft.input.id ||
+         selectedSinkIds.length!==1 || selectedSinkIds[0]!==plan.draft.output.id){
+        gate.sending=undefined;
+        setLaunching(false);
+        setRefused(issue??'checkFailed');
+        focusArea('review');
+        return;
+      }
+    }
     const payload=launchRequest({jobCode,jobName,parallelism,flinkClusterId:selectedFlinkClusterId,datasourceIds:selectedSources,sinkIds:selectedSinkIds});
     let result:Receipt|undefined;
     const controller=new AbortController();
@@ -285,6 +308,13 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
           <fieldset className="job-body" disabled={launching || !!receipt} onChange={()=>setRejected('')} onClick={e=>{
             if((e.target as HTMLElement).closest('button[aria-pressed]'))setRejected('');
           }}>
+            {plan && <section className="break-words border-b pb-2" data-testid="design-snapshot">
+              <strong>{c('title')} · {plan.name||'—'} {plan.revision && '· r'+plan.revision} {plan.dirty && '· '+c('unsaved')}</strong>
+              <p>{t('env.label')} #{plan.environment} · {plan.format}</p>
+              <p>{c('source')} #{plan.draft.input.id} v{plan.draft.input.version} → {c('target')} #{plan.draft.output.id} v{plan.draft.output.version}</p>
+              <p>{c('mapping')} · {plan.draft.dimensions.join(', ')}</p>
+              <p>{c('binding')}</p>
+            </section>}
             {saved && !changed && !receipt && <p role="status">{t('ux.ajRestored')}</p>}
             {changed && <p role="alert">{t('ux.ajRecheckAssets')}</p>}
             <p>{t('ux.jobPurpose')}</p>
@@ -370,7 +400,7 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
                       <button
                         key={src.id}
                         type="button"
-                        aria-pressed={checked} disabled={disabled && !checked}
+                        aria-pressed={checked} disabled={!!plan || (disabled && !checked)}
                         onClick={() => toggleSource(src)}
                         title={reason || srcTopic}
                         className={`min-h-[40px] px-3 rounded-xl text-xs font-mono border inline-flex items-center gap-2 transition ${
@@ -413,7 +443,7 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
                       <button
                         key={sink.id}
                         type="button"
-                        aria-pressed={checked} onClick={() => toggleSink(sink.id)}
+                        aria-pressed={checked} disabled={!!plan} onClick={() => toggleSink(sink.id)}
                         className={`min-h-[40px] px-3 rounded-xl text-xs font-mono border inline-flex items-center gap-2 transition ${
                           checked
                             ? 'bg-sky-50 text-sky-700 border-sky-400 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-cyan-400'
@@ -431,13 +461,14 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
             </div>
           </fieldset>
           <footer className="job-footer">
-            {launching ? <p role="status" data-area="pending" tabIndex={0}>{t('jobs.formSubmitting')} · {code}</p>
+            {launching ? <p role="status" data-area="pending" tabIndex={0}>{checking?c('checking'):t('jobs.formSubmitting')} · {code}</p>
               : receipt ? <div className="job-summary" role="status" data-area="receipt" tabIndex={-1}>
                 {t(receipt.id?'ux.jobSubmitted':'ux.jobSubmitUnknown')} · {receipt.id?'#'+receipt.id+' · ':''}{receipt.code}{receipt.id && ' · '+t(jobStateKey(receipt.status))}
                 {outcomeUnknown && <p>{t(receipt.id?'ux.jobRunUnknown':'ux.jobNoRetry')}</p>}
                 {check && <p data-testid="jobs-check-result">{t(`ux.jobCheck.${check}`)}</p>}
               </div> : <div className="job-summary" role="status">
                 <strong>{t('ux.jobUnsent')}</strong>
+                {problem && <p tabIndex={-1} data-area="review" className="job-invalid" role="alert">{c(problem)}</p>}
                 {rejected && <p tabIndex={-1} className="job-invalid" data-area="rejected">{t('ux.jobRejected')} {rejected}</p>}
                 <div>{selectedSources.length ? chosen(selectedSources) : t('ux.noJobInput')} → {selectedFlinkCluster?.clusterCode || t('ux.noJobCluster')} → {selectedSinkIds.length ? chosen(selectedSinkIds) : t('ux.noJobOutput')}</div>
                 {!!probes.size && <p data-testid="job-probes">{t('ux.jobHealth')} · {[...probes].map(([label,roles])=>label+' ('+roles.join(', ')+')').join(' · ')}
@@ -452,8 +483,8 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
               <button type="button" className="bd-btn" data-testid="jobs-cancel" onClick={requestClose} disabled={launching}>{t(receipt?'common.close':'common.cancel')}</button>
               {receipt ? <button type="button" className="bd-btn primary" data-testid="jobs-inspect"
                 disabled={check==='checking'} onClick={()=>receipt.id?inspect(receipt.code,receipt.id):void verify()}>{t(receipt.id?'ux.jobInspect':'ux.jobCheck')}</button> :
-              <button type="submit" className="bd-btn primary" data-testid="jobs-submit-launch" disabled={launching||!!missing.length||!!rejected}>
-                <Play size={15} aria-hidden/>{t(launching?'jobs.formSubmitting':'jobs.formSubmit')}
+              <button type="submit" className="bd-btn primary" data-testid="jobs-submit-launch" disabled={launching||!!problem||!!missing.length||!!rejected}>
+                <Play size={15} aria-hidden/>{checking?c('checking'):t(launching?'jobs.formSubmitting':'jobs.formSubmit')}
               </button>}
             </div>
           </footer>

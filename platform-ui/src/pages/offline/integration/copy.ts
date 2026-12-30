@@ -34,6 +34,10 @@ const labels={"title":["同步設計","同步设计","Stream design","ストリ�
   "blocked":["請先處理尚未完成的作業表單。","请先处理未完成的作业表单。","Finish the open job form first.","作成中のジョブを先に確認してください。"],
   "ruleBusy":["已有規則草稿，請先回到實時特徵核對。","已有规则草稿，请先回到实时特征核对。","Review the existing feature draft first.","既存の特徴量の下書きを確認してください。"],
   "reviewOnly":["目前只可檢視，請聯絡有權建立作業的人員。","当前只能查看，请联系有权创建作业的人员。","View only. Contact a job creator.","閲覧のみです。ジョブ作成者に連絡してください。"],
+  "checkFailed":["未能核對權限、設計或資產。請重新整理後再試。","未能核对权限、设计或资产。请刷新后重试。","Could not verify permissions, design or assets. Refresh and try again.","権限、設計、資産を確認できません。再読み込みしてください。"],
+  "revisionChanged":["設計已有不同版本或已失效，請重開核對。","设计已有不同版本或已失效，请重新打开核对。","Revision changed or unavailable. Reopen and review the design.","設計の版が変更されたか無効です。開き直してください。"],
+  "checking":["正在核對版本與資產，尚未提交","正在核对版本与资产，尚未提交","Checking revision and assets. Not submitted.","版と資産を確認中。未送信です。"],
+  "binding":["端點依設計鎖定。維度僅供核對，請另帶入特徵規則。","端点按设计锁定。维度仅供核对，请另带入特征规则。","Endpoints are locked. Review dimensions here and apply them in the feature rule.","入出力は固定です。ディメンションは確認用で、ルールに別途適用します。"],
   "transfer":["部署只帶入來源和結果庫。欄位映射需另帶入規則，兩步均不自動提交。","部署只带入来源和结果库。字段映射需另带入规则，两步均不自动提交。","Deployment carries the source and store. Transfer mappings to a rule separately. Neither action submits.","デプロイでは入出力のみを引き継ぎます。列の対応はルールに別途渡します。自動送信はしません。"]} as const;
 
 export function copy(locale:string){

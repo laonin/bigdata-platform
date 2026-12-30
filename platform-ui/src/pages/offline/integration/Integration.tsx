@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { snapshot,type Deployment,type Review,type ReviewIssue } from './deployment';
+import { useLayoutEffect,useRef,useState } from 'react';
 import { useI18n } from '../../../i18n/I18nContext';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import type { DatasourceAsset as Asset } from '../../../types/api';
@@ -18,7 +19,8 @@ export interface IntegrationProps extends Scope {
   refresh:()=>Promise<void>;
   manage?:()=>void;
   observe:()=>void;
-  launch?:false|((source:Asset,sink:Asset)=>void);
+  reviewDeployment:Review;
+  launch?:false|((source:Asset,sink:Asset,deployment:Deployment)=>void);
   rule?:false|((source:Asset,sink:Asset,fields:string[])=>void);
   visible:boolean;
 }
@@ -35,6 +37,29 @@ export default function Integration(props:IntegrationProps) {
   const ready=props.initialized&&!props.error&&!loading;
   const {input,output,fields,issue}=inspect(draft,ready?assets:[],environment);
   const valid=ready&&!issue&&!!input&&!!output;
+  const [blocked,setBlocked]=useState<ReviewIssue>();
+  const preparing=useRef(false);
+  const current=useRef(false);
+  useLayoutEffect(()=>{
+    current.current=visible && !book.stale && !book.saving;
+    return ()=>{current.current=false;preparing.current=false};
+  },[visible,book.stale,book.saving,draft,book.name,base]);
+  useLayoutEffect(()=>{setBlocked(undefined)},[draft,book.name,base]);
+  async function prepare(){
+    if(preparing.current || !current.current || !valid || !launch || !input || !output)return;
+    const plan=snapshot(props,base,book.name,dirty,input,output,draft.dimensions);
+    preparing.current=true;
+    setLoading(true);
+    try{
+      const reason=await props.reviewDeployment(plan);
+      if(reason){
+        setBlocked(reason);
+        if(reason==='revisionChanged')await book.refresh();
+        return;
+      }
+      if(current.current && preparing.current)launch(input,output,plan);
+    }finally{preparing.current=false;setLoading(false)}
+  }
   const switchTarget=book.rows.find(item=>item.id===book.ask?.id);
   if(!book.library)return <p role="status">{t('common.loading')}</p>;
   function picker(role:Role,asset?:Asset) {
@@ -57,7 +82,7 @@ export default function Integration(props:IntegrationProps) {
           </option>)}
         </select>
       </label>
-      {problem && <p className="stream-problem">#{previous?.id} · {l(problem)}</p>}
+      {problem && <p className="stream-problem">#{previous?.id} · {l(problem)}{problem==='changedVersion' && ' · v'+previous?.version+' → v'+list.find(a=>a.id===previous?.id)?.version}</p>}
       {asset && <p>{[...new Set([asset.datasourceName,asset.datasourceCode,asset.clusterCode||'#'+asset.clusterId,String(inputRole?asset.connectionConfig?.topic??asset.tableName??'—':asset.tableName??'—')])].join(' · ')}</p>}
       {inputRole && asset && <p>{c('read')} · {formatCode(asset.eventFormat)||asset.eventFormat||'—'}{asset.discriminatorField && ' · '+asset.discriminatorField}</p>}
     </div>;
@@ -94,7 +119,7 @@ export default function Integration(props:IntegrationProps) {
       {dirty&&<strong> {c('unsaved')}</strong>}
       {book.invalid&&<span role="alert">{l(book.invalid)}</span>}
       {book.legacy&&canEdit&&<p>{l('legacyHelp')}</p>}
-      {book.stale&&<p role="alert">{l('conflict')}</p>}
+      {book.stale&&<p role="alert">{l('conflict')} {base&&<>r{base.revision} → r{book.rows.find(row=>row.id===base.id)?.revision??'—'}</>}</p>}
       {book.stale&&recovery}
     </div>
     <p>{c('limits')}</p>
@@ -103,7 +128,7 @@ export default function Integration(props:IntegrationProps) {
         <div className="stream-head">
           <strong>Kafka → Flink → {output?.datasourceType.replace('_SINK','')??'Doris / HBase'}</strong>
           <button className="ops-link" disabled={loading} onClick={async()=>{
-            setLoading(true);try{await Promise.all([props.refresh(),book.refresh()])}finally{setLoading(false)}
+            setBlocked(undefined);setLoading(true);try{await Promise.all([props.refresh(),book.refresh()])}finally{setLoading(false)}
           }}>{t('common.refresh')}</button>
         </div>
         {!ready?<p role={props.error?'alert':'status'}>{props.error&&!loading?c('loadingError'):t('common.loading')}</p>:<>
@@ -128,9 +153,10 @@ export default function Integration(props:IntegrationProps) {
         {!canEdit&&<p>{c('reviewOnly')}</p>}
         <p>{c('steps')}</p>
         {canEdit && <p>{c('transfer')}</p>}
+        {blocked && <p role="alert" data-testid="stream-blocked">{c(blocked)}</p>}
         <div className="stream-actions">
           {launch!==undefined && <button className="bd-btn" disabled={!valid||!launch||book.saving||book.stale} data-testid="stream-prepare"
-            onClick={()=>input&&output&&launch&&launch(input,output)}>{c('deploy')}</button>}
+            onClick={prepare}>{c(loading?'checking':'deploy')}</button>}
           {rule!==undefined && <button className="bd-btn" disabled={!valid||!rule||book.saving||book.stale} data-testid="stream-rule"
             onClick={()=>input&&output&&rule&&rule(input,output,draft.dimensions)}>{c('rules')}</button>}
         </div>

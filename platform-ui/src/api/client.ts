@@ -356,8 +356,8 @@ export const bdpApi = {
   listOpsProviders: () => request<OpsProviderInfo[]>('/api/v1/ops/providers'),
 
   // 2. Shared DataSource & HBase Asset Registry
-  listDatasources: (type?: DatasourceType) =>
-    request<DatasourceAsset[]>(type ? `/api/v1/datasources?type=${type}` : '/api/v1/datasources'),
+  listDatasources: (type?: DatasourceType, signal?: AbortSignal) =>
+    request<DatasourceAsset[]>(type ? `/api/v1/datasources?type=${type}` : '/api/v1/datasources',{signal,cache:'no-store'}),
   createDatasource: (body: DatasourceRequest) =>
     request<DatasourceAsset>('/api/v1/datasources', { method: 'POST', body: JSON.stringify(body) }),
   updateDatasource: (id: number, body: DatasourceRequest) =>
