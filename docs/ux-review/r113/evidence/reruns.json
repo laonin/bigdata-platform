@@ -1,0 +1,118 @@
+[
+  {
+    "run": "regression",
+    "port": 18183,
+    "stopped": true,
+    "chrome": "159.0.8154.113",
+    "errors": [],
+    "cases": [
+      {
+        "width": 1366,
+        "passed": true,
+        "staticOrigin": null,
+        "layouts": 0,
+        "layoutFailures": null,
+        "requests": 11,
+        "checks": [
+          "same-document Back",
+          "late after reopen",
+          "explicit activation cancel",
+          "503 unknown",
+          "visible sink binding",
+          "missing sink ids",
+          "mixed job list rejected",
+          "disabled review",
+          "invalidation",
+          "late reply",
+          "Escape cancel",
+          "manual retry",
+          "collision",
+          "pending",
+          "scope",
+          "review cancel",
+          "409 retains draft",
+          "busy PUT",
+          "active ≠ write access",
+          "unknown scope",
+          "manage only",
+          "read only"
+        ]
+      },
+      {
+        "width": 375,
+        "passed": true,
+        "staticOrigin": null,
+        "layouts": 0,
+        "layoutFailures": null,
+        "requests": 11,
+        "checks": [
+          "same-document Back",
+          "late after reopen",
+          "explicit activation cancel",
+          "503 unknown",
+          "visible sink binding",
+          "missing sink ids",
+          "mixed job list rejected",
+          "disabled review",
+          "invalidation",
+          "late reply",
+          "Escape cancel",
+          "manual retry",
+          "collision",
+          "pending",
+          "scope",
+          "review cancel",
+          "409 retains draft",
+          "busy PUT",
+          "active ≠ write access",
+          "unknown scope",
+          "manage only",
+          "read only"
+        ]
+      }
+    ]
+  },
+  {
+    "run": "r113-integration",
+    "port": 18183,
+    "stopped": true,
+    "chrome": "159.0.8154.113",
+    "errors": [],
+    "cases": [
+      {
+        "width": 1366,
+        "passed": true,
+        "staticOrigin": "http://127.0.0.1:64018",
+        "layouts": 40,
+        "layoutFailures": 0,
+        "requests": 3,
+        "checks": [
+          "3 probe taps → 1 request",
+          "Escape + Back retained draft",
+          "probe cleared after edit",
+          "3 save taps → 1 PUT",
+          "busy Escape + Back blocked",
+          "409 retained draft",
+          "explicit keyboard retry"
+        ]
+      },
+      {
+        "width": 375,
+        "passed": true,
+        "staticOrigin": "http://127.0.0.1:64018",
+        "layouts": 56,
+        "layoutFailures": 0,
+        "requests": 3,
+        "checks": [
+          "3 probe taps → 1 request",
+          "Escape + Back retained draft",
+          "probe cleared after edit",
+          "3 save taps → 1 PUT",
+          "busy Escape + Back blocked",
+          "409 retained draft",
+          "explicit keyboard retry"
+        ]
+      }
+    ]
+  }
+]
