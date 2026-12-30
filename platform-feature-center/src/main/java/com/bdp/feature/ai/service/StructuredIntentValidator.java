@@ -616,7 +616,7 @@ public class StructuredIntentValidator {
         if (scopeMismatch || (explicitMax && (!"MAX".equals(metricType) || !"amount".equals(amountField)))
                 || (text.matches(".*交易(?:次數|次数|筆數|笔数).*") && !"COUNT".equals(metricType))
                 || (text.contains("出金") && !"WITHDRAW".equals(filterBizType))
-                || (fieldCorrection && (!validatedDims.equals(List.of("user_id")) || !retainingWindow))) {
+                || (fieldCorrection && (!validatedDims.equals(List.of("user_id")) || !retainingWindow || raw.isUseFxConversion()))) {
             issues.add("Business scope differs from request");
             questions.add(AiLocalizedTextBuilder.msg(loc,
                     "時間、篩選或指標與需求不一致。請一起指定期間、分組、交易類別及計算方式。",

@@ -383,8 +383,15 @@ public class AiFeatureDialogueService {
         // to any turn that has not yet begun HTTP inference).
         CrossSourceMetadataContext metadata = metadataRetriever.retrieve(userMessage, preferredDsId, List.of());
         List<Map<String, Object>> kbCatalog = knowledgeService.buildCompactPromptCatalog(20);
+        boolean sameBindings = Objects.equals(preferredDsId, sessionSnap.getDefaultDatasourceId())
+                && Objects.equals(preferredSink, sessionSnap.getDefaultSinkDatasourceId())
+                && Objects.equals(preferredJobId, sessionSnap.getDefaultJobId());
+        StructuredFeatureIntent previous = sameBindings && StructuredIntentValidator.maximumFieldCorrection(userMessage)
+                ? continuation(snap.currentIntent(), snap.recentTurns(), metadata, preferredDsId) : null;
+        boolean recovered = previous != null && previous != snap.currentIntent();
         List<FeatureLlmProvider.LlmMessage> messages = buildPromptMessages(
-                skill, metadata, kbCatalog, snap.currentIntent(), snap.recentTurns(), userMessage, effectiveLocale);
+                skill, metadata, kbCatalog, recovered ? previous : sameBindings ? snap.currentIntent() : null,
+                sameBindings ? snap.recentTurns() : List.of(), userMessage, effectiveLocale, recovered);
 
         AiRuntimeConfigService.EffectiveAiConfig inferenceConfig = runtimeConfigService.resolveEffectiveConfig();
         long inferenceConfigOptVersion = inferenceConfig.optVersion();
@@ -398,10 +405,7 @@ public class AiFeatureDialogueService {
                 preferredDsId, preferredStorage, preferredTarget,
                 preferredSpec != null ? preferredSpec.getDatasourceId() : null,
                 req.getSinkDatasourceId() != null && preferredSpec != null,
-                Objects.equals(preferredDsId, sessionSnap.getDefaultDatasourceId())
-                        && Objects.equals(preferredSink, sessionSnap.getDefaultSinkDatasourceId())
-                        && Objects.equals(preferredJobId, sessionSnap.getDefaultJobId())
-                        ? continuation(snap.currentIntent(), snap.recentTurns(), metadata, preferredDsId) : null);
+                previous);
 
         // Phase 4: Atomically persist turn, session state, and compiled draft snapshot in MySQL
         return transactionTemplate.execute(status -> {
@@ -605,8 +609,11 @@ public class AiFeatureDialogueService {
         }
         var source = metadata.getKafkaSources().stream().filter(k -> sourceId.equals(k.getDatasourceId())).findFirst();
         if (source.isEmpty()) return null;
-        var period = java.util.regex.Pattern.compile("(?:最近|近|過去|过去)([1-9][0-9]{0,2})天按用[戶户](?:計算|计算|統計|统计)?出金最大金[額额]")
-                .matcher(last.getUserMessage().replaceAll("\\s+", ""));
+        String text = last.getUserMessage().replaceAll("\\s+", "").replaceFirst("[。！!]$", "")
+                .replace("三天", "3天").replace("七天", "7天");
+        var period = java.util.regex.Pattern.compile(
+                "(?:我需要|我想|請|请)?(?:計算|计算|統計|统计)?(?:最近|近|過去|过去)([1-9][0-9]{0,2})天"
+                + "(?:按|每位|每個|每个)?用[戶户](?:計算|计算|統計|统计)?出金的?最大金[額额]").matcher(text);
         if (!period.matches()) return null;
         var scope = new StructuredFeatureIntent();
         scope.setSourceDatasourceCode(source.get().getDatasourceCode());
@@ -614,6 +621,11 @@ public class AiFeatureDialogueService {
         scope.setWindowType("ROLLING");
         scope.setWindowUnit("DAY");
         scope.setWindowValue(Integer.valueOf(period.group(1)));
+        if (scope.getWindowValue() > 365) return null;
+        scope.setWindowSizeSeconds(scope.getWindowValue() * 86400L);
+        scope.setDimensions(List.of("user_id"));
+        scope.setMetricType("MAX");
+        scope.setAmountField("amount");
         scope.setFilterBizType("WITHDRAW");
         return scope;
     }
@@ -624,7 +636,7 @@ public class AiFeatureDialogueService {
                                                                     StructuredFeatureIntent currentIntent,
                                                                     List<BdpFeatureAiTurnEntity> recentTurns,
                                                                     String currentUserMessage,
-                                                                    String locale) {
+                                                                    String locale, boolean recovered) {
         List<FeatureLlmProvider.LlmMessage> messages = new ArrayList<>();
 
         StringBuilder sys = new StringBuilder();
@@ -634,6 +646,12 @@ public class AiFeatureDialogueService {
         if (kbCatalog != null && !kbCatalog.isEmpty()) {
             sys.append("【已確認特徵知識庫摘要（僅供參考既有編碼與名稱，禁止臆造未列出的特徵）】\n");
             sys.append(writeCompactJson(kbCatalog)).append("\n\n");
+        }
+        if (recovered) {
+            sys.append("【欄位補充】先前僅因結果表不符未生成草稿。本輪已明確指定按 user_id 統計最近")
+                    .append(currentIntent.getWindowValue())
+                    .append("天出金最大金額 MAX(amount)，保留 WITHDRAW 及 ROLLING DAY。")
+                    .append("用戶沒有提出換匯，請勿自行加入換匯或要求選擇匯率。只輸出業務意圖。\n");
         }
         if (currentIntent != null) {
             sys.append("【目前會話已確認意圖（currentIntent，本輪增量修訂請以此為基準保留未變更欄位）】\n");

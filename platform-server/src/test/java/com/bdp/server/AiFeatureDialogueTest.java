@@ -425,8 +425,16 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
 
     private Long kafkaId;
 
-    @Test
-    void legacyTableOnlyFailuresRetainTheLastUnambiguousRequest() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "最近3天按用戶計算出金最大金額,true",
+        "我需要统计最近3天用户出金的最大金额,true",
+        "我需要統計最近3天用戶出金的最大金額,true",
+        "請統計近三天每位用戶出金的最大金額,true",
+        "我需要统计最近3天用户成功出金的最大金额,false",
+        "我需要統計最近3天用戶出金的最大金額僅USD,false"
+    })
+    void legacyTableOnlyFailuresRetainTheLastUnambiguousRequest(String initial, boolean recover) throws Exception {
         var created = mockMvc.perform(post("/api/v1/ai/sessions").header("X-BDP-Environment", "default")
                 .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(Map.of("datasourceId", kafkaId, "sinkDatasourceId", hbaseSinkId))))
@@ -436,7 +444,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("CLARIFY", "ok",
                 List.of("user_id"), "MAX", "amount", "ROLLING", 1, "DAY", "",
                 false, "", "", "HBASE", "wrong", "max")));
-        selectedTurn(session, "最近3天按用戶計算出金最大金額");
+        selectedTurn(session, initial);
         selectedTurn(session, correction);
         var old = aiTurnRepository.findBySessionIdOrderByTurnIndexAsc(session);
         assertEquals(2, old.size());
@@ -445,10 +453,21 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
             turn.setValidationIssuesJson("[\"Model targetTable does not match the selected sink\"]");
         }
         aiTurnRepository.saveAllAndFlush(old);
-        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
-                List.of("userid"), "MAX", "amount", "ROLLING", 1, "DAY", "",
-                false, "", "", "HBASE", "", "max")));
-        var recovered = selectedTurn(session, correction).path("compiledDraftRequest");
+        MockProviderConfig.HANDLER.set(msgs -> {
+            String prompt = msgs.get(0).content();
+            assertEquals(recover, prompt.contains("最近3天出金最大金額 MAX(amount)"));
+            assertEquals(recover, prompt.contains("\"filterBizType\":\"WITHDRAW\""));
+            return okResult(intentJson("PRODUCE_INTENT", "ok",
+                    List.of("userid"), "MAX", "amount", "ROLLING", 1, "DAY", "",
+                    false, "", "", "HBASE", "", "max"));
+        });
+        var response = selectedTurn(session, correction);
+        if (!recover) {
+            assertEquals("NEEDS_CLARIFICATION", response.path("status").asText());
+            assertFalse(response.hasNonNull("draft"));
+            return;
+        }
+        var recovered = response.path("compiledDraftRequest");
         assertEquals(259200, recovered.path("windowSizeSeconds").asInt());
         assertEquals("WITHDRAW", recovered.path("filterTypeValue").asText());
         assertEquals("MAX", recovered.path("metricType").asText());
