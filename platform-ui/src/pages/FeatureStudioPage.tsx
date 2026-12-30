@@ -17,7 +17,6 @@ import {
   SlidersHorizontal,
   Info,
   RotateCcw,
-  MessageSquare,
   Send,
   Cpu,
   ShieldAlert,
@@ -27,7 +26,6 @@ import {
   Plus,
   BookOpen,
   X,
-  Clock,
   Sparkles,
   Radio,
   Flame,
@@ -63,6 +61,8 @@ import { FeatureBackfillNotice } from '../components/FeatureBackfillNotice';
 import { FeatureInspectDrawer, type InspectTab } from '../components/FeatureInspectDrawer';
 import { AiModelConfigModal } from '../components/AiModelConfigModal';
 import { useI18n, type TranslationKey } from '../i18n/I18nContext';
+import { KnowledgePanel } from '../components/KnowledgePanel';
+import { useKnowledgeSearch } from '../hooks/useKnowledgeSearch';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
 import { usePermission } from '../security/PermissionGate';
@@ -242,10 +242,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [aiExamplesOpen, setAiExamplesOpen] = useState(false);
 
   // ==================== Feature Knowledge Base State ====================
-  const [kbItems, setKbItems] = useState<FeatureKnowledgeItem[]>([]);
-  const [kbQuery, setKbQuery] = useState('');
-  const [kbStatusFilter, setKbStatusFilter] = useState<string>('ALL');
-  const [kbLoading, setKbLoading] = useState(false);
+  const kb = useKnowledgeSearch(subTab === 'knowledge' && knowledge);
+  const rebuilding=useRef(false);
+  const canMaintain=knowledge && act('features:knowledge:rebuild');
+  const maintenanceEpoch=useRef(0);
+  React.useLayoutEffect(()=>{return ()=>{maintenanceEpoch.current++}},[canMaintain]);
   const [kbRebuilding, setKbRebuilding] = useState(false);
 
   // ==================== Shared / Manual Rule-Template State ====================
@@ -417,35 +418,24 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   };
 
-  const loadKnowledgeBase = async (queryText = kbQuery, statusVal = kbStatusFilter) => {
-    setKbLoading(true);
-    try {
-      const statusNum = statusVal === 'ALL' ? undefined : Number(statusVal);
-      const list = await bdpApi.searchFeatureKnowledge(queryText, statusNum);
-      setKbItems(list);
-    } catch (err) {
-      if (!isAbortError(err)) {
-        onNotify('error', t('kb.toastRebuildFail'), err instanceof Error ? err.message : String(err));
-      }
-    } finally {
-      setKbLoading(false);
-    }
-  };
-
   const handleRebuildKnowledge = async () => {
-    if (!act('features:knowledge:rebuild')) return;
+    if (!canMaintain || rebuilding.current) return;
+    rebuilding.current=true;
+    const epoch=maintenanceEpoch.current;
     setKbRebuilding(true);
     try {
       const res = await bdpApi.rebuildFeatureKnowledge();
+      if(epoch!==maintenanceEpoch.current)return;
       onNotify(
         'success',
         t('kb.toastRebuildOk'),
         t('kb.toastRebuildDetail', { upserted: res.upsertedCount, removed: res.removedOrphanCount }),
       );
-      await loadKnowledgeBase(kbQuery, kbStatusFilter);
+      kb.refresh();
     } catch (err) {
-      onNotify('error', t('kb.toastRebuildFail'), err instanceof Error ? err.message : String(err));
+      if(epoch===maintenanceEpoch.current && !isAbortError(err))onNotify('error', t('kb.toastRebuildFail'));
     } finally {
+      rebuilding.current=false;
       setKbRebuilding(false);
     }
   };
@@ -603,19 +593,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     if (subTab === 'ai' && ai) {
       loadAiStatus();
       loadAiSessions(aiTurns.length === 0);
-    } else if (subTab === 'knowledge') {
-      loadKnowledgeBase(kbQuery, kbStatusFilter);
+    } else if (subTab === 'knowledge' && knowledge) {
       if (dialogue) loadAiStatus();
     }
   }, [subTab]);
-
-  useEffect(() => {
-    if (subTab !== 'knowledge') return;
-    const timer = window.setTimeout(() => {
-      loadKnowledgeBase(kbQuery, kbStatusFilter);
-    }, 220);
-    return () => window.clearTimeout(timer);
-  }, [kbQuery, kbStatusFilter]);
 
   const activeKafka = kafkaSources.find((k) => k.id === selectedKafkaId) || (selectedKafkaId==null ? kafkaSources[0] : undefined);
   const candidateDimensions = activeKafka?.candidateDimensions ?? [];
@@ -2223,169 +2204,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
       {/* ==================== SUB-TAB 3: CONFIRMED FEATURE KNOWLEDGE BASE ==================== */}
       {subTab === 'knowledge' && knowledge && (
-        <div className="space-y-4" data-testid="feature-knowledge-panel">
-          <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">{t('kb.title')}</h2>
-                <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 mt-0.5">{t('kb.subtitle')}</p>
-              </div>
-              {act('features:knowledge:rebuild') && (
-                <button
-                  type="button"
-                  onClick={handleRebuildKnowledge}
-                  disabled={kbRebuilding}
-                  data-testid="kb-rebuild-btn"
-                  className="min-h-[40px] px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition shrink-0"
-                >
-                  <RefreshCw className={`w-4 h-4 ${kbRebuilding ? 'animate-spin' : ''}`} />
-                  <span>{kbRebuilding ? t('kb.rebuildingBtn') : t('kb.rebuildBtn')}</span>
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2.5">
-              <div className="relative flex-1 min-w-0">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  value={kbQuery}
-                  onChange={(e) => setKbQuery(e.target.value)}
-                  data-testid="kb-search-input"
-                  placeholder={t('kb.searchPlaceholder')}
-                  className={`${inputClass} pl-10`}
-                />
-              </div>
-              <select
-                value={kbStatusFilter}
-                onChange={(e) => setKbStatusFilter(e.target.value)}
-                data-testid="kb-status-filter"
-                className={`${inputClass} sm:w-44`}
-              >
-                <option value="ALL">{t('kb.statusAll')}</option>
-                <option value="1">{t('feat.statusOnline')}</option>
-                <option value="0">{t('feat.statusPending')}</option>
-                <option value="2">{t('feat.statusFailed')}</option>
-                <option value="3">{t('feat.statusDisabled')}</option>
-              </select>
-            </div>
-          </div>
-
-          {kbLoading && kbItems.length === 0 ? (
-            <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-              {t('common.loading')}
-            </div>
-          ) : kbItems.length === 0 ? (
-            <div className="surface-card rounded-2xl p-8 text-center space-y-2.5">
-              <BookOpen className="w-9 h-9 text-slate-400 mx-auto" />
-              <div className="text-base font-semibold text-slate-900 dark:text-white">{t('kb.emptyTitle')}</div>
-              <p className="text-sm text-slate-500 dark:text-slate-400">{t(act('features:knowledge:rebuild')?'kb.emptyHint':'ux.readKnowledge')}</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {kbItems.map((item) => {
-                const stBadge = featureStatusMeta(item.featureStatus);
-                return (
-                  <div
-                    key={item.featureCode}
-                    data-testid={`kb-card-${item.featureCode}`}
-                    className="surface-card surface-interactive rounded-2xl overflow-hidden flex flex-col justify-between"
-                  >
-                    <div className={`h-1 bg-gradient-to-r ${stBadge.strip}`} />
-                    <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3.5">
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${stBadge.cls}`}
-                          >
-                            <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                            {stBadge.text}
-                          </span>
-                          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                            v{item.featureVersion} · {item.backfillStatus}
-                          </span>
-                        </div>
-
-                        <div>
-                          <h3 className="text-base font-bold text-slate-900 dark:text-white break-words">
-                            {item.featureName}
-                          </h3>
-                          <div className="text-xs font-mono text-sky-600 dark:text-cyan-400 mt-0.5 break-all">
-                            {item.featureCode}
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                          <div className="rounded-xl bg-slate-50 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-800 p-2.5">
-                            <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('kb.colSource')}</div>
-                            <div className="font-mono text-slate-800 dark:text-slate-200 break-all">
-                              {item.sourceDatasourceCode} · {item.sourceTable}
-                            </div>
-                          </div>
-                          <div className="rounded-xl bg-slate-50 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-800 p-2.5">
-                            <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('feat.dimensionsLabel')}</div>
-                            <div className="font-mono font-semibold text-slate-900 dark:text-white break-words">
-                              {(item.dimensions || []).join(', ') || '-'}
-                            </div>
-                          </div>
-                          <div className="rounded-xl bg-slate-50 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-800 p-2.5 sm:col-span-2">
-                            <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('kb.colFormula')}</div>
-                            <div className="font-mono font-semibold text-emerald-700 dark:text-emerald-300 break-words">
-                              {item.metricType}
-                              {item.accumulatorType ? ` (${item.accumulatorType})` : ''}
-                            </div>
-                            {item.formulaDescription && (
-                              <div className="text-slate-700 dark:text-slate-300 mt-0.5 break-words">
-                                {item.formulaDescription}
-                              </div>
-                            )}
-                          </div>
-                          <div className="rounded-xl bg-slate-50 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-800 p-2.5">
-                            <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('kb.colWindow')}</div>
-                            <div className="text-slate-800 dark:text-slate-200 break-words">
-                              {item.windowDescription || item.windowType}
-                            </div>
-                          </div>
-                          <div className="rounded-xl bg-slate-50 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-800 p-2.5">
-                            <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('kb.colStorage')}</div>
-                            <div className="font-mono text-slate-800 dark:text-slate-200 break-all">
-                              {item.storageType} → {item.targetTable}
-                            </div>
-                          </div>
-                          {item.filterConditions && item.filterConditions.length > 0 && (
-                            <div className="rounded-xl bg-slate-50 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-800 p-2.5 sm:col-span-2">
-                              <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('kb.colFilters')}</div>
-                              <div className="font-mono text-slate-800 dark:text-slate-200 break-words">
-                                {item.filterConditions.join(' && ')}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>
-                            {t('kb.colSyncedAt')}: {item.syncedAt ? formatTime(item.syncedAt) : '-'}
-                          </span>
-                        </span>
-                        {canChat && <button
-                          type="button"
-                          onClick={() => handleAskKbInAi(item)}
-                          data-testid={`kb-ask-ai-${item.featureCode}`}
-                          className="min-h-[38px] px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-xs font-semibold inline-flex items-center gap-1.5 transition"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                          <span>{t('kb.askAiBtn')}</span>
-                        </button>}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <KnowledgePanel kb={kb} rebuilding={kbRebuilding}
+          rebuild={act('features:knowledge:rebuild')?handleRebuildKnowledge:undefined}
+          ask={canChat?handleAskKbInAi:undefined}/>
       )}
 
       {/* ==================== SUB-TAB 4: MANUAL RULE & TEMPLATE STUDIO ==================== */}
