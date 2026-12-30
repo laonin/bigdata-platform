@@ -33,6 +33,13 @@ export function DraftScope({draft,edited}:{draft:FeatureDraftResponse;edited:boo
   const rule:Rule={days, metric:s.metricType==='MAX'?'MAX':'COUNT',filter:s.metricType==='MAX'?'WITHDRAW':''};
   return <section className="ai-check" data-testid="draft-scope">
     <strong>#{draft.datasourceId} {s.sourceDatasourceCode} → #{draft.sinkDatasourceId} {s.targetTable}</strong>
+    {s.providerId==='platform-rule' && s.metricType==='MAX' && s.filterBizType==='WITHDRAW'
+       && s.fxTable && s.fxQualifier && draft.lookupDatasourceIds?.length===1 &&
+      <div data-testid="usd-scope">
+        <strong>{t('ux.usdMax')}</strong>
+        <p>#{draft.lookupDatasourceIds[0]} {s.fxTable}.{s.fxQualifier} · biz_type = WITHDRAW</p>
+        <p>{t('ux.aiScope',{days})}</p>
+      </div>}
     {matchesRule(rule,s)&&!draft.lookupDatasourceIds?.length?<RuleExample rule={rule}/>:
       <p>{t('ux.aiDays',{n:days-1,hours:days*24})}</p>}
   </section>;

@@ -2,8 +2,16 @@ import type { AiDialogueTurnRecord, CoreLogicSummary, DatasourceAsset } from '..
 
 export type Rule = { days:number; metric:'COUNT'|'MAX'; filter:''|'WITHDRAW' };
 
+// Routes explicit amount conversions or a correction to a rules-only turn. The API validates all terms.
+export function requestsUsdCheck(message:string, previousRule:boolean) {
+  const text=message.normalize('NFKC').trim();
+  return /折|美元|美金|米ドル|[换換]算|in\s+usd/i.test(text) ||
+    (previousRule && /^(?:改|修改|按|维度|纬度|維度|緯度|分组|分組)/.test(text) && !localRule(message));
+}
+
 // A whole-sentence grammar: never drop an extra qualifier, filter, or grouping.
 export function localRule(message:string):Rule|undefined {
+  if(/[0-9三七]\s+[0-9三七]/.test(message.normalize('NFKC')))return;
   const text=message.toLowerCase().trim().replace(/[。.!！]$/,'').replace(/\s+/g,' ');
   const chinese=text.replace(/ /g,'').replace('三天','3天').replace('七天','7天');
   const zh=chinese.match(/^(?:(?:最近|近|過去|过去)([1-9]\d{0,2})天按用[户戶](?:統計|统计|計算|计算)?|按用[戶户](?:統計|统计|計算|计算)?(?:近|最近|過去|过去)([1-9]\d{0,2})天)的?(交易(?:次數|次数|筆數|笔数)|出金最大金[額额])$/);
@@ -70,7 +78,8 @@ export function originalCurrencyOption(turns:Pick<AiDialogueTurnRecord,'userMess
     if(issues.length && (issues.length!==1||issues[0]!=='Model targetTable does not match the selected sink'))return;
     const message=turn.userMessage.trim();
     if(localRule(message)?.metric==='MAX')return message;
-    const text=message.toLowerCase().replace(/[\s，。、,：:]/g,'');
+    if(/[0-9三七]\s+[0-9三七]/.test(message.normalize('NFKC')))return;
+  const text=message.toLowerCase().replace(/[\s，。、,：:]/g,'');
     if(!/^(?:按(?:照)?(?:現有|现有)?(?:字段|欄位))?(?:維度|维度|纬度|緯度|分組|分组)(?:為|为|是|=)?user_?id(?:求|计算|計算|統計|统计)?amount的?最大值$/.test(text))return;
   }
 }

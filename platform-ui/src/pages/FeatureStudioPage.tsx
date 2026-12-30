@@ -1,3 +1,4 @@
+import {requestsUsdCheck} from '../utils/featureExamples';
 import {DraftScope,RuleExample} from '../components/RuleExample';
 import {localRule,originalCurrencyOption,matchesRule,requiredFields} from '../utils/featureExamples';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -229,6 +230,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [aiTurns, setAiTurns] = useState<AiDialogueTurnRecord[]>([]);
   const [aiMaxTurns, setAiMaxTurns] = useState(0);
   const [aiInput, setAiInput] = useState(notes?.chat??'');
+  const [inFlight,setInFlight]=useState<{text:string;started:number}>();
   const [aiSending, setAiSending] = useState(false);
   const [aiError, setAiError] = useState<{ code?: string; message: string } | null>(null);
   const [aiDraft, setAiDraft] = useState<FeatureDraftResponse | null>(null);
@@ -250,7 +252,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const sendingRef=useRef(false);
   const transcript=useRef<HTMLDivElement>(null);
   const aiEditor=useRef<HTMLTextAreaElement>(null);
-  const aiSamples:TranslationKey[]=['ux.aiMax','ux.aiCount'];
+  const aiSamples:TranslationKey[]=['ux.aiMax','ux.aiCount','ux.usdExample'];
   const [aiOptionsOpen, setAiOptionsOpen] = useState(false);
   const [aiDetailsOpen, setAiDetailsOpen] = useState(false);
   const [aiExamplesOpen, setAiExamplesOpen] = useState(false);
@@ -715,7 +717,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleSendAiTurn = async () => {
-    if (!canChat || pending || edited || sendingRef.current) return;
+    if ((!canChat && !localUsd) || pending || edited || sendingRef.current) return;
     const trimmed = aiInput.trim();
     if (!trimmed) {
       onNotify('error', t('feat.toastPromptRequired'));
@@ -725,6 +727,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       openBindings();return;
     }
     sendingRef.current=true;
+    setInFlight({text:trimmed,started:Date.now()});
     setAiSending(true);
     setAiError(null);
     setLocalCheck(undefined);
@@ -734,6 +737,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       const resp = await bdpApi.sendAiTurn(sid, {
         message: trimmed,
         ...aiBindings(),
+        rulesOnly: !canChat,
       });
 
       const turnRec: AiDialogueTurnRecord = {
@@ -746,6 +750,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         validationIssues: resp.validationIssues || [],
         referencedKnowledge: resp.referencedKnowledge || [],
         draftId: resp.draft?.draftId || null,
+        providerId: resp.providerId,
         modelName: resp.modelName,
         skillVersion: resp.skillVersion,
         latencyMs: resp.latencyMs,
@@ -769,12 +774,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       if(!isAbortError(err))setAiError({code,message:t(code==='INVALID_TARGET_TABLE_OVERRIDE'||code==='SINK_DATASOURCE_REQUIRED'?'ux.aiNeedsSink':'ux.aiFailed')});
     } finally {
       sendingRef.current=false;
+      setInFlight(undefined);
       setAiSending(false);
     }
   };
 
   const handleNewAiSession = async () => {
-    if (!canChat||sendingRef.current||pending) return;
+    if ((!canChat&&!allowLocal)||edited||sendingRef.current||pending) return;
     sendingRef.current=true;
     setAiSending(true);
     setAiError(null);
@@ -787,6 +793,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       persistLastSessionId(created.sessionId);
       setAiMaxTurns(created.maxTurns ?? 0);
       setAiTurns([]);
+      setLocalCheck(undefined);
+      setAiExamplesOpen(false);
       clearAiDraftState();
       setAiHistoryOpen(false);
       await loadAiSessions(false);
@@ -795,6 +803,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       onNotify('error', t('ai.toastTurnError'), t('ux.aiFailed'));
     } finally {
       sendingRef.current=false;
+      setInFlight(undefined);
       setAiSending(false);
     }
   };
@@ -1134,6 +1143,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const aiReady = Boolean(aiStatus && aiStatus.enabled && aiStatus.reachable && aiStatus.modelAvailable);
   const canChat = dialogue && aiReady && !aiStatusLoading && !aiModelSwitching;
   const allowLocal = dialogue && !isViewer;
+  // Only route the offline request. The server verifies the entire instruction and every binding.
+  const usdHint = requestsUsdCheck(aiInput,aiTurns[aiTurns.length-1]?.providerId==='platform-rule');
+  const localUsd = !canChat && allowLocal && usdHint && !aiStatusLoading && !aiModelSwitching;
   const aiSources=kafkaSources.filter(k=>k.status==='ACTIVE'&&k.physicalVerified!==false);
   const aiSource=aiSourcePick!=null ? aiSources.find(k=>k.id===aiSourcePick) : aiSources.length===1?aiSources[0]:undefined;
   const aiSink=aiSinkPick!=null ? verifiedSinks.find(s=>s.id===aiSinkPick) : verifiedSinks.length===1?verifiedSinks[0]:undefined;
@@ -1209,12 +1221,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       if(!isAbortError(err))setAiError({code:err instanceof ApiError?err.code:undefined,message:t('feat.toastDraftFail')});
     }finally{
       sendingRef.current=false;
+      setInFlight(undefined);
       setAiSending(false);
     }
   }
   function submitMessage(){
     if(!aiInput.trim()||pending || edited)return;
-    if(canChat)void handleSendAiTurn();
+    if(canChat || localUsd)void handleSendAiTurn();
     else reviewLocal();
   }
   useEffect(()=>{
@@ -1223,7 +1236,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     if(!list)return;
     const latest=aiExamplesOpen ? null : list.querySelector<HTMLElement>('[data-ai-latest]');
     list.scrollTop=latest ? Math.max(0,latest.offsetTop-8) : 0;
-  },[subTab,aiTurns,aiError,aiOptionsOpen,aiDetailsOpen,checked,aiExamplesOpen]);
+  },[subTab,aiTurns,aiError,aiOptionsOpen,aiDetailsOpen,checked,aiExamplesOpen,inFlight]);
   useEffect(()=>{
     if(subTab!=='ai')return;
     const viewport=window.visualViewport;
@@ -1271,6 +1284,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   }) => {
     const sum = opts.activeDraft.coreLogicSummary;
     const boundJob = draftJob(opts.activeDraft);
+    const directRule = sum.providerId === 'platform-rule';
     const isAiCompiled = sum.generationMode === 'AI_STRUCTURED_COMPILER';
     const impact = fxReviewImpact(opts.activeDraft, opts.groovyVal, opts.pythonVal);
     const blocked = impact === 'blocked';
@@ -1312,7 +1326,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   {isAiCompiled && (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/35">
                       <Sparkles className="w-3 h-3" />
-                      {t('ai.traceCompilerBadge')}
+                      {t(directRule?'ux.usdRule':'ai.traceCompilerBadge')}
                     </span>
                   )}
                   <span className="text-xs font-mono text-slate-500 dark:text-slate-400 break-all">{sum.featureCode}</span>
@@ -1369,7 +1383,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             {!opts.dryRun && !availableSink(opts.activeDraft.sinkDatasourceId) &&
               <p role="alert">{t(sinkHealth(opts.activeDraft.sinkDatasourceId)==='DOWN'?'ux.ajHealth':'feat.formNoVerifiedSinks')}</p>}
             {/* Model & Skill Traceability Strip */}
-            {isAiCompiled && (
+            {isAiCompiled && !directRule && (
               <div
                 data-testid="ai-draft-traceability"
                 className="rounded-xl bg-sky-50/80 dark:bg-sky-500/10 border border-sky-200/80 dark:border-sky-500/30 px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-700 dark:text-slate-300"
@@ -1737,7 +1751,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         <div className={'ai-workspace'+(aiDraft?' has-review':'')}>
           <section className="ai-session" aria-label={t('ux.aiChat')}>
             <div className="ai-bar" data-testid="ai-status-bar">
-              <button type="button" aria-expanded={aiDetailsOpen} data-testid="ai-details-toggle"
+              <button type="button" disabled={aiSending} aria-expanded={aiDetailsOpen} data-testid="ai-details-toggle"
                 onClick={()=>{setAiDetailsOpen(!aiDetailsOpen);setAiOptionsOpen(false)}}>
                 <span>{aiStatusLoading?t('common.loading'):aiReady?aiStatus?.modelName||t('ux.aiChat'):
                   t(aiStatus && !aiStatus.enabled?'ux.aiDisabled':'ux.aiOffline')}</span>
@@ -1747,11 +1761,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 onClick={()=>{loadAiSessions(false);setAiHistoryOpen(true)}}>
                 <History size={17}/><span>{t('ai.historyBtn')}</span>
               </button>
-              {canChat&&<button type="button" disabled={pending||edited} data-testid="ai-new-chat-btn" aria-label={t('ai.newChatBtn')}
+              {(canChat||allowLocal)&&<button type="button" disabled={pending||edited} data-testid="ai-new-chat-btn" aria-label={t('ai.newChatBtn')}
                 onClick={handleNewAiSession}><Plus size={17}/><span>{t('ai.newChatBtn')}</span></button>}
               {aiDraft&&<button className="ops-link" type="button" onClick={openReview}>{t('ux.aiView')}</button>}
             </div>
-            {dialogue&&<button type="button" className="ai-binding" data-testid="ai-binding" aria-expanded={aiOptionsOpen}
+            {dialogue&&<button type="button" disabled={aiSending} className="ai-binding" data-testid="ai-binding" aria-expanded={aiOptionsOpen}
               onClick={()=>{setAiOptionsOpen(!aiOptionsOpen);setAiDetailsOpen(false)}}>
               <span>{aiSource?'#'+aiSource.id+' '+aiSource.datasourceCode:t('ux.aiPickSource')}</span>
               <ArrowRight size={14}/>
@@ -1892,7 +1906,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   selected={aiJobPick??aiJob?.id} change={setAiJobPick} disabled={isViewer||checkingJobs||pending}/>}
                 <button type="button" className="bd-btn" onClick={()=>{setAiOptionsOpen(false);aiEditor.current?.focus()}}>{t('ux.aiBack')}</button>
               </div>}
-              {!aiOptionsOpen&&!aiDetailsOpen&&<>
+              {inFlight&&<AiTurnProgress {...inFlight}/>}
+              {!inFlight&&!aiOptionsOpen&&!aiDetailsOpen&&<>
                 {!aiTurns.length&&!aiError&&!checked&&!aiDraft&&!aiExamplesOpen&&<section className="ai-start">
                   <h2>{t(dialogue?'ux.aiPrompt':'ai.examplesToggle')}</h2>
                   {!canChat&&!aiStatusLoading&&<p>{t(allowLocal?'ux.aiLocalHelp':'ux.readChat')}</p>}
@@ -1910,7 +1925,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 </div>}
                 {aiTurns.length>0&&<div data-testid="ai-chat-thread" className="ai-turns">
                   {aiTurns.map((turn,index) => {
-                    const questions=(turn.clarificationQuestions??[]).filter(q=>q.trim()!==turn.assistantReply?.trim());
+                    const questions=[...new Set((turn.clarificationQuestions??[]).map(q=>q.trim()).filter(q=>q&&!turn.assistantReply?.includes(q)))];
                     const badge =
                       turn.status === 'READY_FOR_DRAFT'
                         ? {
@@ -1954,14 +1969,14 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                                {t('ai.turnAssistant')}
+                                {t(turn.providerId==='platform-rule'?'ux.usdRule':'ai.turnAssistant')}
                               </span>
                               <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badge.cls}`}>
                                 {badge.text}
                               </span>
                             </div>
                             <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                              {turn.modelName} · {turn.latencyMs}ms
+                              {turn.providerId!=='platform-rule'&&turn.modelName+' · '}{turn.latencyMs} ms
                             </span>
                           </div>
 
@@ -2031,8 +2046,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                             </div>
                           )}
 
-                          {index===aiTurns.length-1&&turn.status==='NEEDS_CLARIFICATION'&&dialogue&&(
-                            <button className="ops-link" type="button" onClick={()=>{suggestChat(turn.userMessage);aiEditor.current?.focus()}}>{t('common.edit')}</button>
+                          {turn.status==='NEEDS_CLARIFICATION'&&(canChat||allowLocal)&&(
+                            <button className="ops-link" type="button" disabled={pending||edited} data-testid={'ai-turn-edit-'+turn.turnIndex} onClick={()=>{suggestChat(turn.userMessage);aiEditor.current?.focus()}}>{t('ux.aiEditAgain')}</button>
                           )}
                           {!turn.validationIssues?.includes('Model targetTable does not match the selected sink')&&questions.length > 0 && (
                             <div className="rounded-xl bg-indigo-50/70 dark:bg-indigo-500/10 border border-indigo-200/80 dark:border-indigo-500/30 p-2.5 space-y-1">
@@ -2067,7 +2082,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   <p>{aiError.message}</p>
                   {aiError.code&&<small>{aiError.code}</small>}
                   <button className="ops-link" type="button" onClick={()=>{setAiError(null);loadAiStatus();aiEditor.current?.focus()}}>{t('common.refresh')}</button>
-                  {allowLocal&&aiInput.trim()&&<button type="button" className="ops-link" onClick={reviewLocal}>{t('ux.aiCheck')}</button>}
+                  {allowLocal&&!usdHint&&aiInput.trim()&&<button type="button" className="ops-link" onClick={reviewLocal}>{t('ux.aiCheck')}</button>}
                 </div>}
                 {edited && <p role="status">{t('ux.aiLocalEdit')}</p>}
                 {checked&&allowLocal&&<div id="rule-check" data-ai-latest="" tabIndex={-1} className="ai-check">
@@ -2093,13 +2108,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 readOnly={aiSending} value={aiInput} onChange={e=>{setAiInput(e.target.value);setLocalCheck(undefined);setAiError(null)}}
                 onKeyDown={e=>{if(!e.nativeEvent.isComposing&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();submitMessage()}}}/>
               <div className="ai-tools">
-                <button type="button" className="ops-link" data-testid="ai-examples-toggle" aria-expanded={aiExamplesOpen}
+                <button type="button" className="ops-link" data-testid="ai-examples-toggle" disabled={pending} aria-expanded={aiExamplesOpen}
                   onClick={()=>{setAiExamplesOpen(!aiExamplesOpen);setAiDetailsOpen(false);setAiOptionsOpen(false)}}>{t('ai.examplesToggle')}</button>
-                {canChat&&allowLocal&&<button type="button" className="ops-link" disabled={pending||!aiInput.trim()||edited}
+                {canChat&&allowLocal&&!usdHint&&<button type="button" className="ops-link" disabled={pending||!aiInput.trim()||edited}
                   onClick={reviewLocal}>{t('ux.aiLocal')}</button>}
                 <button type="button" className="bd-btn primary" data-testid="ai-send-btn"
                   disabled={pending||!aiInput.trim()||edited||aiStatusLoading||aiModelSwitching} onClick={submitMessage}>
-                  {canChat&&<Send size={15}/>} {t(aiSending?'ai.sendingBtn':canChat?'ux.aiSend':'ux.aiCheck')}
+                  {canChat&&<Send size={15}/>} {t(aiSending?'ux.aiWait':canChat?'ux.aiSend':localUsd?'ux.usdCheck':'ux.aiCheck')}
                 </button>
               </div>
             </div>}
@@ -2544,3 +2559,19 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     </div>
   );
 };
+
+function AiTurnProgress({text,started}:{text:string;started:number}){
+  const {t}=useI18n();
+  const [seconds,setSeconds]=useState(()=>Math.floor((Date.now()-started)/1000));
+  useEffect(()=>{
+    const timer=window.setInterval(()=>setSeconds(Math.floor((Date.now()-started)/1000)),1000);
+    return ()=>window.clearInterval(timer);
+  },[started]);
+  return <section className="ai-check ai-pending" data-ai-latest="" data-testid="ai-waiting">
+    <div role="status"><strong>{t('ux.aiWorking')}</strong>
+      {seconds>=8&&<p>{t('ux.aiDelayed')}</p>}
+    </div>
+    <span role="timer">{t('ux.aiElapsed',{n:seconds})}</span>
+    <p><span className="bd-muted">{t('ux.aiSubmitted')}</span> {text}</p>
+  </section>;
+}

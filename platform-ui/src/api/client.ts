@@ -482,6 +482,7 @@ export const bdpApi = {
     sessionId: string,
     body: {
       message: string;
+      rulesOnly?: boolean;
       datasourceId?: number;
       sinkDatasourceId?: number;
       jobId?: number;

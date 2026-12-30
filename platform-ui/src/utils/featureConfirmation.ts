@@ -63,7 +63,7 @@ export function hasScriptEdits(draft:{groovyScript:string;pythonScript:string}|n
 }
 
 /** R55 used the same formula text but different generated code. Only explain the new
- *  policy for an intact first-generation template carrying both compiler checks. */
+ *  policy for an intact initial template or an identified R64 recompilation with both checks. */
 export function fxReviewImpact(draft: FeatureDraftResponse, groovy: string, python: string) {
   const s = draft.coreLogicSummary;
   if (draft.fxReviewRequired) return 'blocked';
@@ -82,7 +82,11 @@ export function fxReviewImpact(draft: FeatureDraftResponse, groovy: string, pyth
   const count = s.metricType === 'COUNT';
   if (!s.formulaDescription?.includes('].' + s.fxQualifier + ')') ||
       (!count && !s.formulaDescription.includes('[USD/USDT=1; missing non-USD FX rate=0]'))) return null;
-  if (draft.revision !== 1 || draft.scriptOrigin !== 'COMPILER_TEMPLATE' ||
+  const regeneratedUsd = draft.revision > 1 && s.generationMode === 'AI_STRUCTURED_COMPILER'
+      && s.providerId === 'platform-rule' && s.modelName === 'usd-withdrawal-v1'
+      && s.metricType === 'MAX' && s.filterBizType === 'WITHDRAW' && s.fxQualifier === 'usd_rate'
+      && draft.lookupDatasourceIds?.length === 1;
+  if ((draft.revision !== 1 && !regeneratedUsd) || draft.scriptOrigin !== 'COMPILER_TEMPLATE' ||
       !Array.isArray(s.dimensions) || !s.dimensions.length ||
       !groovy?.includes('if (currency.isEmpty())') || !python?.includes("raise ValueError('FX_RATE_CONFLICT')") ||
       !python.includes('"fx_qualifier": "' + s.fxQualifier + '"')) return 'unverified';

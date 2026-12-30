@@ -1077,3 +1077,8 @@
  .ai-compose textarea{height:48px}
  .ai-bar button,.ai-binding{min-height:34px}
 }
+
+.ai-pending{margin-block:4px;background:var(--ws-paper)}
+.ai-pending [role=timer]{font-variant-numeric:tabular-nums;color:var(--ws-accent)}
+.ai-pending>p{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-height:540px){.ai-pending{gap:4px;margin-block:0}}

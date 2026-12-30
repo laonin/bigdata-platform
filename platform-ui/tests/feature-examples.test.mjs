@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {localRule,originalCurrencyOption,requiredFields,evaluateExample,matchesRule} from '../src/utils/featureExamples.ts';
+import {requestsUsdCheck,localRule,originalCurrencyOption,requiredFields,evaluateExample,matchesRule} from '../src/utils/featureExamples.ts';
 
 test('count only positive events within seven UTC buckets per user',()=>{
   for(const message of ['按用戶統計最近 7 天的交易次數','按用户统计最近七天的交易笔数','Count transactions per user over the last 7 days','直近7日間のユーザー別取引件数']){
@@ -54,4 +54,29 @@ test('only offer a local original-currency choice for a complete, unqualified wi
     }
     assert.equal(originalCurrencyOption([old(message),{...correction,validationIssues:['other']}]),undefined);
   }
+});
+
+test('USD corrections stay on the verified route without joining day digits',()=>{
+  for(const message of ['修改為近30日','修改为近30日','改成近30日','改为过去7天','改成7天']){
+    assert.equal(requestsUsdCheck(message,true),true);
+    assert.equal(requestsUsdCheck(message,false),false);
+  }
+  for(const n of ['3 0','3\n0','３　０','3\t0'])assert.equal(localRule('近'+n+'天按用戶統計出金最大金額'),undefined);
+  assert.equal(localRule('近 3 天按用戶統計出金最大金額')?.days,3);
+  assert.equal(requestsUsdCheck('按用戶統計最近 7 天的交易次數',true),false);
+});
+
+test('a verified USD recomputation retains rate disclosures without trusting old or edited drafts',async()=>{
+  const {fxReviewImpact}=await import('../src/utils/featureConfirmation.ts');
+  const groovyScript='if (currency.isEmpty())';
+  const pythonScript=`"fx_qualifier": "usd_rate" raise ValueError('FX_RATE_CONFLICT')`;
+  const coreLogicSummary={providerId:'platform-rule',modelName:'usd-withdrawal-v1',generationMode:'AI_STRUCTURED_COMPILER',
+    metricType:'MAX',filterBizType:'WITHDRAW',fxTable:'fx',fxQualifier:'usd_rate',amountField:'amount',dimensions:['user_id'],
+    formulaDescription:'MAX(HBase[fx].usd_rate) [USD/USDT=1; missing non-USD FX rate=0]'};
+  const draft={revision:2,coreLogicSummary,groovyScript,pythonScript,lookupDatasourceIds:[87],scriptOrigin:'COMPILER_TEMPLATE'};
+  assert.equal(fxReviewImpact(draft,groovyScript,pythonScript),'metric');
+  assert.equal(fxReviewImpact(draft,groovyScript+'//',pythonScript),'edited');
+  assert.equal(fxReviewImpact({...draft,fxReviewRequired:true},groovyScript,pythonScript),'blocked');
+  for(const fields of [{modelName:'legacy'},{providerId:'ollama'},{generationMode:'manual'}])
+    assert.equal(fxReviewImpact({...draft,coreLogicSummary:{...coreLogicSummary,...fields}},groovyScript,pythonScript),'unverified');
 });
