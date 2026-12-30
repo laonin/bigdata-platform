@@ -395,7 +395,13 @@ public class AiFeatureDialogueService {
 
         StructuredIntentValidator.ValidationOutcome outcome = intentValidator.validate(
                 userMessage, effectiveLocale, parsedOutput, metadata, skill,
-                preferredDsId, preferredStorage, preferredTarget);
+                preferredDsId, preferredStorage, preferredTarget,
+                preferredSpec != null ? preferredSpec.getDatasourceId() : null,
+                req.getSinkDatasourceId() != null && preferredSpec != null,
+                Objects.equals(preferredDsId, sessionSnap.getDefaultDatasourceId())
+                        && Objects.equals(preferredSink, sessionSnap.getDefaultSinkDatasourceId())
+                        && Objects.equals(preferredJobId, sessionSnap.getDefaultJobId())
+                        ? continuation(snap.currentIntent(), snap.recentTurns(), metadata, preferredDsId) : null);
 
         // Phase 4: Atomically persist turn, session state, and compiled draft snapshot in MySQL
         return transactionTemplate.execute(status -> {
@@ -582,6 +588,36 @@ public class AiFeatureDialogueService {
         });
     }
 
+    /** Recover only an unambiguous time and withdrawal filter from a legacy sink-only clarification. */
+    private StructuredFeatureIntent continuation(StructuredFeatureIntent prior, List<BdpFeatureAiTurnEntity> turns,
+                                                  CrossSourceMetadataContext metadata, Long sourceId) {
+        if (turns.isEmpty()) return null;
+        var last = turns.get(turns.size() - 1);
+        if ("READY_FOR_DRAFT".equals(last.getStatus())) return prior;
+        if (sourceId == null) return null;
+        // Older sessions may contain repeated field corrections but no structured intent.
+        // Stop at the first different failure, unrelated request or missing context.
+        for (int index = turns.size() - 1; index >= 0; index--) {
+            last = turns.get(index);
+            if (!"NEEDS_CLARIFICATION".equals(last.getStatus()) ||
+                    !"[\"Model targetTable does not match the selected sink\"]".equals(last.getValidationIssuesJson())) return null;
+            if (!StructuredIntentValidator.maximumFieldCorrection(last.getUserMessage())) break;
+        }
+        var source = metadata.getKafkaSources().stream().filter(k -> sourceId.equals(k.getDatasourceId())).findFirst();
+        if (source.isEmpty()) return null;
+        var period = java.util.regex.Pattern.compile("(?:最近|近|過去|过去)([1-9][0-9]{0,2})天按用[戶户](?:計算|计算|統計|统计)?出金最大金[額额]")
+                .matcher(last.getUserMessage().replaceAll("\\s+", ""));
+        if (!period.matches()) return null;
+        var scope = new StructuredFeatureIntent();
+        scope.setSourceDatasourceCode(source.get().getDatasourceCode());
+        scope.setSourceTable(StructuredIntentValidator.resolveTableName(source.get()));
+        scope.setWindowType("ROLLING");
+        scope.setWindowUnit("DAY");
+        scope.setWindowValue(Integer.valueOf(period.group(1)));
+        scope.setFilterBizType("WITHDRAW");
+        return scope;
+    }
+
     private List<FeatureLlmProvider.LlmMessage> buildPromptMessages(FeatureDevSkillRegistry.SkillDefinition skill,
                                                                     CrossSourceMetadataContext metadata,
                                                                     List<Map<String, Object>> kbCatalog,
@@ -601,7 +637,9 @@ public class AiFeatureDialogueService {
         }
         if (currentIntent != null) {
             sys.append("【目前會話已確認意圖（currentIntent，本輪增量修訂請以此為基準保留未變更欄位）】\n");
-            sys.append(writeCompactJson(currentIntent)).append("\n\n");
+            var businessIntent = objectMapper.convertValue(currentIntent, new TypeReference<Map<String, Object>>() {});
+            businessIntent.keySet().removeAll(Set.of("sinkDatasourceId", "storageType", "targetTable"));
+            sys.append(writeCompactJson(businessIntent)).append("\n\n");
         } else {
             sys.append("【目前會話已確認意圖】：尚無（本輪為首次需求輸入）。\n\n");
         }
@@ -654,7 +692,7 @@ public class AiFeatureDialogueService {
             dorisList.add(item);
         }
         safeMeta.put("dorisSources", dorisList);
-        safeMeta.put("approvedTargetTables", metadata.getApprovedTargetTables());
+        // Physical routing is resolved only on the server.
         return writeCompactJson(safeMeta);
     }
 

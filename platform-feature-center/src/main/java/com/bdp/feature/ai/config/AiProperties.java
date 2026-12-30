@@ -139,7 +139,7 @@ public class AiProperties {
     }
 
     public static class SkillConfig {
-        private String resourcePath = "classpath:skills/bdp-feature-dev-skill-v1.1.json";
+        private String resourcePath = "classpath:skills/bdp-feature-dev-skill-v1.2.json";
 
         public String getResourcePath() { return resourcePath; }
         public void setResourcePath(String resourcePath) { this.resourcePath = resourcePath; }

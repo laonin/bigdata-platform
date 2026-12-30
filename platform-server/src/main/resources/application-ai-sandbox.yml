@@ -29,4 +29,4 @@ bdp:
       num-ctx: ${BDP_AI_OLLAMA_NUM_CTX:8192}
       think: false
     skill:
-      resource-path: ${BDP_AI_SKILL_RESOURCE:classpath:skills/bdp-feature-dev-skill-v1.1.json}
+      resource-path: ${BDP_AI_SKILL_RESOURCE:classpath:skills/bdp-feature-dev-skill-v1.2.json}

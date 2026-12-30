@@ -560,3 +560,25 @@ The authenticated worker bridge SHALL preserve HTTP 403 and expose only the fixe
 #### Scenario: Other responses
 - **WHEN** any discriminator is absent or different or JSON is ambiguous
 - **THEN** retain the existing generic status mapping without forwarding response content
+
+### Requirement: 特徵意圖與實體綁定分離
+系統 SHALL 由服務端核准當前明選結果庫，不採用模型指定的落表位置。
+
+#### Scenario: 模型猜測表名
+- **WHEN** 本輪明選合法結果庫且模型猜測不同表名
+- **THEN** 僅使用核准結果庫產稿，保留來源、作業、欄位、目標與原始程式碼檢查
+
+#### Scenario: 出金最大值補充維度
+- **WHEN** 使用者補充既有欄位名
+- **THEN** 保留原來的滾動期間、出金類別與最大值，歧義時要求具體澄清
+
+### Requirement: 行動版需求工作區
+系統 SHALL 讓授權使用者直接描述需求、查驗口徑、處理失敗，分辨模型、規則與合成樣本。
+
+#### Scenario: 模型不可用
+- **WHEN** 無可用模型或本次請求失敗
+- **THEN** 保留文字並提供可行動的替代操作，未支援條件不能擅自改用近似規則
+
+#### Scenario: 小螢幕輸入與複核
+- **WHEN** 行動裝置輸入需求或開啟鍵盤
+- **THEN** 輸入、主要操作及回應可達，產稿前能確認來源與結果庫，缺項明示

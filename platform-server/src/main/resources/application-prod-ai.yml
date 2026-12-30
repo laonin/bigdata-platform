@@ -49,4 +49,4 @@ bdp:
       cookie-max-age-seconds: 31536000
       trust-tailscale-header: ${BDP_AI_TRUST_TAILSCALE_HEADER:false}
     skill:
-      resource-path: ${BDP_AI_SKILL_RESOURCE:classpath:skills/bdp-feature-dev-skill-v1.1.json}
+      resource-path: ${BDP_AI_SKILL_RESOURCE:classpath:skills/bdp-feature-dev-skill-v1.2.json}

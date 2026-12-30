@@ -139,6 +139,14 @@ public class StructuredIntentValidator {
                                       Long preferredDatasourceId,
                                       String preferredStorageType,
                                       String preferredTargetTable) {
+        return validate(userMessage, requestedLocale, output, metadata, skill, preferredDatasourceId,
+                preferredStorageType, preferredTargetTable, null, false, null);
+    }
+
+    ValidationOutcome validate(String userMessage, String requestedLocale, LlmDialogueOutput output,
+                               CrossSourceMetadataContext metadata, FeatureDevSkillRegistry.SkillDefinition skill,
+                               Long preferredDatasourceId, String preferredStorageType, String preferredTargetTable,
+                               Long verifiedSinkId, boolean explicitSink, StructuredFeatureIntent previous) {
         String loc = AiLocalizedTextBuilder.resolveLocale(requestedLocale, userMessage);
         List<String> questions = sanitizeList(output.getClarificationQuestions());
         List<UnsupportedConstraint> unsupported = sanitizeConstraints(output.getUnsupportedConstraints());
@@ -189,6 +197,13 @@ public class StructuredIntentValidator {
 
         CrossSourceMetadataContext.KafkaSourceSchema resolvedKafka = resolveKafka(
                 output.getIntent(), metadata, preferredDatasourceId);
+        if ((preferredDatasourceId != null && !preferredDatasourceId.equals(resolvedKafka.getDatasourceId()))
+                || (preferredDatasourceId == null && metadata.getKafkaSources().size() > 1)) {
+            String question = AiLocalizedTextBuilder.msg(loc, "請選擇本次使用的 Kafka 來源。", "请选择本次使用的 Kafka 来源。",
+                    "使用する Kafka ソースを選択してください。", "Select the Kafka source for this request.");
+            return new ValidationOutcome("NEEDS_CLARIFICATION", question, List.of(question), List.of(),
+                    List.of("Kafka source selection required"), null, null, null);
+        }
         Map<String, String> approvedFieldTypes = extractApprovedFieldTypes(resolvedKafka);
         Set<String> approvedFields = approvedFieldTypes.keySet();
         String resolvedTable = resolveTableName(resolvedKafka);
@@ -383,8 +398,7 @@ public class StructuredIntentValidator {
 
         // 4b. Validate source datasource & table
         if (raw.getSourceDatasourceCode() != null && !raw.getSourceDatasourceCode().isBlank()) {
-            boolean matchedKafka = metadata.getKafkaSources().stream()
-                    .anyMatch(k -> k.getDatasourceCode().equalsIgnoreCase(raw.getSourceDatasourceCode().trim()));
+            boolean matchedKafka = resolvedKafka.getDatasourceCode().equalsIgnoreCase(raw.getSourceDatasourceCode().trim());
             if (!matchedKafka) {
                 issues.add("Unapproved Kafka datasource: " + raw.getSourceDatasourceCode());
                 unsupported.add(new UnsupportedConstraint(
@@ -413,11 +427,31 @@ public class StructuredIntentValidator {
             ));
         }
 
+        // Only an explicit field-only correction may inherit business conditions.
+        // Source, job and sink equality is checked by the caller. Revalidate all fields below.
+        String text = msgText.toLowerCase(Locale.ROOT).replaceAll("[\\s，。、,：:]", "");
+        boolean fieldCorrection = maximumFieldCorrection(text);
+        boolean retainingWindow = fieldCorrection && previous != null && !previous.isUseFxConversion()
+                && "ROLLING".equals(previous.getWindowType())
+                && Objects.equals(previous.getSourceDatasourceCode(), resolvedKafka.getDatasourceCode())
+                && Objects.equals(previous.getSourceTable(), resolvedTable);
+        if (retainingWindow) {
+            raw.setWindowType(previous.getWindowType());
+            raw.setWindowUnit(previous.getWindowUnit());
+            raw.setWindowValue(previous.getWindowValue());
+            raw.setFilterBizType(previous.getFilterBizType());
+        }
+
         // 4c. Validate dimensions against candidateDimensions whitelist
         List<String> validatedDims = new ArrayList<>();
         for (String d : raw.getDimensions()) {
             if (d == null || d.isBlank()) continue;
             String trimmed = d.trim();
+            if ("userid".equalsIgnoreCase(trimmed) && candidateSet.contains("user_id")
+                    && candidateSet.stream().noneMatch("userid"::equalsIgnoreCase)
+                    && approvedFields.stream().noneMatch("userid"::equalsIgnoreCase)) {
+                trimmed = "user_id";
+            }
             if (!candidateSet.contains(trimmed)) {
                 issues.add("Dimension '" + trimmed + "' is not in candidateDimensions whitelist " + candidateSet);
                 unsupported.add(new UnsupportedConstraint(
@@ -556,6 +590,12 @@ public class StructuredIntentValidator {
 
         // 4f. Validate biz_type
         String filterBizType = normalizeUpper(raw.getFilterBizType());
+        if (!filterBizType.isEmpty() && !approvedFields.contains("biz_type")) {
+            issues.add("Missing approved biz_type field");
+            questions.add(AiLocalizedTextBuilder.msg(loc, "請改選有 biz_type 欄位的來源，才能篩選業務類型。",
+                    "请改选有 biz_type 字段的来源，才能筛选业务类型。", "biz_type 列のあるソースを選択してください。",
+                    "Select a source with a biz_type field for this filter."));
+        }
         if (!filterBizType.isBlank() && !skill.supportedBizTypes().contains(filterBizType)) {
             issues.add("Unsupported filterBizType: " + filterBizType);
             unsupported.add(new UnsupportedConstraint(
@@ -567,6 +607,22 @@ public class StructuredIntentValidator {
                             "対応する biz_type は " + skill.supportedBizTypes() + " のみです。",
                             "Supported biz_type filters are only " + skill.supportedBizTypes() + ".")
             ));
+        }
+
+        Matcher days = Pattern.compile("(?:最近|近|過去|过去)([0-9]{1,5})天").matcher(text);
+        boolean scopeMismatch = days.find() && (!"ROLLING".equals(windowType)
+                || windowSizeSeconds != Long.parseLong(days.group(1)) * 86400L);
+        boolean explicitMax = text.contains("最大金額") || text.contains("最大金额") || fieldCorrection;
+        if (scopeMismatch || (explicitMax && (!"MAX".equals(metricType) || !"amount".equals(amountField)))
+                || (text.matches(".*交易(?:次數|次数|筆數|笔数).*") && !"COUNT".equals(metricType))
+                || (text.contains("出金") && !"WITHDRAW".equals(filterBizType))
+                || (fieldCorrection && (!validatedDims.equals(List.of("user_id")) || !retainingWindow))) {
+            issues.add("Business scope differs from request");
+            questions.add(AiLocalizedTextBuilder.msg(loc,
+                    "時間、篩選或指標與需求不一致。請一起指定期間、分組、交易類別及計算方式。",
+                    "时间、筛选或指标与需求不一致。请一起指定期间、分组、交易类别和计算方式。",
+                    "期間、絞り込み、指標が一致しません。期間、グループ、取引種別、集計方法を指定してください。",
+                    "The window, filter or metric does not match. Specify the period, grouping, transaction type and aggregation together."));
         }
 
         // 4g. Validate FX conversion + COUNT combination + USD-only targetCurrency
@@ -644,12 +700,20 @@ public class StructuredIntentValidator {
         List<String> allowedTables = metadata.getApprovedTargetTables()
                 .getOrDefault(storageType, List.of());
         String requestedTargetTable = preferredTargetTable == null ? "" : preferredTargetTable.trim();
-        if (raw.getTargetTable() != null && !raw.getTargetTable().isBlank()
-                && !requestedTargetTable.equals(raw.getTargetTable().trim())) {
-            issues.add("Model targetTable does not match the selected sink");
+        // Never copy model routing. Only a verified, explicit turn binding supersedes a legacy table hint.
+        boolean ambiguousBinding = verifiedSinkId != null && raw.getSinkDatasourceId() != null
+                && !raw.getSinkDatasourceId().equals(verifiedSinkId);
+        if (ambiguousBinding || (!explicitSink && raw.getTargetTable() != null
+                && !raw.getTargetTable().isBlank() && !requestedTargetTable.equals(raw.getTargetTable().trim()))) {
+            issues.add("Model targetTable or sink conflicts with the selection");
+            questions.add(AiLocalizedTextBuilder.msg(loc, "請在來源設定中重新選擇結果庫後送出。",
+                    "请在来源设置中重新选择结果库后发送。", "出力先を選び直して再送信してください。",
+                    "Select the intended output in source settings and resend."));
         }
         boolean tableApproved = !requestedTargetTable.isEmpty() && allowedTables.contains(requestedTargetTable);
         if (!tableApproved) {
+            questions.add(AiLocalizedTextBuilder.msg(loc, "請選擇已驗證的結果庫。", "请选择已验证的结果库。",
+                    "検証済みの出力先を選択してください。", "Choose a verified output."));
             issues.add("Unapproved targetTable '" + requestedTargetTable + "' for " + storageType + "; allowed: " + allowedTables);
             unsupported.add(new UnsupportedConstraint(
                     requestedTargetTable,
@@ -663,7 +727,7 @@ public class StructuredIntentValidator {
         }
 
         if (!issues.isEmpty() || !unsupported.isEmpty()) {
-            if (questions.isEmpty()) {
+            if (questions.isEmpty() && unsupported.isEmpty()) {
                 questions.add(AiLocalizedTextBuilder.msg(loc,
                         "請確認是否依現有核准欄位 " + approvedFields + " 與維度 " + candidateSet + " 調整需求？",
                         "请确认是否按现有核准字段 " + approvedFields + " 与维度 " + candidateSet + " 调整需求？",
@@ -709,6 +773,13 @@ public class StructuredIntentValidator {
                 resolvedKafka,
                 resolvedLookup
         );
+    }
+
+    static boolean maximumFieldCorrection(String message) {
+        if (message == null) return false;
+        String text = message.toLowerCase(Locale.ROOT).replaceAll("[\\s，。、,：:]", "");
+        return text.matches("(?:按(?:照)?(?:現有|现有)?(?:字段|欄位))?(?:維度|维度|纬度|緯度|分組|分组)"
+                + "(?:為|为|是|=)?user_?id(?:求|计算|計算|統計|统计)?amount的?最大值");
     }
 
     private String detectNonUsdCurrency(String userMessage, StructuredFeatureIntent intent) {
@@ -831,6 +902,8 @@ public class StructuredIntentValidator {
         }
         if (output.getIntent() != null) {
             StructuredFeatureIntent i = output.getIntent();
+            if (i.getTargetTable() != null && !i.getTargetTable().isBlank()
+                    && !i.getTargetTable().matches("[\\p{L}\\p{N}_.:-]{1,256}")) return true;
             for (String s : Arrays.asList(i.getFeatureName(), i.getSourceTable(), i.getAmountField(), i.getTargetTable())) {
                 if (s != null && CODE_INJECTION_PATTERN.matcher(s).find()) return true;
             }

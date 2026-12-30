@@ -154,7 +154,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         kafka.setSchemaMetadata(Map.of("tableName", "fin_ledger", "fields", fields));
         kafka.setCandidateDimensions(List.of("user_id", "currency", "channel"));
         kafka.setVerifyConnectivity(false);
-        datasourceService.create(kafka);
+        kafkaId = datasourceService.create(kafka).getId();
 
         DatasourceRequest doris = new DatasourceRequest();
         doris.setDatasourceCode("doris_demo_fin_ledger");
@@ -196,7 +196,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         JsonNode t1 = sendTurn(sessionId, "近7天按用戶出金金額", "zh-TW");
         assertEquals("READY_FOR_DRAFT", t1.path("status").asText());
         assertFalse(t1.path("assistantReply").asText().contains("**"));
-        assertEquals("bdp-feature-dev@1.1.0", t1.path("draft").path("coreLogicSummary").path("skillVersion").asText());
+        assertEquals("bdp-feature-dev@1.2.0", t1.path("draft").path("coreLogicSummary").path("skillVersion").asText());
         assertEquals(604800L, t1.path("draft").path("coreLogicSummary").path("windowSizeSeconds").asLong());
         String py1 = t1.path("draft").path("pythonScript").asText();
         assertTrue(py1.contains("\"bucket_duration_ms\": 86400000"));
@@ -421,6 +421,102 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         String out = new String(proc.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         assertEquals(0, proc.waitFor(), "Python script execution failed: " + out);
         return out;
+    }
+
+    private Long kafkaId;
+
+    @Test
+    void legacyTableOnlyFailuresRetainTheLastUnambiguousRequest() throws Exception {
+        var created = mockMvc.perform(post("/api/v1/ai/sessions").header("X-BDP-Environment", "default")
+                .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("datasourceId", kafkaId, "sinkDatasourceId", hbaseSinkId))))
+                .andExpect(status().isOk()).andReturn();
+        String session = objectMapper.readTree(created.getResponse().getContentAsString()).path("data").path("sessionId").asText();
+        String correction = "按照现有字段，纬度为userid，求amount的最大值";
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("CLARIFY", "ok",
+                List.of("user_id"), "MAX", "amount", "ROLLING", 1, "DAY", "",
+                false, "", "", "HBASE", "wrong", "max")));
+        selectedTurn(session, "最近3天按用戶計算出金最大金額");
+        selectedTurn(session, correction);
+        var old = aiTurnRepository.findBySessionIdOrderByTurnIndexAsc(session);
+        assertEquals(2, old.size());
+        for (var turn : old) {
+            assertNull(turn.getStructuredIntentJson());
+            turn.setValidationIssuesJson("[\"Model targetTable does not match the selected sink\"]");
+        }
+        aiTurnRepository.saveAllAndFlush(old);
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("userid"), "MAX", "amount", "ROLLING", 1, "DAY", "",
+                false, "", "", "HBASE", "", "max")));
+        var recovered = selectedTurn(session, correction).path("compiledDraftRequest");
+        assertEquals(259200, recovered.path("windowSizeSeconds").asInt());
+        assertEquals("WITHDRAW", recovered.path("filterTypeValue").asText());
+        assertEquals("MAX", recovered.path("metricType").asText());
+    }
+
+    private JsonNode selectedTurn(String session, String message) throws Exception {
+        var response = mockMvc.perform(post("/api/v1/ai/sessions/" + session + "/turns")
+                        .header("X-BDP-Environment", "default").cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("message", message, "locale", "zh-CN",
+                                "sinkDatasourceId", hbaseSinkId, "storageType", "HBASE", "targetTable", "bdp_rt_feature_store"))))
+                .andExpect(status().isOk()).andReturn();
+        return objectMapper.readTree(response.getResponse().getContentAsString()).path("data");
+    }
+
+    @Test
+    void explicitSinkIsAuthoritativeAcrossWithdrawalMaximumFollowUp() throws Exception {
+        String session = createSession("zh-CN");
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id"), "MAX", "amount", "ROLLING", 3, "DAY", "WITHDRAW",
+                false, "", "", "DORIS", "model_guessed_table", "出金最大值")));
+        var first = selectedTurn(session, "最近3天按用戶計算出金最大金額");
+        assertEquals("READY_FOR_DRAFT", first.path("status").asText(), first.path("validationIssues").toString());
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("userid"), "MAX", "amount", "ROLLING", 1, "DAY", "",
+                false, "", "", "DORIS", "another_guess", "出金最大值")));
+        var next = selectedTurn(session, "按照现有字段，纬度为userid，求amount的最大值");
+        for (var turn : List.of(first, next)) {
+            assertEquals("READY_FOR_DRAFT", turn.path("status").asText());
+            var compiled = turn.path("compiledDraftRequest");
+            assertEquals(hbaseSinkId.longValue(), compiled.path("sinkDatasourceId").asLong());
+            assertEquals("bdp_rt_feature_store", compiled.path("targetTable").asText());
+            assertEquals("HBASE", compiled.path("storageType").asText());
+            assertEquals("MAX", compiled.path("metricType").asText());
+            assertEquals("WITHDRAW", compiled.path("filterTypeValue").asText());
+            assertEquals(259200, compiled.path("windowSizeSeconds").asInt());
+            assertEquals("user_id", compiled.path("dimensions").get(0).asText());
+            var script = turn.path("draft").path("groovyScript").asText();
+            assertTrue(script.contains("getCurrentMax()"));
+            assertTrue(script.contains("WITHDRAW"));
+            assertFalse(turn.toString().contains("model_guessed_table"));
+            assertFalse(turn.toString().contains("another_guess"));
+        }
+    }
+
+    @Test
+    void explicitBindingDoesNotAuthorizeRawSqlOrConflictingRoutes() throws Exception {
+        String session = createSession("en");
+        String proposed = intentJson("PRODUCE_INTENT", "ok", List.of("user_id"), "COUNT", "amount",
+                "ROLLING", 7, "DAY", "", false, "", "", "HBASE", "suggested", "Seven day count");
+        MockProviderConfig.HANDLER.set(msgs -> okResult(proposed.replace("suggested", "SELECT 1 FROM ledger")));
+        assertEquals("REJECTED", selectedTurn(session, "按用戶統計最近 7 天的交易次數").path("status").asText());
+        var invalid = objectMapper.readTree(proposed);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) invalid.path("intent")).put("sinkDatasourceId", hbaseSinkId + 1);
+        MockProviderConfig.HANDLER.set(msgs -> okResult(invalid.toString()));
+        assertEquals("NEEDS_CLARIFICATION", selectedTurn(session, "按用戶統計最近 7 天的交易次數").path("status").asText());
+        MockProviderConfig.HANDLER.set(msgs -> okResult(proposed.replace("kafka_fin_ledger_rt", "wrong_source")));
+        assertEquals("NEEDS_CLARIFICATION", selectedTurn(session, "按用戶統計最近 7 天的交易次數").path("status").asText());
+        MockProviderConfig.HANDLER.set(msgs -> okResult(proposed.replace("COUNT", "SUM")));
+        assertEquals("NEEDS_CLARIFICATION", selectedTurn(session, "按用戶統計最近 7 天的交易次數").path("status").asText());
+        MockProviderConfig.HANDLER.set(msgs -> okResult(proposed));
+        var ok = selectedTurn(session, "按用戶統計最近 7 天的交易次數");
+        assertEquals("READY_FOR_DRAFT", ok.path("status").asText());
+        assertEquals(604800, ok.path("compiledDraftRequest").path("windowSizeSeconds").asInt());
+        assertTrue(ok.path("draft").path("groovyScript").asText().contains("getCurrentCount()"));
+        mockMvc.perform(post("/api/v1/ai/sessions/" + session + "/turns").header("X-BDP-Environment", "default")
+                .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("message","count", "sinkDatasourceId",hbaseSinkId,
+                        "targetTable","suggested")))).andExpect(status().isBadRequest());
     }
 
     private String createSession(String locale) throws Exception {
