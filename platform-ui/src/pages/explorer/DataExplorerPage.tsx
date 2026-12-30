@@ -27,7 +27,8 @@ interface DataExplorerPageProps {
 
 function HeldQuery({note,switchRef,active}:{note:QueryNote;switchRef:DataExplorerPageProps['switchRef'];active:boolean}){
   const canQueryDoris = usePermission().act('explorer:doris:sql');
-  const {dialog}=useQueryDraft(switchRef,active,true,canQueryDoris ? {current:note} : undefined);
+  const {dialog}=useQueryDraft(switchRef,active,true,
+    note.engine === 'doris' ? {note: canQueryDoris ? {current:note} : undefined} : undefined);
   const {t}=useI18n();
   return <label className="held-query">{t('ux.heldQuery')}
     <textarea readOnly value={note.sql} rows={6} data-testid="held-sql"/>

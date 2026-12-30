@@ -51,7 +51,8 @@ export async function isolatedReview(round,entry,exercise) {
       '--disable-sync','--disable-component-update','--disable-gpu','--renderer-process-limit=1',
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
     console.log('Edge',browser.version());
-    async function visit(width,permissions,api,actions,locale='zh-TW') {
+    async function visit(width,permissions,api,actions,locale='zh-TW',
+      environments=[{id:1,envCode:'lab',envName:'Lab',defaultEnv:true,status:'ACTIVE'}]) {
       const mobile=width===375;
       const ctx=await browser.newContext({viewport:{width,height:mobile?812:850},
         isMobile:mobile,hasTouch:mobile,serviceWorkers:'block'});
@@ -72,10 +73,10 @@ export async function isolatedReview(round,entry,exercise) {
         if(req.method()==='GET') {
           if(path==='/auth/me')return reply({id:7,username:'synthetic',displayName:'QA',role:'DATA_DEVELOPER',status:'ACTIVE',permissions});
           if(path==='/auth/csrf')return reply({});
-          if(path==='/environments')return reply([{id:1,envCode:'lab',envName:'Lab',defaultEnv:true,status:'ACTIVE'}]);
+          if(path==='/environments')return reply(environments);
         }
         try {
-          assert.equal(req.headers()['x-bdp-environment'],'lab');
+          assert.ok(environments.some(e=>e.envCode===req.headers()['x-bdp-environment']));
           await api({path,req,url,reply});
         } catch(e) {
           errors.push(e.message);
