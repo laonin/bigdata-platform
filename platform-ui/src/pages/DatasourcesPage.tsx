@@ -44,7 +44,8 @@ interface DatasourcesPageProps {
   filters:React.MutableRefObject<AssetFilters|undefined>;
   environment?:string;
   develop?:(source:Source)=>void;
-  target?:{code:string};
+  target?:{code:string;id?:number};
+  returnToOps?:()=>void;
   datasources: DatasourceAsset[];
   clusters?: ClusterItem[];
   userRole?: UserRole;
@@ -112,7 +113,7 @@ function requiredClusterTypeForDatasource(dsType: DatasourceType): string {
 
 export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   datasources,
-  clusters: propClusters,target,filters,environment='',develop,
+  clusters: propClusters,target,filters,environment='',develop,returnToOps,
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
@@ -162,13 +163,33 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
     return ()=>{live=false;};
   },[canDevelop,environment,datasources,retry]);
 
-  const [filterType, setFilterType] = useState<'ALL' | DatasourceType>(filters.current?.type??'ALL');
-  const [search, setSearch] = useState(filters.current?.search??'');
+  const [category,setCategory]=useState<'ALL' | DatasourceType>(filters.current?.type??'ALL');
+  const [typed,setTyped]=useState(filters.current?.search??'');
+  const [released,setReleased]=useState<typeof target>();
+  const pin=target!==released?target:undefined;
+  const match=pin&&datasources.find(d=>d.datasourceCode===pin.code&&(pin.id==null||d.id===pin.id));
+  const filterType=pin?'ALL':category;
+  const search=pin?'':typed;
   const searchBox=React.useRef<HTMLInputElement>(null);
   const [detail,setDetail]=useState(filters.current?.detail);
-  useEffect(()=>{filters.current={type:filterType,search,detail};},[filterType,search,detail,filters]);
-  const changeSearch=(value:string)=>{setSearch(value);setDetail(undefined);};
-  useEffect(()=>{if(target){setFilterType('ALL');setSearch(target.code);setDetail(undefined);}},[target]);
+  const aimed=React.useRef<typeof target>();
+  useEffect(()=>{
+    if(!pin||aimed.current===pin||!match)return;
+    const frame=requestAnimationFrame(()=>{
+      const item=document.getElementById('asset-name-'+match.id);
+      if(item){aimed.current=pin;item.focus();item.scrollIntoView({block:'nearest'})}
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[pin,match,initialized]);
+  useEffect(()=>{
+    if(!pin)filters.current={type:category,search:typed,detail};
+  },[category,typed,detail,filters,pin]);
+  const changeSearch=(value:string)=>{setReleased(target);setTyped(value);setDetail(undefined);};
+  const changeType=(type:'ALL'|DatasourceType)=>{setReleased(target);setCategory(type);setDetail(undefined);};
+  const restoreList=()=>{
+    setReleased(target);setDetail(filters.current?.detail);
+    requestAnimationFrame(()=>searchBox.current?.focus());
+  };
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAsset, setEditingAsset] = useState<DatasourceAsset | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DatasourceAsset | null>(null);
@@ -248,9 +269,11 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   };
 
   const filtered = datasources.filter((d) => {
+    if(pin)return d.id===match?.id;
     if (filterType !== 'ALL' && d.datasourceType !== filterType) return false;
     if (search.trim()) {
-      const q = search.toLowerCase();
+      const q = search.trim().toLowerCase();
+      if(/^#\d+$/.test(q))return d.id===Number(q.slice(1));
       return (
         ('#'+d.id)===q || (d.clusterCode||'').toLowerCase().includes(q) ||
         String(d.connectionConfig?.database??'').toLowerCase().includes(q) ||
@@ -636,12 +659,17 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         )}
       </div>
 
+      {(pin||returnToOps)&&<div className="asset-origin">
+        {returnToOps&&<button type="button" className="ops-link" onClick={returnToOps} data-testid="return-inspection">← {t('ux.backInspect')}</button>}
+        {pin&&<><span>{t('ux.specifiedAsset')} · {match?'#'+match.id+' · '+match.datasourceCode:t('ux.regUnavailable')}</span>
+          <button type="button" className="ops-link" onClick={restoreList}>{t('ux.backInventory')}</button></>}
+      </div>}
       {/* Filter Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <select
           aria-label={t('ds.formType')}
           value={filterType}
-          onChange={(e) => {setFilterType(e.target.value as 'ALL' | DatasourceType);setDetail(undefined);}}
+          onChange={(e) => changeType(e.target.value as 'ALL' | DatasourceType)}
           className="md:hidden min-h-[44px] w-full px-3.5 rounded-xl bg-white/90 dark:bg-slate-900/85 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
         >
           {TYPE_FILTERS.map((f) => (
@@ -658,7 +686,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
               <button
                 key={f.key}
                 type="button"
-                aria-pressed={active} onClick={() => {setFilterType(f.key);setDetail(undefined);}}
+                aria-pressed={active} onClick={() => changeType(f.key)}
                 className={`min-h-[38px] px-3.5 rounded-xl text-[13px] font-medium border transition ${
                   active
                     ? 'bg-sky-50 text-sky-700 border-sky-300 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-sky-500/40 shadow-sm'
@@ -675,11 +703,13 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            ref={searchBox} value={search}
+            ref={searchBox} value={search} style={{paddingRight:38}}
             onChange={(e) => changeSearch(e.target.value)}
             aria-label={t('ds.searchPlaceholder')} placeholder={t('ux.assetFind')}
             className="min-h-[42px] w-full pl-10 pr-3.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700/80 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500"
           />
+          {search&&<button type="button" aria-label={t('ux.clearSearchOnly')} title={t('ux.clearSearchOnly')}
+            onClick={()=>{changeSearch('');searchBox.current?.focus()}} className="absolute right-1 inset-y-0 w-9">×</button>}
         </div>
       </div>
 
@@ -723,7 +753,11 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         <div className="surface-card rounded-2xl p-10 text-center space-y-2">
           <Database className="w-9 h-9 text-slate-400 mx-auto" />
           <div className="text-base font-semibold text-slate-900 dark:text-white">{t(datasources.length?'ux.noAssetsFound':'ds.emptyTitle')}</div>
-          {datasources.length ? <button className="bd-btn" onClick={()=>{setSearch('');setFilterType('ALL');setDetail(undefined);searchBox.current?.focus();}}>{t('ux.resetAssets')}</button> :
+          {datasources.length ? <button className="bd-btn" onClick={()=>{
+            if(pin){restoreList();return}
+            if(search)changeSearch('');else changeType('ALL');
+            searchBox.current?.focus();
+          }}>{t(pin?'ux.backInventory':search?'ux.clearSearchOnly':'ux.resetAssets')}</button> :
           <p className="text-sm text-slate-500 dark:text-slate-400">{t('ds.emptyHint')}</p>}
         </div>
       ) : (

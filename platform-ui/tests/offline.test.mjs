@@ -601,3 +601,12 @@ test('code repair is case-insensitive, bounded and leaves the SQL target unchang
   const [item]=targetNames(draft,{confidence:'AST',outputs:[output]},['warehouse.daily']);
   assert.deepEqual(item,{label:'warehouse.Daily',collision:true,code:'warehouse.Daily_2',name:'manual'});
 });
+
+
+test('incident and jobs views use the same state semantics',async()=>{
+  const {jobStateKey}=await import('../src/utils/jobSearch.ts');
+  assert.equal(jobStateKey('FAILED'),'jobs.statusFailed');
+  assert.equal(jobStateKey('UNKNOWN'),'jobs.statusUnknown');
+  assert.equal(jobStateKey('CANCELED'),jobStateKey('CANCELLED'));
+  assert.notEqual(jobStateKey('CANCEL_REQUESTED'),jobStateKey('CANCELED'));
+});

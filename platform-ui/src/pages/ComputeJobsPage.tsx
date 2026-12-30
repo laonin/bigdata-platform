@@ -1,4 +1,4 @@
-import {matchesJob} from '../utils/jobSearch';
+import {matchesJob,jobStateKey} from '../utils/jobSearch';
 import {JobTime} from '../components/JobTime';
 import { launchRequest } from '../utils/jobContracts';
 import { usePermission } from '../security/PermissionGate';
@@ -295,75 +295,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
     }
   };
 
-  const formatJobStatus = (status: string) => {
-    switch (status) {
-      case 'SUBMITTING':
-        return {
-          text: t('jobs.statusSubmitting'),
-          color: 'text-sky-700 bg-sky-50 border-sky-200 dark:text-cyan-300 dark:bg-sky-500/15 dark:border-sky-500/35',
-          strip: 'from-sky-500 via-indigo-500 to-cyan-400',
-          pulse: true,
-        };
-      case 'REPLAYING':
-        return {
-          text: t('jobs.statusReplaying'),
-          color: 'text-indigo-700 bg-indigo-50 border-indigo-200 dark:text-indigo-300 dark:bg-indigo-500/15 dark:border-indigo-500/35',
-          strip: 'from-indigo-500 via-sky-500 to-cyan-400',
-          pulse: true,
-        };
-      case 'WARMING_UP':
-        return {
-          text: t('jobs.statusWarmingUp'),
-          color: 'text-amber-700 bg-amber-50 border-amber-200 dark:text-amber-300 dark:bg-amber-500/15 dark:border-amber-500/35',
-          strip: 'from-amber-400 via-orange-400 to-sky-400',
-          pulse: true,
-        };
-      case 'RUNNING':
-      case 'ONLINE':
-        return {
-          text: t('jobs.statusRunning'),
-          color: 'text-emerald-700 bg-emerald-50 border-emerald-200 dark:text-emerald-300 dark:bg-emerald-500/15 dark:border-emerald-500/35',
-          strip: 'from-emerald-500 via-teal-400 to-cyan-400',
-          pulse: true,
-        };
-      case 'CANCEL_REQUESTED':
-        return {
-          text: t('jobs.statusCancelRequested'),
-          color: 'text-amber-800 bg-amber-50 border-amber-300 dark:text-amber-300 dark:bg-amber-500/15 dark:border-amber-500/35',
-          strip: 'from-amber-500 to-slate-400',
-          pulse: true,
-        };
-      case 'CANCELED':
-      case 'CANCELLED':
-        return {
-          text: t('jobs.statusCanceled'),
-          color: 'text-slate-600 bg-slate-100 border-slate-200 dark:text-slate-400 dark:bg-slate-800 dark:border-slate-700',
-          strip: 'from-slate-400 to-slate-500',
-          pulse: false,
-        };
-      case 'FAILED':
-        return {
-          text: t('jobs.statusFailed'),
-          color: 'text-rose-700 bg-rose-50 border-rose-200 dark:text-rose-300 dark:bg-rose-500/15 dark:border-rose-500/35',
-          strip: 'from-rose-500 to-amber-500',
-          pulse: false,
-        };
-      case 'FINISHED':
-        return {
-          text: t('jobs.statusFinished'),
-          color: 'text-sky-700 bg-sky-50 border-sky-200 dark:text-sky-300 dark:bg-sky-500/15 dark:border-sky-500/35',
-          strip: 'from-sky-500 to-indigo-400',
-          pulse: false,
-        };
-      default:
-        return {
-          text: status === 'UNKNOWN' ? 'UNKNOWN' : t('jobs.statusUnknown'),
-          color: 'text-amber-800 bg-amber-50 border-amber-300 dark:text-amber-300 dark:bg-amber-500/15 dark:border-amber-500/40',
-          strip: 'from-amber-500 to-orange-500',
-          pulse: false,
-        };
-    }
-  };
+  const formatJobStatus=(status:string)=>({text:t(jobStateKey(status))});
 
   const formatCheckpointSummary = (job: ComputeJob) => {
     const cfg = job.jobConfig || {};
@@ -386,7 +318,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
-        <h1>{t('ops.sectionJobs')} {!canMutate && <small>{t('rbac.viewerReadOnly')}</small>}</h1>
+        <h1>{t('ux.streamJobs')} {!canMutate && <small>{t('rbac.viewerReadOnly')}</small>}</h1>
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
@@ -469,9 +401,9 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
           </div>
         ) : (
           !listing.length?<p role="status">{t('ux.noMatch')}</p>:
-          <table className="job-index" aria-label={t('ops.sectionJobs')}><thead><tr>
+          <table className="job-index" aria-label={t('ux.streamJobs')}><thead><tr>
             <th>{t('jobs.formJobName')}</th><th>{t('off.status')}</th><th>Flink · {t('ux.regProbe')}</th>
-            <th>{t('ux.jobInputs')} → {t('ux.jobOutputs')}</th><th>{t('jobs.metaUpdated')}</th>
+            <th>{t('ux.routeCounts')}</th><th>{t('jobs.metaUpdated')}</th>
           </tr></thead><tbody>
             {listing.map((job) => {
               const effectiveStatus = job.attemptStatus || job.status;
@@ -507,9 +439,9 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                       onClick={()=>{setOpenMenuJobId(null);setSelected(selected===job.id?undefined:job.id)}}>
                       {job.jobName}<small>#{job.id} · {job.jobCode}</small></button></td>
                     <td data-state={effectiveStatus}>{statusMeta.text}</td>
-                    <td>{boundCluster||'—'}<small>{flinkHealth}</small></td>
-                    <td data-title={t('ux.jobInputs')+' → '+t('ux.jobOutputs')}>{job.datasourceIds?.length??'—'} → {job.sinkIds?.length??'—'}{checkHealth&&<small>{t('ux.regCheck')}</small>}</td>
-                    <td><JobTime value={job.updatedAt}/></td>
+                    <td><span className="compact-label">Flink · </span>{boundCluster||'—'}<small><span className="compact-label">{t('ux.regProbe')} · </span>{flinkHealth==='UNKNOWN'?t('ops.statusUnknown'):flinkHealth}</small></td>
+                    <td>{t('ux.routeNumbers',{sources:job.datasourceIds?.length??'—',sinks:job.sinkIds?.length??'—'})}{checkHealth&&<small>{t('ux.regCheck')}</small>}</td>
+                    <td><span className="compact-label">{t('jobs.metaUpdated')} · </span><JobTime value={job.updatedAt}/></td>
                   </tr>
                   {selected===job.id&&<tr><td colSpan={5}>
                     <div className="job-inspect" onKeyDown={e=>{if(e.key==='Escape'){
@@ -629,7 +561,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                       <div><dt>{t('jobs.metaUpdated')}</dt><dd><JobTime value={job.updatedAt}/></dd></div>
                     </dl>
                     <div className="job-routes">
-                      <span>Flink · {boundCluster || t('common.unknown')} · {flinkHealth}</span>
+                      <span>Flink · {boundCluster || t('common.unknown')} · {t('ux.regProbe')} · {flinkHealth==='UNKNOWN'?t('ops.statusUnknown'):flinkHealth}</span>
                       {[...(job.datasourceIds??[]),...(job.sinkIds??[])].map(id=>{
                         const ds=dsMap.get(id);
                         const cluster=ds && propClusters?.find(c=>c.id===ds.clusterId);

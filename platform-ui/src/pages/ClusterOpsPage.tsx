@@ -1,4 +1,4 @@
-import {matchesJob} from '../utils/jobSearch';
+import {matchesJob,jobStateKey} from '../utils/jobSearch';
 import {JobTime} from '../components/JobTime';
 import {capacity,collect,sample,probeSignals,healthGroup,type Sample} from './measurements';
 import React,{useEffect,useMemo,useState} from 'react';
@@ -12,7 +12,7 @@ import { isRemoteBlockedLocalUrl } from '../utils/network';
 
 interface ClusterOpsPageProps {
   assets?:import('../types/api').DatasourceAsset[];
-  onAsset?:(code:string)=>void;
+  onAsset?:(code:string,id:number)=>void;
   develop?:()=>void;
   active:boolean;
   components: ComponentHealthReport[];
@@ -178,6 +178,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   const visible=matches.filter(c=>filter==='all'||healthGroup(c.status)===filter)
     .sort((a,b)=>order==='jobs'?associations.get(b.instanceCode)!.links.length-associations.get(a.instanceCode)!.links.length:
       order==='name'?a.displayName.localeCompare(b.displayName):0);
+  const timed=visible.some(c=>c.latencyMs>0);
   const observation=useMemo(()=>sample(components.filter(c=>c.latencyMs>0)),[components]);
   useEffect(()=>{setLatencyHistory(prev=>collect(prev,observation));},[observation]);
   const slotInfo=capacity(components.filter(c=>c.componentType==='FLINK'));
@@ -187,7 +188,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   const listed=scoped.filter(j=>(!jobStatus||jobState(j)===jobStatus) &&
     matchesJob(j,jobQuery)).sort(byFailure);
   const linkedAssets=(ids:number[])=>assets.filter(d=>ids.includes(d.id));
-  const assetLink=(d:typeof assets[number],origin:string)=><button key={d.id} className="ops-link" onClick={()=>{setBack(origin);onAsset?.(d.datasourceCode);}}>#{d.id} · {d.datasourceType} · {d.datasourceCode}</button>;
+  const assetLink=(d:typeof assets[number],origin:string)=><button key={d.id} className="ops-link" onClick={()=>{setBack(origin);onAsset?.(d.datasourceCode,d.id);}}>#{d.id} · {d.datasourceType} · {d.datasourceCode}</button>;
   function reset(){setBinding('');setFilter('all');setQuery('');setJobQuery('');setJobStatus('');setJobScope('');setOrder('incident');}
   function inspectJob(id:number,scope=''){setJobScope(scope);setJobQuery('');setJobStatus('');selectJob(id);setView('jobs');requestAnimationFrame(()=>document.getElementById('job-'+id)?.focus());}
   const handleSingleProbe = async (code: string) => {
@@ -257,7 +258,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
         <button aria-pressed={view==='flow'} onClick={()=>setView('flow')}>{t('ux.flowView')}</button>
         {showJobs && <button aria-pressed={view==='jobs'} onClick={()=>{setJobScope('');setView('jobs')}}>{t('ux.watch')}</button>}
       </div>
-      <span role="status">{lastUpdatedAt?t('ux.dataReadAt',{time:formatTime(lastUpdatedAt)}):'—'}</span>
+      <span role="status">{lastUpdatedAt?t('ux.pageRead',{time:formatTime(lastUpdatedAt)}):'—'}</span>
       <label title={t('ops.cachedReadOnlyHint')}><input type="checkbox" checked={autoRefresh} onChange={onToggleAutoRefresh}/> {t('ux.autoCheck')}</label>
       {canProbe && <button className="ops-probe" data-testid="ops-hero-refresh" disabled={probingAll||!!probingCode||loading}
         onClick={onProbeAll}><RefreshCw size={14}/>{t(probingAll?'ops.probing':'ops.activeProbeAll')}</button>}
@@ -289,8 +290,11 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
         <span role="status">{visible.length} / {components.length}</span>
         {(query||filter!=='all'||binding||order!=='incident') && <button className="ops-link" onClick={reset}>{t('ux.resetAssets')}</button>}
       </div>
-      <div className="ops-table">
-        <div className="ops-record ops-cols"><span>{t('ux.instanceName')}</span><span>{t('off.status')}</span><span>{t('ux.latency')}</span><span>{t('ops.detailCheckedAt')}</span><span>{showJobs?t('ux.jobCount'):t('ops.detailMessage')}</span></div>
+      <div className="ops-table ops-instances" data-timed={timed} data-jobs={showJobs}>
+        <div className="ops-record ops-cols"><span>{t('ux.instanceName')}</span><span>{t('off.status')}</span>
+          {timed&&<span>{t('ux.latency')}</span>}<span>{t('ux.regProbe')}</span>
+          {showJobs&&<span>{t('ux.jobCount')}</span>}<span>{t('ops.detailMessage')}</span>
+        </div>
         {!visible.length && <p className="p-5">{t(loading?'common.loading':components.length?'ux.noMatch':loadError?'ops.headingError':'ops.emptyComponents')}</p>}
         {visible.map((comp,index)=>{
               const isExpanded = expandedCode === comp.instanceCode;
@@ -309,11 +313,10 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
             <button id={origin} aria-expanded={isExpanded} className="ops-record" onClick={()=>setExpandedCode(isExpanded?null:comp.instanceCode)}>
               <span>{isExpanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}<b>{comp.displayName}</b> <code>{comp.instanceCode}</code></span>
               <span data-group={healthGroup(comp.status)}>{statusMeta.text}</span>
-              <span>{comp.latencyMs>0?formatNumber(comp.latencyMs)+' ms':'—'}</span>
-              <time>{comp.checkedAt?formatTime(comp.checkedAt):'—'}</time>
-              <span className="truncate" title={describe(comp)}>
-                {showJobs&&<strong>{associationsReady?links.length:links.length?'≥ '+links.length:'—'} · </strong>}{describe(comp)}
-              </span>
+              {timed&&<span><span className="compact-label">{t('ux.latency')} </span>{comp.latencyMs>0?formatNumber(comp.latencyMs)+' ms':'—'}</span>}
+              <time><span className="compact-label">{t('ux.regProbe')} </span>{comp.checkedAt?formatTime(comp.checkedAt):'—'}</time>
+              {showJobs&&<span><span className="compact-label">{t('ux.jobCount')} </span>{associationsReady?links.length:links.length?'≥ '+links.length:'—'}</span>}
+              <span className="truncate" title={describe(comp)}>{describe(comp)}</span>
             </button>
             {isExpanded && <div className="ops-context" data-testid={comp.componentType==='DORIS'?'doris-health':undefined}>
               <b>{comp.componentType} {comp.version}</b>
@@ -324,7 +327,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
               {showJobs && !associationsReady && <span>{t('ux.incompleteLink')}</span>}
               {showJobs && (associationsReady||links.length>0) && <span className="ops-impact">{t('ux.boundJobs',{count:links.length,failed:links.filter(j=>jobState(j)==='FAILED').length})}</span>}
               {links.length>1&&<button className="ops-link" onClick={()=>inspectJob([...links].sort(byFailure)[0].id,comp.instanceCode)}>{t('ux.watch')} ({links.length})</button>}
-              {[...links].sort(byFailure).slice(0,3).map(j=><button key={j.id} className="ops-link" onClick={()=>inspectJob(j.id,comp.instanceCode)}>{j.jobName} · {jobState(j)}</button>)}
+              {[...links].sort(byFailure).slice(0,3).map(j=><button key={j.id} className="ops-link" onClick={()=>inspectJob(j.id,comp.instanceCode)}>{j.jobName} · {t(jobStateKey(jobState(j)))}</button>)}
               {!!related.length && <span>{t('ux.related')}</span>}{related.map(d=>assetLink(d,origin))}
               {comp.componentType==='DORIS' && develop && <button className="ops-link" onClick={()=>{setBack(origin);develop();}}>{t('ux.batchDev')}</button>}
             </div>}
@@ -430,7 +433,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
       <div className="ops-search"><Search size={15}/><input type="search" value={jobQuery} aria-label={t('ux.lookup')} placeholder={t('ux.lookup')} onChange={e=>setJobQuery(e.target.value)}/>
         <select aria-label={t('ux.watch')} value={jobStatus} onChange={e=>setJobStatus(e.target.value)}>
           <option value="">{t('off.all')}</option>
-          {[...new Set(jobs.map(jobState))].map(status=><option key={status}>{status}</option>)}
+          {[...new Set(jobs.map(jobState))].map(status=><option key={status} value={status}>{t(jobStateKey(status))}</option>)}
         </select>
         {jobScope&&<button className="ops-link" onClick={()=>setJobScope('')}>{t('ux.jobScopeTitle')} · {jobScope} ×</button>}
         <span role="status" data-testid="inspection-scope">{t('ux.jobScope',{count:listed.length,total:scoped.length})}</span>
@@ -442,12 +445,12 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
         {!listed.length && <p className="p-5">{t(jobs.length?'ux.noMatch':'ux.noJobs')}</p>}
         {listed.map(j=><article key={j.id}>
           <button className="ops-job" id={'job-'+j.id} aria-expanded={jobId===j.id} onClick={()=>selectJob(jobId===j.id?undefined:j.id)}>
-            <b>{j.jobName}</b><code>{j.jobCode}</code><span>{jobState(j)}</span><span>{j.flinkClusterCode||'—'}</span><JobTime value={j.updatedAt}/>
+            <b>{j.jobName}</b><code>{j.jobCode}</code><span>{t(jobStateKey(jobState(j)))}</span><span>{j.flinkClusterCode||'—'}</span><JobTime value={j.updatedAt}/>
           </button>
           {jobId===j.id && <div className="ops-context">
             {expandedCode && <button className="ops-link" onClick={()=>{setView('components');requestAnimationFrame(()=>document.getElementById('instance-'+expandedCode)?.focus());}}>← {t('ops.sectionComponents')}</button>}
             {j.flinkJobId?<code>{j.flinkJobId}</code>:<span>{t('ux.noJobId')}</span>}
-            <span>{j.attemptStatus}</span><span>{t('jobs.metaParallelism')} {j.parallelism}</span>
+            {j.attemptStatus&&<span>{t('ux.attemptState')} · {t(jobStateKey(j.attemptStatus))}</span>}<span>{t('jobs.metaParallelism')} {j.parallelism}</span>
             {j.errorMessage && <p className="bd-error">{j.errorMessage}</p>}
             {linkedAssets([...(j.datasourceIds??[]),...(j.sinkIds??[])]).map(d=>assetLink(d,'job-'+j.id))}
           </div>}
@@ -458,7 +461,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
       <div className="ops-flow ops-cols"><span>{t('ux.jobInputs')}</span><span>Flink</span><span>{t('ux.jobOutputs')}</span></div>
       {showJobs && jobs.length?jobs.map(j=><div key={j.id} className="ops-flow">
         <div>{linkedAssets(j.datasourceIds??[]).length?linkedAssets(j.datasourceIds??[]).map(d=>assetLink(d,'flow-'+j.id)):'—'}</div>
-        <button className="ops-link" id={'flow-'+j.id} onClick={()=>inspectJob(j.id)}>{j.jobName} · {j.status}</button>
+        <button className="ops-link" id={'flow-'+j.id} onClick={()=>inspectJob(j.id)}>{j.jobName} · {t(jobStateKey(jobState(j)))}</button>
         <div>{linkedAssets(j.sinkIds??[]).length?linkedAssets(j.sinkIds??[]).map(d=>assetLink(d,'flow-'+j.id)):'—'}</div>
       </div>):<p className="p-5">{t('ux.unlinked')}</p>}
       <div className="ops-context">

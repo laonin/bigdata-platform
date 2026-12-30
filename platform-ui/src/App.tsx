@@ -152,7 +152,7 @@ export default function App() {
   });
   // 工作區只在同一環境世代保留。登出、撤權及環境切換都會卸載內容。
   const assetFilters=useRef<import('./pages/DatasourcesPage').AssetFilters>();
-  const [assetTarget,setAssetTarget]=useState<{code:string;generation:number}>();
+  const [assetTarget,setAssetTarget]=useState<{code:string;generation:number;id?:number;origin?:'ops';scope?:string}>();
   // App 分頁內記憶體。主動離開時清空，只有重新授權後的 Studio 可讀。
   const unsaved=useRef<import('./pages/offline/Studio').Recovery>();
   const [target,setTarget]=useState<{id:number;generation:number;source?:import('./pages/offline/model').Source}>();
@@ -281,6 +281,7 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
+      if(resolveNavFromPathname(window.location.pathname)!=='datasources')setAssetTarget(undefined);
       if (window.location.pathname === '/login') {
         setIsLoginRoute(true);
       } else {
@@ -1045,7 +1046,7 @@ export default function App() {
             <ClusterOpsPage active={activeNav==='ops'}
               associationsReady={mayOpen(grants,'datasources') && loadState.datasources.initialized && !loadState.datasources.error && loadState.jobs.initialized && !loadState.jobs.error}
               assets={mayOpen(grants,'datasources')?datasources:[]}
-              onAsset={code=>{setAssetTarget({code,generation:envGeneration});navigate('datasources');}}
+              onAsset={(code,id)=>{setAssetTarget({code,id,generation:envGeneration,origin:'ops',scope:queryScope});navigate('datasources');}}
               develop={mayOpen(grants,'scheduler') && grants.has('scheduler:task:view')?()=>navigate('scheduler'):undefined}
               key={`ops-${activeEnvCode}`}
               components={components}
@@ -1086,7 +1087,8 @@ export default function App() {
               environment={activeEnvCode}
               develop={mayOpen(grants,'scheduler') && grants.has('tab:scheduler:task') && grants.has('scheduler:task:view') && canAct(grants,'scheduler:task:create')
                 ? source=>{setTarget({id:0,generation:envGeneration,source});navigate('scheduler');} : undefined}
-              target={assetTarget?.generation===envGeneration?assetTarget:undefined}
+              target={assetTarget?.generation===envGeneration&&(!assetTarget.scope||assetTarget.scope===queryScope)?assetTarget:undefined}
+              returnToOps={assetTarget?.origin==='ops'&&assetTarget.scope===queryScope&&mayOpen(grants,'ops')?()=>navigate('ops'):undefined}
               key={`ds-${activeEnvCode}`}
               datasources={datasources}
               clusters={clusters}
