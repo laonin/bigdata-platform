@@ -1,0 +1,196 @@
+{
+  "phase": "after",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ]
+      ],
+      "shots": [
+        "after-1366-disabled.png",
+        "after-1366-version.png",
+        "after-1366-review.png",
+        "after-1366-recheck.png",
+        "after-1366-race.png",
+        "after-1366-conflict.png"
+      ],
+      "disabledOpened": false,
+      "readOnPrepare": 1,
+      "changedSourceOpened": false,
+      "bindingCount": 2,
+      "review": "同步設計 · Alpha · r2\n\n環境 #2 · flat-json\n\n事件來源 #71 v1 → 結果庫 #72 v1\n\n維度映射 · region, user_id\n\n端點依設計鎖定。維度僅供核對，請另帶入特徵規則。",
+      "changedAfterOpen": "結果庫已變更或無法使用，請重選。",
+      "unsaved": "同步設計 · Alpha WIP · r2 · 尚未儲存\n\n環境 #2 · flat-json\n\n事件來源 #71 v1 → 結果庫 #72 v1\n\n維度映射 · region, user_id\n\n端點依設計鎖定。維度僅供核對，請另帶入特徵規則。",
+      "race": "設計已有不同版本或已失效，請重開核對。",
+      "revoked": true,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ]
+      ],
+      "shots": [
+        "after-375-disabled.png",
+        "after-375-version.png",
+        "after-375-review.png",
+        "after-375-recheck.png",
+        "after-375-race.png",
+        "after-375-conflict.png"
+      ],
+      "disabledOpened": false,
+      "readOnPrepare": 1,
+      "changedSourceOpened": false,
+      "bindingCount": 2,
+      "review": "同步設計 · Alpha · r2\n\n環境 #2 · flat-json\n\n事件來源 #71 v1 → 結果庫 #72 v1\n\n維度映射 · region, user_id\n\n端點依設計鎖定。維度僅供核對，請另帶入特徵規則。",
+      "changedAfterOpen": "結果庫已變更或無法使用，請重選。",
+      "unsaved": "同步設計 · Alpha WIP · r2 · 尚未儲存\n\n環境 #2 · flat-json\n\n事件來源 #71 v1 → 結果庫 #72 v1\n\n維度映射 · region, user_id\n\n端點依設計鎖定。維度僅供核對，請另帶入特徵規則。",
+      "race": "設計已有不同版本或已失效，請重開核對。",
+      "revoked": true,
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

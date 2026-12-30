@@ -30,7 +30,7 @@ export function endpoint(p:Pin|undefined,role:'input'|'output',assets:Asset[],en
   if(rows.length!==1)return {reason:rows.length?'ambiguous':'missing'} as const;
   const asset=rows[0];
   const reason=!matchesRole(asset,role)?'changedRole':asset.clusterId!==p.cluster?'changedCluster':
-    asset.status!=='ACTIVE'?'inactive':asset.physicalVerified!==true?'unverified':
+    asset.status!=='ACTIVE'?'inactive':asset.catalogIssue || asset.physicalVerified!==true?'unverified':
     asset.version!==p.version?'changedVersion':undefined;
   return {asset,reason} as const;
 }

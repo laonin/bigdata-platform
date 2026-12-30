@@ -19,7 +19,7 @@ export function matchesRole(asset:Asset,role:Role) {
 }
 export function eligible(asset:Asset,environment:number) {
   return positive(environment) && asset.environmentId===environment && validPin(pin(asset))
-    && asset.physicalVerified===true && asset.status==='ACTIVE';
+    && !asset.catalogIssue && asset.physicalVerified===true && asset.status==='ACTIVE';
 }
 export function pin(asset:Asset):Pin {
   return {id:asset.id,cluster:asset.clusterId??0,version:asset.version};

@@ -1,0 +1,70 @@
+{
+  "phase": "before",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ]
+      ],
+      "shots": [
+        "before-1366-disabled.png",
+        "before-1366-version.png",
+        "before-1366-review.png"
+      ],
+      "disabledOpened": true,
+      "readOnPrepare": 0,
+      "changedSourceOpened": true,
+      "bindingCount": 2,
+      "review": null,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ],
+        [
+          "a",
+          200
+        ]
+      ],
+      "shots": [
+        "before-375-disabled.png",
+        "before-375-version.png",
+        "before-375-review.png"
+      ],
+      "disabledOpened": true,
+      "readOnPrepare": 0,
+      "changedSourceOpened": true,
+      "bindingCount": 2,
+      "review": null,
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

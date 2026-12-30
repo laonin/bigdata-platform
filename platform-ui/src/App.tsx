@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PermissionContext, useScopedPermissions } from './security/PermissionGate';
 import {jobState} from './utils/jobSearch';
+import {assetIssue,revisionIssue,type Review} from './pages/offline/integration/deployment';
 import {featureJobSeed} from './utils/jobContracts';
 import { canAct, loginDestination, mayOpen, mobileItems } from './security/policy';
 import { Workflow } from 'lucide-react';
@@ -542,21 +543,46 @@ export default function App() {
   }, [grants]);
 
   const catalogSequence=useRef(0);
-  const refreshDatasources = useCallback(async () => {
+  const readCatalog = useCallback(async (signal?:AbortSignal) => {
     if (!grants.has('datasources:datasource:view')) return;
     const sequence=++catalogSequence.current;
     const epoch = envEpochRef.current;
     try {
-      const list = await bdpApi.listDatasources();
+      const list = await bdpApi.listDatasources(undefined,signal);
+      if(!Array.isArray(list))throw new Error('Invalid catalog');
       if (epoch !== envEpochRef.current || sequence!==catalogSequence.current) return;
       setDatasources(list);
       setLoadState((prev) => ({ ...prev, datasources: { initialized: true, error: null } }));
+      return list;
     } catch (err) {
       if (isAbortError(err) || epoch !== envEpochRef.current) return;
       const msg = err instanceof Error ? err.message : String(err);
       if(sequence===catalogSequence.current)setLoadState((prev) => ({ ...prev, datasources: { initialized: true, error: msg } }));
     }
   }, [grants]);
+
+  const refreshDatasources=useCallback(async()=>{await readCatalog()},[readCatalog]);
+  const reviewDeployment:Review=async plan=>{
+    const epoch=envEpochRef.current;
+    if(!canDesign || !canAct(grants,'jobs:job:launch') || plan.actor!==currentUser?.id ||
+       plan.environment!==activeEnvId.current)return 'checkFailed';
+    try {
+      const signal=AbortSignal.timeout(15_000);
+      const me=await bdpApi.getMe(signal);
+      if(epoch!==envEpochRef.current)return 'checkFailed';
+      const now=new Set(me.permissions??[]);
+      if(me.id!==plan.actor || now.size!==grants.size || [...grants].some(g=>!now.has(g))){
+        window.dispatchEvent(new Event('bdp-policy-changed'));
+        return 'checkFailed';
+      }
+      const assets=await readCatalog(signal);
+      if(!assets)return 'checkFailed';
+      const order=catalogSequence.current;
+      const issue=assetIssue(plan,assets)??await revisionIssue(plan);
+      if(signal.aborted || epoch!==envEpochRef.current || order!==catalogSequence.current)return 'checkFailed';
+      return issue;
+    }catch{return 'checkFailed'}
+  };
 
   const jobSequence=useRef(0);
   const readJobs = useCallback(async (signal?:AbortSignal,review=false) => {
@@ -1077,13 +1103,13 @@ export default function App() {
                   integration={canDesign && activeEnvId.current ? {
                     actor:currentUser.id,environment:activeEnvId.current,visible:design,
                     assets:datasources,initialized:loadState.datasources.initialized,error:!!loadState.datasources.error,
-                    refresh:refreshDatasources,manage:()=>leaveDesign('datasources'),
+                    refresh:refreshDatasources,reviewDeployment,manage:()=>leaveDesign('datasources'),
                     observe:()=>leaveDesign('jobs'),
                     launch:!canAct(grants,'jobs:job:launch')?undefined:jobView.gate?.draft||jobView.gate?.sending?false:
-                      (source,sink)=>{
+                      (source,sink,deployment)=>{
                         const seed=featureJobSeed(source,sink,activeEnvId.current);
                         if(!seed||jobView.gate?.draft||jobView.gate?.sending)return;
-                        jobView.seed=seed;
+                        jobView.seed={...seed,deployment};
                         leaveDesign('jobs');
                       },
                     rule:!mayOpen(grants,'features')||!canAct(grants,'features:feature:draft')?undefined:
@@ -1192,7 +1218,7 @@ export default function App() {
               userRole={currentUser.role}
               initialized={loadState.jobs.initialized}
               loadError={loadState.jobs.error}
-              onRefresh={refreshJobs} readJobs={readJobs}
+              onRefresh={refreshJobs} readJobs={readJobs} reviewDeployment={reviewDeployment}
               onNotify={notify}
             />
           )}
