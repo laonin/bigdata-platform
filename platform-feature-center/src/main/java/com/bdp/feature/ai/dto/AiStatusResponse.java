@@ -11,6 +11,9 @@ public class AiStatusResponse {
     private boolean reachable;
     private boolean modelAvailable;
     private boolean localOnly;
+    private String modelDestination;
+    public String getModelDestination() { return modelDestination; }
+    public void setModelDestination(String value) { this.modelDestination = value; }
     private String providerId;
     private List<String> availableProviders;
     private String modelName;

@@ -488,6 +488,11 @@ export const bdpApi = {
     body: {
       message: string;
       rulesOnly?: boolean;
+      modelConsent?: {
+        confirmed: true; environmentId?: number | null; optVersion?: number | null;
+        providerId: string; modelName: string; destination: string; sessionId: string; turnCount: number;
+        datasourceId?: number; sinkDatasourceId?: number; jobId?: number;
+      };
       expectedTurnCount?: number;
       datasourceId?: number;
       sinkDatasourceId?: number;

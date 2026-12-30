@@ -61,6 +61,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         static final AtomicReference<java.util.function.Function<List<FeatureLlmProvider.LlmMessage>, FeatureLlmProvider.LlmChatResult>> HANDLER =
                 new AtomicReference<>();
 
+        static boolean local = true;
         @Bean
         FeatureLlmProvider mockLlmProvider() {
             return new FeatureLlmProvider() {
@@ -71,7 +72,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
                 public String modelName() { return "qwen3.5:4b-mock"; }
 
                 @Override
-                public boolean isLocalOnly() { return true; }
+                public boolean isLocalOnly() { return local; }
 
                 @Override
                 public LlmProviderStatus checkStatus() {
@@ -607,6 +608,61 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void unverifiedProviderNeedsExplicitConsentBoundToThisTurnAndRoute() throws Exception {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        MockProviderConfig.HANDLER.set(messages -> {
+            calls.incrementAndGet();
+            assertTrue(messages.get(0).content().contains("approvedFields"));
+            assertTrue(messages.get(0).content().contains("kafka_fin_ledger_rt"));
+            assertTrue(messages.get(messages.size()-1).content().contains("synthetic_field"));
+            return okResult("not-json");
+        });
+        MockProviderConfig.local = false;
+        try {
+            var ready = selectedTurn(createSession("zh-TW"), "我需要统计最近3天用户出金的最大折U金额");
+            assertEquals("READY_FOR_DRAFT", ready.path("status").asText());
+            var sid = createSession("zh-TW");
+            var consent = new LinkedHashMap<String,Object>();
+            consent.put("confirmed",true);
+            consent.put("environmentId",ready.path("draft").path("environmentId").asLong());
+            consent.put("providerId","mock-llm");
+            consent.put("modelName","qwen3.5:4b-mock");
+            consent.put("optVersion",0);
+            consent.put("destination","UNKNOWN");
+            consent.put("sessionId",sid);
+            consent.put("turnCount",0);
+            consent.put("datasourceId",kafkaId);
+            consent.put("sinkDatasourceId",hbaseSinkId);
+            var request = new LinkedHashMap<String,Object>();
+            request.put("message","count events by user, SELECT synthetic_field");
+            request.put("expectedTurnCount",0);
+            request.put("datasourceId",kafkaId);
+            request.put("sinkDatasourceId",hbaseSinkId);
+            assertDispatchStatus(sid,request,412);
+            for (var field : List.of("confirmed","environmentId","providerId","modelName","optVersion",
+                    "destination","sessionId","turnCount","datasourceId","sinkDatasourceId")) {
+                var incomplete = new LinkedHashMap<>(consent);
+                incomplete.remove(field);
+                request.put("modelConsent",incomplete);
+                assertDispatchStatus(sid,request,412);
+            }
+            assertEquals(0,calls.get());
+            request.put("modelConsent",consent);
+            assertDispatchStatus(sid,request,502); // Malformed model response proves dispatch, no valid turn persisted.
+            assertEquals(1,calls.get());
+            assertEquals(1,aiTurnRepository.count()); // Only the original platform rule.
+        } finally {
+            MockProviderConfig.local = true;
+        }
+    }
+
+    private void assertDispatchStatus(String sid, Map<String,Object> request, int statusCode) throws Exception {
+        mockMvc.perform(post("/api/v1/ai/sessions/" + sid + "/turns").header("X-BDP-Environment","default")
+                .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request))).andExpect(status().is(statusCode));
+    }
+
+    @Test
     void sameCodeRejectsEvenDryRunWithoutChangingTheExistingFeature() throws Exception {
         MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
         var ready = selectedTurn(createSession("zh-CN"), "最近3天用户出金的最大折U金额");
@@ -781,7 +837,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
                 var builder = new ProcessBuilder("node", script, phase, String.valueOf(bridge.getAddress().getPort()),
                         String.valueOf(kafkaId), String.valueOf(hbaseSinkId))
                         .directory(new java.io.File("../platform-ui")).inheritIO();
-                if (mode.equals("r102-after")) builder.environment().put("AI_TEST_BUILD","r102");
+                if (mode.equals("r102-after")) builder.environment().putIfAbsent("AI_TEST_BUILD","r102");
                 if (regression) {
                     builder.environment().put("AI_TEST_BUILD","r91");
                     builder.environment().put("R76_REVIEW","after");

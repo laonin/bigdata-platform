@@ -73,6 +73,31 @@ public class FeatureLlmProviderRouter {
         };
     }
 
+    public enum Destination { DISABLED, LOOPBACK, LOCAL_ONLY, MAY_LEAVE, UNKNOWN }
+
+    // Inspect the actual adapter and the same immutable settings used for inference.
+    // No DNS or provider probe. A loopback first hop says nothing about forwarding.
+    public Destination destination(AiRuntimeConfigService.EffectiveAiConfig snapshot) {
+        FeatureLlmProvider adapter = providerById(snapshot.provider());
+        if (adapter instanceof OllamaFeatureLlmProvider) return classifyEndpoint(snapshot.ollama().baseUrl());
+        if (adapter instanceof OpenAiCompatibleFeatureLlmProvider) return classifyEndpoint(snapshot.openai().baseUrl());
+        if (adapter instanceof DisabledFeatureLlmProvider) return Destination.DISABLED;
+        return adapter.isLocalOnly() ? Destination.LOCAL_ONLY : Destination.UNKNOWN;
+    }
+
+    static Destination classifyEndpoint(String url) {
+        if (url == null || url.isBlank()) return Destination.UNKNOWN;
+        try {
+            var uri = java.net.URI.create(url.trim());
+            if (uri.getHost() == null || uri.getUserInfo() != null ||
+                    !("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())))
+                return Destination.UNKNOWN;
+            return AiEndpointSecurityPolicy.isLoopbackUrl(url) ? Destination.LOOPBACK : Destination.MAY_LEAVE;
+        } catch (IllegalArgumentException invalid) {
+            return Destination.UNKNOWN;
+        }
+    }
+
     public BoundProvider bindSnapshot(AiRuntimeConfigService.EffectiveAiConfig snapshot) {
         FeatureLlmProvider p = providerById(snapshot.provider());
         if (p instanceof OllamaFeatureLlmProvider ollamaProvider) {

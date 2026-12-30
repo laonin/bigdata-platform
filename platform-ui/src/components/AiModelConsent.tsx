@@ -1,0 +1,90 @@
+import {createPortal} from 'react-dom';
+import {useModalBehavior} from '../hooks/useModalBehavior';
+import {useI18n} from '../i18n/I18nContext';
+import type {AiStatusResponse} from '../types/api';
+
+export const disclosure={
+  'zh-TW':{
+    LOOPBACK:'伺服器回環端點',LOCAL_ONLY:'本機模型',MAY_LEAVE:'可能外送',UNKNOWN:'目的地未核實',DISABLED:'模型停用',
+    title:'允許這次傳送給模型嗎？',accept:'僅允許這次',cancel:'取消並保留輸入',
+    scope:['本輪全文、近期問答、目前意圖及語系。貼入的 SQL 或樣本也可能隨文字送出。',
+      '核准的來源代碼、資料庫、表名、欄位、維度與查表規則，可能涵蓋其他來源。',
+      '最多 20 筆既有特徵摘要，以及平台指令與輸出格式。'],
+    risk:'無法保證資料留在內部。請移除敏感內容，必要時另開對話。',
+    route:'回環只代表模型服務的第一站，後續轉送未核實。',
+    settings:'切換或儲存會影響此環境的即時特徵 AI。掃描或驗證可聯絡服務並傳送固定測試訊息，不會附帶對話。',
+    rule:'平台規則不呼叫模型。模型生成可能傳送對話、元資料及特徵摘要。',
+    changed:'模型或上下文需重新核對，未送至模型。請查看目前選擇後再送出。',
+  },
+  'zh-CN':{
+    LOOPBACK:'服务器回环端点',LOCAL_ONLY:'本机模型',MAY_LEAVE:'可能外发',UNKNOWN:'目的地未核实',DISABLED:'模型已停用',
+    title:'允许本次发送给模型吗？',accept:'仅允许本次',cancel:'取消并保留输入',
+    scope:['本轮全文、近期问答、当前意图和语言。粘贴的 SQL 或样本也可能随文字发出。',
+      '已批准的来源代码、数据库、表名、字段、维度和查表规则，可能涉及其他来源。',
+      '最多 20 条现有特征摘要，以及平台指令与输出格式。'],
+    risk:'无法保证数据留在内部。请移除敏感内容，必要时新建对话。',
+    route:'回环只代表模型服务的第一站，后续转发未核实。',
+    settings:'切换或保存会影响此环境的实时特征 AI。扫描或验证可联系服务并发送固定测试消息，不会附带对话。',
+    rule:'平台规则不调用模型。模型生成可能发送对话、元数据和特征摘要。',
+    changed:'模型或上下文需要重新核对，未发送至模型。请检查当前选择后重新发送。',
+  },
+  en:{
+    LOOPBACK:'Server loopback',LOCAL_ONLY:'Local model',MAY_LEAVE:'May leave server',UNKNOWN:'Destination unverified',DISABLED:'Model disabled',
+    title:'Send this request to the model?',accept:'Allow once',cancel:'Cancel and keep text',
+    scope:['Full message, recent conversation, current intent and language. This can include pasted SQL or samples.',
+      'Approved source codes, databases, tables, fields, dimensions and lookup rules, possibly across sources.',
+      'Up to 20 feature summaries, platform instructions and output format.'],
+    risk:'Data may leave your organization. Remove sensitive text or start a new chat.',
+    route:'Loopback describes the first hop only. Further forwarding is unverified.',
+    settings:'Switching or saving affects feature AI in this environment. Scans or checks may contact services and send a fixed test message without chat content.',
+    rule:'Platform rules skip models. Generation may send chat, metadata and feature summaries.',
+    changed:'Model or context needs review. Nothing went to the model. Check the selection and send again.',
+  },
+  ja:{
+    LOOPBACK:'サーバーループバック',LOCAL_ONLY:'ローカルモデル',MAY_LEAVE:'外部送信の可能性',UNKNOWN:'送信先未確認',DISABLED:'モデル無効',
+    title:'今回の内容をモデルに送信しますか？',accept:'今回のみ許可',cancel:'入力を残してキャンセル',
+    scope:['今回の全文、直近の会話、現在の意図と言語。貼り付けた SQL やサンプルも含まれ得ます。',
+      '承認済みのソースコード名、データベース、テーブル、列、集計キー、参照ルール。他のソースを含む場合があります。',
+      '既存の特徴量の要約（最大 20 件）、システム指示、出力形式。'],
+    risk:'組織外へ送信される可能性があります。機密情報を除き、必要なら新しい会話を開始してください。',
+    route:'ループバックは最初の接続先です。その先の転送は未確認です。',
+    settings:'切替・保存はこの環境の特徴量 AI に適用されます。スキャンや検証でサービスに接続し、会話を含まない定型テスト文を送る場合があります。',
+    rule:'組み込みルールはモデルを使いません。生成時に会話、メタデータ、特徴量の要約を送る場合があります。',
+    changed:'モデルまたは条件の再確認が必要です。モデルには未送信です。選択を確認して再送してください。',
+  },
+};
+
+export function modelDestination(status?:AiStatusResponse|null) {
+  if(!status)return 'UNKNOWN';
+  if(status.enabled===false)return 'DISABLED';
+  const route=status.modelDestination;
+  if(route==='MAY_LEAVE')return route;
+  if(status.localOnly===true && (route==='LOOPBACK'||route==='LOCAL_ONLY'))return route;
+  return 'UNKNOWN';
+}
+
+export function ModelConsent({status,source,onCancel,onAllow}:{
+  status:AiStatusResponse;source?:string;onCancel:()=>void;onAllow:()=>void;
+}){
+  const {locale}=useI18n();
+  const m=disclosure[locale];
+  const dialog=useModalBehavior(true,onCancel);
+  return createPortal(<div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 sm:p-4"
+    onClick={onCancel}>
+    <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="model-consent-title" aria-describedby="model-consent-scope"
+      className="flex flex-col w-full max-w-lg max-h-[95dvh] bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 rounded-t-xl sm:rounded-xl text-sm leading-5 safe-bottom"
+      data-testid="ai-model-consent" onClick={e=>e.stopPropagation()}>
+      <h2 id="model-consent-title" className="px-5 pt-5 pb-3 text-lg font-semibold">{m.title}</h2>
+      <div id="model-consent-scope" className="overflow-y-auto px-5 pb-2 space-y-3 [overflow-wrap:anywhere]">
+        <p className="font-semibold text-amber-800 dark:text-amber-300">{m[modelDestination(status)]} · {status.providerId} / {status.modelName}</p>
+        <p>#{status.environmentId} · {status.environmentCode} {source&&' / '+source}</p>
+        <ul className="space-y-2 list-disc pl-5">{m.scope.map(line=><li key={line}>{line}</li>)}</ul>
+        <p className="font-medium">{m.risk}</p>
+      </div>
+      <div className="flex flex-wrap gap-2 p-4 border-t border-slate-500/25">
+        <button type="button" className="flex-auto min-h-[44px] rounded-lg border border-slate-500/40 px-2" data-testid="ai-model-cancel" onClick={onCancel}>{m.cancel}</button>
+        <button type="button" className="flex-auto min-h-[44px] rounded-lg bg-blue-700 text-white px-2 font-semibold" data-testid="ai-model-allow" onClick={onAllow}>{m.accept}</button>
+      </div>
+    </div>
+  </div>,document.body);
+}

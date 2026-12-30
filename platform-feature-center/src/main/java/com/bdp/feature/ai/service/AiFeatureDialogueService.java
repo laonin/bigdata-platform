@@ -164,6 +164,7 @@ public class AiFeatureDialogueService {
         AiStatusResponse resp = new AiStatusResponse();
         if (cfg != null) {
             resp.setEnvironmentId(cfg.environmentId());
+            resp.setModelDestination(providerRouter.destination(cfg).name());
             resp.setEnvironmentCode(cfg.environmentCode());
             resp.setOptVersion(cfg.optVersion());
         }
@@ -430,10 +431,13 @@ public class AiFeatureDialogueService {
             chatResult = new FeatureLlmProvider.LlmChatResult(UsdWithdrawalRule.PROVIDER, "usd-withdrawal-v1",
                     null, System.currentTimeMillis()-startMs, null, null);
         } else {
+            var bound = providerRouter.bindSnapshot(config);
+            requireModelConsent(req, sessionId, expectedTurnCount, preferredDsId, preferredSink, preferredJobId,
+                    config, bound, providerRouter.destination(config));
             var messages = buildPromptMessages(skill, metadata, knowledgeService.buildCompactPromptCatalog(20),
                     recovered ? previous : sameBindings ? snap.currentIntent() : null,
                     sameBindings ? history : List.of(), userMessage, effectiveLocale, recovered);
-            chatResult = providerRouter.bindSnapshot(config).chatStructured(messages, skill.responseJsonSchema());
+            chatResult = bound.chatStructured(messages, skill.responseJsonSchema());
             parsedOutput = intentValidator.parseStrictJson(
                     chatResult.rawJsonContent(), chatResult.providerId(), chatResult.modelName());
         }
@@ -673,6 +677,31 @@ public class AiFeatureDialogueService {
         scope.setAmountField("amount");
         scope.setFilterBizType("WITHDRAW");
         return scope;
+    }
+
+    private static void requireModelConsent(AiDialogueTurnRequest request, String session, int turns,
+                                            Long source, Long sink, Long job,
+                                            AiRuntimeConfigService.EffectiveAiConfig config,
+                                            FeatureLlmProviderRouter.BoundProvider bound,
+                                            FeatureLlmProviderRouter.Destination destination) {
+        if (request.isRulesOnly())
+            throw new BdpException("AI_RULE_ONLY", "Model inference is disabled for this turn.", 412);
+        var consent = request.getModelConsent();
+        if (consent == null && (destination == FeatureLlmProviderRouter.Destination.DISABLED ||
+                destination == FeatureLlmProviderRouter.Destination.LOOPBACK ||
+                destination == FeatureLlmProviderRouter.Destination.LOCAL_ONLY)) return;
+        if (consent == null || !consent.confirmed())
+            throw new BdpException("AI_MODEL_CONFIRMATION_REQUIRED", "Confirm this model request before inference.", 412);
+        if (config.environmentId() == null || !config.environmentId().equals(consent.environmentId()) ||
+                !Objects.equals(config.optVersion(), consent.optVersion()) ||
+                !Objects.equals(bound.providerId(), consent.providerId()) ||
+                !Objects.equals(bound.modelName(), consent.modelName()) ||
+                !destination.name().equals(consent.destination()) || !session.equals(consent.sessionId()) ||
+                !Objects.equals(turns, consent.turnCount()) || !Objects.equals(turns, request.getExpectedTurnCount()) ||
+                !Objects.equals(source, consent.datasourceId()) || !Objects.equals(sink, consent.sinkDatasourceId()) ||
+                !Objects.equals(job, consent.jobId())) {
+            throw new BdpException("AI_MODEL_ROUTE_CHANGED", "Model or conversation changed. Review again.", 412);
+        }
     }
 
     private List<FeatureLlmProvider.LlmMessage> buildPromptMessages(FeatureDevSkillRegistry.SkillDefinition skill,

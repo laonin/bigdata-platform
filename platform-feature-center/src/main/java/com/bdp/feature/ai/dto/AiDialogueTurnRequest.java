@@ -8,6 +8,14 @@ public class AiDialogueTurnRequest extends com.bdp.feature.dto.EnvironmentReques
     public Integer getExpectedTurnCount() { return expectedTurnCount; }
     public void setExpectedTurnCount(Integer value) { expectedTurnCount = value; }
 
+    // One request only. Never persisted on a session or copied into model messages.
+    public record ModelConsent(boolean confirmed, Long environmentId, Long optVersion, String providerId,
+                               String modelName, String destination, String sessionId, Integer turnCount,
+                               Long datasourceId, Long sinkDatasourceId, Long jobId) {}
+    private ModelConsent modelConsent;
+    public ModelConsent getModelConsent() { return modelConsent; }
+    public void setModelConsent(ModelConsent value) { modelConsent = value; }
+
     private boolean rulesOnly;
     public boolean isRulesOnly() { return rulesOnly; }
     public void setRulesOnly(boolean rulesOnly) { this.rulesOnly = rulesOnly; }
