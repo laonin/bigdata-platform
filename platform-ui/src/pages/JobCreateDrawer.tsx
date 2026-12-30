@@ -53,6 +53,7 @@ function matchesDraft(job:ComputeJob,draft:FormDraft,environmentId?:number|null)
 type Props = {
   deployment?:Deployment;
   reviewDeployment:Review;
+  returnDesign?:(plan:Deployment)=>void;
   environmentId?:number|null;
   readJobs:(signal?:AbortSignal)=>Promise<ComputeJob[]|undefined>;
   jobs:ComputeJob[]; datasources:DatasourceAsset[]; clusters?:ClusterItem[];
@@ -61,7 +62,7 @@ type Props = {
   inspect:(code:string,id?:number)=>void; refresh:()=>Promise<void>;
 };
 
-export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,close,inspect,refresh,seed,readJobs,environmentId,deployment,reviewDeployment}:Props) {
+export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,close,inspect,refresh,seed,readJobs,environmentId,deployment,reviewDeployment,returnDesign}:Props) {
   const {t,locale}=useI18n();
   const c=copy(locale);
   const {act}=usePermission();
@@ -95,8 +96,8 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
   const [discard,setDiscard]=useState(false);
   const [rejected,setRejected]=useState('');
   const [collision,setCollision]=useState(saved?.collision??'');
-  const dirty=jobCode!==initial.code || jobName!==initial.name || parallelism!==2 ||
-    selectedFlinkClusterId!==null || selectedSources.length>0 || selectedSinkIds.length>0;
+  const edited=jobCode!==initial.code || jobName!==initial.name || parallelism!==2 || selectedFlinkClusterId!==null;
+  const dirty=edited || selectedSources.length>0 || selectedSinkIds.length>0;
   const fingerprint=stamp(selectedSources,selectedSinkIds,selectedFlinkClusterId);
   const selection=JSON.stringify([selectedSources,selectedSinkIds,selectedFlinkClusterId]);
   const prior=useRef({selection,fingerprint});
@@ -314,6 +315,12 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
               <p>{c('source')} #{plan.draft.input.id} v{plan.draft.input.version} → {c('target')} #{plan.draft.output.id} v{plan.draft.output.version}</p>
               <p>{c('mapping')} · {plan.draft.dimensions.join(', ')}</p>
               <p>{c('binding')}</p>
+              {returnDesign && <button type="button" className="ops-link" data-testid="job-return-design"
+                onClick={()=>{
+                  if(launching || receipt || gate.sending)return;
+                  if(!edited && !changed)delete gate.draft;
+                  returnDesign(plan);
+                }}>← {c(edited||changed?'saveReturn':'returnDesign')}</button>}
             </section>}
             {saved && !changed && !receipt && <p role="status">{t('ux.ajRestored')}</p>}
             {changed && <p role="alert">{t('ux.ajRecheckAssets')}</p>}

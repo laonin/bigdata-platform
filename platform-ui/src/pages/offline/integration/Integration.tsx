@@ -3,7 +3,7 @@ import { useLayoutEffect,useRef,useState } from 'react';
 import { useI18n } from '../../../i18n/I18nContext';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import type { DatasourceAsset as Asset } from '../../../types/api';
-import { eligible, formatCode, inspect, matchesRole, pin, type Scope, type Role } from './design';
+import { dimensions,eligible, formatCode, inspect, matchesRole, pin, type Pin, type Scope, type Role } from './design';
 import { copy } from './copy';
 import {DesignList} from './DesignList';
 import {useDesignLibrary} from './useDesignLibrary';
@@ -20,6 +20,7 @@ export interface IntegrationProps extends Scope {
   manage?:()=>void;
   observe:()=>void;
   reviewDeployment:Review;
+  handoff?:{returnPlan?:Deployment};
   launch?:false|((source:Asset,sink:Asset,deployment:Deployment)=>void);
   rule?:false|((source:Asset,sink:Asset,fields:string[])=>void);
   visible:boolean;
@@ -60,6 +61,22 @@ export default function Integration(props:IntegrationProps) {
       if(current.current && preparing.current)launch(input,output,plan);
     }finally{preparing.current=false;setLoading(false)}
   }
+  const [switching,setSwitching]=useState<{next?:Pin}>();
+  useLayoutEffect(()=>{
+    if(!visible){setSwitching(undefined);return}
+    if(!book.library || !props.handoff?.returnPlan)return;
+    const plan=props.handoff.returnPlan;
+    delete props.handoff.returnPlan;
+    book.resume(plan);
+  },[visible,book.library,props.handoff]);
+  const next=switching?.next;
+  const candidate=next && endpoint(next,'input',assets,environment);
+  const unavailable=!!next && (!candidate || !!candidate.reason);
+  const removed=draft.dimensions.filter(key=>!dimensions(candidate?.asset).includes(key));
+  function changeInput(selected?:Pin){
+    update({input:selected,output:draft.output,dimensions:[]});
+    setSwitching(undefined);
+  }
   const switchTarget=book.rows.find(item=>item.id===book.ask?.id);
   if(!book.library)return <p role="status">{t('common.loading')}</p>;
   function picker(role:Role,asset?:Asset) {
@@ -74,7 +91,10 @@ export default function Integration(props:IntegrationProps) {
           onChange={event=>{
             const chosen=options.find(a=>a.id===Number(event.target.value));
             const selected=chosen?pin(chosen):undefined;
-            update(inputRole?{input:selected,output:draft.output,dimensions:[]}:{...draft,output:selected});
+            if(!inputRole){update({...draft,output:selected});return}
+            if(!draft.input){changeInput(selected);return}
+            if(input && input.id===chosen?.id)return;
+            setSwitching({next:selected});
           }}>
           <option value="">{c(!list.length?'empty':!options.length?'ineligible':inputRole?'pickInput':'pickOutput')}</option>
           {list.map(item=><option key={item.id} value={item.id} disabled={!eligible(item,environment)}>
@@ -164,10 +184,19 @@ export default function Integration(props:IntegrationProps) {
         {rule===false && <p>{c('ruleBusy')}</p>}
       </aside>
     </div>
+    <ConfirmDialog open={visible&&!!switching} title={c('switchSource')}
+      description={<>#{draft.input?.id} v{draft.input?.version} → {next?'#'+next.id+' v'+next.version:'—'}<br/>
+        {c('remap')} {draft.dimensions.join(', ')||'—'}
+        {!!removed.length && <><br/>{c('removed')} · {removed.join(', ')}</>}
+        {unavailable && <><br/>{c('staleInput')}</>}
+      </>}
+      confirmDisabled={!canEdit||!ready||book.saving||unavailable}
+      confirmLabel={c('confirmSource')} cancelLabel={l('keep')} onCancel={()=>setSwitching(undefined)}
+      onConfirm={()=>{if(canEdit && ready && !unavailable && !book.saving)changeInput(next)}}/>
     <ConfirmDialog open={visible&&!!book.ask} title={l('discard')}
-      description={<>{book.name||l('create')} · {l('to')} {switchTarget?book.title(switchTarget):l('create')}</>}
+      description={<>{book.name||l('create')} · {l('to')} {book.ask?.plan?book.ask.plan.name+' · r'+(book.ask.plan.revision??'—'):switchTarget?book.title(switchTarget):l('create')}</>}
       confirmLabel={l('discardOpen')} cancelLabel={l('keep')} onCancel={()=>book.setAsk(undefined)}
-      onConfirm={()=>book.switchTo(book.ask?.id,true)}/>
+      onConfirm={()=>book.ask?.plan?book.resume(book.ask.plan,true):book.switchTo(book.ask?.id,true)}/>
   </section>;
 
 }

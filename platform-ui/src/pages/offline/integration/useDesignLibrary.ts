@@ -6,7 +6,9 @@ import {compatible,lastOpened,legacyId,list,maxName,persist,remember,type Librar
 import {libraryCopy} from './libraryCopy';
 import {useI18n} from '../../../i18n/I18nContext';
 
-type Pending={id?:string};
+import type {Deployment} from './deployment';
+
+type Pending={id?:string;plan?:Deployment};
 const empty:Design={dimensions:[]};
 export function useDesignLibrary(scope:Scope,assets:Asset[],visible:boolean,editable:boolean){
   const {locale}=useI18n();
@@ -107,6 +109,23 @@ export function useDesignLibrary(scope:Scope,assets:Asset[],visible:boolean,edit
     if(id&&!row){setConflict(true);return}
     load(row);
   }
+  function resume(plan:Deployment,confirmed=false){
+    if(!editable||writing.current||scope.environment!==plan.environment||scope.actor!==plan.actor)return;
+    const same=(role:'input'|'output')=>{
+      const before=plan.draft[role],now=draft[role];
+      return before.id===now?.id && before.cluster===now.cluster && before.version===now.version;
+    };
+    if(base?.id===plan.id && base?.revision===plan.revision && name===plan.name &&
+        same('input') && same('output') && JSON.stringify(draft.dimensions)===JSON.stringify(plan.draft.dimensions))return;
+    if(dirty && !confirmed){setAsk({plan});return}
+    const original=plan.id && plan.revision && plan.original ?
+      {...plan.draft,...plan.original,id:plan.id,revision:plan.revision}:undefined;
+    setAsk(undefined);
+    load(original);
+    setName(plan.name);
+    setDraft(plan.draft);
+    setDirty(plan.dirty);
+  }
   function duplicate(){
     if(!editable||writing.current)return;
     const stem=name.trim()||l('legacy');
@@ -142,5 +161,5 @@ export function useDesignLibrary(scope:Scope,assets:Asset[],visible:boolean,edit
     }
   }
   return {library,base,draft,name,dirty,saving,stale,storageError,invalid,ask,setAsk,expanded,expand,nameField,rows,
-    legacy,title,changeName,update,switchTo,duplicate,save,refresh};
+    legacy,title,changeName,update,switchTo,resume,duplicate,save,refresh};
 }
