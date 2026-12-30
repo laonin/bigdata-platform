@@ -153,3 +153,7 @@ R44 手機固定四個平台常用入口與「更多」。先依既有菜單、�
 
 ## R58 Keep navigation readable and distinguish local dispatch from worker reports
 維持側欄展開 216 與收合 64 像素，採登入頁 Layers 和 BDP 字標，唯一完整本地化名稱，導覽項允許自然換行。概覽和節點共用狀態，分別讀取 runtime 及 workers 並處理過期回應。後端僅取平台最近 100 筆，心跳時間依瀏覽器判讀，60 秒及超前 5 秒僅作顯示界線，不宣稱連線存活。
+
+
+## R59 Prevent implicit reuse of compute jobs
+新建只允許建立，先在當前環境查重，並在獨立提交交易遇到唯一鍵碰撞時拒絕。前端驗證修剪後的編碼與名稱，離開時保護輸入。啟動結果不明須核對，不自行重送。沿用既有權限與健康策略，驗收僅採隔離模擬。

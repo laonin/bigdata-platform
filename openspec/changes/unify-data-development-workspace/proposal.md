@@ -109,3 +109,7 @@ COUNT 草稿應明示通過條件的交易筆數，不得用匯率換算金額�
 
 ## R58 Keep navigation readable and distinguish local dispatch from worker reports
 側欄需完整識別產品及所在頁。值班時能分清本機調度設定、平台節點記錄與資料是否讀取成功。
+
+
+## R59 Prevent implicit reuse of compute jobs
+新建特徵計算作業不應因同碼而改動既有作業。保護未送出的表單並保留舊版 API 相容性。

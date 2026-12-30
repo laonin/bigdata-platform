@@ -477,3 +477,19 @@ Navigation SHALL retain its width, keyboard focus and stored state while exposin
 #### Scenario: Sidebar language or font changes
 - **WHEN** using a long label or a non-default font
 - **THEN** keep the full navigation name readable and preserve editor space
+
+
+### Requirement: Prevent implicit reuse of compute jobs
+Creating a compute job SHALL reject a reused environment-scoped code without modifying the original, including concurrent collisions. The form SHALL guard in-flight submissions and unsaved edits.
+
+#### Scenario: Existing code
+- **WHEN** a new request conflicts with an existing job
+- **THEN** retain the inputs and allow a different code without an implicit restart
+
+#### Scenario: Ambiguous launch
+- **WHEN** submission status is unknown
+- **THEN** require inspection and do not retry automatically
+
+#### Scenario: Legacy launch
+- **WHEN** an authorized legacy client omits createOnly
+- **THEN** retain the guarded inactive-job relaunch contract and reject active attempts
