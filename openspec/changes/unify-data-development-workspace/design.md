@@ -222,3 +222,9 @@ R44 手機固定四個平台常用入口與「更多」。先依既有菜單、�
 ### R70 Doris 回傳通道
 
 POST /api/v1/offline-tasks/{id}/editor-preview 使用 {revision,engine,datasourceId,context:{template,bizTime,zone,database,physicalClusterId}}。bizTime 是 UTC 毫秒，zone、資料庫和實體 ID 只作核對。回傳 {script,write,otherDatabase,limited,mysqlCast}。Doris 唯讀 SELECT 以相同請求再加 script（已展開）呼叫 POST /api/v1/offline-tasks/{id}/editor-query。此路徑不建立實例，不觸發 Worker，回傳原 DorisSqlQueryResponse，最多 200 列。需 MAPPED 且來源為已驗證的 Doris 離線資產，按該資產的 cluster code 定位 Explorer，禁止 default 替代、跨環境或物理 ID 變動。後端複核原有任務權限和 explorer:doris:sql 等讀取權限。選取寫入仍使用 editor-runs，參數化時附 context。無新增 Python 契約。
+
+## R71 已授權的副本與業務日期
+
+錯配以後端實際表節點推導唯一資料庫。只以當前可見、已映射、具實體叢集識別的同庫 Doris 離線資產提供捷徑。單一候選預填，多個由操作者選定，來源變更不可沿用舊選擇。沿用既有新建授權及副本命名，保留整稿並移除依賴、舊確認與發佈身分，不隱式儲存或提交。
+
+日期依已儲存任務時區選取當地日的起點，同時可核對 UTC。不假設固定八小時或每日皆為二十四小時。沿用 R70 核對與提交契約。空結果可針對原查詢修改日期重新核對，稿件或目標已異動時不得套用。避免將新時間或新 SQL 自動送出查詢。小結果自適應，保留回編輯器與面板調整。
