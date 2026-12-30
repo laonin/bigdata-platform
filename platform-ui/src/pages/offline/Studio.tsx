@@ -182,10 +182,18 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   function patch(draft:Partial<Draft>) {
     if (task) change({...task,draft:{...task.draft,...draft}});
   }
+  const [discard,setDiscard]=useState<Buffer>();
   function close(item:Buffer) {
-    if (item.dirty && !window.confirm(t('off.unsaved'))) return;
+    if(item.dirty) setDiscard(item);
+    else removeTab(item);
+  }
+  function removeTab(item:Buffer) {
+    if(!buffers.includes(item)) return;
     const rest = buffers.filter(b => b.key !== item.key);
     setBuffers(rest);
+    requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>(
+      '.bd-studio .bd-strip button[aria-current=page], .bd-studio [data-empty-create]'
+    )?.focus());
     if(!rest.length){setFocused(false);setSection('tasks');}
     if (item.key === selected) select(rest[rest.length-1]?.key ?? 0);
   }
@@ -345,7 +353,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             ? 'bg-white dark:bg-slate-900 border-sky-600' : 'border-transparent')}>
             <button aria-current={selected===item.key?'page':undefined} title={tabLabel(item)} className="text-xs font-semibold p-2.5 truncate max-w-52" onClick={() => select(item.key)}>
               {item.dirty && '● '}{item.task.draft.name || tabLabel(item)}</button>
-            <button aria-label={t('common.close')} onClick={e => stop(e,item)}><X size={13}/></button>
+            <button aria-label={`${t('common.close')} · ${tabLabel(item)}`} onClick={e => stop(e,item)}><X size={13}/></button>
           </div>)}
         </div>
         <div className="bd-layout">
@@ -432,7 +440,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             <p className="bd-muted">{t('off.tasks')} · {data.tasks.length}　{t('off.published')} · {data.tasks.filter(x=>x.publishedNo).length}</p>
             <div className="bd-row">
               {find && <button className="bd-btn primary" onClick={find}>{t('off.search')} <kbd>Ctrl K</kbd></button>}
-              {act('scheduler:task:create') && <button className="bd-btn" onClick={()=>open(newTask(actor),true)}>+ {t('off.new')}</button>}
+              {act('scheduler:task:create') && <button data-empty-create className="bd-btn" onClick={()=>open(newTask(actor),true)}>+ {t('off.new')}</button>}
             </div>
           </div>
         </div>}
@@ -477,6 +485,13 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
           }}>{t('off.restore')}</button>}
         </> : t('off.empty')}
       </WorkbenchDrawer>)}
+    <ConfirmDialog open={!!discard} title={t('ux.discardOne')}
+      description={<><strong className="block break-all">{discard && tabLabel(discard)}</strong>{t('ux.discardHint')}</>}
+      cancelLabel={t('ux.keepDraft')} confirmLabel={t('ux.discardDraft')}
+      onCancel={()=>setDiscard(undefined)} onConfirm={()=>{
+        setDiscard(undefined);
+        if(discard) removeTab(discard);
+      }}/>
     <ConfirmDialog open={!!confirm} title={confirm?.title ?? ''} description={confirm ? confirm.task.code + ' · ' + confirm.task.draft.name +
       ' · ' + confirm.task.draft.type + ' · ' + confirm.task.draft.cron + ' · ' + confirm.task.draft.zone : ''}
       confirmLabel={t('common.confirm')} cancelLabel={t('common.cancel')} busy={data.busy}
