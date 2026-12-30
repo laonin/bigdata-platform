@@ -1,3 +1,4 @@
+import {ReplayRisk} from './ReplayRisk';
 import {Neighbors} from './Neighbors';
 import {ModuleBoundary} from '../../components/ModuleBoundary';
 import { lazy, useState } from 'react';
@@ -29,7 +30,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
   const [wizard,setWizard] = useState<WizardTarget>();
   const [detail,setDetail] = useState<{taskId:number;runId?:number}>();
   const [versions,setVersions] = useState<Version[]>();
-  const [confirmation,confirm] = useState<{title:string;description:string;apply:()=>Promise<unknown>}>();
+  const [confirmation,confirm] = useState<{title:string;description:React.ReactNode;action?:string;apply:()=>Promise<unknown>}>();
   const [older,setOlder] = useState<Run[]>([]);
   const [end,setEnd] = useState(false);
   const all = [...data.runs,...older.filter(x => !data.runs.some(r => r.id===x.id))];
@@ -51,12 +52,24 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
   }
   function open(task:Task) { setTrail([]);setVersions(undefined);setDetail({taskId:task.id}); }
   function retryCount(batch:Batch) {
+    if(batch.retryable!==undefined)return batch.retryable;
     const runs=all.filter(r=>r.batchId===batch.id);
     return runs.length===batch.total ? runs.filter(r=>['FAILED','TIMEOUT'].includes(r.state)).length : undefined;
   }
   function batchChange(batch:Batch,op:keyof typeof batchOperations) {
-    confirm({title:t(batchOperations[op]),description:(op==='retry'?t('ux.original')+' · '+t('ux.retriable')+' '+(retryCount(batch)??'—')+' · ':'')+'#'+batch.id+' · '+t('off.instances')+' '+batch.total+
-      ' · '+t('ux.unsuccessful')+' '+batch.failed+' · '+t('off.waiting')+' '+batch.waiting+(op==='retry'?' · '+t('ux.replayCheck'):''),
+    if(op==='retry'){
+      confirm({title:t('off.retryFailed')+' · #'+batch.id,action:t('off.retryFailed'),
+        description:<span className="block space-y-2">
+          <strong className="block">{t('ux.retriable')} · {retryCount(batch)??'—'} / {batch.total}</strong>
+          <span className="block">{t('ux.original')} · {t('off.task')} {batch.retryTasks??'—'}</span>
+          {batch.firstBiz!=null && <span className="block">{t('off.biz')} · {formatDateTime(batch.firstBiz)}
+            {batch.lastBiz!=null && batch.firstBiz!==batch.lastBiz && ' – '+formatDateTime(batch.lastBiz)}</span>}
+          <ReplayRisk batch={batch}/>
+        </span>,apply:()=>api.batch(batch.id,op,retryCount(batch))});
+      return;
+    }
+    confirm({title:t(batchOperations[op]),description:'#'+batch.id+' · '+t('off.instances')+' '+batch.total+
+      ' · '+t('ux.unsuccessful')+' '+batch.failed+' · '+t('off.waiting')+' '+batch.waiting,
       apply:() => api.batch(batch.id,op)});
   }
   function switchView(next:View) {
@@ -124,13 +137,13 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
         setEnd(page.length<500);setOlder(prev => [...prev,...page]);
       },false)}>{t('off.next')}</button>}
     </>}
-    {view==='batch' && <div className="bd-scroll"><table>
+    {view==='batch' && <div className="bd-scroll bd-batches"><table>
       <thead><tr>{(['batchId','created','status','progress','success','failed','waiting'] as const).map(k => <th key={k}>{k==='failed'?t('ux.unsuccessful'):t(`off.${k}`)}</th>)}
         <th>{t('perm.action')}</th></tr></thead>
       <tbody>{data.batches.map(batch => <tr key={batch.id}>
         <td><button className="bd-btn" onClick={() => {switchView('instances');setBatchId(batch.id);}}>#{batch.id}</button></td>
-        <td>{formatDateTime(batch.createdAt)}</td><td>{batch.state}</td>
-        <td><progress className="block w-24" value={batch.success+batch.failed} max={batch.total||1} aria-label={t('off.progress')}/>{batch.success+batch.failed} / {batch.total}</td><td>{batch.success}</td><td>{batch.failed?<button className="bd-btn danger" onClick={()=>{switchView('failed');setBatchId(batch.id)}}>{batch.failed}</button>:0}</td><td>{batch.waiting}</td>
+        <td>{formatDateTime(batch.createdAt)}</td><td title={batch.state}>{batch.state==='DONE'?t(batch.failed?'ux.doneIssues':'ux.batchDone'):batch.state}</td>
+        <td><span className="md:hidden">{t('off.progress')} </span><progress className="block w-24" value={batch.success+batch.failed} max={batch.total||1} aria-label={t('off.progress')}/>{batch.success+batch.failed} / {batch.total}</td><td><span className="md:hidden">{t('off.success')} </span>{batch.success}</td><td><span className="md:hidden">{t('ux.unsuccessful')} </span>{batch.failed?<button className="bd-btn danger" onClick={()=>{switchView('failed');setBatchId(batch.id)}}>{batch.failed}</button>:0}</td><td><span className="md:hidden">{t('off.waiting')} </span>{batch.waiting}</td>
         <td><div className="bd-row">
           {batch.state==='ACTIVE' && act('scheduler:backfill:cancel') && <button className="bd-btn" onClick={() => batchChange(batch,'pause')}>{t('off.pause')}</button>}
           {batch.state==='PAUSED' && canBackfill && <button className="bd-btn" onClick={() => batchChange(batch,'resume')}>{t('off.resume')}</button>}
@@ -171,9 +184,9 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
       </>}
       {run && <>
         <h3 className="bd-caption">#{run.id} · {run.state} · {formatDateTime(run.bizTime)}</h3>
-        {run.reason==='SQL_CANCEL_UNCONFIRMED' && !act('scheduler:instance:log') &&
-          <p role="alert" className="bd-error">{t('ux.sqlUnconfirmed')}</p>}
-        {run.versionNo>0 && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) && canBackfill &&
+        {!act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&
+          <ReplayRisk run={run}/>}
+        {run.versionNo>0 && canBackfill && act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&
           <p className="bd-muted">{t('ux.replayCheck')}</p>}
         {failed(run.state) && !!run.versionNo && canBackfill && <div className="bd-muted">{t('ux.original')} · v{run.versionNo}</div>}
         <div className="bd-row">
@@ -198,7 +211,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
     {wizard && <BackfillWizard target={wizard} tasks={data.tasks} close={() => setWizard(undefined)}
       done={() => {setWizard(undefined);switchView('batch');void data.refresh();}}/>}
     <ConfirmDialog open={!!confirmation} title={confirmation?.title ?? ''} description={confirmation?.description ?? ''}
-      confirmLabel={t('common.confirm')} cancelLabel={t('common.cancel')} onCancel={() => confirm(undefined)}
+      confirmLabel={confirmation?.action??t('common.confirm')} cancelLabel={t('common.cancel')} onCancel={() => confirm(undefined)}
       onConfirm={() => {if (confirmation) void data.execute(confirmation.apply);confirm(undefined);}}/>
   </div>;
 }

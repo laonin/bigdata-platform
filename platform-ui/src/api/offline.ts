@@ -33,5 +33,6 @@ export const offlineApi = {
   estimate: (plan:Plan) => post<Impact>('/batches/preview',plan),
   downstream: (id:number) => get<number[]>('/batches/downstream?taskId=' + id),
   submit: (plan:Plan & {fingerprint:string}) => post<Impact>('/batches',plan),
-  batch: (id:number,op:'pause'|'resume'|'retry'|'cancel') => post('/batches/' + id + '/' + op),
+  batch: (id:number,op:'pause'|'resume'|'retry'|'cancel',expected?:number) =>
+    post('/batches/' + id + '/' + op + (op==='retry' && expected!==undefined?'?expected='+expected:'')),
 };

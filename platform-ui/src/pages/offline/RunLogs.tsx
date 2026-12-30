@@ -53,7 +53,8 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
   const reason=latest?run.reason:undefined;
   const hint=reason==='ISOLATION_LIMITS_UNVERIFIED'?'ux.limitError':
     reason==='HS2_CONNECTION_FAILED'?'ux.hsError':reason==='CLUSTER_IDENTITY_UNAVAILABLE'?'ux.idError':null;
-  const uncertain=reason==='SQL_CANCEL_UNCONFIRMED'||chunks.some(c=>c.message==='SQL_CANCEL_UNCONFIRMED');
+  const partial=reason?.startsWith('SQL_PARTIAL_EXECUTION:');
+  const uncertain=reason?.endsWith('SQL_CANCEL_UNCONFIRMED')||chunks.some(c=>c.message==='SQL_CANCEL_UNCONFIRMED');
   const cancelled=chunks.some(c=>c.message==='SQL_CANCEL_CONFIRMED');
   const changes=latest && run.state==='SUCCESS' && run.reason?.match(/^affectedRows=(\d+)$/);
   const line=locate && failed(run.state) && [reason,...chunks.map(c=>c.message)].join(' ').match(/\bline\s+(\d+)\b/i);
@@ -67,6 +68,7 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
     </select>}
     {changes && <p>{t('ux.affected',{count:changes[1]})} · {t('ux.noResultSet')}</p>}
     {changes && <p className="bd-muted">{browseDoris?'Doris SQL · '+t('ux.browseHint'):t('ux.queryTool')}</p>}
+    {partial && <p className="bd-error">{t('ux.partialSql')}</p>}
     {uncertain ? <p role="alert" className="bd-error">{t('ux.sqlUnconfirmed')}</p>
       : cancelled && <p role="status" className="bd-muted">{t('ux.sqlInterrupted')}</p>}
     {hint && <p role="alert" className="bd-error">{t(hint)}</p>}

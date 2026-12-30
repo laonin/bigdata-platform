@@ -164,6 +164,16 @@ test('five-step backfill wizard invalidates old preview and submits only confirm
   await click(root,'Next');
   await click(root,'Next');
   assert.equal(submit.mock.callCount(),0);
+  const submitButton=()=>root.root.findAllByType('button').find(b=>b.children.includes('Confirm & submit'));
+  assert.equal(submitButton().props.disabled,true);
+  await act(async()=>submitButton().props.onClick());
+  assert.equal(submit.mock.callCount(),0);
+  const acknowledge=()=>act(async()=>root.root.findByProps({type:'checkbox'}).props.onChange({target:{checked:true}}));
+  await acknowledge();
+  await click(root,'Back');
+  await click(root,'Next');
+  assert.equal(submitButton().props.disabled,true);
+  await acknowledge();
   await click(root,'Confirm & submit');
   assert.equal(submit.mock.calls[0].arguments[0].fingerprint,'plan_2');
   assert.equal(submit.mock.calls[0].arguments[0].parallel,3);
@@ -644,11 +654,19 @@ test('rerun review warns about earlier writes and unconfirmed stop without fetch
   const submit=t.mock.method(offlineApi,'submit',async()=>({}));
   const logs=t.mock.method(offlineApi,'logs',async()=>[]);
   t.mock.method(offlineApi,'estimate',async()=>({taskIds:[1],count:1,fingerprint:'one'}));
-  const run={id:32,versionNo:2,bizTime:1000,state:'TIMEOUT',reason:'SQL_CANCEL_UNCONFIRMED'};
+  const run={id:32,versionNo:2,bizTime:1000,state:'TIMEOUT',reason:'SQL_PARTIAL_EXECUTION:SQL_CANCEL_UNCONFIRMED'};
   const root=await render(t,BackfillWizard,{target:{taskId:1,run},tasks,done(){},close(){}},[]);
   for(let i=0;i<4;i++)await click(root,'Next');
   assert.match(JSON.stringify(root.toJSON()),/duplicate data/);
   assert.match(JSON.stringify(root.toJSON()),/remote stop unconfirmed/i);
+  assert.match(JSON.stringify(root.toJSON()),/zero rows/i);
   assert.equal(logs.mock.callCount(),0);
   assert.equal(submit.mock.callCount(),0);
+});
+
+test('batch risk combines both causes without loading instances or logs',async t=>{
+  const {ReplayRisk}=await import('../src/pages/offline/ReplayRisk.tsx');
+  const root=await render(t,ReplayRisk,{batch:{partial:6,unconfirmed:2}},[]);
+  assert.match(JSON.stringify(root.toJSON()),/zero rows/i);
+  assert.match(JSON.stringify(root.toJSON()),/remote stop unconfirmed/i);
 });

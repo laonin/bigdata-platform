@@ -32,12 +32,13 @@ export interface Run {
   state:string; attemptNo:number; createdAt:number; updatedAt:number; reason:string|null;
 }
 export interface Worker {workerId:string; heartbeat:number; capacity:number}
-export interface Batch {id:number; state:string; createdAt:number; total:number; success:number; failed:number; waiting:number}
+export interface Batch {id:number; state:string; createdAt:number; total:number; success:number; failed:number; waiting:number;
+  retryable?:number; partial?:number; unconfirmed?:number; firstBiz?:number|null; lastBiz?:number|null; retryTasks?:number}
 export interface Plan {
   taskId:number; from:string; to:string; cascade:boolean; selected:number[];
   parallel:number; serial:boolean; rerunId:number|null;
 }
-export interface Impact {taskIds:number[]; count:number; fingerprint:string}
+export interface Impact {taskIds:number[]; count:number; fingerprint:string; versions?:Record<number,number>}
 export interface Catalog {sourceError?:boolean; tasks:Task[]; sources:Source[]; folders:Folder[]}
 export interface Activity {enabled?:boolean; runs:Run[]; batches:Batch[]; workers:Worker[]}
 

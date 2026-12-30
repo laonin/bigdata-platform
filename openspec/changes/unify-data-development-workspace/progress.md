@@ -412,3 +412,14 @@ R40 後端先驗。獨立 [兩次 FE 實測](../../../docs/ux-review/lab-olap36/
 R41 調度修正。R40 的獨立重播測試中 4 組多語句仍會第二次派發。改以同一派發的完整語句完成事件判斷，零列也記為可能已寫入。實例附 SQL_PARTIAL_EXECUTION 與原因，保留原日誌及終態。SchedulerTest 24、BatchTest 9 項通過。
 
 R41 服務端。批次清單依當前環境統計 FAILED 和 TIMEOUT 的數量、最早與最晚業務時間、任務數、已知前序完成與停止未確認的數量，兩種風險可以重疊。預覽提供實際選用版本。送出重試時新介面傳入核對筆數，伺服器重算比對，舊客戶端無 expected 仍沿用原契約。沒有修改 V6 結構。Maven 90 項通過，獨立組另跑 128+8，6 組僅一次、2 組單句維持可重試。
+
+
+## 第 41 輪
+
+[實機對照](../../../docs/ux-review/lab-hs36/R39.md) 有完成語句、逾時確認後重送仍重複寫入。隔離站以兩條唯讀 SQL 驗證 #517 v1、#5、批次 #2，未執行手動重跑。批次縮排避免橫捲，集中風險及版本、業務時間，最後一步以新按鈕及核對勾選防連按。前端 75、Java 90 項通過。無日誌及部分資料範圍由元件和後端測試覆蓋，瀏覽器使用合成管理身份。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。歷史紀錄未回填前序風險，0 項標記無法推論已回滾。實例技術碼仍偏長，未以十萬筆量測聚合時間。下一輪處理作業與來源的定位和返回。
+
+[七模組操作矩陣](../../../docs/ux-review/r41/matrix.md) · [list-before](../../../docs/ux-review/r41/r41-list-before.png) · [list-after](../../../docs/ux-review/r41/r41-list-after.png) · [review-before](../../../docs/ux-review/r41/r41-review-before.png) · [review-after](../../../docs/ux-review/r41/r41-review-after.png) · [batch-before](../../../docs/ux-review/r41/r41-batch-before.png) · [batch-after](../../../docs/ux-review/r41/r41-batch-after.png) · [detail-combined](../../../docs/ux-review/r41/r41-detail-combined.png) · [review-combined](../../../docs/ux-review/r41/r41-review-combined.png) · [batch-combined](../../../docs/ux-review/r41/r41-batch-combined.png) · [desktop](../../../docs/ux-review/r41/r41-desktop.png)
+
+18080 2026-12-30 14:34:30 +08:00 R41 125780 -> 100832 assets/index-BmMtqqu6.js assets/index-Ci1_u7LP.css jar=811B1B0FFEBAF2367944CCC1A20C710FDF82987E4431ED5751F237935070F2C9 catalog=85,89 gapMs=997 /ops JS CSS hashes health csrf auth rbac jobs OK

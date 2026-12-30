@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { ReplayRisk } from './ReplayRisk';
+import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
 import { offlineApi as api } from '../../api/offline';
@@ -21,7 +22,13 @@ export function BackfillWizard({target,tasks,close,done}: {
     taskId:target.taskId,from:today,to:today,cascade:!!target.cascade,selected:[],
     parallel:1,serial:true,rerunId:target.run?.id ?? null,
   });
+  const [reviewed,setReviewed]=useState(false);
+  const summary=useRef<HTMLHeadingElement>(null);
   const [step,setStep] = useState(0);
+  useEffect(()=>{
+    if(step===4)summary.current?.focus();
+    else setReviewed(false);
+  },[step]);
   const [busy,setBusy] = useState(false);
   const [impact,setImpact] = useState<Impact>();
   const [list,setList] = useState<number[]>([]);
@@ -44,7 +51,7 @@ export function BackfillWizard({target,tasks,close,done}: {
   }, [plan.taskId,plan.cascade]);
 
   async function next() {
-    if (busy) return;
+    if (busy || (step===4 && !reviewed)) return;
     setBusy(true);setError('');
     try {
       if (step===2) setImpact(await api.estimate(plan));
@@ -95,21 +102,23 @@ export function BackfillWizard({target,tasks,close,done}: {
         <label className="bd-row"><input type="checkbox" checked={plan.serial} onChange={e => edit({serial:e.target.checked})}/>{t('off.serial')}</label>
       </>}
       {step>=3 && impact && <div className="bd-panel p-4 space-y-2">
-        <h3 className="bd-caption">{t('off.instances')} · {impact.count}</h3>
-        <p>{target.run ? '#' + target.run.id + ' · v' + target.run.versionNo : plan.from + ' → ' + plan.to}</p>
+        <h3 ref={summary} tabIndex={-1} className="bd-caption">{t('off.instances')} · {impact.count}</h3>
+        <p>{target.run ? '#' + target.run.id + ' · v' + target.run.versionNo+' · '+formatDateTime(target.run.bizTime) : plan.from + ' → ' + plan.to}</p>
         <p>{t('off.parallel')} · {plan.parallel} {plan.serial && t('off.serial')}</p>
-        <p>{t('off.impact')} · {impact.taskIds.length}</p>
-        {impact.taskIds.map(id => <span key={id} className="bd-badge mr-1">#{id} {taskLabel(tasks,id)}</span>)}
-        {target.run?.reason==='SQL_CANCEL_UNCONFIRMED' && <p className="bd-error">{t('ux.sqlUnconfirmed')}</p>}
-        {step===4 && <p className="bd-error">{t('perm.warn')}</p>}
-        <p role="note">{t('ux.replayCheck')}</p>
+        <p>{t('off.impact')} · {impact.taskIds.length} {plan.cascade && ' · '+t('off.scope')}</p>
+        {impact.taskIds.map(id => <span key={id} className="block break-all">#{id} {taskLabel(tasks,id)} {impact.versions?.[id] && '· v'+impact.versions[id]}</span>)}
+        <ReplayRisk run={target.run}/>
+        {step===4 && <label className="bd-row cursor-pointer">
+          <input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>
+          <span className="flex-1">{t('ux.verifyReplay')}</span>
+        </label>}
       </div>}
     </fieldset>
     {target.businessTime!==undefined && <p className="bd-muted">{t('ux.latest')} · {today} · {zone} · {t('ux.checkDate')}</p>}
     {error && <p role="alert" className="bd-error">{error}</p>}
     <div className="bd-row">
       <button className="bd-btn" disabled={busy || !step} onClick={() => setStep(step-1)}>{t('off.back')}</button>
-      <button className="bd-btn primary" disabled={!valid || busy} onClick={next}>
+      <button key={step===4?'submit':'advance'} className="bd-btn primary" disabled={!valid || busy || (step===4 && !reviewed)} onClick={next}>
         {t(busy ? 'common.loading' : step===4 ? 'off.submit' : 'off.next')}</button>
     </div>
   </WorkbenchDrawer>;
