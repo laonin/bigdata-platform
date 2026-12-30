@@ -578,14 +578,16 @@ export const bdpApi = {
   hbaseBrowseRows: (
     clusterId: string,
     table: string,
-    params: { startRow?: string; prefix?: string; limit?: number },
+    params: { prefix?: string; limit?: number } & ({startRow?:string;cursor?:never}|{cursor:string;startRow?:never}),
+    signal?: AbortSignal,
   ) => {
     const qs = new URLSearchParams();
-    if (params.startRow) qs.set('startRow', params.startRow);
+    if (params.cursor !== undefined) qs.set('cursor',params.cursor);
+    else if (params.startRow) qs.set('startRow', params.startRow);
     if (params.prefix) qs.set('prefix', params.prefix);
     if (params.limit !== undefined) qs.set('limit', String(params.limit));
     return request<HBaseRowPageResponse>(
-      `/api/v1/explorer/hbase/${encodeURIComponent(clusterId)}/tables/${encodeURIComponent(table)}/rows?${qs.toString()}`,
+      `/api/v1/explorer/hbase/${encodeURIComponent(clusterId)}/tables/${encodeURIComponent(table)}/rows?${qs.toString()}`, {signal},
     );
   },
   hbaseExecuteSql: (clusterId: string, sql: string, limit?: number, signal?:AbortSignal) =>

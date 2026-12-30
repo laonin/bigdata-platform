@@ -47,73 +47,102 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
   } | null>(null);
   const cellModalRef = useModalBehavior(Boolean(cellModal), () => setCellModal(null));
 
+  const inventorySeq = React.useRef(0);
+  const request = React.useRef<AbortController>();
+  const pageStatus=React.useRef<HTMLSpanElement>(null);
+  const [pageNumber,setPageNumber] = useState(1);
+  const [rowError,setRowError] = useState(false);
+  const [inventoryError,setInventoryError] = useState(false);
+  const [inventoryLoading,setInventoryLoading] = useState(false);
+
+  const resetRows = () => {
+    request.current?.abort();
+    setCellModal(null);
+    setRowPage(null);
+    setPageNumber(1);
+    setRowError(false);
+    setLoading(false);
+  };
   const loadNamespacesAndTables = useCallback(async () => {
+    const seq=++inventorySeq.current;
+    setInventoryError(false);
+    setInventoryLoading(true);
     try {
       const [ns, ts] = await Promise.all([
         bdpApi.hbaseNamespaces(clusterId),
         bdpApi.hbaseTables(clusterId, selectedNs || undefined),
       ]);
+      if(seq!==inventorySeq.current)return;
       setNamespaces(ns);
       setTables(ts);
-      setSelectedTable((prev) => (prev && ts.some((item) => item.name === prev) ? prev : ts[0]?.name || ''));
+      setSelectedTable(prev => prev && ts.some(item => item.name === prev) ? prev : ts[0]?.name || '');
     } catch (err) {
-      if (!isAbortError(err)) {
+      if (seq===inventorySeq.current && !isAbortError(err)) {
+        setInventoryError(true);
+        setTables([]);
+        setSelectedTable('');
         onNotify('error', 'HBase', err instanceof Error ? err.message : String(err));
       }
+    } finally {
+      if(seq===inventorySeq.current)setInventoryLoading(false);
     }
   }, [clusterId, selectedNs, onNotify]);
 
   useEffect(() => {
-    loadNamespacesAndTables();
+    void loadNamespacesAndTables();
+    return ()=>{inventorySeq.current++};
   }, [loadNamespacesAndTables]);
 
-  const loadRows = useCallback(
-    async (overrideStartRow?: string) => {
-      if (!selectedTable) return;
-      setLoading(true);
-      try {
-        const effStart = overrideStartRow !== undefined ? overrideStartRow : startRow;
-        const page = await bdpApi.hbaseBrowseRows(clusterId, selectedTable, {
-          prefix: prefix.trim() || undefined,
-          startRow: effStart.trim() || undefined,
-          limit,
-        });
-        setRowPage(page);
-      } catch (err) {
-        if (!isAbortError(err)) {
-          onNotify('error', selectedTable, err instanceof Error ? err.message : String(err));
-        }
-      } finally {
-        setLoading(false);
-      }
-    },
-    [clusterId, selectedTable, prefix, startRow, limit, onNotify],
-  );
-
-  const loadDetail = useCallback(async () => {
-    if (!selectedTable) {
-      setDetail(null);
-      return;
-    }
+  // A continuation belongs to one filter snapshot. Never parse a displayed row key.
+  const loadRows = async (cursor?:string, firstKey=startRow, scanPrefix=prefix) => {
+    if (!selectedTable) return;
+    const paging=cursor!==undefined||pageNumber>1;
+    const trigger=document.activeElement;
+    request.current?.abort();
+    const ctrl=new AbortController();
+    request.current=ctrl;
+    setLoading(true);
+    setRowError(false);
+    setCellModal(null);
+    if(cursor===undefined){setPageNumber(1);setRowPage(null)}
     try {
-      setDetail(await bdpApi.hbaseTableDetail(clusterId, selectedTable));
-    } catch (err) {
-      if (!isAbortError(err)) {
-        onNotify('error', selectedTable, err instanceof Error ? err.message : String(err));
-      }
+      const range=cursor===undefined ? {startRow:firstKey||undefined} : {cursor};
+      const page=await bdpApi.hbaseBrowseRows(clusterId,selectedTable,{
+        ...range, prefix:scanPrefix||undefined, limit,
+      },ctrl.signal);
+      if(ctrl.signal.aborted)return;
+      setRowPage(page);
+      if(cursor!==undefined)setPageNumber(n=>n+1);
+      if(paging)requestAnimationFrame(()=>{
+        if(!ctrl.signal.aborted&&(document.activeElement===document.body||document.activeElement===trigger)){
+          pageStatus.current?.focus();
+        }
+      });
+    } catch(err) {
+      if(ctrl.signal.aborted||isAbortError(err))return;
+      setRowError(true);
+      onNotify('error',selectedTable,err instanceof Error?err.message:String(err));
+    } finally {
+      if(!ctrl.signal.aborted)setLoading(false);
     }
-  }, [clusterId, selectedTable, onNotify]);
+  };
 
-  useEffect(() => {
+  useEffect(()=>{
+    let current=true;
+    resetRows();
     setStartRow('');
-    if (selectedTable) {
-      loadDetail();
-      loadRows('');
-    } else {
-      setDetail(null);
-      setRowPage(null);
+    setPrefix('');
+    setDetail(null);
+    if(selectedTable){
+      void bdpApi.hbaseTableDetail(clusterId,selectedTable).then(data=>{
+        if(current)setDetail(data);
+      }).catch(err=>{
+        if(current&&!isAbortError(err))onNotify('error',selectedTable,err instanceof Error?err.message:String(err));
+      });
+      void loadRows(undefined,'','');
     }
-  }, [selectedTable, clusterId]); // eslint-disable-line react-hooks/exhaustive-deps
+    return ()=>{current=false;request.current?.abort()};
+  },[selectedTable,clusterId]);
 
   const filteredTables = useMemo(() => {
     const q = tableFilter.trim().toLowerCase();
@@ -170,7 +199,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
         <select
           aria-label={t('exp.h.namespaces')}
           value={selectedNs}
-          onChange={(e) => setSelectedNs(e.target.value)}
+          onChange={(e) => {inventorySeq.current++;resetRows();setTables([]);setSelectedTable('');setSelectedNs(e.target.value)}}
           className="w-full min-h-[36px] px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
         >
           <option value="">{t('exp.h.allNamespaces')}</option>
@@ -193,7 +222,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
           </div>
           <button
             type="button"
-            onClick={loadNamespacesAndTables}
+            onClick={loadNamespacesAndTables} aria-label={t('common.refresh')} disabled={inventoryLoading}
             className="min-h-[36px] min-w-[36px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -201,7 +230,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
         </div>
 
         <div className="max-h-[520px] overflow-y-auto space-y-1 pr-0.5">
-          {filteredTables.length === 0 ? (
+          {inventoryError ? <p role="alert">{t('ux.hbaseCatalogError')}</p> : inventoryLoading ? <p role="status">{t('common.loading')}</p> : filteredTables.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">{t('exp.h.noTables')}</div>
           ) : (
             filteredTables.map((tb) => {
@@ -210,7 +239,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                 <button
                   key={tb.name}
                   type="button"
-                  onClick={() => setSelectedTable(tb.name)}
+                  onClick={() => {if(selectedTable!==tb.name){resetRows();setSelectedTable(tb.name)}}}
                   data-testid={`hbase-table-${tb.name}`}
                   className={`w-full text-left px-3 py-2.5 rounded-xl border transition ${
                     active
@@ -242,7 +271,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
       {/* Table Detail & Rows */}
       <div className="lg:col-span-8 xl:col-span-9 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-4 space-y-4 min-w-0">
         {!selectedTable ? (
-          <div className="py-16 text-center text-sm text-slate-500">{t('exp.h.selectTable')}</div>
+          <div className="py-16 text-center text-sm text-slate-500">{!inventoryError&&!inventoryLoading&&t('exp.h.selectTable')}</div>
         ) : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-slate-800">
@@ -309,8 +338,8 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                     <input
                       type="text"
                       value={prefix}
-                      onChange={(e) => setPrefix(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && loadRows('')}
+                      data-testid="hbase-prefix" onChange={(e) => {resetRows();setPrefix(e.target.value)}}
+                      onKeyDown={(e) => e.key === 'Enter' && loadRows()}
                       className="mt-1 w-full min-h-[36px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs"
                     />
                   </label>
@@ -319,7 +348,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                     <input
                       type="text"
                       value={startRow}
-                      onChange={(e) => setStartRow(e.target.value)}
+                      data-testid="hbase-start" onChange={(e) => {resetRows();setStartRow(e.target.value)}}
                       onKeyDown={(e) => e.key === 'Enter' && loadRows()}
                       className="mt-1 w-full min-h-[36px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs"
                     />
@@ -331,13 +360,13 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                       min={1}
                       max={200}
                       value={limit}
-                      onChange={(e) => setLimit(Math.max(1, Math.min(200, Number(e.target.value) || 50)))}
+                      data-testid="hbase-limit" onChange={(e) => {resetRows();setLimit(Math.max(1, Math.min(200, Math.floor(Number(e.target.value)) || 50)))}}
                       className="mt-1 w-full min-h-[36px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs"
                     />
                   </label>
                   <button
                     type="button"
-                    onClick={() => loadRows()}
+                    data-testid="hbase-search" onClick={() => loadRows()}
                     disabled={loading}
                     className="sm:col-span-2 min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                   >
@@ -346,40 +375,38 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                   </button>
                 </div>
 
-                <ResultGrid
+                {rowError&&<p role="alert">{t(rowPage?'ux.nextFailed':'ux.scanFailed')}</p>}
+                {rowPage?.hasMore&&!rowPage.nextCursor&&<p role="alert">{t('ux.cursorMissing')}</p>}
+                <ResultGrid key={pageNumber}
                   columns={gridData.cols}
                   rows={gridData.rows}
                   binaryFlags={gridData.binFlags}
                   rowkeyBinaryFlags={gridData.rkFlags}
                   onCellClick={handleCellClick}
-                  emptyText={t('exp.h.noRows')}
+                  emptyText={t(rowPage?'exp.h.noRows':loading?'common.loading':'ux.scanPending')}
                   testId="hbase-rows-grid"
                 />
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 font-mono">
-                  <span>
-                    {rowPage ? `${rowPage.rows.length} rows · ${rowPage.elapsedMs} ms` : ''}
+                  <span role="status" ref={pageStatus} tabIndex={-1}>
+                    {rowPage ? t('ux.hbasePage',{page:pageNumber,count:rowPage.rows.length})+' · '+rowPage.elapsedMs+' ms' : ''}
                   </span>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setStartRow('');
-                        loadRows('');
-                      }}
-                      className="min-h-[34px] px-3 rounded-lg bg-slate-100 dark:bg-slate-800 inline-flex items-center gap-1 hover:bg-slate-200 dark:hover:bg-slate-700"
+                      data-testid="hbase-first" disabled={loading||pageNumber===1}
+                      onClick={() => loadRows()}
+                      className="min-h-[40px] px-3 rounded-lg bg-slate-100 dark:bg-slate-800 inline-flex items-center gap-1 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-55"
                     >
                       <RotateCcw className="w-3 h-3" />
                       {t('exp.h.firstPage')}
                     </button>
-                    {rowPage?.hasMore && rowPage.nextStartRow && (
+                    {rowPage?.hasMore && rowPage.nextCursor && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setStartRow(rowPage.nextStartRow || '');
-                          loadRows(rowPage.nextStartRow || '');
-                        }}
-                        className="min-h-[34px] px-3 rounded-lg bg-emerald-600 text-white font-semibold inline-flex items-center gap-1"
+                        data-testid="hbase-next" disabled={loading}
+                        onClick={() => {if(rowPage.nextCursor)void loadRows(rowPage.nextCursor)}}
+                        className="min-h-[40px] px-3 rounded-lg bg-emerald-600 text-white font-semibold inline-flex items-center gap-1"
                       >
                         {t('exp.h.nextPage')}
                         <ChevronRight className="w-3.5 h-3.5" />

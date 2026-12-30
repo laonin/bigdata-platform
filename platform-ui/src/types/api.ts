@@ -942,6 +942,7 @@ export interface HBaseRowPageResponse {
   columns: string[];
   rows: HBaseRowItem[];
   nextStartRow: string | null;
+  nextCursor?: string | null;
   hasMore: boolean;
   elapsedMs: number;
 }

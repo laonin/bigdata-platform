@@ -235,7 +235,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
         <KafkaExplorer clusterId={selectedKafkaId} userRole={userRole} onNotify={onNotify} />
       )}
       {ready && tab === 'hbase' && selectedHBaseId && (
-        <HBaseExplorer clusterId={selectedHBaseId} onOpenInSql={handleOpenInSql} onNotify={onNotify} />
+        <HBaseExplorer key={selectedHBaseId} clusterId={selectedHBaseId} onOpenInSql={handleOpenInSql} onNotify={onNotify} />
       )}
       {ready && tab === 'sql' && selectedHBaseId && (
         <HBaseSqlConsole note={note} active={active} switchRef={switchRef} key={selectedHBaseId} clusterId={selectedHBaseId} seed={sqlSeed} onNotify={onNotify} />

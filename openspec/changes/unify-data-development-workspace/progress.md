@@ -488,3 +488,14 @@ R43 的日文來源需 75 px、只有 67 px，切換模組會替換第五項。R
 [七模組操作矩陣](../../../docs/ux-review/r46/matrix.md) · [empty-before](../../../docs/ux-review/r46/r46-empty-before.png) · [empty-after](../../../docs/ux-review/r46/r46-empty-after.png) · [templates-before](../../../docs/ux-review/r46/r46-templates-before.png) · [templates-after](../../../docs/ux-review/r46/r46-templates-after.png) · [ai-before](../../../docs/ux-review/r46/r46-ai-before.png) · [ai-after](../../../docs/ux-review/r46/r46-ai-after.png) · [kb-after](../../../docs/ux-review/r46/r46-kb-after.png) · [empty-dev](../../../docs/ux-review/r46/r46-empty-dev.png) · [templates-dev](../../../docs/ux-review/r46/r46-templates-dev.png) · [ai-dev](../../../docs/ux-review/r46/r46-ai-dev.png) · [kb-dev](../../../docs/ux-review/r46/r46-kb-dev.png) · [model](../../../docs/ux-review/r46/r46-model.png)
 
 18080 2026-12-30 15:13:21 +08:00 R46 68748 -> 127608 assets/index-CuFT44r-.js assets/index-BoCeAG19.css jar=811B1B0FFEBAF2367944CCC1A20C710FDF82987E4431ED5751F237935070F2C9 catalog=85,89 gapMs=1003 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 47 輪
+
+整合 495113f。核對原始碼與成品內 8 個頂層 class，確認 RowPageResponse.nextCursor。隔離站 PID 125572 及主站 PID 111576 實際啟動目錄的 platform.jar SHA-256 均為 ca5301f71ab698f131e9d6f0534334dd68a8423a5322aa79077d6ebe20b67edb，保留 R46。QA 真 API 的三項游標錯誤均為 400 INVALID_ARGUMENT。獨立實驗見 [HBase 複驗](../../../docs/ux-review/lab-hbase44/R47.md)，兩次均將 6 修正為 4，續頁正確讀出後兩列。瀏覽器以受控回應檢查 10 次請求、篩選重置、晚到結果及失敗保頁。前端 79 通過，Java 311 通過，模型 MySQL 兩項及 Doris 雙版本一項本輪跳過，獨立審查另報兩個 MySQL 併發案例各跑三次通過。#13、#14 心跳更新。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 13/9/13/13/9/9/4/4/4/9。實機與介面分層驗證，沒有從瀏覽器連通真 HBase。窄屏資訊層次與上一頁列 R50。下一步值班概覽。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r47/matrix.md) · [cursor-before](../../../docs/ux-review/r47/r47-cursor-before.png) · [cursor-after](../../../docs/ux-review/r47/r47-cursor-after.png) · [binary](../../../docs/ux-review/r47/r47-binary.png) · [error](../../../docs/ux-review/r47/r47-error.png) · [phone](../../../docs/ux-review/r47/r47-phone.png)
+
+18080 2026-12-30 15:20:01 +08:00 R47 127608 -> 111576 assets/index-C3vVDdQS.js assets/index-BoCeAG19.css jar=CA5301F71AB698F131E9D6F0534334DD68A8423A5322AA79077D6EBE20B67EDB catalog=85,89 gapMs=1017 /ops JS CSS hashes health csrf auth rbac jobs OK
