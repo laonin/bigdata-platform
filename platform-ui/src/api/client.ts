@@ -370,9 +370,9 @@ export const bdpApi = {
     }),
 
   // 3. Flink Compute Job Center
-  listJobs: () => request<ComputeJob[]>('/api/v1/jobs'),
-  launchJob: (body: ComputeJobLaunchRequest) =>
-    request<ComputeJob>('/api/v1/jobs', { method: 'POST', body: JSON.stringify(body) }),
+  listJobs: (signal?: AbortSignal) => request<ComputeJob[]>('/api/v1/jobs', {signal}),
+  launchJob: (body: ComputeJobLaunchRequest, signal?: AbortSignal) =>
+    request<ComputeJob>('/api/v1/jobs', { signal, method: 'POST', body: JSON.stringify(body) }),
   reconcileJob: (id: number, attemptId: number, externalAppId: string) =>
     request<ComputeJob>(`/api/v1/jobs/${id}/reconcile`, { method: 'POST', body: JSON.stringify({ attemptId, externalAppId }) }),
   syncJob: (id: number) => request<ComputeJob>(`/api/v1/jobs/${id}/sync`, { method: 'POST' }),

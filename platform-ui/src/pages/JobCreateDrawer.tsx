@@ -7,7 +7,7 @@ import { useI18n } from '../i18n/I18nContext';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { usePermission } from '../security/PermissionGate';
-import { jobIdentityErrors, launchRequest, newJobCode } from '../utils/jobContracts';
+import { attemptState, jobIdentityErrors, launchRequest, newJobCode } from '../utils/jobContracts';
 import { jobStateKey } from '../utils/jobSearch';
 import type { ClusterItem, ComputeJob, DatasourceAsset } from '../types/api';
 
@@ -33,17 +33,30 @@ export interface LaunchGate {
   sending?: string;
   submitted: Set<string>;
   draft?:FormDraft;
+  pending?:Receipt;
 }
 
 type Receipt = {code:string; id?:number; status:string};
+type Check = 'checking'|'absent'|'different'|'unavailable';
+const timeoutMs=15_000;
+function matchesDraft(job:ComputeJob,draft:FormDraft,environmentId?:number|null) {
+  const sameIds=(actual:number[],expected:number[])=>Array.isArray(actual) &&
+    actual.length===expected.length && expected.every(id=>actual.includes(id));
+  return environmentId!=null && job.environmentId===environmentId && Number.isSafeInteger(job.id) && job.id>0 &&
+    job.jobCode===draft.code.trim() && job.jobName===draft.name.trim() && job.flinkClusterId===draft.flink &&
+    job.parallelism===draft.parallelism && sameIds(job.datasourceIds,draft.sources) && sameIds(job.sinkIds,draft.sinks) &&
+    job.jobConfig?.pollIntervalMs===5000;
+}
 type Props = {
+  environmentId?:number|null;
+  readJobs:(signal?:AbortSignal)=>Promise<ComputeJob[]|undefined>;
   jobs:ComputeJob[]; datasources:DatasourceAsset[]; clusters?:ClusterItem[];
   seed?:import('../utils/jobContracts').FeatureJobSeed;
   flinkClusters:ClusterItem[]; gate:LaunchGate; close:()=>void;
   inspect:(code:string,id?:number)=>void; refresh:()=>Promise<void>;
 };
 
-export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,close,inspect,refresh,seed}:Props) {
+export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,close,inspect,refresh,seed,readJobs,environmentId}:Props) {
   const {t}=useI18n();
   const {act}=usePermission();
   const allowed=act('jobs:job:launch');
@@ -67,7 +80,8 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
   const [selectedSources,setSelectedSources]=useState<number[]>(()=>restore?.sources??(seed?[seed.input]:[]));
   const [selectedSinkIds,setSelectedSinkIds]=useState<number[]>(()=>restore?.sinks??(seed?[seed.output]:[]));
   const [launching,setLaunching]=useState(false);
-  const [receipt,setReceipt]=useState<Receipt>();
+  const [receipt,setReceipt]=useState<Receipt|undefined>(gate.pending);
+  const [check,setCheck]=useState<Check>();
   const [discard,setDiscard]=useState(false);
   const [rejected,setRejected]=useState('');
   const [collision,setCollision]=useState(saved?.collision??'');
@@ -83,14 +97,15 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
       setSelectedSources([]);setSelectedSinkIds([]);setSelectedFlinkClusterId(null);
       setChanged(true);
     }
-    if(!allowed || !dirty || launching || receipt || gate.sending){delete gate.draft;return}
+    if(gate.pending || gate.sending)return;
+    if(!allowed || !dirty || receipt){delete gate.draft;return}
     gate.draft={initial,code:jobCode,name:jobName,parallelism,sources:selectedSources,sinks:selectedSinkIds,
       flink:selectedFlinkClusterId,coordinates:fingerprint,collision};
   });
   const mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[]);
   useEffect(()=>{
-    if (!dirty || receipt) return;
+    if (!dirty || receipt?.id) return;
     const protect=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''};
     window.addEventListener('beforeunload',protect);
     return ()=>window.removeEventListener('beforeunload',protect);
@@ -195,20 +210,40 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
     }
   }
   const outcomeUnknown=receipt && !['ONLINE','RUNNING','SUBMITTING','WARMING_UP','REPLAYING','FINISHED','FAILED','CANCELED','CANCELLED'].includes(receipt.status);
+  async function verify(){
+    const draft=gate.draft;
+    if(!allowed || !gate.pending || !draft || check==='checking')return;
+    setCheck('checking');
+    const list=await readJobs(AbortSignal.timeout(timeoutMs));
+    if(!mounted.current || gate.draft!==draft)return;
+    const hits=list?.filter(job=>job.jobCode.toLowerCase()===normalized);
+    if(!hits)setCheck('unavailable');
+    else if(!hits.length)setCheck('absent');
+    else if(hits.length!==1 || !matchesDraft(hits[0],draft,environmentId))setCheck('different');
+    else {
+      const job=hits[0];
+      delete gate.pending;
+      delete gate.draft;
+      setCheck(undefined);
+      setReceipt({code,id:job.id,status:attemptState(job)});
+    }
+    focusArea('receipt');
+  }
   const handleLaunch=async(e:React.FormEvent)=>{
     e.preventDefault();
     if (!allowed || gate.sending || launching || receipt || discard || rejected || missing.length) return;
     if(invalidated)return;
-    delete gate.draft;
     gate.sending=code;
     setLaunching(true);
     focusArea('pending');
     const payload=launchRequest({jobCode,jobName,parallelism,flinkClusterId:selectedFlinkClusterId,datasourceIds:selectedSources,sinkIds:selectedSinkIds});
     let result:Receipt|undefined;
+    const controller=new AbortController();
+    const deadline=window.setTimeout(()=>controller.abort(),timeoutMs);
     try {
-      const created=await bdpApi.launchJob(payload);
-      result=created?.jobCode===code && created.id ?
-        {code,id:created.id,status:created.attemptStatus||created.status||'UNKNOWN'} : {code,status:'UNKNOWN'};
+      const created=await bdpApi.launchJob(payload,controller.signal);
+      result=created?.jobCode===code && created.id && (created.environmentId==null || created.environmentId===environmentId) ?
+        {code,id:created.id,status:attemptState(created)} : {code,status:'UNKNOWN'};
     } catch(error) {
       if(error instanceof ApiError && ['JOB_CODE_ALREADY_EXISTS','JOB_ACTIVE_ATTEMPT_EXISTS'].includes(error.code??'')){
         if(mounted.current){setCollision(normalized);focusArea('code');}
@@ -222,12 +257,17 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
         result={code,status:'UNKNOWN'};
       }
     } finally {
-      if(result)gate.submitted.add(normalized);
+      window.clearTimeout(deadline);
+      if(result){
+        gate.submitted.add(normalized);
+        if(result.id)delete gate.draft;
+        else gate.pending=result;
+      }
       gate.sending=undefined;
       if(mounted.current){
         setLaunching(false);
         if(result){setReceipt(result);focusArea('receipt');}
-        void refresh();
+        if(!result || result.id)void refresh();
       }
     }
   };
@@ -245,7 +285,7 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
           <fieldset className="job-body" disabled={launching || !!receipt} onChange={()=>setRejected('')} onClick={e=>{
             if((e.target as HTMLElement).closest('button[aria-pressed]'))setRejected('');
           }}>
-            {saved && !changed && <p role="status">{t('ux.ajRestored')}</p>}
+            {saved && !changed && !receipt && <p role="status">{t('ux.ajRestored')}</p>}
             {changed && <p role="alert">{t('ux.ajRecheckAssets')}</p>}
             <p>{t('ux.jobPurpose')}</p>
             <div data-area="cluster" tabIndex={-1}>
@@ -393,9 +433,11 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
           <footer className="job-footer">
             {launching ? <p role="status" data-area="pending" tabIndex={0}>{t('jobs.formSubmitting')} · {code}</p>
               : receipt ? <div className="job-summary" role="status" data-area="receipt" tabIndex={-1}>
-                {t('ux.jobReceipt')} · {receipt.id?'#'+receipt.id+' · ':''}{receipt.code} · {t(jobStateKey(receipt.status))}
-                {outcomeUnknown && <p>{t('ux.jobNoRetry')}</p>}
+                {t(receipt.id?'ux.jobSubmitted':'ux.jobSubmitUnknown')} · {receipt.id?'#'+receipt.id+' · ':''}{receipt.code}{receipt.id && ' · '+t(jobStateKey(receipt.status))}
+                {outcomeUnknown && <p>{t(receipt.id?'ux.jobRunUnknown':'ux.jobNoRetry')}</p>}
+                {check && <p data-testid="jobs-check-result">{t(`ux.jobCheck.${check}`)}</p>}
               </div> : <div className="job-summary" role="status">
+                <strong>{t('ux.jobUnsent')}</strong>
                 {rejected && <p tabIndex={-1} className="job-invalid" data-area="rejected">{t('ux.jobRejected')} {rejected}</p>}
                 <div>{selectedSources.length ? chosen(selectedSources) : t('ux.noJobInput')} → {selectedFlinkCluster?.clusterCode || t('ux.noJobCluster')} → {selectedSinkIds.length ? chosen(selectedSinkIds) : t('ux.noJobOutput')}</div>
                 {!!probes.size && <p data-testid="job-probes">{t('ux.jobHealth')} · {[...probes].map(([label,roles])=>label+' ('+roles.join(', ')+')').join(' · ')}
@@ -404,10 +446,12 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
                   {t('ux.locateMissing')} · {missing[0]} ({missing.length})
                 </button>}
               </div>}
-            <div className="job-actions">
+            <div className="job-actions flex-wrap">
+              {receipt && !receipt.id && check && check!=='checking' &&
+                <button type="button" className="bd-btn" data-testid="jobs-dismiss" onClick={()=>setDiscard(true)}>{t('ux.jobDrop')}</button>}
               <button type="button" className="bd-btn" data-testid="jobs-cancel" onClick={requestClose} disabled={launching}>{t(receipt?'common.close':'common.cancel')}</button>
               {receipt ? <button type="button" className="bd-btn primary" data-testid="jobs-inspect"
-                onClick={()=>inspect(receipt.code,receipt.id)}>{t('ux.jobInspect')}</button> :
+                disabled={check==='checking'} onClick={()=>receipt.id?inspect(receipt.code,receipt.id):void verify()}>{t(receipt.id?'ux.jobInspect':'ux.jobCheck')}</button> :
               <button type="submit" className="bd-btn primary" data-testid="jobs-submit-launch" disabled={launching||!!missing.length||!!rejected}>
                 <Play size={15} aria-hidden/>{t(launching?'jobs.formSubmitting':'jobs.formSubmit')}
               </button>}
@@ -416,7 +460,7 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
         </form>
       </div>
     </div>
-    <ConfirmDialog open={discard} title={t('ux.jobDiscard')} description={t('ux.jobLose',{name:jobName.trim().slice(0,128)||code.slice(0,64)||initial.name})}
-      closeLabel={t('common.close')} cancelLabel={t('ux.jobKeep')} confirmLabel={t('ux.jobDrop')} onCancel={()=>setDiscard(false)} onConfirm={close}/>
+    <ConfirmDialog open={discard} title={t(receipt?'ux.jobDismiss':'ux.jobDiscard')} description={receipt?t('ux.jobNoRetry'):t('ux.jobLose',{name:jobName.trim().slice(0,128)||code.slice(0,64)||initial.name})}
+      closeLabel={t('common.close')} cancelLabel={t(receipt?'common.cancel':'ux.jobKeep')} confirmLabel={t('ux.jobDrop')} onCancel={()=>setDiscard(false)} onConfirm={()=>{delete gate.pending;close()}}/>
   </>,document.body);
 }

@@ -546,12 +546,12 @@ export default function App() {
   }, [grants]);
 
   const jobSequence=useRef(0);
-  const readJobs = useCallback(async () => {
+  const readJobs = useCallback(async (signal?:AbortSignal) => {
     if (!grants.has('jobs:job:view')) return;
     const seq=++jobSequence.current;
     const epoch = envEpochRef.current;
     try {
-      const list = await bdpApi.listJobs();
+      const list = await bdpApi.listJobs(signal);
       if (seq!==jobSequence.current || epoch !== envEpochRef.current) return;
       if(!Array.isArray(list))throw new Error('Invalid job list');
       setJobs(list);
@@ -1173,7 +1173,7 @@ export default function App() {
               userRole={currentUser.role}
               initialized={loadState.jobs.initialized}
               loadError={loadState.jobs.error}
-              onRefresh={refreshJobs}
+              onRefresh={refreshJobs} readJobs={readJobs}
               onNotify={notify}
             />
           )}
