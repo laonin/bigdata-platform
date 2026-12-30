@@ -78,3 +78,18 @@ pwsh -NoProfile -File (Join-Path $release 'roll.ps1') -Round 2
 | [33](r33/matrix.md) | 從值班巡檢進入作業及資產 | [巡檢](r33/r33-ops-after.png) · [作業](r33/r33-jobs-after.png) |
 | [34](r34/matrix.md) | INSERT 目標命名、重複編碼、試跑條件 | [命名](r34/r34-target-after.png) · [試跑](r34/r34-trial.png) |
 | [35](r35/matrix.md) | 清除定位保留搜尋、返回巡檢、單一草稿捨棄 | [切換類別](r35/r35-switch-fresh.png) · [捨棄確認](r35/r35-discard-phone.png) |
+
+## 第 36 至 43 輪
+
+[Chrome 獨立操作、重啟版本及實測限制](independent-review-r36.md) · [引擎與生產驗收](../../openspec/changes/track-platform-quality-acceptance/review.md)
+
+| 輪次與矩陣 | 實際流程 | 證據 |
+|---|---|---|
+| [36](r36/matrix.md) | 作業失敗原因、長名與手機首屏 | [改前](r36/r36-mobile-before.png) · [改後](r36/r36-mobile-after.png) |
+| [37](r37/matrix.md) | 查詢集群消失、異序回應、重試與保稿 | [目標消失](r37/r37-missing.png) · [恢復](r37/r37-restored.png) |
+| [38](r38/matrix.md) | 逐一切換五種角色，核對按鈕及 API | [手機](r38/r38-375-after.png) · [桌面](r38/r38-wide-after.png) |
+| [39](r39/matrix.md) | SQL 逾時與遠端取消分開核對 | [日誌](r39/r39-run-after.png) · [Doris 誤判](lab-olap36/R39.md) · [Spark](lab-hs36/R39.md) |
+| [40](r40/matrix.md) | 同次取消證據、隔離任務重試及手動核對 | [Doris 修正](lab-olap36/R40.md) · [規則](r40/r40-rules-after.png) |
+| [41](r41/matrix.md) | 阻止部分執行後自動重播，批次與手機確認 | [單筆](r41/r41-review-combined.png) · [批次](r41/r41-batch-combined.png) · [調度器到 Doris](lab-olap41/R41.md) |
+| [42](r42/matrix.md) | 作業與來源、輸出之間的排障往返 | [輸入](r42/r42-bindings-source.png) · [輸出](r42/r42-return-sink.png) |
+| [43](r43/matrix.md) | 依可見範圍呈現符合筆數、用途及探測狀態 | [輸出](r43/r43-zh-TW-sink-after.png) · [無匹配](r43/r43-zh-TW-empty-after.png) · [空環境](r43/r43-zero.png) |

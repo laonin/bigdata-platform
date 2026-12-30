@@ -143,3 +143,12 @@ Carbon High 第三次文字評審比較固定工作台與按任務逐步展開�
 | [Podman 腳本](../../../docs/ux-review/lab-script29/README.md) | 直連和回環雙向 TLS Worker。正常、非零退出、超時、取消、重送及無配額拒絕。兩次分開重跑無殘留。 | 高負載下曾無法及時核對清理而回 LOST。還需多租戶負載、資料源出口策略、平台排程和跨主機驗收。 |
 
 4.3 和 9.4 保持開放。未修改原有業務 Worker 權限或腳本開關。
+
+## 第 36 至 43 輪追加證據
+
+[逐輪操作與版本](../../../docs/ux-review/independent-review-r36.md) · [目錄](../../../docs/ux-review/README.md)
+
+- [Doris 的首次分類失敗](../../../docs/ux-review/lab-olap36/R39.md)已在[兩次真機複驗](../../../docs/ux-review/lab-olap36/R40.md)中修正。兩個乾淨叢集接著完成[單主完整派發與讀回](../../../docs/ux-review/lab-olap41/R41.md)，確認正式快照在部分執行後不重播。測試環境使用合成 V6 H2、單一 Worker、單 FE/BE，未驗證業務叢集高可用。
+- [Spark HS2](../../../docs/ux-review/lab-hs36/R39.md) 手動取消後遠端工作最晚 744 ms 才結束。舊 Worker 或錯缺證據時不應自動重派。新派發 ID 重跑整段仍會重複寫入第一句。調度器的[八案對照](../../../docs/ux-review/lab-replay40/README.md)在第 40 輪有四項失敗，第 41 輪全部通過。部分執行保護依賴已回報的完成事件，不能取代資料端去重。
+- [腳本容器](../../../docs/ux-review/lab-script29/README.md) 實測單槽及雙槽，並行三批各九個任務，正常、失敗、飽和、取消、重送符合預期。極端負載曾出現 LOST，仍需跨機和多租戶複驗。
+- 4.3、原調度 9.4 保持未完成。尚缺受限 StarRocks 成功派發、獨立 Hive 與 Spark 的完整平台派發、實際 Kafka 與 Flink 到 HBase 等端點的整合、不同身份實際操作、跨主機故障切換與生產負載及回退。不得用前端角色矩陣、既有心跳或單機試驗代替。
