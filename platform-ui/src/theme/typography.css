@@ -119,3 +119,14 @@ div:has(> .cluster-evidence){flex-wrap:wrap}
 }
 .rule-gates [role=status] {font-weight:500}
 .rule-gates .ops-link {min-height:36px}
+
+.feature-intro {max-width:760px;margin:32px auto;padding:20px;overflow-wrap:anywhere;line-height:1.65}
+.feature-intro h2 {font-size:17px;font-weight:600}
+.feature-intro p {color:var(--ws-muted);margin:6px 0 14px}
+.feature-intro>div {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.feature-intro button {min-height:42px}
+.feature-samples {margin:0;padding:12px 4px}
+.feature-samples li,.feature-samples details {padding:10px 0;border-bottom:1px solid var(--ws-stroke)}
+.feature-samples summary {cursor:pointer;font-weight:500;padding:6px 0}
+.feature-samples pre {white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+@media(max-width:620px){.feature-intro {margin:6px 0;padding:12px 4px}}

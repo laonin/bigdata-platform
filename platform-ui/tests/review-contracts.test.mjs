@@ -1386,10 +1386,19 @@ test('AiModelConfigModal & FeatureStudioPage guard failed config GET, close/reop
     );
   });
 
-  // Open AI sub-tab -> triggers statusQueue[0]
+  // ADMIN without the paired draft grant may inspect templates only.
   els = collectByTestId(studioContainer);
+  await act(async () => findProps(els['feature-start']).onClick());
+  els = collectByTestId(studioContainer);
+  assert.ok(els['template-library']);
+  assert.equal(els['studio-generate-btn'],undefined);
+  // Open AI sub-tab -> triggers statusQueue[0]
   await act(async () => findProps(els['features-tab-ai']).onClick());
   assert.equal(statusQueue.length, 1);
+  els = collectByTestId(studioContainer);
+  assert.ok(els['ai-examples']);
+  assert.equal(els['ai-input'],undefined);
+  assert.equal(els['ai-new-chat-btn'],undefined);
   const makeStatus = (providerId, modelName, enabled = true, optVersion = 8, environmentId = 1, environmentCode = 'default') => ({
     environmentId,
     environmentCode,
@@ -1409,6 +1418,11 @@ test('AiModelConfigModal & FeatureStudioPage guard failed config GET, close/reop
     message: 'ok',
   });
   await act(async () => statusQueue[0].resolve(makeStatus('ollama', 'qwen3.5:9b', true, 8)));
+
+  els = collectByTestId(studioContainer);
+  assert.ok(els['ai-input']);
+  assert.ok(els['ai-new-chat-btn']);
+  assert.equal(els['ai-examples'],undefined);
 
   // P2-04: Displayed catalog is Ollama (v8), but backend config concurrently switched to 'disabled' (v9) -> quick-switch aborts
   let quickSwitchUpdateCount = 0;

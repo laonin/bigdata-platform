@@ -173,6 +173,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const { t, locale, formatTime, formatNumber } = useI18n();
   const { has, act } = usePermission();
   const isViewer = !act('features:feature:draft');
+  const canConfirm = !isViewer && act('features:feature:confirm');
   const ai = has('tab:features:ai') && has('features:ai:view');
   const dialogue = ai && act('features:ai:dialogue');
   const knowledge = has('tab:features:knowledge') && has('features:knowledge:view');
@@ -585,6 +586,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       loadAiSessions(aiTurns.length === 0);
     } else if (subTab === 'knowledge') {
       loadKnowledgeBase(kbQuery, kbStatusFilter);
+      if (dialogue) loadAiStatus();
     }
   }, [subTab]);
 
@@ -657,7 +659,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleSendAiTurn = async () => {
-    if (!dialogue || !aiReady || aiStatusLoading) return;
+    if (!canChat) return;
     const trimmed = aiInput.trim();
     if (!trimmed) {
       onNotify('error', t('feat.toastPromptRequired'));
@@ -719,7 +721,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleNewAiSession = async () => {
-    if (!dialogue) return;
+    if (!canChat) return;
     setAiError(null);
     try {
       const created = await bdpApi.createAiSession({
@@ -1040,6 +1042,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const aiReady = Boolean(aiStatus && aiStatus.enabled && aiStatus.reachable && aiStatus.modelAvailable);
+  const canChat = dialogue && aiReady && !aiStatusLoading && !aiModelSwitching;
+  const manualLabel = t(isViewer?'ux.templateExamples':'ai.switchManualBtn');
   const violations: ScriptViolation[] = validation?.violations || [];
   const aiViolations: ScriptViolation[] = aiValidation?.violations || [];
   const inputClass =
@@ -1308,9 +1312,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           {(
             [
               { id: 'registry', icon: Layers, label: t('feat.tabRegistry', { count: features.length }), testId: 'features-tab-registry' },
-              { id: 'ai', icon: Sparkles, label: t('feat.tabAi'), testId: 'features-tab-ai' },
+              { id: 'ai', icon: Sparkles, label: t(dialogue?'feat.tabAi':'ux.aiRecords'), testId: 'features-tab-ai' },
               { id: 'knowledge', icon: BookOpen, label: t('feat.tabKnowledge'), testId: 'features-tab-knowledge' },
-              { id: 'studio', icon: SlidersHorizontal, label: t('feat.tabStudio'), testId: 'features-tab-studio' },
+              { id: 'studio', icon: SlidersHorizontal, label: t(isViewer?'ux.templateExamples':'feat.tabStudio'), testId: 'features-tab-studio' },
             ] as const
           ).filter(tab => tab.id === 'ai' ? ai : tab.id === 'knowledge' ? knowledge : true).map((tab) => {
             const Icon = tab.icon;
@@ -1383,29 +1387,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               ))}
             </div>
           ) : features.length === 0 ? (
-            <div className="surface-card rounded-2xl p-8 sm:p-10 text-center space-y-3">
-              <Layers className="w-9 h-9 text-slate-400 mx-auto" />
-              <div className="text-base font-semibold text-slate-900 dark:text-white">{t('feat.emptyTitle')}</div>
-              <p className="text-sm text-slate-500 dark:text-slate-400">{t('feat.emptyHint')}</p>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                {ai && (<button
-                  type="button"
-                  onClick={() => setSubTab('ai')}
-                  className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-white text-sm font-semibold inline-flex items-center gap-2 shadow-md shadow-sky-500/20 transition"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  <span>{t('feat.tabAi')}</span>
-                </button>)}
-                <button
-                  type="button"
-                  onClick={() => setSubTab('studio')}
-                  className="min-h-[42px] px-4 rounded-xl bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-sm font-medium inline-flex items-center gap-2 transition"
-                >
-                  <SlidersHorizontal className="w-4 h-4" />
-                  <span>{t('feat.createFromTemplate')}</span>
-                </button>
+            <section className="feature-intro" data-testid="feature-empty">
+              <h2>{t('feat.emptyTitle')}</h2>
+              <p>{t(isViewer?'ux.readFeatures':canConfirm?'ux.startRule':'ux.draftOnly')}</p>
+              <div>
+                <button className="bd-btn primary" type="button" data-testid="feature-start"
+                  onClick={()=>setSubTab('studio')}>{t(isViewer?'ux.templateExamples':'feat.createFromTemplate')}</button>
+                {knowledge&&<button type="button" className="bd-btn" onClick={()=>setSubTab('knowledge')}>{t('feat.tabKnowledge')}</button>}
               </div>
-            </div>
+            </section>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {features.map((f) => {
@@ -1645,7 +1635,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setAiModelConfigOpen(true)}
-                    data-testid="ai-model-config-btn"
+                    aria-label={t('ai.cfgBtn')} data-testid="ai-model-config-btn"
                     className="min-h-[34px] px-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-xs font-medium text-sky-700 dark:text-cyan-300 inline-flex items-center gap-1 transition"
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -1658,7 +1648,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     loadAiSessions(false);
                     setAiHistoryOpen(true);
                   }}
-                  data-testid="ai-history-btn"
+                  aria-label={t('ai.historyBtn')} data-testid="ai-history-btn"
                   className="min-h-[34px] px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition"
                 >
                   <History className="w-3.5 h-3.5" />
@@ -1669,11 +1659,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     </span>
                   )}
                 </button>
-                {dialogue && (
+                {canChat && (
                   <button
                     type="button"
                     onClick={handleNewAiSession}
-                    data-testid="ai-new-chat-btn"
+                    aria-label={t('ai.newChatBtn')} data-testid="ai-new-chat-btn"
                     className="min-h-[34px] px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -1695,7 +1685,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
             {!aiReady && !aiStatusLoading && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-200 pt-1.5 border-t border-amber-200 dark:border-amber-500/20">
-                <span className="break-words">{t('ux.noModel')}</span>
+                <span className="break-words">{t(dialogue?'ux.modelWait':'ux.readChat')}</span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {configure && (
                     <button
@@ -1715,7 +1705,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     className="min-h-[34px] px-2.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-cyan-300 text-xs font-medium inline-flex items-center gap-1"
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5" />
-                    <span>{t('ai.switchManualBtn')}</span>
+                    <span>{manualLabel}</span>
                   </button>
                 </div>
               </div>
@@ -1756,7 +1746,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     className="min-h-[34px] px-2.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-xs font-medium text-sky-700 dark:text-cyan-300 inline-flex items-center gap-1"
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5" />
-                    <span>{t('ai.switchManualBtn')}</span>
+                    <span>{manualLabel}</span>
                   </button>
                 </div>
               </div>
@@ -1924,22 +1914,26 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                         {aiError.code ? `[${aiError.code}] ` : ''}
                         {aiError.message}
                       </div>
-                      <div className="text-xs text-rose-700/80 dark:text-rose-100/80">{t('ai.errorFallbackHint')}</div>
+                      <div className="text-xs text-rose-700/80 dark:text-rose-100/80">{t(isViewer?'ux.readChat':'ai.errorFallbackHint')}</div>
                       <button
                         type="button"
                         onClick={() => setSubTab('studio')}
                         className="min-h-[36px] px-3 rounded-lg bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-sky-700 dark:text-cyan-300 inline-flex items-center gap-1.5"
                       >
                         <SlidersHorizontal className="w-3.5 h-3.5" />
-                        <span>{t('ai.switchManualBtn')}</span>
+                        <span>{manualLabel}</span>
                       </button>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* AI Studio Luminous Gradient-Border Prompt Composer */}
-              <div className="ai-composer-shell">
+              {!canChat ? <section className="feature-intro feature-samples" data-testid="ai-examples">
+                {aiReady&&!dialogue&&<p>{t('ux.readChat')}</p>}
+                {aiInput && <div><h3>{t('ux.unsent')}</h3><pre>{aiInput}</pre></div>}
+                <h2>{t('ai.examplesToggle')}</h2>
+                <ul>{AI_QUICK_PROMPTS.map(key=><li key={key}>{t(key)}</li>)}</ul>
+              </section> : <div className="ai-composer-shell">
                 <div className="rounded-[1rem] bg-white/95 dark:bg-slate-900/95 p-3.5 sm:p-4 space-y-2.5">
                   {aiTurns.length === 0 && (
                     <div className="flex items-start gap-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-snug">
@@ -2065,7 +2059,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     </div>
                   )}
                 </div>
-              </div>
+              </div>}
             </div>
 
             {/* AI Compiled Draft Review & Code Gate */}
@@ -2154,7 +2148,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             <div className="surface-card rounded-2xl p-8 text-center space-y-2.5">
               <BookOpen className="w-9 h-9 text-slate-400 mx-auto" />
               <div className="text-base font-semibold text-slate-900 dark:text-white">{t('kb.emptyTitle')}</div>
-              <p className="text-sm text-slate-500 dark:text-slate-400">{t('kb.emptyHint')}</p>
+              <p className="text-sm text-slate-500 dark:text-slate-400">{t(act('features:knowledge:rebuild')?'kb.emptyHint':'ux.readKnowledge')}</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -2245,7 +2239,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                             {t('kb.colSyncedAt')}: {item.syncedAt ? formatTime(item.syncedAt) : '-'}
                           </span>
                         </span>
-                        <button
+                        {canChat && <button
                           type="button"
                           onClick={() => handleAskKbInAi(item)}
                           data-testid={`kb-ask-ai-${item.featureCode}`}
@@ -2253,7 +2247,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                         >
                           <MessageSquare className="w-3.5 h-3.5" />
                           <span>{t('kb.askAiBtn')}</span>
-                        </button>
+                        </button>}
                       </div>
                     </div>
                   </div>
@@ -2265,7 +2259,19 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       )}
 
       {/* ==================== SUB-TAB 4: MANUAL RULE & TEMPLATE STUDIO ==================== */}
-      {subTab === 'studio' && (
+      {subTab==='studio' && isViewer && (
+        <section className="feature-intro feature-samples" data-testid="template-library">
+          <h2>{t('ux.templateExamples')}</h2>
+          <p>{t('ux.readFeatures')}</p>
+          {TEMPLATE_PRESETS.map((preset,index)=>
+            <details key={preset.id} open={index===0}>
+              <summary>{t(preset.titleKey)}</summary>
+              <p>{t(preset.promptKey)}</p>
+              <p>{t('ux.templateFields')} · {preset.dimensions.join(' + ')}</p>
+            </details>)}
+        </section>
+      )}
+      {subTab === 'studio' && !isViewer && (
         <div className="space-y-4">
           <div className="rule-steps">
             <button type="button" aria-current={!reviewing?'step':undefined} onClick={returnToInputs} disabled={validating||confirming}>
@@ -2470,7 +2476,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   </section>
                 </div>
                 <div className="rule-footer">
-                  <p>{isViewer?t('rbac.viewerReadOnly'):t('ux.ruleGuide')}</p>
+                  <p>{t(canConfirm?'ux.ruleGuide':'ux.draftOnly')}</p>
                   <button
                   type="button"
                     onClick={()=>codeEdited?setReplaceCode(true):void handleGenerateDraft()}
@@ -2537,7 +2543,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   </h3>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <button
+                  {canChat && <button
                     type="button"
                     onClick={handleNewAiSession}
                     data-testid="ai-history-new-btn"
@@ -2545,7 +2551,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>{t('ai.newChatBtn')}</span>
-                  </button>
+                  </button>}
                   <button
                     type="button"
                     onClick={() => setAiHistoryOpen(false)}
@@ -2564,7 +2570,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   </div>
                 ) : aiSessions.length === 0 ? (
                   <div className="py-10 px-4 text-center text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    {t('ai.historyEmpty')}
+                    {t('ux.emptyHistory')}
                   </div>
                 ) : (
                   aiSessions.map((s) => {

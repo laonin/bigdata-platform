@@ -477,3 +477,14 @@ R43 的日文來源需 75 px、只有 67 px，切換模組會替換第五項。R
 [七模組操作矩陣](../../../docs/ux-review/r45/matrix.md) · [gate-before](../../../docs/ux-review/r45/r45-gate-before.png) · [gate-after](../../../docs/ux-review/r45/r45-gate-after.png) · [edit-before](../../../docs/ux-review/r45/r45-edit-before.png) · [edit-after](../../../docs/ux-review/r45/r45-edit-after.png) · [assets-before](../../../docs/ux-review/r45/r45-assets-before.png) · [assets-after](../../../docs/ux-review/r45/r45-assets-after.png) · [gate-phone](../../../docs/ux-review/r45/r45-gate-phone.png) · [assets-phone](../../../docs/ux-review/r45/r45-assets-phone.png) · [prefill](../../../docs/ux-review/r45/r45-prefill.png) · [restore](../../../docs/ux-review/r45/r45-restore.png)
 
 18080 2026-12-30 15:08:46 +08:00 R45 125392 -> 68748 assets/index-MCVJ31sZ.js assets/index-DrFy44Dj.css jar=811B1B0FFEBAF2367944CCC1A20C710FDF82987E4431ED5751F237935070F2C9 catalog=85,89 gapMs=1170 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 46 輪
+
+以隔離合成身分實際登入重現空狀態誘導編輯。依按鈕和 API 有效授權提供模板範例、知識庫、模型狀態、歷史紀錄，僅就緒且有權者可編輯對話。檢視前後圖，移除無模型時的編輯框及空操作。前端 79 項、建置、Java 調度 129 與特徵 92 項通過。兩項需指定獨立 MySQL 的模型設定案例跳過。JAR 沿用 R45，#13、#14 心跳更新。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。模型就緒僅元件回歸，未送出真對話或正式審核，窄屏仍需捲動閱讀長範例。下一步 HBase 續頁與篩選。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r46/matrix.md) · [empty-before](../../../docs/ux-review/r46/r46-empty-before.png) · [empty-after](../../../docs/ux-review/r46/r46-empty-after.png) · [templates-before](../../../docs/ux-review/r46/r46-templates-before.png) · [templates-after](../../../docs/ux-review/r46/r46-templates-after.png) · [ai-before](../../../docs/ux-review/r46/r46-ai-before.png) · [ai-after](../../../docs/ux-review/r46/r46-ai-after.png) · [kb-after](../../../docs/ux-review/r46/r46-kb-after.png) · [empty-dev](../../../docs/ux-review/r46/r46-empty-dev.png) · [templates-dev](../../../docs/ux-review/r46/r46-templates-dev.png) · [ai-dev](../../../docs/ux-review/r46/r46-ai-dev.png) · [kb-dev](../../../docs/ux-review/r46/r46-kb-dev.png) · [model](../../../docs/ux-review/r46/r46-model.png)
+
+18080 2026-12-30 15:13:21 +08:00 R46 68748 -> 127608 assets/index-CuFT44r-.js assets/index-BoCeAG19.css jar=811B1B0FFEBAF2367944CCC1A20C710FDF82987E4431ED5751F237935070F2C9 catalog=85,89 gapMs=1003 /ops JS CSS hashes health csrf auth rbac jobs OK
