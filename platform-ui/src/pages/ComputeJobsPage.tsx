@@ -1,4 +1,4 @@
-import {matchesJob,jobStateKey} from '../utils/jobSearch';
+import {matchesJob,jobStateKey,jobGuidance} from '../utils/jobSearch';
 import {JobTime} from '../components/JobTime';
 import { launchRequest } from '../utils/jobContracts';
 import { usePermission } from '../security/PermissionGate';
@@ -48,6 +48,8 @@ function resolveKafkaTopic(ds: DatasourceAsset): string {
 }
 
 interface ComputeJobsPageProps {
+  goStudio?:()=>void;
+  goFeatures?:()=>void;
   jobs: ComputeJob[];
   datasources: DatasourceAsset[];
   clusters?: ClusterItem[];
@@ -62,6 +64,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   jobs,
   datasources,
   clusters: propClusters,
+  goStudio, goFeatures,
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
@@ -143,6 +146,8 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
     });
   }, [jobs]);
   const dsMap = new Map(datasources.map((d) => [d.id, d]));
+  const [flowOpen,setFlowOpen]=useState(false);
+  const flowButton=React.useRef<HTMLButtonElement>(null);
   const [term,setTerm]=useState('');
   const [statusFilter,setStatusFilter]=useState('');
   const [order,setOrder]=useState('incident');
@@ -316,10 +321,14 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
     'min-h-[44px] w-full px-3.5 rounded-xl bg-white dark:bg-slate-950/75 border border-slate-300/80 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500';
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
+    <div className="jobs-workspace">
+      <div className="jobs-heading">
         <h1>{t('ux.streamJobs')} {!canMutate && <small>{t('rbac.viewerReadOnly')}</small>}</h1>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="jobs-tools">
+          <button type="button" className="bd-btn" ref={flowButton} aria-expanded={flowOpen}
+            aria-controls="job-flow" onClick={()=>setFlowOpen(!flowOpen)}>
+            {t('ux.jobFlow')}<ChevronDown size={14} aria-hidden/>
+          </button>
           <button
             type="button"
             onClick={onRefresh}
@@ -342,6 +351,13 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
         </div>
       </div>
 
+      <div id="job-flow" hidden={!flowOpen} onKeyDown={e=>{
+        if(e.key==='Escape'){setFlowOpen(false);flowButton.current?.focus();}
+      }}>
+        <p>{t('ux.flow')}</p>
+        {goStudio&&<button className="ops-link" onClick={goStudio}>← {t('nav.schedulerFull')}</button>}
+        {goFeatures&&<button className="ops-link" onClick={goFeatures}>{t('nav.featuresFull')} →</button>}
+      </div>
       {/* Managed Jobs List */}
       <section className="space-y-3">
         <div className="job-find">
@@ -402,7 +418,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
         ) : (
           !listing.length?<p role="status">{t('ux.noMatch')}</p>:
           <table className="job-index" aria-label={t('ux.streamJobs')}><thead><tr>
-            <th>{t('jobs.formJobName')}</th><th>{t('off.status')}</th><th>Flink · {t('ux.regProbe')}</th>
+            <th>{t('jobs.formJobName')}</th><th>{t('off.status')}</th><th>{t('ux.jobDiagnosis')}</th><th>Flink · {t('ux.regProbe')}</th>
             <th>{t('ux.routeCounts')}</th><th>{t('jobs.metaUpdated')}</th>
           </tr></thead><tbody>
             {listing.map((job) => {
@@ -412,6 +428,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                 isActive || effectiveStatus === 'UNKNOWN' || effectiveStatus === 'CANCEL_REQUESTED';
               const isRealFlinkJob = Boolean(job.flinkJobId && !job.flinkJobId.startsWith('bdp-flink-'));
               const statusMeta = formatJobStatus(effectiveStatus);
+              const guidance=jobGuidance(effectiveStatus,job.errorMessage);
               const flinkUiUrl =
                 job.flinkRestUrl && isRealFlinkJob
                   ? `${job.flinkRestUrl.replace(/\/$/, '')}/#/job/running/${job.flinkJobId}/overview`
@@ -434,16 +451,18 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
 
               return (
                 <React.Fragment key={job.id}>
-                  <tr data-testid={`job-card-${job.id}`} data-selected={selected===job.id}>
+                  <tr data-testid={`job-card-${job.id}`} data-selected={selected===job.id}
+                    onKeyDown={e=>{if(e.key==='Escape' && selected===job.id){setOpenMenuJobId(null);setSelected(undefined)}}}>
                     <td><button type="button" className="ops-link" aria-expanded={selected===job.id} id={'job-ref-'+job.id}
                       onClick={()=>{setOpenMenuJobId(null);setSelected(selected===job.id?undefined:job.id)}}>
                       {job.jobName}<small>#{job.id} · {job.jobCode}</small></button></td>
                     <td data-state={effectiveStatus}>{statusMeta.text}</td>
+                    <td className="job-diagnosis" data-empty={!guidance}>{guidance?t(guidance):'—'}</td>
                     <td><span className="compact-label">Flink · </span>{boundCluster||'—'}<small><span className="compact-label">{t('ux.regProbe')} · </span>{flinkHealth==='UNKNOWN'?t('ops.statusUnknown'):flinkHealth}</small></td>
                     <td>{t('ux.routeNumbers',{sources:job.datasourceIds?.length??'—',sinks:job.sinkIds?.length??'—'})}{checkHealth&&<small>{t('ux.regCheck')}</small>}</td>
                     <td><span className="compact-label">{t('jobs.metaUpdated')} · </span><JobTime value={job.updatedAt}/></td>
                   </tr>
-                  {selected===job.id&&<tr><td colSpan={5}>
+                  {selected===job.id&&<tr><td colSpan={6}>
                     <div className="job-inspect" onKeyDown={e=>{if(e.key==='Escape'){
                       if(menuOpen)setOpenMenuJobId(null);
                       else{setSelected(undefined);document.getElementById('job-ref-'+job.id)?.focus()}
@@ -555,6 +574,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                     )}
 
                     <dl className="job-facts">
+                      <div className="compact-label"><dt>{t('ux.routeCounts')}</dt><dd>{t('ux.routeNumbers',{sources:job.datasourceIds?.length??'—',sinks:job.sinkIds?.length??'—'})}</dd></div>
                       <div><dt>{t('jobs.metaParallelism')}</dt><dd>{formatNumber(job.parallelism)}</dd></div>
                       <div><dt>{t('jobs.metaCheckpoint')}</dt><dd>{formatCheckpointSummary(job)}</dd></div>
                       <div><dt>{t('jobs.metaEngine')}</dt><dd>Flink {String(job.jobConfig?.clusterFlinkVersion || '')}</dd></div>

@@ -610,3 +610,14 @@ test('incident and jobs views use the same state semantics',async()=>{
   assert.equal(jobStateKey('CANCELED'),jobStateKey('CANCELLED'));
   assert.notEqual(jobStateKey('CANCEL_REQUESTED'),jobStateKey('CANCELED'));
 });
+
+test('triage uses the effective job state and never reflects arbitrary error text',async()=>{
+  const {jobGuidance}=await import('../src/utils/jobSearch.ts');
+  for(const status of ['FINISHED','RUNNING','CANCELED'])assert.equal(jobGuidance(status,'connection refused'),null);
+  assert.equal(jobGuidance('UNKNOWN','schema mismatch'),'ux.jobUncertain');
+  for(const [message,key] of [['missing column event_id','jobSchema'],['Schema mismatch','jobSchema'],
+    ['CHECKPOINT 17 timed out','jobCheckpoint'],['connectException','jobConnection'],
+    [null,'jobMissingCause'],['   ','jobMissingCause'],['unrecognized raw error','jobSeeDetails']]){
+    assert.equal(jobGuidance('FAILED',message),'ux.'+key);
+  }
+});

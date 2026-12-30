@@ -22,3 +22,15 @@ export function jobStateKey(status:string){
     default:return 'jobs.statusUnknown';
   }
 }
+
+
+// List guidance is deliberately bounded. Never copy raw engine errors to the list.
+export function jobGuidance(status:string, message?:string|null) {
+  if(status==='UNKNOWN')return 'ux.jobUncertain';
+  if(status!=='FAILED')return null;
+  if(!message?.trim())return 'ux.jobMissingCause';
+  if(/schema mismatch|missing column|unknown column|column .{1,80} not found/i.test(message))return 'ux.jobSchema';
+  if(/checkpoint.{0,80}(?:timed? ?out|timeout|expired)/i.test(message))return 'ux.jobCheckpoint';
+  if(/connection refused|connectexception|failed to connect/i.test(message))return 'ux.jobConnection';
+  return 'ux.jobSeeDetails';
+}

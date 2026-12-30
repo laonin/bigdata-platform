@@ -1100,14 +1100,11 @@ export default function App() {
             />
           )}
 
-          {activeNav === 'jobs' && mayOpen(grants,'scheduler') && <div className="flex gap-3 items-center flex-wrap mb-3">
-            <button className="bd-btn" onClick={()=>navigate('scheduler')}>← {t('nav.schedulerFull')}</button>
-            <strong className="text-sm">{t('ux.integrate')}</strong>
-            <span className="text-xs">{t('ux.flow')}</span>
-            {mayOpen(grants,'features') && <button className="bd-btn" onClick={()=>navigate('features')}>{t('nav.featuresFull')} →</button>}</div>}
           {activeNav === 'jobs' && (
             <ComputeJobsPage
               key={`jobs-${activeEnvCode}`}
+              goStudio={mayOpen(grants,'scheduler')?()=>navigate('scheduler'):undefined}
+              goFeatures={mayOpen(grants,'features')?()=>navigate('features'):undefined}
               jobs={jobs}
               datasources={datasources}
               clusters={clusters}

@@ -341,3 +341,16 @@ R34 的主站與隔離站經獨立複驗。R35 以相同來源和使用者條件
 使用本批測試框架自己的停止流程，正常退出碼 0。127.0.0.1 的 QA 56472、Worker 64878 及專用 MySQL 64863 均已停止，專用 schema 查得 0，合成帳號隨庫回收，臨時登入說明已刪除。保留驗收證據和原有服務。
 
 主站 18080 保持 PID 14568，健康 UP，38 份 JS/CSS 一致，V6 遷移及角色、預設環境檢查通過。13:27:57 與 13:28:04 取樣，#13 及 #14 均 RUNNING 且兩次心跳時間有推進。原庫仍為 V4。另行執行的切庫前 ready 要求舊庫零連線，因 10 條 Sleep 未過，並未進行切庫。日常 verify 通過，未中斷其他連線。原規格 9.4 保持開放。
+
+
+## 第 36 輪
+
+R35 同版全新回環 QA。20 個組件、503 個離線任務、12 筆合成終態作業。收起流程與跨頁說明，行動版將綁定與探測放在作業詳情，清單優先顯示作業狀態、已知失敗類型、下一步與更新時間。375×812 首列上移 152px，第一列高度由 156 降至 117px，四語完整列 2 → 4（改前採繁中）。
+
+前端 72 項、Maven 60 項、建置通過。38 份資產、健康、授權、#13 與 #14 心跳已核對。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/10/14/14/9/10/5/4/4/9。只歸類有明確訊息的故障，未知原因仍需查看原始詳情。手機查綁定需展開，未實測高負載或真實故障修復。保留 9.4，接續瀏覽集群故障及查詢上下文。
+
+[七模組操作矩陣](../../../docs/ux-review/r36/matrix.md) · [mobile-before](../../../docs/ux-review/r36/r36-mobile-before.png) · [mobile-after](../../../docs/ux-review/r36/r36-mobile-after.png) · [wide-before](../../../docs/ux-review/r36/r36-wide-before.png) · [wide-after](../../../docs/ux-review/r36/r36-wide-after.png) · [detail-before](../../../docs/ux-review/r36/r36-detail-before.png) · [detail-after](../../../docs/ux-review/r36/r36-detail-after.png) · [long](../../../docs/ux-review/r36/r36-long.png) · [long-detail](../../../docs/ux-review/r36/r36-long-detail.png) · [en-after](../../../docs/ux-review/r36/r36-en-after.png) · [ja-after](../../../docs/ux-review/r36/r36-ja-after.png) · [zh-CN-after](../../../docs/ux-review/r36/r36-zh-CN-after.png) · [zh-TW-after](../../../docs/ux-review/r36/r36-zh-TW-after.png) · [create](../../../docs/ux-review/r36/r36-create.png) · [flow](../../../docs/ux-review/r36/r36-flow.png)
+
+18080 2026-12-30 13:57:17 +08:00 R36 14568 -> 128060 assets/index-CySRmMf8.js assets/index-sUJd23oS.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=877 /ops JS CSS hashes health csrf auth rbac jobs OK
