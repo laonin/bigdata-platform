@@ -110,6 +110,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [maximized,maximize]=useState(false);
   const [panel,setPanel]=useState<'preview'|'history'|'query'>();
   const [query,setQuery]=useState<QueryResult>();
+  const adjustDate=useRef<((result:QueryResult)=>boolean)|null>(null);
+  const [selectionExpired,setSelectionExpired]=useState(false);
   const queryLabels=previewCopy[locale];
   const canQuery=act('explorer:doris:sql') && has('menu:explorer') && has('tab:explorer:doris') &&
     has('explorer:doris:view') && has('datasources:datasource:view') && has('scheduler:instance:view') &&
@@ -547,7 +549,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             actions={offerRun ?
               (hasSelection,getSql)=><EditorRun task={task} saved={savedTask}
                 source={source} selected={hasSelection} getSql={getSql} getRange={()=>rangeReader.current?.()} busy={data.busy} uncertain={uncertainRuns.current}
-                blocked={noWorker} business={business} canQuery={canQuery}
+                blocked={noWorker} business={business} canQuery={canQuery} adjustDate={adjustDate}
                 sources={!data.sourceError && has('datasources:datasource:view') ? data.sources : []}
                 copySource={act('scheduler:task:create')?destination=>{
                   const clone=copyLocal(task,actor,[...occupied,task.code],buffers.map(b=>b.task.draft.name),t('ux.copyLabel'));
@@ -557,7 +559,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
                 }:undefined}
                 onQueryStart={()=>setQuery(undefined)}
                 onResult={rows=>{
-                  setQuery(rows);setPanel('query');setFocused(false);maximize(false);
+                  setQuery(rows);setSelectionExpired(false);setPanel('query');setFocused(false);maximize(false);
                   setSizes(prev=>({...prev,output:true}));
                 }}
                 onSubmitted={(id,sql,from,to)=>{
@@ -595,7 +597,12 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
               <summary>{words.sent}{result.business!==undefined?' · '+t('off.biz')+' '+new Date(result.business).toLocaleString(locale,{timeZone:result.zone,hourCycle:'h23'})+' '+result.zone:''}</summary>
               <pre>{result.sql}</pre>
             </details>
-            {!result.response.rows.length && <p role="status">{queryLabels.empty}</p>}
+            {!result.response.rows.length && <div className="bd-query-empty">
+              <span role="status">{queryLabels.empty}</span>
+              {result.business!==undefined && <button className="bd-btn" data-testid="adjust-date" type="button" disabled={data.busy}
+                onClick={()=>setSelectionExpired(!adjustDate.current?.(result))}>{queryLabels.adjust}</button>}
+              {selectionExpired && <p role="alert">{queryLabels.reselect}</p>}
+            </div>}
             <div className="bd-query-grid" tabIndex={0} role="region" aria-label={queryLabels.rows}>
               <table aria-label={queryLabels.rows}>
                 <thead><tr>{result.response.columns.map(column=><th scope="col" key={column}>{column}</th>)}</tr></thead>

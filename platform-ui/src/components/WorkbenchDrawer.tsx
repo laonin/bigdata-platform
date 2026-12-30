@@ -6,12 +6,12 @@ import {useVisibleOverlay} from '../hooks/useVisibleOverlay';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
 /** 工作台共用側欄。沿用平臺的焦點圈選與 Escape 復原。 */
-export function WorkbenchDrawer({title, children, close, wide = false}: {
-  title: string; children: ReactNode; close: () => void; wide?: boolean;
+export function WorkbenchDrawer({title, children, close, wide = false, initialFocusRef}: {
+  title: string; children: ReactNode; close: () => void; wide?: boolean; initialFocusRef?:React.RefObject<HTMLElement | null>;
 }) {
   const [expanded,setExpanded] = useState(false);
   const open=useVisibleOverlay(true,close);
-  const ref = useModalBehavior(open, close);
+  const ref = useModalBehavior(open, close, {initialFocusRef});
   const { t } = useI18n();
   if(!open) return null;
   return createPortal(

@@ -256,3 +256,45 @@ test('Doris copy only resolves authorized exact mapped matches and never execute
   assert.deepEqual(copied,[one]);
   assert.deepEqual(calls,['/api/v1/offline-tasks/8/editor-preview']);
 });
+
+const {localDay,startOfDay}=await import('../src/pages/offline/selectionReview.ts');
+test('task calendar uses the first valid local minute across date, DST and offset boundaries',()=>{
+  for(const [day,zone,utc] of [
+    ['2026-12-26','Asia/Taipei','2026-12-25T16:00'],
+    ['2026-12-26','Asia/Kathmandu','2026-12-25T18:15'],
+    ['2026-03-08','America/New_York','2026-03-08T05:00'],
+    ['2026-03-09','America/New_York','2026-03-09T04:00'],
+    ['2026-11-01','America/New_York','2026-11-01T04:00'],
+    ['2026-11-02','America/New_York','2026-11-02T05:00'],
+    ['2018-11-04','America/Sao_Paulo','2018-11-04T03:00'],
+    ['2024-02-29','Pacific/Kiritimati','2024-02-28T10:00']
+  ]){
+    assert.equal(startOfDay(day,zone),utc);assert.equal(localDay(utc,zone),day);
+    assert.notEqual(localDay(new Date(Date.parse(utc+'Z')-60000).toISOString().slice(0,16),zone),day);
+  }
+  assert.equal(startOfDay('2011-12-30','Pacific/Apia'),'');
+  assert.equal(startOfDay('2026-02-29','UTC'),'');
+  assert.equal(startOfDay('2026-04-11','Missing/Zone'),'');
+  assert.equal(localDay('','Asia/Taipei'),'');
+});
+test('empty result adjustment checks the complete document and range before reopening, no automatic request',async t=>{
+  const raw="SELECT '${yyyy-MM-dd}'";
+  const buf={...saved,draft:{...saved.draft,type:'DORIS_SQL',zone:'Asia/Taipei',script:raw+';DELETE FROM t'}};
+  const sourceDoris={...source,type:'DORIS_SQL',cluster:'west'};
+  const adjustDate={current:null};
+  let from=0;
+  const u=setup(t,{adjustDate,getSql:()=>raw,getRange:()=>({from,to:from+raw.length,text:raw}),task:buf,saved:buf,
+    canQuery:true,source:sourceDoris});
+  const last={taskId:8,revision:9,physical:'unique',sourceId:19,database:'lab',zone:'Asia/Taipei',
+    original:buf.draft.script,from:0,to:raw.length,business:Date.parse('2026-12-25T16:00Z')};
+  for(const changed of [{taskId:7},{revision:8},{physical:'other'},{sourceId:5},{database:'other'},
+    {zone:'UTC'},{original:raw},{from:1},{to:1}])assert.equal(adjustDate.current({...last,...changed}),false);
+  from=4;assert.equal(adjustDate.current(last),false);
+  from=0;
+  act(()=>{assert.equal(adjustDate.current(last),true)});
+  assert.equal(u.find({type:'date'}).props.value,'2026-12-26');
+  assert.ok(u.confirm().disabled);
+  act(()=>u.find({type:'date'}).props.onChange({target:{value:'2026-12-30'}}));
+  assert.equal(u.find({type:'datetime-local'}).props.value,'2026-12-29T16:00');
+  assert.ok(u.confirm().disabled);assert.deepEqual(u.calls,[]);
+});

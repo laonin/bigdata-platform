@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {Play} from 'lucide-react';
 import {ApiError, isAbortError, request} from '../../api/client';
 import {WorkbenchDrawer} from '../../components/WorkbenchDrawer';
@@ -6,10 +6,11 @@ import {useI18n} from '../../i18n/I18nContext';
 import {executionTarget, operation, requestKey, runText} from './editorRunPolicy';
 import {previewCopy, type QueryResult} from './previewCopy';
 import type {EditorRangeReader} from './ScriptEditor';
-import {candidateKey,dorisCandidates} from './selectionReview';
+import {candidateKey,dorisCandidates,localDay,startOfDay} from './selectionReview';
 import type {Task, Source} from './model';
 
 interface Props {
+  adjustDate?:{current:((result:QueryResult)=>boolean)|null};
   uncertain?:Map<string,string>;
   task:Task; saved?:Task; source?:Source; selected:boolean; getSql:()=>string|undefined;
   getRange?:EditorRangeReader; business?:string; canQuery?:boolean;
@@ -19,16 +20,17 @@ interface Props {
 interface Preview {targetDatabase?:string|null;script:string;write:boolean;otherDatabase?:string;limited:boolean;mysqlCast:boolean}
 interface Review {
   original:string; from?:number; to?:number; selected:boolean; task:Task; target:string;
-  business:string; preview?:Preview; fingerprint:string; requestId:string;
+  business:string; adjusting?:boolean; preview?:Preview; fingerprint:string; requestId:string;
 }
 
 export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,busy,onSubmitted,uncertain,
-  business,canQuery,onQueryStart,onResult,copySource,sources=[]}:Props) {
+  business,canQuery,onQueryStart,onResult,copySource,sources=[],adjustDate}:Props) {
   const local=useRef(new Map<string,string>());
   const pending=uncertain??local.current;
   const {locale,t}=useI18n();
   const l=runText[locale], c=previewCopy[locale];
   const [review,setReview]=useState<Review>();
+  const dayInput=useRef<HTMLInputElement>(null);
   const [chosen,setChosen]=useState('');
   const [ack,setAck]=useState(false);
   const [sending,setSending]=useState(false);
@@ -102,13 +104,23 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
       if(seq===sequence.current&&!isAbortError(e))setError(explain(e instanceof ApiError?e.code:undefined));
     }finally{if(seq===sequence.current)setLoading(false);}
   }
-  function open() {
+  function open(previous?:QueryResult) {
     const original=getSql()??'',range=getRange?.();
+    if(previous && (previous.business===undefined || previous.taskId!==task.id || previous.revision!==task.revision ||
+      previous.sourceId!==source?.id || previous.physical!==source.physicalClusterId ||
+      previous.database!==source.database || previous.original!==task.draft.script || !available || !canQuery ||
+      previous.zone!==saved?.draft.zone || !original || previous.from!==range?.from || previous.to!==range?.to ||
+      original!==(previous.from===undefined ? previous.original : previous.original.slice(previous.from,previous.to))))return false;
     const fingerprint=keyFor(original);
     const outstanding=pending.get(fingerprint);
     setError(outstanding?l.unknown:'');setAck(false);setRejected(false);setLoading(false);
     const plan:Review={original,from:range?.from,to:range?.to,selected,task,target,fingerprint,requestId:outstanding??requestKey(),
-      business:business??new Date().toISOString().slice(0,16)};
+      business:previous?.business!==undefined?new Date(previous.business).toISOString().slice(0,16):
+        business??new Date().toISOString().slice(0,16)};
+    if(previous){
+      setReview({...plan,adjusting:true});
+      return true;
+    }
     const query=task.draft.type==='DORIS_SQL'&&operation(original)==='SELECT';
     // Only request extra review here. The server decides from parsed tables, not from these hints.
     const checkTarget=task.draft.type==='MYSQL_SQL' &&
@@ -118,6 +130,18 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
       setReview(plan);
       if(available&&(!query||canQuery&&source?.cluster))void expand(plan);
     }else setReview({...plan,preview:{script:original,write:operation(original)!=='SELECT',limited:false,mysqlCast:false}});
+  }
+  // The results panel must always consult the live selection, never the last response's callback.
+  useLayoutEffect(()=>{
+    if(!adjustDate)return;
+    adjustDate.current=result=>open(result)===true;
+    return ()=>{adjustDate.current=null;};
+  });
+  function changeBusiness(value:string){
+    if(!review)return;
+    sequence.current++;setLoading(false);setAck(false);setRejected(false);
+    setError(value?'':c.badDate);
+    setReview({...review,business:value,preview:undefined});
   }
   function close() {
     if(!sendingRef.current){sequence.current++;setReview(undefined);}
@@ -170,23 +194,27 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
     }
   }
   return <>
-    <button type="button" className="bd-btn primary" disabled={busy} onClick={open} title={l.scope} data-testid="editor-run">
+    <button type="button" className="bd-btn primary" disabled={busy} onClick={()=>open()} title={l.scope} data-testid="editor-run">
       <Play size={14}/>{selected?l.part:l.full}
     </button>
-    {review && <WorkbenchDrawer title={l.title} close={close}>
+    {review && <WorkbenchDrawer title={l.title} close={close} initialFocusRef={review.adjusting?dayInput:undefined}>
       <section className="space-y-3 text-sm" data-testid="editor-review">
         <strong className="block break-all">{task.code} · r{task.revision} · {task.draft.type}</strong>
         <p className="break-all">{l.target}{source&&<> · #{source.id} · {source.name} / <b>{source.database}</b></>}</p>
         {parameters && <div className="space-y-1">
-          <label className="bd-label">{c.when}
-            <input type="datetime-local" data-testid="editor-business" disabled={sending} value={review.business}
-              onChange={e=>{
-                sequence.current++;setLoading(false);setAck(false);setRejected(false);setError('');
-                setReview({...review,business:e.target.value,preview:undefined});
-              }}/>
-          </label>
-          <div>{c.zone} · <b>{saved?.draft.zone}</b></div>
-          {checked && <div>{new Date(input(review).context.bizTime).toLocaleString(locale,{timeZone:saved?.draft.zone,hourCycle:'h23'})}</div>}
+          <div className="bd-business">
+            <label className="bd-label">{c.calendar} · {saved?.draft.zone}
+              <input type="date" ref={dayInput} data-testid="task-day" disabled={sending||!saved?.draft.zone}
+                value={localDay(review.business,saved?.draft.zone??'')}
+                onChange={e=>changeBusiness(startOfDay(e.target.value,saved?.draft.zone??''))}/>
+            </label>
+            <label className="bd-label">{c.when}
+              <input type="datetime-local" data-testid="editor-business" disabled={sending} value={review.business}
+                onChange={e=>changeBusiness(e.target.value)}/>
+            </label>
+          </div>
+          <p className="bd-muted">{c.startDay}</p>
+          {localDay(review.business,saved?.draft.zone??'') && <div>{c.zone} · <b>{saved?.draft.zone}</b> · {new Date(input(review).context.bizTime).toLocaleString(locale,{timeZone:saved?.draft.zone,hourCycle:'h23'})}</div>}
           {!checked && !loading && !issue && <button className="bd-btn" type="button" data-testid="expand-sql"
             disabled={!Number.isFinite(Date.parse(review.business+'Z'))} onClick={()=>void expand(review)}>{c.expand}</button>}
           <details><summary className="cursor-pointer">{c.original}</summary><pre className="max-h-[32dvh] overflow-auto whitespace-pre-wrap break-all">{review.original}</pre></details>
