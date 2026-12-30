@@ -152,7 +152,7 @@ export default function App() {
   });
   // 工作區只在同一環境世代保留。登出、撤權及環境切換都會卸載內容。
   const assetFilters=useRef<import('./pages/DatasourcesPage').AssetFilters>();
-  const [assetTarget,setAssetTarget]=useState<{code:string;generation:number;id?:number;origin?:'ops';scope?:string}>();
+  const [assetTarget,setAssetTarget]=useState<{code:string;generation:number;id?:number;origin?:'ops'|'jobs';scope?:string}>();
   // App 分頁內記憶體。主動離開時清空，只有重新授權後的 Studio 可讀。
   const unsaved=useRef<import('./pages/offline/Studio').Recovery>();
   const [target,setTarget]=useState<{id:number;generation:number;source?:import('./pages/offline/model').Source}>();
@@ -373,6 +373,7 @@ export default function App() {
       unsaved.current=undefined;
   },[policy,currentUser,envReady,draftScope]);
   const queryScope = envGeneration + ':' + draftScope;
+  const jobView=React.useMemo<import('./pages/ComputeJobsPage').JobView>(()=>({}),[queryScope]);
   const requirements = React.useMemo<{manual?:string;chat?:string}>(()=>({}),[queryScope]);
   useEffect(() => {
     if (activeNav === 'explorer' && currentUser && envReady && mayOpen(grants, 'explorer')) {
@@ -1088,6 +1089,7 @@ export default function App() {
               develop={mayOpen(grants,'scheduler') && grants.has('tab:scheduler:task') && grants.has('scheduler:task:view') && canAct(grants,'scheduler:task:create')
                 ? source=>{setTarget({id:0,generation:envGeneration,source});navigate('scheduler');} : undefined}
               target={assetTarget?.generation===envGeneration&&(!assetTarget.scope||assetTarget.scope===queryScope)?assetTarget:undefined}
+              returnToJobs={assetTarget?.origin==='jobs'&&assetTarget.scope===queryScope&&mayOpen(grants,'jobs')?()=>navigate('jobs'):undefined}
               returnToOps={assetTarget?.origin==='ops'&&assetTarget.scope===queryScope&&mayOpen(grants,'ops')?()=>navigate('ops'):undefined}
               key={`ds-${activeEnvCode}`}
               datasources={datasources}
@@ -1102,11 +1104,16 @@ export default function App() {
 
           {activeNav === 'jobs' && (
             <ComputeJobsPage
-              key={`jobs-${activeEnvCode}`}
+              key={queryScope} view={jobView}
+              inspectAsset={mayOpen(grants,'datasources') && loadState.datasources.initialized &&
+                !loadState.datasources.error && !loadState.jobs.error ? (code,id)=>{
+                  setAssetTarget({code,id,generation:envGeneration,origin:'jobs',scope:queryScope});
+                  navigate('datasources');
+                }:undefined}
               goStudio={mayOpen(grants,'scheduler')?()=>navigate('scheduler'):undefined}
               goFeatures={mayOpen(grants,'features')?()=>navigate('features'):undefined}
               jobs={jobs}
-              datasources={datasources}
+              datasources={mayOpen(grants,'datasources')?datasources:[]}
               clusters={clusters}
               userRole={currentUser.role}
               initialized={loadState.jobs.initialized}

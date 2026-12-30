@@ -46,6 +46,7 @@ interface DatasourcesPageProps {
   develop?:(source:Source)=>void;
   target?:{code:string;id?:number};
   returnToOps?:()=>void;
+  returnToJobs?:()=>void;
   datasources: DatasourceAsset[];
   clusters?: ClusterItem[];
   userRole?: UserRole;
@@ -113,7 +114,7 @@ function requiredClusterTypeForDatasource(dsType: DatasourceType): string {
 
 export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   datasources,
-  clusters: propClusters,target,filters,environment='',develop,returnToOps,
+  clusters: propClusters,target,filters,environment='',develop,returnToOps,returnToJobs,
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
@@ -177,10 +178,10 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
     if(!pin||aimed.current===pin||!match)return;
     const frame=requestAnimationFrame(()=>{
       const item=document.getElementById('asset-name-'+match.id);
-      if(item){aimed.current=pin;item.focus();item.scrollIntoView({block:'nearest'})}
+      if(item){aimed.current=pin;if(returnToJobs)setDetail(match.id);item.focus();item.scrollIntoView({block:'nearest'})}
     });
     return ()=>cancelAnimationFrame(frame);
-  },[pin,match,initialized]);
+  },[pin,match,initialized,returnToJobs]);
   useEffect(()=>{
     if(!pin)filters.current={type:category,search:typed,detail};
   },[category,typed,detail,filters,pin]);
@@ -659,7 +660,8 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         )}
       </div>
 
-      {(pin||returnToOps)&&<div className="asset-origin">
+      {(pin||returnToOps||returnToJobs)&&<div className="asset-origin">
+        {returnToJobs&&<button type="button" className="ops-link" onClick={returnToJobs} data-testid="return-job">← {t('ux.backJob')}</button>}
         {returnToOps&&<button type="button" className="ops-link" onClick={returnToOps} data-testid="return-inspection">← {t('ux.backInspect')}</button>}
         {pin&&<><span>{t('ux.specifiedAsset')} · {match?'#'+match.id+' · '+match.datasourceCode:t('ux.regUnavailable')}</span>
           <button type="button" className="ops-link" onClick={restoreList}>{t('ux.backInventory')}</button></>}

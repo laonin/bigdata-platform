@@ -441,6 +441,8 @@ export const zhTW = {
   'ux.remoteUnknown': "遠端停止尚未確認。",
   'ux.doneIssues': "已結束，有未成功實例",
   'ux.batchDone': "已完成",
+  'ux.backJob': "返回計算作業",
+  'ux.bindingUnavailable': "找不到可檢視的綁定資產",
   'off.history': "執行歷史",
   'off.logs': "執行日誌",
   'off.duration': "耗時",

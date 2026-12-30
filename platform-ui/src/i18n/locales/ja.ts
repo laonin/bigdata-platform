@@ -443,6 +443,8 @@ export const ja: Record<TranslationKey, string> = {
   'ux.remoteUnknown': "リモートの停止は未確認です。",
   'ux.doneIssues': "未成功の実行あり（終了）",
   'ux.batchDone': "完了",
+  'ux.backJob': "計算ジョブに戻る",
+  'ux.bindingUnavailable': "参照できる連携先がありません",
   'off.history': "実行履歴",
   'off.logs': "実行ログ",
   'off.duration': "所要時間",

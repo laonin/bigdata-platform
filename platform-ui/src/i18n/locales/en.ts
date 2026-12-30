@@ -443,6 +443,8 @@ export const en: Record<TranslationKey, string> = {
   'ux.remoteUnknown': "Remote stop unconfirmed.",
   'ux.doneIssues': "Finished with unsuccessful runs",
   'ux.batchDone': "Completed",
+  'ux.backJob': "Back to compute jobs",
+  'ux.bindingUnavailable': "No accessible asset for this binding",
   'off.history': "Run history",
   'off.logs': "Logs",
   'off.duration': "Duration",

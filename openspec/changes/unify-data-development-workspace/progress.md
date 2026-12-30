@@ -423,3 +423,16 @@ R41 服務端。批次清單依當前環境統計 FAILED 和 TIMEOUT 的數量�
 [七模組操作矩陣](../../../docs/ux-review/r41/matrix.md) · [list-before](../../../docs/ux-review/r41/r41-list-before.png) · [list-after](../../../docs/ux-review/r41/r41-list-after.png) · [review-before](../../../docs/ux-review/r41/r41-review-before.png) · [review-after](../../../docs/ux-review/r41/r41-review-after.png) · [batch-before](../../../docs/ux-review/r41/r41-batch-before.png) · [batch-after](../../../docs/ux-review/r41/r41-batch-after.png) · [detail-combined](../../../docs/ux-review/r41/r41-detail-combined.png) · [review-combined](../../../docs/ux-review/r41/r41-review-combined.png) · [batch-combined](../../../docs/ux-review/r41/r41-batch-combined.png) · [desktop](../../../docs/ux-review/r41/r41-desktop.png)
 
 18080 2026-12-30 14:34:30 +08:00 R41 125780 -> 100832 assets/index-BmMtqqu6.js assets/index-Ci1_u7LP.css jar=811B1B0FFEBAF2367944CCC1A20C710FDF82987E4431ED5751F237935070F2C9 catalog=85,89 gapMs=997 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 42 輪
+
+從計算作業依環境授權、ID、方向與資產類型建立檢視入口，資產頁再比對 ID 與編碼。無實例識別碼時移除空詳情。390、375、1366 實測 #1 → #92／#5 → 返回，保留失敗、最近更新與展開焦點。桌面初次斷言誤把表頭算作資料列，改計 article.asset-row 後四條往返均確認只有一筆。切換環境後清空。前端 76、Java 90 通過，沿用 R41 相同 JAR。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+另核對 [兩次 Doris 真機調度](../../../docs/ux-review/lab-olap41/R41.md) 已提交第一筆後缺表只寫入一次，普通首句失敗仍重試。此為隔離單節點，不關閉 9.4。QA 目前 506 個任務、5 個實例、5 筆派發、2 個補算批次、12 個合成計算作業，無新增特徵或 Flink 提交。保留至獨立複驗通知。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。已知資產頁仍顯示 UNKNOWN 及總數，下一輪應統一最近探測文案並展示符合數／總數。未測大規模併發或真實身分撤權。
+
+[七模組操作矩陣](../../../docs/ux-review/r42/matrix.md) · [job-before](../../../docs/ux-review/r42/r42-job-before.png) · [job-after](../../../docs/ux-review/r42/r42-job-after.png) · [bindings-before](../../../docs/ux-review/r42/r42-bindings-before.png) · [bindings-source](../../../docs/ux-review/r42/r42-bindings-source.png) · [asset-source](../../../docs/ux-review/r42/r42-asset-source.png) · [return-source](../../../docs/ux-review/r42/r42-return-source.png) · [asset-sink](../../../docs/ux-review/r42/r42-asset-sink.png) · [return-sink](../../../docs/ux-review/r42/r42-return-sink.png) · [desktop-before](../../../docs/ux-review/r42/r42-desktop-before.png) · [desktop-after](../../../docs/ux-review/r42/r42-desktop-after.png) · [asset-wide](../../../docs/ux-review/r42/r42-asset-wide.png) · [return-wide](../../../docs/ux-review/r42/r42-return-wide.png) · [asset-small](../../../docs/ux-review/r42/r42-asset-small.png) · [return-small](../../../docs/ux-review/r42/r42-return-small.png) · [filter](../../../docs/ux-review/r42/r42-filter.png) · [scope](../../../docs/ux-review/r42/r42-scope.png) · [reset](../../../docs/ux-review/r42/r42-reset.png)
+
+18080 2026-12-30 14:39:19 +08:00 R42 100832 -> 129112 assets/index-CPt3m4n4.js assets/index-DghLsigM.css jar=811B1B0FFEBAF2367944CCC1A20C710FDF82987E4431ED5751F237935070F2C9 catalog=85,89 gapMs=1001 /ops JS CSS hashes health csrf auth rbac jobs OK

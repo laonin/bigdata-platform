@@ -755,3 +755,12 @@
   .bd-work .bd-batches td:last-child {grid-column:1/-1}
   .bd-work .bd-batches td:last-child button {min-height:38px;white-space:normal}
 }
+
+.job-routes .job-bindings {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:10px;min-width:0}
+.job-bindings>div {min-width:0;border-top:1px solid var(--ws-stroke);padding-top:6px}
+.job-bindings :is(button,.binding-info) {display:grid;width:100%;min-height:44px;gap:2px;text-align:left;overflow-wrap:anywhere;color:var(--ws-muted);padding:6px 0}
+.job-bindings button:hover {background:var(--ws-hover)}
+.job-bindings button b {color:var(--ws-link,#0284c7);text-decoration:underline;text-underline-offset:3px;font-weight:500}
+.dark .job-bindings button b {color:#7dd3fc}
+.job-bindings button:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+@media(max-width:700px){.job-routes .job-bindings{grid-template-columns:minmax(0,1fr);gap:3px}}

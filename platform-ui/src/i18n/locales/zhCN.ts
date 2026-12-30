@@ -443,6 +443,8 @@ export const zhCN: Record<TranslationKey, string> = {
   'ux.remoteUnknown': "远端停止尚未确认。",
   'ux.doneIssues': "已结束，有未成功实例",
   'ux.batchDone': "已完成",
+  'ux.backJob': "返回计算作业",
+  'ux.bindingUnavailable': "找不到可查看的绑定资产",
   'off.history': "执行历史",
   'off.logs': "执行日志",
   'off.duration': "耗时",

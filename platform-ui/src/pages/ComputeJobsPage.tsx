@@ -1,4 +1,5 @@
 import {matchesJob,jobStateKey,jobGuidance} from '../utils/jobSearch';
+import {JobBindings} from './JobBindings';
 import {JobTime} from '../components/JobTime';
 import { launchRequest } from '../utils/jobContracts';
 import { usePermission } from '../security/PermissionGate';
@@ -18,7 +19,6 @@ import {
   Copy,
   Check,
   ChevronDown,
-  ChevronRight,
   Activity,
   Cpu,
   AlertTriangle,
@@ -47,7 +47,13 @@ function resolveKafkaTopic(ds: DatasourceAsset): string {
   return String(ds.connectionConfig?.topic || ds.tableName || '').trim();
 }
 
+export interface JobView {
+  term?:string; statusFilter?:string; order?:string; selected?:number; returnFocus?:string;
+}
+
 interface ComputeJobsPageProps {
+  view?:JobView;
+  inspectAsset?:(code:string,id:number)=>void;
   goStudio?:()=>void;
   goFeatures?:()=>void;
   jobs: ComputeJob[];
@@ -64,7 +70,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   jobs,
   datasources,
   clusters: propClusters,
-  goStudio, goFeatures,
+  goStudio, goFeatures, view, inspectAsset,
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
@@ -115,7 +121,6 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
   const createDrawerRef = useModalBehavior(createDrawerOpen, () => setCreateDrawerOpen(false));
   const [openMenuJobId, setOpenMenuJobId] = useState<number | null>(null);
-  const [expandedJobId, setExpandedJobId] = useState<number | null>(null);
   const [stopTarget, setStopTarget] = useState<ComputeJob | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -148,11 +153,25 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   const dsMap = new Map(datasources.map((d) => [d.id, d]));
   const [flowOpen,setFlowOpen]=useState(false);
   const flowButton=React.useRef<HTMLButtonElement>(null);
-  const [term,setTerm]=useState('');
-  const [statusFilter,setStatusFilter]=useState('');
-  const [order,setOrder]=useState('incident');
+  const [term,setTerm]=useState(view?.term??'');
+  const [statusFilter,setStatusFilter]=useState(view?.statusFilter??'');
+  const [order,setOrder]=useState(view?.order??'incident');
   const input=React.useRef<HTMLInputElement>(null);
-  const [selected,setSelected]=useState<number>();
+  const [selected,setSelected]=useState<number|undefined>(view?.selected);
+  useEffect(()=>{
+    if(view)Object.assign(view,{term,statusFilter,order,selected});
+  },[view,term,statusFilter,order,selected]);
+  useEffect(()=>{
+    if(!initialized || !view?.returnFocus)return;
+    const frame=requestAnimationFrame(()=>{
+      const element=document.getElementById(view.returnFocus!) ||
+        document.getElementById('job-ref-'+selected) || input.current;
+      view.returnFocus=undefined;
+      element?.focus();
+      element?.scrollIntoView({block:'center'});
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[view,initialized,selected]);
   const stateOf=(j:ComputeJob)=>j.attemptStatus||j.status;
   const severity=(job:ComputeJob)=>['FAILED','UNKNOWN'].includes(stateOf(job))?0:ACTIVE_JOB_STATES.has(stateOf(job))?1:2;
   const listing=sortedJobs.filter(job=>(!statusFilter||stateOf(job)===statusFilter)&&matchesJob(job,term,dsMap)).sort((a,b)=>order==='name'?a.jobName.localeCompare(b.jobName):
@@ -434,7 +453,6 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                   ? `${job.flinkRestUrl.replace(/\/$/, '')}/#/job/running/${job.flinkJobId}/overview`
                   : null;
               const flinkUiBlocked = flinkUiUrl ? isRemoteBlockedLocalUrl(flinkUiUrl) : false;
-              const isExpanded = expandedJobId === job.id;
               const menuOpen = openMenuJobId === job.id;
               const boundCluster =
                 job.flinkClusterCode ||
@@ -582,35 +600,17 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                     </dl>
                     <div className="job-routes">
                       <span>Flink · {boundCluster || t('common.unknown')} · {t('ux.regProbe')} · {flinkHealth==='UNKNOWN'?t('ops.statusUnknown'):flinkHealth}</span>
-                      {[...(job.datasourceIds??[]),...(job.sinkIds??[])].map(id=>{
-                        const ds=dsMap.get(id);
-                        const cluster=ds && propClusters?.find(c=>c.id===ds.clusterId);
-                        return <span key={id}>{ds?'#'+id+' · '+ds.datasourceType+' · '+ds.datasourceCode:'DS#'+id} · {cluster?.healthStatus||t('ops.statusUnknown')}</span>
-                      })}
+                      <JobBindings job={job} sources={dsMap} clusters={propClusters}
+                        open={inspectAsset?(source,focus)=>{
+                          if(view)view.returnFocus=focus;
+                          inspectAsset(source.datasourceCode,source.id);
+                        }:undefined}/>
                     </div>
                     {checkHealth && <p className="bd-muted">{t('ux.verifyBindings')}</p>}
-                    {/* Bound Sources + Expandable ID Details */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-800">
-                      <span className="bd-muted">{t('jobs.metaJobId')} · {job.flinkJobId||t('ux.noJobId')}</span>
-                      <button
-                        type="button"
-                        onClick={() => setExpandedJobId(isExpanded ? null : job.id)}
-                        className="min-h-[36px] px-2.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 inline-flex items-center gap-1 transition"
-                      >
-                        <span>{isExpanded ? t('common.collapse') : t('common.details')}</span>
-                        {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                      </button>
-                    </div>
-
-                    {isExpanded && (
-                      <div className="rounded-xl bg-slate-50 dark:bg-slate-950/65 border border-slate-200/80 dark:border-slate-800 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="min-w-0 space-y-1">
-                          <div className="text-xs text-slate-500 dark:text-slate-400">{t('jobs.metaJobId')}</div>
-                          <div className="text-xs font-mono text-slate-800 dark:text-slate-200 break-all">
-                            {job.flinkJobId || '—'}
-                            {job.externalAppId ? ` · appId: ${job.externalAppId}` : ''}
-                          </div>
-                        </div>
+                    {(job.flinkJobId || job.externalAppId) && (
+                      <div className="flex items-center gap-3 justify-between">
+                        <span className="break-all">{job.flinkJobId && t('jobs.metaJobId')+' · '+job.flinkJobId}
+                          {job.externalAppId && ' App ID · '+job.externalAppId}</span>
                         {job.flinkJobId && (
                           <button
                             type="button"

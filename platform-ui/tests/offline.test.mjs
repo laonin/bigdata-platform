@@ -670,3 +670,21 @@ test('batch risk combines both causes without loading instances or logs',async t
   assert.match(JSON.stringify(root.toJSON()),/zero rows/i);
   assert.match(JSON.stringify(root.toJSON()),/remote stop unconfirmed/i);
 });
+
+test('job bindings only navigate to exact authorized input and sink IDs with a stable focus target',async t=>{
+  const {JobBindings}=await import('../src/pages/JobBindings.tsx');
+  const source={id:92,datasourceName:'Ledger',datasourceType:'KAFKA',datasourceCode:'k92',clusterId:7};
+  const sink={id:5,datasourceName:'Ledger',datasourceType:'DORIS_SINK',datasourceCode:'s5',clusterId:8};
+  const props={job:{id:1,datasourceIds:[92,5],sinkIds:[5,11]},sources:new Map([[92,source],[5,sink]]),
+    clusters:[{id:7,healthStatus:'DOWN'},{id:8,healthStatus:'UNKNOWN'}]};
+  const readonly=await render(t,JobBindings,props,[]);
+  assert.equal(readonly.root.findAllByType('button').length,0);
+  const open=t.mock.fn();
+  const view=await render(t,JobBindings,{...props,open});
+  const buttons=view.root.findAllByType('button');
+  assert.equal(buttons.length,2);
+  for(const button of buttons)await act(async()=>button.props.onClick());
+  assert.deepEqual(open.mock.calls.map(c=>c.arguments),[[source,'binding-1-input-92'],[sink,'binding-1-output-5']]);
+  const stale=await render(t,JobBindings,{...props,sources:new Map([[92,sink]]),open});
+  assert.equal(stale.root.findAllByType('button').length,0);
+});
