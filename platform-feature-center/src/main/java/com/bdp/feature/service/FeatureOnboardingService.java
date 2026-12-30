@@ -150,7 +150,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         entity.setJobId(request.getJobId());
         entity.setSinkDatasourceId(request.getSinkDatasourceId());
         entity.setLookupDatasourceIdsJson(writeJson(bundle.lookupDatasourceIds()));
-        entity.setRequestSnapshotJson(writeJson(copyRequest(request)));
+        entity.setRequestSnapshotJson(writeJson(snapshotRequest(request, bundle.lookupDatasourceIds(), bundle.summary())));
         entity.setCoreLogicSummaryJson(writeJson(bundle.summary()));
         entity.setGroovyScript(bundle.groovyScript());
         entity.setPythonScript(bundle.pythonScript());
@@ -205,7 +205,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         entity.setJobId(compiledRequest.getJobId());
         entity.setSinkDatasourceId(compiledRequest.getSinkDatasourceId());
         entity.setLookupDatasourceIdsJson(writeJson(bundle.lookupDatasourceIds()));
-        entity.setRequestSnapshotJson(writeJson(copyRequest(compiledRequest)));
+        entity.setRequestSnapshotJson(writeJson(snapshotRequest(compiledRequest, bundle.lookupDatasourceIds(), bundle.summary())));
         entity.setCoreLogicSummaryJson(writeJson(bundle.summary()));
         entity.setGroovyScript(bundle.groovyScript());
         entity.setPythonScript(bundle.pythonScript());
@@ -339,7 +339,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         entity.setRevision(entity.getRevision() + 1);
         entity.setDatasourceId(nextDatasourceId);
         entity.setLookupDatasourceIdsJson(writeJson(nextLookupIds));
-        entity.setRequestSnapshotJson(writeJson(copyRequest(originalRequest)));
+        entity.setRequestSnapshotJson(writeJson(snapshotRequest(originalRequest, nextLookupIds, nextSummary)));
         entity.setCoreLogicSummaryJson(writeJson(nextSummary));
         entity.setGroovyScript(nextGroovy);
         entity.setPythonScript(nextPython);
@@ -686,6 +686,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         request.setMetricType(f.getMetricType());
         request.setWindowSizeSeconds(f.getWindowSizeSeconds());
         if (original != null) {
+            request.setFxQualifier(original.getFxQualifier());
             request.setAmountField(original.getAmountField());
             request.setFilterTypeValue(original.getFilterBizType());
         }
@@ -1203,7 +1204,17 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         return resp;
     }
 
-    private FeatureDraftRequest copyRequest(FeatureDraftRequest src) {
+    // Pin both inferred and explicit bindings so later regeneration cannot follow a new column order.
+    static FeatureDraftRequest snapshotRequest(FeatureDraftRequest src, List<Long> lookupIds, CoreLogicSummary summary) {
+        var snapshot = copyRequest(src);
+        if (summary != null && summary.getFxQualifier() != null) {
+            snapshot.setLookupDatasourceIds(new ArrayList<>(lookupIds));
+            snapshot.setFxQualifier(summary.getFxQualifier());
+        }
+        return snapshot;
+    }
+
+    private static FeatureDraftRequest copyRequest(FeatureDraftRequest src) {
         FeatureDraftRequest copy = new FeatureDraftRequest();
         if (src == null) return copy;
         copy.setPrompt(src.getPrompt());
@@ -1215,6 +1226,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         copy.setSourceTable(src.getSourceTable());
         copy.setDimensions(new ArrayList<>(src.getDimensions()));
         copy.setLookupDatasourceIds(new ArrayList<>(src.getLookupDatasourceIds()));
+        copy.setFxQualifier(src.getFxQualifier());
         copy.setMetricType(src.getMetricType());
         copy.setWindowType(src.getWindowType());
         copy.setWindowSizeSeconds(src.getWindowSizeSeconds());

@@ -90,7 +90,7 @@ public class FeatureScriptGeneratorService {
         String dorisOfflineTable = offlineSource == null ? sourceTable : offlineSource.getTableName();
 
         CoreLogicSummary summary = new CoreLogicSummary();
-        recordInputs(summary, amountField, filterTypeVal, dimensions, offlineSource, lookups);
+        recordInputs(summary, amountField, filterTypeVal, dimensions, offlineSource, lookups, null);
         summary.setFeatureCode(featureCode);
         summary.setFeatureName(featureName);
         summary.setSourceDatasourceCode(kafka.getDatasourceCode());
@@ -106,14 +106,14 @@ public class FeatureScriptGeneratorService {
         summary.setHbaseLookups(lookups.stream()
                 .map(h -> h.getDatasourceCode() + " (table=" + h.getTableName()
                         + ", rowKey=" + h.getRowKeyRule() + ", cf=" + h.getColumnFamily()
-                        + ", qualifier=" + (h.getQualifiers().get(0)) + ")")
+                        + ", qualifier=" + summary.getFxQualifier() + ")")
                 .toList());
         summary.setMetricType(metricType);
         summary.setAccumulatorType(accumulatorType);
         summary.setWindowType(windowType);
         summary.setWindowSizeSeconds(windowSizeSeconds > 0 ? windowSizeSeconds : null);
         summary.setWindowDescription(buildWindowDescription(windowType, windowSizeSeconds));
-        summary.setFormulaDescription(buildFormulaDescription(metricType, amountField, lookups));
+        summary.setFormulaDescription(buildFormulaDescription(metricType, amountField, lookups, summary.getFxQualifier()));
         summary.setCutoffStrategy(requiresBackfill
                 ? "Unified cutoff_ts (T0): Doris offline baseline (event_time <= T0) + Flink real-time delta (event_time > T0)"
                 : ("ROLLING".equals(windowType)
@@ -198,7 +198,7 @@ public class FeatureScriptGeneratorService {
 
         // 6. Build structured CoreLogicSummary (Review Sheet)
         CoreLogicSummary summary = new CoreLogicSummary();
-        recordInputs(summary, amountField, filterTypeVal, dimensions, offlineSource, lookups);
+        recordInputs(summary, amountField, filterTypeVal, dimensions, offlineSource, lookups, req.getFxQualifier());
         summary.setFeatureCode(featureCode);
         summary.setFeatureName(featureName);
         summary.setSourceDatasourceCode(kafka.getDatasourceCode());
@@ -213,14 +213,15 @@ public class FeatureScriptGeneratorService {
         summary.setFilterConditions(filters);
         summary.setHbaseLookups(lookups.stream()
                 .map(h -> h.getDatasourceCode() + " (table=" + h.getTableName()
-                        + ", rowKey=" + h.getRowKeyRule() + ", cf=" + h.getColumnFamily() + ")")
+                        + ", rowKey=" + h.getRowKeyRule() + ", cf=" + h.getColumnFamily()
+                        + ", qualifier=" + summary.getFxQualifier() + ")")
                 .toList());
         summary.setMetricType(metricType);
         summary.setAccumulatorType(accumulatorType);
         summary.setWindowType(windowType);
         summary.setWindowSizeSeconds(windowSizeSeconds > 0 ? windowSizeSeconds : null);
         summary.setWindowDescription(buildWindowDescription(windowType, windowSizeSeconds));
-        summary.setFormulaDescription(buildFormulaDescription(metricType, amountField, lookups));
+        summary.setFormulaDescription(buildFormulaDescription(metricType, amountField, lookups, summary.getFxQualifier()));
         summary.setCutoffStrategy(requiresBackfill
                 ? "Unified cutoff_ts (T0): Doris offline baseline (event_time <= T0) + Flink real-time delta (event_time > T0)"
                 : ("ROLLING".equals(windowType)
@@ -300,7 +301,7 @@ public class FeatureScriptGeneratorService {
         sb.append("    Map<String, Object> enriched = new LinkedHashMap<>()\n");
         if (!lookups.isEmpty()) {
             CrossSourceMetadataContext.HBaseLookupSchema fx = lookups.get(0);
-            String qualifier = fx.getQualifiers().get(0);
+            String qualifier = summary.getFxQualifier();
             sb.append("    String currency = row.getStringOrDefault('currency', 'USD').toUpperCase()\n");
             sb.append("    if ('USD'.equals(currency) || 'USDT'.equals(currency)) {\n");
             sb.append("        enriched.put('fx_rate_usd', BigDecimal.ONE)\n");
@@ -390,9 +391,7 @@ public class FeatureScriptGeneratorService {
                 .map(d -> "\"" + d + "\"")
                 .collect(Collectors.joining(", "));
         String fxTable = lookups.isEmpty() ? "" : summary.getOfflineFxTable();
-        String fxQualifier = lookups.isEmpty()
-                ? ""
-                : lookups.get(0).getQualifiers().get(0);
+        String fxQualifier = lookups.isEmpty() ? "" : summary.getFxQualifier();
 
         String aggExpr;
         if (!lookups.isEmpty()) {
@@ -807,10 +806,8 @@ public class FeatureScriptGeneratorService {
 
     private String buildFormulaDescription(String metricType,
                                            String amountField,
-                                           List<CrossSourceMetadataContext.HBaseLookupSchema> lookups) {
-        String fxQualifier = lookups.isEmpty()
-                ? ""
-                : lookups.get(0).getQualifiers().get(0);
+                                           List<CrossSourceMetadataContext.HBaseLookupSchema> lookups,
+                                           String fxQualifier) {
         String baseMetric = lookups.isEmpty()
                 ? "BigDecimal(" + amountField + ")"
                 : "BigDecimal(" + amountField + ") * HBase[" + lookups.get(0).getDatasourceCode() + "]." + fxQualifier;
@@ -837,7 +834,8 @@ public class FeatureScriptGeneratorService {
 
     private static void recordInputs(CoreLogicSummary summary, String field, String filter, List<String> dimensions,
                                      CrossSourceMetadataContext.DorisTableSchema offline,
-                                     List<CrossSourceMetadataContext.HBaseLookupSchema> lookups) {
+                                     List<CrossSourceMetadataContext.HBaseLookupSchema> lookups,
+                                     String requestedQualifier) {
         summary.setAmountField(FeatureBindings.identifier(field));
         dimensions.forEach(FeatureBindings::identifier);
         if (filter != null && !filter.matches("[A-Za-z0-9_ -]+"))
@@ -848,14 +846,25 @@ public class FeatureScriptGeneratorService {
             summary.setOfflineDatabase(FeatureBindings.identifier(offline.getDatabase()));
             summary.setOfflineTable(FeatureBindings.identifier(offline.getTableName()));
         }
-        if (!lookups.isEmpty()) {
-            if (lookups.size() != 1 || lookups.get(0).getQualifiers().isEmpty())
-                throw new BdpException("INVALID_FX_LOOKUP", "A single lookup with a registered qualifier is required", 400);
-            var lookup = lookups.get(0);
-            summary.setFxTable(lookup.getTableName());
-            summary.setOfflineFxTable(FeatureBindings.offlineLookup(lookup.getTableName(), lookup.getOfflineTable()));
-            summary.setFxQualifier(FeatureBindings.identifier(lookups.get(0).getQualifiers().get(0)));
+        boolean specified = requestedQualifier != null && !requestedQualifier.isBlank();
+        if (lookups.isEmpty()) {
+            if (specified)
+                throw new BdpException("INVALID_FX_QUALIFIER", "fxQualifier requires a lookup datasource", 400);
+            return;
         }
+        if (lookups.size() != 1)
+            throw new BdpException("INVALID_FX_LOOKUP", "A single FX lookup is required", 400);
+        var lookup = lookups.get(0);
+        var choices = FeatureBindings.fxQualifiers(lookup);
+        if (specified && !choices.contains(requestedQualifier))
+            throw new BdpException("INVALID_FX_QUALIFIER", "Select a registered fxQualifier on the chosen lookup", 400);
+        if (choices.isEmpty())
+            throw new BdpException("INVALID_FX_LOOKUP", "A registered FX qualifier is required", 400);
+        if (!specified && choices.size() > 1)
+            throw new BdpException("FX_QUALIFIER_REQUIRED", "Select fxQualifier in manual mode for a multi-column FX lookup", 400);
+        summary.setFxTable(lookup.getTableName());
+        summary.setOfflineFxTable(FeatureBindings.offlineLookup(lookup.getTableName(), lookup.getOfflineTable()));
+        summary.setFxQualifier(specified ? requestedQualifier : choices.get(0));
     }
 
     private CrossSourceMetadataContext.DorisTableSchema resolveOfflineSource(CrossSourceMetadataContext metadata,

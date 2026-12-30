@@ -6,6 +6,7 @@ import com.bdp.feature.ai.dto.UnsupportedConstraint;
 import com.bdp.feature.ai.provider.LlmInvocationException;
 import com.bdp.feature.ai.skill.FeatureDevSkillRegistry;
 import com.bdp.feature.dto.CrossSourceMetadataContext;
+import com.bdp.feature.service.FeatureBindings;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
 
@@ -570,6 +571,7 @@ public class StructuredIntentValidator {
 
         // 4g. Validate FX conversion + COUNT combination + USD-only targetCurrency
         CrossSourceMetadataContext.HBaseLookupSchema resolvedLookup = null;
+        String fxQual = null;
         if (raw.isUseFxConversion()) {
             if ("COUNT".equals(metricType)) {
                 issues.add("COUNT cannot be combined with FX currency conversion");
@@ -608,6 +610,19 @@ public class StructuredIntentValidator {
                                         "承認済みの ACTIVE HBase 為替テーブルが見つかりません。",
                                         "No approved ACTIVE HBase FX lookup table was found.")
                         ));
+                    } else {
+                        // The structured intent selects an asset, never an individual column.
+                        var choices = FeatureBindings.fxQualifiers(resolvedLookup);
+                        if (choices.size() == 1) {
+                            fxQual = choices.get(0);
+                        } else {
+                            issues.add(choices.isEmpty() ? "INVALID_FX_LOOKUP" : "FX_QUALIFIER_REQUIRED");
+                            questions.add(0, AiLocalizedTextBuilder.msg(loc,
+                                    "請選擇只有一個有效匯率欄位的維表，或改用手動模式指定匯率欄位。",
+                                    "请选择只有一个有效汇率字段的维表，或改用手动模式指定汇率字段。",
+                                    "有効な為替列が一つのテーブルを選ぶか、手動モードで為替列を指定してください。",
+                                    "Select a lookup with one valid rate column or choose the rate column in manual mode."));
+                        }
                     }
                 }
             }
@@ -682,8 +697,6 @@ public class StructuredIntentValidator {
         validated.setTargetTable(requestedTargetTable);
         validated.setFeatureName(AiLocalizedTextBuilder.sanitizePlainText(raw.getFeatureName()));
 
-        String fxQual = (resolvedLookup != null && !resolvedLookup.getQualifiers().isEmpty())
-                ? resolvedLookup.getQualifiers().get(0) : "usd_rate";
         String cleanLocalizedReply = AiLocalizedTextBuilder.buildReadySummary(loc, validated, fxQual);
 
         return new ValidationOutcome(

@@ -3,6 +3,9 @@ package com.bdp.feature.service;
 import com.bdp.common.dto.flink.ResolvedStorageSpecDto;
 import com.bdp.common.exception.BdpException;
 import com.bdp.datasource.service.DatasourceService;
+import com.bdp.feature.dto.CrossSourceMetadataContext.HBaseLookupSchema;
+
+import java.util.List;
 
 public final class FeatureBindings {
     private FeatureBindings() {}
@@ -25,8 +28,17 @@ public final class FeatureBindings {
         return value;
     }
 
+    public static List<String> fxQualifiers(HBaseLookupSchema lookup) {
+        if (lookup.getQualifiers() == null) return List.of();
+        return lookup.getQualifiers().stream().filter(FeatureBindings::isIdentifier).distinct().toList();
+    }
+
+    private static boolean isIdentifier(String value) {
+        return value != null && value.matches("[A-Za-z_][A-Za-z0-9_]*");
+    }
+
     static String identifier(String value) {
-        if (value == null || !value.matches("[A-Za-z_][A-Za-z0-9_]*"))
+        if (!isIdentifier(value))
             throw new BdpException("INVALID_FEATURE_IDENTIFIER", "Invalid feature SQL identifier", 400);
         return value;
     }

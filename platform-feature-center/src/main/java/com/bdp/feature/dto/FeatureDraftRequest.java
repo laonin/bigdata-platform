@@ -17,6 +17,8 @@ public class FeatureDraftRequest extends EnvironmentRequest {
     private String sourceTable;
     private List<String> dimensions = new ArrayList<>();
     private List<Long> lookupDatasourceIds = new ArrayList<>();
+    // Case-sensitive column on the selected lookup. Optional for a single registered column.
+    private String fxQualifier;
     private String metricType;      // Optional override: SUM | COUNT | MIN | MAX | VARIANCE | STDDEV | YOY | MOM | DOD
     private String windowType;      // Optional override: LIFETIME | ROLLING | TUMBLING | PERIOD_COMPARE
     private Long windowSizeSeconds;
@@ -41,6 +43,8 @@ public class FeatureDraftRequest extends EnvironmentRequest {
     public void setDimensions(List<String> dimensions) { this.dimensions = dimensions == null ? new ArrayList<>() : dimensions; }
     public List<Long> getLookupDatasourceIds() { return lookupDatasourceIds; }
     public void setLookupDatasourceIds(List<Long> lookupDatasourceIds) { this.lookupDatasourceIds = lookupDatasourceIds == null ? new ArrayList<>() : lookupDatasourceIds; }
+    public String getFxQualifier() { return fxQualifier; }
+    public void setFxQualifier(String fxQualifier) { this.fxQualifier = fxQualifier; }
     public String getMetricType() { return metricType; }
     public void setMetricType(String metricType) { this.metricType = metricType; }
     public String getWindowType() { return windowType; }
