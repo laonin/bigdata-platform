@@ -367,3 +367,17 @@ button:focus-visible .bd-task-name .long-title{display:inline}
  .bd-query-grid[data-compact=true] td {display:flex;flex-direction:column;gap:0;padding:0;line-height:17px;min-width:0}
  .bd-query-grid[data-compact=true] td:before {font-size:12px}
 }
+
+.bd-studio[data-max=true] .bd-query {height:100%;display:flex;flex-direction:column}
+.bd-studio[data-max=true] .bd-query-grid {flex:1 0 8rem;max-height:none}
+.bd-query-grid :is(th,td) {max-width:28rem;white-space:pre-wrap;overflow-wrap:anywhere;vertical-align:top}
+.bd-query-grid .bd-cell {min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.bd-query-grid .bd-cell summary {cursor:pointer;white-space:normal;color:var(--ws-accent)}
+.bd-query-grid .bd-cell[open] span {display:block;max-height:14rem;overflow:auto;user-select:text}
+@container (min-width:521px){
+ .bd-query-grid :is(th,td){min-width:7rem}
+ .bd-query-grid .bd-cell {min-width:14rem}
+}
+@container (max-width:520px){
+ .bd-query-grid :is(th,td){max-width:none}
+}

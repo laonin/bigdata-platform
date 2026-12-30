@@ -326,3 +326,20 @@ test('same-date input retains minutes, explicit day start invalidates prior writ
   assert.equal(u.find({type:'checkbox'}).props.checked,false);
   assert.ok(requests.every(([url])=>url.endsWith('/editor-preview')));
 });
+
+test('Doris results require coherent preview counts, preserving exact cap vs server truncation',async t=>{
+  const target={...source,type:'DORIS_SQL',cluster:'qa'};
+  const buf={...saved,draft:{...saved.draft,type:target.type,zone:'Asia/Taipei'}};
+  const results=[];
+  for(const [size,truncated,valid] of [[0,false,true],[199,false,true],[200,false,true],[200,true,true],[201,true,false],[0,true,false],[1,undefined,false]]){
+    const u=setup(t,{task:buf,saved:buf,source:target,getSql:()=>buf.draft.script,canQuery:true,onResult:r=>results.push(r.response)});
+    const response={columns:['id'],database:target.database,rows:Array.from({length:size},()=>({id:'1'})),rowCount:size,truncated};
+    globalThis.submit=async path=>path.endsWith('/editor-preview')?{script:buf.draft.script,limited:false,mysqlCast:false,write:false}:response;
+    const prior=results.length;
+    await act(async()=>u.buttons()[0].props.onClick());
+    await act(async()=>u.confirm().onClick());
+    assert.equal(results.length,prior+Number(valid));
+    if(valid)assert.equal(results.at(-1),response);
+    assert.deepEqual(u.done,[]);
+  }
+});

@@ -774,3 +774,10 @@ The authenticated worker bridge SHALL preserve HTTP 403 and expose only the fixe
 #### Scenario: 同名來源已重新綁定
 - **WHEN** 建議仍在畫面上而來源 ID、庫名相同，實體叢集識別已改變
 - **THEN** 舊建議必須失效。僅修改顯示名稱不應使建議失效，切回原叢集也不能讓已失效建議復活
+
+### Requirement: 唯讀查詢結果邊界
+系統 SHALL 區分零列、失敗、剛好達到預覽上限、列數截斷和單值截短，讓長值與寬表可讀。
+
+#### Scenario: 唯讀查詢結果邊界
+- **WHEN** 使用者核對單次查詢結果並切換最大化、來源或任務
+- **THEN** 僅依服務端訊號判別截斷，可鍵盤展開長值與還原面板，不重查或將結果帶至另一目的地

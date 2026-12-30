@@ -23,6 +23,17 @@ import { LineageReview } from './LineageReview';
 import { sameSource, copyLocal, availableCode, targetNames, newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
 import type { Workspace } from './useOffline';
 
+// The API marks long cells separately from its row limit. Keep the returned text intact.
+const markedValue=(value:string|null)=>value?.length===8192+'...[truncated]'.length && value.endsWith('...[truncated]');
+function QueryValue({value,labels}:{value:string|null;labels:typeof previewCopy[keyof typeof previewCopy]}){
+  if(value==null)return <i className="bd-muted" aria-label={labels.nullValue} title={labels.nullValue}>NULL</i>;
+  if(value.length<=160 && value.split('\n').length<=4)return <span>{value}</span>;
+  return <details className="bd-cell">
+    <summary>{markedValue(value)?labels.marker:labels.showValue} · {value.slice(0,32)}…</summary>
+    <span tabIndex={0}>{value}</span>
+  </details>;
+}
+
 interface Buffer { key:number; task:Task; dirty:boolean; checked?:boolean }
 export interface Recovery {scope:string;actor:string;id:number;buffers:Buffer[];selected:number}
 type Review = {key:number} & (
@@ -195,6 +206,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     data.tasks.some(item=>item.id===query.taskId && item.revision===query.revision) &&
     data.sources.some(s=>s.id===query.sourceId && s.type==='DORIS_SQL' && s.database===query.database &&
       s.physicalClusterId===query.physical && s.availability==='MAPPED' && !!s.cluster) ? query:undefined;
+  const marked=useMemo(()=>result?.response.rows.some(row=>result.response.columns.some(col=>markedValue(row[col]))),[result]);
   useLayoutEffect(()=>{if(query&&!result)setQuery(undefined);},[query,result]);
   useEffect(()=>{
     if(!result)return;
@@ -598,7 +610,9 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             <div className="bd-query-head">
               <b>#{result.sourceId} / {result.database} · r{result.revision}</b>
               <span>{result.response.rowCount} {queryLabels.count} · {queryLabels.duration} {result.response.elapsedMs} ms</span>
-              {result.response.truncated && <strong>{queryLabels.limit}</strong>}
+              {result.response.truncated ? <strong role="status" data-testid="row-limit">{queryLabels.limit}</strong>
+                : result.response.rowCount===200 && <strong role="status" data-testid="row-exact">{queryLabels.exact}</strong>}
+              {marked && <strong data-testid="cell-marker">{queryLabels.shortValue}</strong>}
               <button type="button" className="ops-link" data-testid="return-query" onClick={backToEditor}>
                 {result.original===task.draft.script && result.from!==undefined?words.selection:words.back}</button>
               <button type="button" aria-label={queryLabels.clear} title={queryLabels.clear} onClick={()=>{
@@ -619,7 +633,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
               <table aria-label={queryLabels.rows}>
                 <thead><tr>{result.response.columns.map(column=><th scope="col" key={column}>{column}</th>)}</tr></thead>
                 <tbody>{result.response.rows.map((row,index)=><tr key={index}>{result.response.columns.map(column=>
-                  <td key={column} data-label={column}><span>{row[column]===null?<i className="bd-muted">NULL</i>:row[column]}</span></td>)}</tr>)}</tbody>
+                  <td key={column} data-label={column}><QueryValue value={row[column]} labels={queryLabels}/></td>)}</tr>)}</tbody>
               </table>
             </div>
           </div>}

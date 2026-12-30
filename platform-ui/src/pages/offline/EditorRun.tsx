@@ -177,7 +177,8 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
           method:'POST',cache:'no-store',body:JSON.stringify({...input(review),script:sql})});
         if(!alive.current)return;
         if(bound.current!==review.target||!source||response?.database!==source.database||!Array.isArray(response.columns)||
-          !Array.isArray(response.rows)||response.rows.length>200||response.rowCount!==response.rows.length){
+          !Array.isArray(response.rows)||response.rows.length>200||response.rowCount!==response.rows.length||
+          typeof response.truncated!=='boolean'||(response.truncated&&response.rowCount!==200)){
           setRejected(true);setError(c.failure);return;
         }
         setReview(undefined);
