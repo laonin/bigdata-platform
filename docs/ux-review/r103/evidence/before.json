@@ -1,0 +1,92 @@
+{
+  "phase": "before",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ]
+      ],
+      "shots": [
+        "before-1366-inspection.png",
+        "before-1366-jobs.png",
+        "before-1366-returned.png",
+        "before-1366-revoked.png"
+      ],
+      "opened": {
+        "filters": [
+          "qa104",
+          "RUNNING"
+        ],
+        "rows": [
+          "job-card-104"
+        ],
+        "oldDetail": true,
+        "reads": 0
+      },
+      "returned": {
+        "filter": "FAILED",
+        "oldDetail": true,
+        "count": "目前環境 · 顯示 2 / 3 個作業",
+        "reads": 0
+      },
+      "secondBack": "/jobs",
+      "revokedStillVisible": true,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ]
+      ],
+      "shots": [
+        "before-375-inspection.png",
+        "before-375-jobs.png",
+        "before-375-returned.png",
+        "before-375-revoked.png"
+      ],
+      "opened": {
+        "filters": [
+          "qa104",
+          "RUNNING"
+        ],
+        "rows": [
+          "job-card-104"
+        ],
+        "oldDetail": true,
+        "reads": 0
+      },
+      "returned": {
+        "filter": "FAILED",
+        "oldDetail": true,
+        "count": "目前環境 · 顯示 2 / 3 個作業",
+        "reads": 0
+      },
+      "secondBack": "/jobs",
+      "revokedStillVisible": true,
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

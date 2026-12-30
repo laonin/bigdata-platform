@@ -32,16 +32,21 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 const EXPERIMENTAL_FLINK_MODES = new Set(['YARN_APPLICATION', 'KUBERNETES_APPLICATION']);
 const ACTIVE_JOB_STATES = new Set(['SUBMITTING', 'REPLAYING', 'WARMING_UP', 'RUNNING', 'ONLINE']);
 
-export interface JobView {
+export interface JobFilters {
+  term?:string; statusFilter?:string; order?:string; selected?:number;
+}
+export interface JobView extends JobFilters {
   gate?:LaunchGate;
   returnPlan?:Deployment;
   seed?:FeatureJobSeed & {deployment?:Deployment};
   featureOrigin?:string;
-  term?:string; statusFilter?:string; order?:string; selected?:number; returnFocus?:string;
+  returnFocus?:string;
 }
 
 interface ComputeJobsPageProps {
   view?:JobView;
+  inspection?:JobFilters;
+  countsChanged?:boolean;
   environmentId?:number|null;
   environment:string;
   inspectAsset?:(code:string,id:number)=>void;
@@ -65,7 +70,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   jobs,
   datasources,
   clusters: propClusters,
-  goStudio, goFeatures, returnToFeature, returnDesign, view, inspectAsset, environmentId, environment,
+  goStudio, goFeatures, returnToFeature, returnDesign, view, inspection, countsChanged, inspectAsset, environmentId, environment,
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
@@ -140,14 +145,18 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   const dsMap = new Map(datasources.map((d) => [d.id, d]));
   const [flowOpen,setFlowOpen]=useState(false);
   const flowButton=React.useRef<HTMLButtonElement>(null);
-  const [term,setTerm]=useState(view?.term??'');
-  const [statusFilter,setStatusFilter]=useState(view?.statusFilter??'');
-  const [order,setOrder]=useState(view?.order??'incident');
+  const filters=inspection??view;
+  const [term,setTerm]=useState(filters?.term??'');
+  const [statusFilter,setStatusFilter]=useState(filters?.statusFilter??'');
+  const [order,setOrder]=useState(filters?.order??'incident');
   const input=React.useRef<HTMLInputElement>(null);
-  const [selected,setSelected]=useState<number|undefined>(view?.selected);
+  const [selected,setSelected]=useState<number|undefined>(filters?.selected);
   useEffect(()=>{
-    if(view)Object.assign(view,{term,statusFilter,order,selected});
-  },[view,term,statusFilter,order,selected]);
+    if(filters)Object.assign(filters,{term,statusFilter,order,selected});
+  },[filters,term,statusFilter,order,selected]);
+  useEffect(()=>{
+    if(inspection && !view?.returnFocus)input.current?.focus();
+  },[inspection,view]);
   useEffect(()=>{
     if(!initialized || !view?.returnFocus)return;
     const frame=requestAnimationFrame(()=>{
@@ -266,6 +275,11 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   const flinkClusterMap = new Map(flinkClusters.map((c) => [c.id, c]));
   return (
     <div className="jobs-workspace">
+      {inspection && <div className="flex items-center flex-wrap gap-2 text-sm">
+        <button type="button" className="ops-link min-h-[42px]" data-testid="jobs-return-ops"
+          onClick={()=>window.history.back()}>← {t('ux.jobListBack')}</button>
+        <span className="bd-muted" role="status">{t(countsChanged?'ux.jobCountChange':'ux.jobListScope')}</span>
+      </div>}
       {returnToFeature && <button className="ops-link" type="button" data-testid="return-to-feature" onClick={returnToFeature}>← {t('ux.ajReturn')}</button>}
       <div className="jobs-heading">
         <h1>{t('ux.streamJobs')} {!canMutate && <small>{t('rbac.viewerReadOnly')}</small>}</h1>

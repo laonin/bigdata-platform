@@ -24,7 +24,8 @@ interface ClusterOpsPageProps {
   environment:string;
   reduced:boolean;
   reviewJobs:()=>Promise<ComputeJob[]|undefined>;
-  jobsState: { initialized: boolean; error: string | null };
+  openJobs:(term:string,status:string)=>void;
+  jobsState: { initialized: boolean; error: string | null; countsChanged?:boolean };
   associationsReady?:boolean;
   stats: {
     datasources?: number;
@@ -117,7 +118,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   providers,
   clusters = [],clustersReady,assets=[],onAsset,develop,
   jobs,
-  jobsState,environment,reduced,reviewJobs,
+  jobsState,environment,reduced,reviewJobs,openJobs,
   stats,
   canProbe = true,
   loading,
@@ -210,10 +211,17 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   useEffect(()=>{
     if(jobId!=null && (jobsState.error || (jobsReady && !listed.some(j=>j.id===jobId))))selectJob(undefined);
   },[jobsReady,jobsState.error,jobId,listed]);
+  const [statsRoute]=useState(()=>crypto.getRandomValues(new Uint32Array(4)).join('-'));
   const navigation=React.useRef(0);
+  useEffect(()=>{if(!active)navigation.current++},[active]);
   useEffect(()=>()=>{navigation.current++},[]);
-  async function inspectJob(id?:number,scope='',failed=false){
+  async function inspectJob(id?:number,scope='',failed=false,replay=false){
     if(view==='jobs')return;
+    // The inspection and its source share /ops. Keep queries, counts and IDs out of history.
+    if(id==null && !replay){
+      window.history.replaceState({...window.history.state,opsRoot:statsRoute},'');
+      window.history.pushState({nav:'ops',opsPreview:statsRoute,failed},'');
+    }
     const seq=++navigation.current;
     const focus=scope?'instance-'+scope:view==='flow'?'flow-'+id:failed?'ops-failed':'ops-total';
     setOriginView({view,focus,scroll:window.scrollY,jobQuery,jobStatus,jobScope,jobId});
@@ -224,6 +232,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
     });
   }
   async function switchView(next:typeof view){
+    if(window.history.state?.opsPreview===statsRoute)window.history.replaceState({nav:'ops'},'');
     const seq=++navigation.current;
     if(originView){
       setJobQuery(originView.jobQuery);setJobStatus(originView.jobStatus);setJobScope(originView.jobScope);
@@ -237,6 +246,21 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
       window.scrollTo(0,originView.scroll);
       (document.getElementById(originView.focus)??document.querySelector<HTMLElement>('.ops-switch [aria-pressed=true]'))?.focus({preventScroll:true});
     });
+  }
+  useEffect(()=>{
+    if(!active || !showJobs)return;
+    const restore=(event:PopStateEvent)=>{
+      if(event.state?.opsRoot===statsRoute && originView)void switchView(originView.view);
+      else if(event.state?.opsPreview===statsRoute && view==='components')
+        void inspectJob(undefined,'',event.state.failed===true,true);
+    };
+    window.addEventListener('popstate',restore);
+    return ()=>window.removeEventListener('popstate',restore);
+  });
+  function returnToOrigin(){
+    if(!originView)return;
+    if(window.history.state?.opsPreview===statsRoute)window.history.back();
+    else void switchView(originView.view);
   }
   const handleSingleProbe = async (code: string) => {
     if (!canProbe) return;
@@ -311,6 +335,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
         onClick={onProbeAll}><RefreshCw size={14}/>{t(probingAll?'ops.probing':'ops.activeProbeAll')}</button>}
     </div>
     {loadError && <div role="alert" className="bd-error">{t('ops.loadErrorTitle')} · {t('ops.loadErrorHint')} <button onClick={onRefreshAll}>{t('common.retry')}</button></div>}
+    {showJobs && jobsReady && jobsState.countsChanged && <p role="status" data-testid="ops-count-change">{t('ux.jobCountChange')}</p>}
     {reduced && <p role="status" data-testid="ops-access-change">{t('ux.jobReduced')}</p>}
     {view==='components' && <>
       {showJobs && <div className="flex flex-wrap items-center gap-2">
@@ -491,7 +516,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
     </>}
     {view==='jobs' && showJobs && <>
       {originView && <button id="ops-return" data-testid="ops-return" className="ops-link min-h-[42px]"
-        onClick={()=>switchView(originView.view)}>← {t(originView.view==='flow'?'ux.flowView':'ops.sectionComponents')}</button>}
+        onClick={returnToOrigin}>← {t(originView.view==='flow'?'ux.flowView':'ops.sectionComponents')}</button>}
       {jobsState.error && <button className="ops-link" onClick={()=>reviewJobs()}>{t('common.retry')}</button>}
       <div className="ops-search"><Search size={15}/><input type="search" value={jobQuery} aria-label={t('ux.lookup')} placeholder={t('ux.lookup')} onChange={e=>setJobQuery(e.target.value)}/>
         <select aria-label={t('ux.watch')} value={jobStatus} onChange={e=>setJobStatus(e.target.value)}>
@@ -501,7 +526,9 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
         {jobScope&&<button className="ops-link" onClick={()=>setJobScope('')}>{t('ux.jobScopeTitle')} · {jobScope} ×</button>}
         <span role="status" data-testid="inspection-scope">{scopeReady ? t('ux.jobScope',{count:listed.length,total:scoped.length}) : '—'}</span>
         {(jobStatus||jobQuery) && <button className="ops-link" onClick={()=>{setJobQuery('');setJobStatus('');}}>{t('ux.resetAssets')}</button>}
-        <button className="ops-link" onClick={()=>onNavigate('jobs')}>{t('ops.allJobs')}</button>
+        <button className="ops-link min-h-[42px]" data-testid="ops-open-jobs" onClick={()=>openJobs(jobScope?'':jobQuery,jobScope?'':jobStatus)}>
+          {jobScope?t('ops.allJobs'):t('ux.openJobList')}{!jobScope && jobStatus && ' · '+t(jobStateKey(jobStatus))}
+        </button>
       </div>
       <div className="ops-table">
         <div className="ops-job ops-cols"><span>{t('jobs.formJobName')}</span><span>{t('jobs.formJobCode')}</span><span>{t('off.status')}</span><span>Flink</span><span>{t('jobs.metaUpdated')}</span></div>
