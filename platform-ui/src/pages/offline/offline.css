@@ -90,7 +90,9 @@ main:has(> div:not([hidden]) > [data-testid=offline-page]) { padding: 10px 12px 
    overflow: auto;
  }
  .bd-studio-host {flex:1 1 0; min-height:0}
- .bd-studio {height:100%; grid-template-rows:minmax(0,1fr)}
+ .bd-studio-host:not([hidden]) {display:flex;flex-direction:column;overflow:auto}
+ .bd-studio-host > :not(.bd-studio) {flex:none}
+ .bd-studio {flex:1 1 0; min-height:200px; grid-template-rows:minmax(0,1fr)}
  .bd-studio .bd-side {max-height:none; min-height:0}
  .bd-studio > section[data-active] {
    min-height:0;

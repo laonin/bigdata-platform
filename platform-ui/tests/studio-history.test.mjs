@@ -46,7 +46,7 @@ const tasks=[1,2].map(id=>({id,code:'task'+id,revision:1,draft:{type:source.type
 const log=(id,taskId=2)=>({id,taskId,slot:'T'+id,state:id===10?'FAILED':'SUCCESS',updatedAt:id*100,createdAt:id*100});
 function render(t){
   let job,tree;
-  const data={tasks,sources:[source],folders:[],cycle:[],runs:[log(11),log(10)],workers:[],enabled:true,
+  const data={catalogReady:true,tasks,sources:[source],folders:[],cycle:[],runs:[log(11),log(10)],workers:[],enabled:true,
     report:e=>{throw e},execute:f=>job=f(),refresh:async()=>{}};
   const recovery={current:{scope:'qa',actor:'u',id:1,buffers:tasks.map(task=>({task,key:task.id,dirty:false})),selected:1}};
   const page=()=>h(Studio,{actor:'u',datasources:[],storageKey:'qa',scope:'qa',userId:1,recovery,data:{...data}});
@@ -122,3 +122,58 @@ test('legacy timestamps, active queues and reversed clocks never become invented
   const completed={...base,state:'SUCCESS',attemptNo:2,firstDispatchAt:1100,attemptStartedAt:5500,attemptFinishedAt:8500};
   for(const locale of ['zh-TW','zh-CN','en','ja'])assert.match(runTiming(completed,locale),/100 ms.*3 s.*7.5 s/);
 });
+
+function recoveringStudio(t, overrides={}) {
+  const pending={scope:'qa',actor:'u',id:1,buffers:tasks.map(task=>({task,key:task.id,dirty:true})),selected:2};
+  const recovery={current:pending};
+  const read=t.mock.fn();
+  const data={catalogReady:false,loading:true,tasks:[],sources:[],folders:[],cycle:[],runs:[],workers:[],refresh:read};
+  let tree;
+  const update=patch=>act(()=>{
+    Object.assign(data,patch);
+    const page=h(Studio,{actor:'u',datasources:[],storageKey:'qa',scope:'qa',userId:1,recovery,data:{...data},...overrides});
+    if(tree)tree.update(page);else tree=create(page);
+  });
+  update({});
+  t.after(()=>act(()=>tree.unmount()));
+  const nodes=id=>tree.root.findAllByProps({'data-testid':id});
+  return {update,nodes,read,recovery,pending};
+}
+
+test('closing a catalog error cannot empty pending drafts, activity errors cannot replace them',t=>{
+  const {update,nodes,read,recovery,pending}=recoveringStudio(t);
+  assert.equal(nodes('draft-recovery-pending').length,1);
+  update({loading:false,readFailed:true});
+  assert.equal(nodes('draft-recovery-retry').length,0);
+  update({readFailed:false});
+  assert.equal(recovery.current,pending);
+  act(()=>{nodes('draft-recovery-retry')[0].props.onClick()});
+  assert.equal(read.mock.callCount(),1);
+  update({loading:true,tasks,sourceError:true});
+  assert.equal(recovery.current,pending);
+  // The run list may still be unavailable when tasks and sources have both arrived.
+  update({catalogReady:true,sources:[source],sourceError:false,readFailed:true});
+  assert.equal(nodes('draft-recovery-pending').length,0);
+  assert.deepEqual(recovery.current,pending);
+  update({loading:false,readFailed:false,tasks:tasks.map(task=>({...task,revision:2}))});
+  assert.deepEqual(recovery.current,pending);
+});
+
+test('only visible matching tasks survive recovery, later catalog updates cannot revive a rejected buffer',t=>{
+  const {update,nodes,recovery}=recoveringStudio(t);
+  update({catalogReady:true,tasks:[tasks[0],{...tasks[1],code:'other'}],sources:[source],loading:false});
+  assert.equal(nodes('draft-recovery-result')[0].findByType('span').children[0],'ux.restoredSome');
+  assert.equal(recovery.current.selected,1);
+  update({tasks});
+  assert.deepEqual(recovery.current.buffers.map(b=>b.key),[1]);
+});
+
+for(const [key,value] of [['scope','other'],['actor','other'],['userId',2]]){
+  test('mismatched '+key+' must not offer recovery or retain buffers',t=>{
+    const {update,nodes,recovery}=recoveringStudio(t,{[key]:value});
+    assert.equal(nodes('draft-recovery-pending').length,0);
+    update({catalogReady:true,tasks,sources:[source],loading:false});
+    assert.equal(nodes('draft-recovery-result').length,0);
+    assert.equal(recovery.current,undefined);
+  });
+}
