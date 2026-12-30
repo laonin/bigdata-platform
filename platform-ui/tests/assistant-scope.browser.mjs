@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {selectionSite} from './selection-site.mjs';
-const {setup,before,data,task,queryTask,doris,source,dest,screenshot,writes,errors,browser,stop,port,server}=await selectionSite('r77');
+const {setup,before,data,task,queryTask,doris,source,dest,screenshot,writes,errors,browser,stop,port,server}=await selectionSite('r77',{preferredPort:18181});
 const original='DELETE FROM qa.events WHERE id=9;\nSELECT 1\n; SELECT 2',replacement='SELECT 77 AS chosen';
 const applied=original.replace('SELECT 1',replacement);
 const alt={id:3,envCode:'alternate',envName:'Alternate',defaultEnv:false,status:'ACTIVE'};
@@ -51,6 +51,10 @@ async function exercise(locale,width){
    await assistant.locator('textarea').fill('test only');
    await assistant.locator('input[type=checkbox]').check();
    await assistant.locator('button.primary').last().click();
+   if(!before){
+     assert.equal(requests.length,0);
+     await assistant.getByTestId('assistant-send').click();
+   }
    await assistant.locator('.sa-apply button.primary').click();
    await assistant.waitFor({state:'hidden'});
    if(before)await editor.focus();

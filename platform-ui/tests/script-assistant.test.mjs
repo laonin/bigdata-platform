@@ -99,6 +99,18 @@ function setup(t, { locale = 'en', type = 'DORIS_SQL', script = sql, id = 17, da
     assert.ok(!b.props.disabled, label + ' is disabled');
     act(() => { void b.props.onClick(); });
   };
+  const reviewAndSend = label => {
+    const count = calls.length;
+    click(label);
+    assert.equal(calls.length, count, 'opening review never sends');
+    const confirm = all('button').find(b => b.props['data-testid'] === 'assistant-send');
+    if (!confirm) {
+      assert.ok(root.root.findAllByProps({ role: 'alert' }).length, 'only stale targets can skip review');
+      return;
+    }
+    assert.ok(!confirm.props.disabled);
+    act(() => { void confirm.props.onClick(); });
+  };
   const input = () => root.root.findByType('textarea');
   const typePrompt = value => act(() => input().props.onChange({ target: { value } }));
   const checkbox = () => root.root.findByType('input');
@@ -108,15 +120,15 @@ function setup(t, { locale = 'en', type = 'DORIS_SQL', script = sql, id = 17, da
     await act(async () => call.resolve(Response.json(body, { status })));
   }
   const escape = () => act(() => window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' })));
-  return { root, calls, focused, all, button, click, input, typePrompt, checkbox, attach, reply, escape,
+  return { root, calls, focused, all, button, click, reviewAndSend, input, typePrompt, checkbox, attach, reply, escape,
     update, task, source, onApply, writeText, content: () => text(root.root) };
 }
 
 for (const [locale, type, title, generate] of [
-  ['zh-TW', 'DORIS_SQL', 'SQL 助手', '產生 SQL'],
-  ['zh-CN', 'STARROCKS_SQL', 'SQL 助手', '生成 SQL'],
-  ['en', 'MYSQL_SQL', 'SQL assistant', 'Generate SQL'],
-  ['ja', 'HIVE_SQL', 'SQL アシスタント', 'SQL を生成'],
+  ['zh-TW', 'DORIS_SQL', 'SQL 助手', '核對需求'],
+  ['zh-CN', 'STARROCKS_SQL', 'SQL 助手', '核对需求'],
+  ['en', 'MYSQL_SQL', 'SQL assistant', 'Review request'],
+  ['ja', 'HIVE_SQL', 'SQL アシスタント', '依頼を確認'],
 ]) test(locale + ' opens a labelled SQL dialog for ' + type + ' without sending anything', t => {
   const ui = setup(t, { locale, type });
   assert.equal(ui.button(title).props['aria-haspopup'], 'dialog');
@@ -142,11 +154,11 @@ test('focus moves between prompt, cancel and result heading without submitting o
   assert.deepEqual(ui.focused, ['drawer', 'textarea']);
   assert.equal(ui.calls.length, 0);
   ui.typePrompt('focus');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   assert.equal(ui.focused.at(-1), 'button');
   ui.click('Cancel');
   assert.equal(ui.focused.at(-1), 'textarea');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   await ui.reply(sample());
   assert.equal(ui.focused.at(-1), 'h3');
 });
@@ -167,14 +179,14 @@ test('only the selected SQL is attached and compared, replacement preserves pref
   ui.attach(true);
   assert.deepEqual(ui.all('pre').map(text), [sql]);
   ui.typePrompt('調整');
-  ui.click('產生 SQL');
+  ui.reviewAndSend('核對需求');
   assert.equal(ui.calls[0].body.script, sql);
   await ui.reply(sample('select 1'));
   await act(async () => ui.click('比對'));
   assert.deepEqual(ui.all('pre').map(text), [sql, 'select 1']);
   assert.doesNotMatch(ui.content(), /前段|private_tail/);
   ui.typePrompt('再調整');
-  ui.click('更新預覽');
+  ui.click('調整預覽'); ui.reviewAndSend('核對修訂');
   assert.equal(ui.calls[1].body.script, 'select 1');
   await ui.reply(sample('select 2'));
   ui.click('只取代選取範圍');
@@ -198,7 +210,7 @@ test('invalid, missing-sync and multiple ranges cannot fall back to the entire d
   assert.match(ui.content(), /Include entire SQL script/);
   ui.attach(true);
   ui.typePrompt('full');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   assert.equal(ui.calls[0].body.script, sql);
   await ui.reply(sample());
   ui.click('Replace entire SQL script');
@@ -213,7 +225,7 @@ for (const stage of ['send', 'response', 'apply']) test('rejects target drift at
   ui.typePrompt('replace');
   const move = () => Object.assign(range, { from: 4, to: 7 });
   if (stage === 'send') move();
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   if (stage === 'send') assert.equal(ui.calls.length, 0);
   else {
     assert.equal(ui.calls[0].body.script, '');
@@ -233,7 +245,7 @@ test('an edit outside the selection also invalidates the preview', async t => {
   ui.update({ readRange: () => ({ from: 0, to: 6, text: 'select' }) });
   ui.click('SQL assistant');
   ui.typePrompt('change');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   await ui.reply(sample());
   ui.update({ task: { ...ui.task, draft: { ...ui.task.draft, script: sql + ';' } } });
   assert.ok(ui.button('Replace selection only').props.disabled);
@@ -257,7 +269,7 @@ test('prompt-only draft and follow-up send exact bodies, compare and copy requir
   assert.match(ui.input().props.value, /orders/);
   ui.typePrompt('  compute totals  ');
   assert.equal(ui.calls.length, 0);
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   assert.equal(ui.calls.length, 1);
   const { url, init, body } = ui.calls[0];
   assert.equal(url, '/api/v1/offline-tasks/script-assistant');
@@ -271,7 +283,8 @@ test('prompt-only draft and follow-up send exact bodies, compare and copy requir
   await ui.reply(first);
   assert.match(ui.content(), /fixture-model/);
   assert.match(ui.content(), /Sample summary/);
-  assert.equal(ui.all('input').length, 0);
+  assert.equal(ui.checkbox().props.checked, false);
+  assert.equal(ui.button('Refine preview').props['aria-pressed'], false);
   assert.equal(ui.input().props.value, '');
   await act(async () => ui.click('Compare'));
   assert.deepEqual(ui.all('pre').map(text), [sql, first.script]);
@@ -280,7 +293,7 @@ test('prompt-only draft and follow-up send exact bodies, compare and copy requir
   assert.deepEqual(ui.writeText.mock.calls[0].arguments, [first.script]);
   assert.equal(ui.onApply.mock.callCount(), 0);
   ui.typePrompt('only active rows');
-  ui.click('Update preview');
+  ui.click('Refine preview'); ui.reviewAndSend('Review revision');
   assert.equal(ui.button('Replace entire SQL script').props.disabled, true);
   assert.deepEqual(ui.calls[1].body, { ...common, prompt: 'only active rows', script: first.script });
   const second = sample('select total from demo where active');
@@ -303,14 +316,14 @@ test('current SQL is opt-in per draft, new tasks can have a null source, identic
   ui.attach(true);
   ui.typePrompt('review');
   assert.equal(ui.calls.length, 0);
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   assert.deepEqual(ui.calls[0].body, { taskId: 0, engine: 'DORIS_SQL', datasourceId: null, prompt: 'review', script: sql });
   await ui.reply(sample(sql));
   assert.equal(ui.button('Replace entire SQL script').props.disabled, true);
   ui.click('New SQL');
   assert.equal(ui.checkbox().props.checked, false);
   ui.typePrompt('another query');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   assert.equal(ui.calls[1].body.script, '');
   assert.equal(ui.onApply.mock.callCount(), 0);
 });
@@ -323,13 +336,13 @@ test('explicit attachment is inspectable and never follows refinements into late
   assert.match(ui.content(), /Review attachment/);
   assert.deepEqual(ui.all('pre').map(text), [sql]);
   ui.typePrompt('review the current statement');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   const results = ['select first', 'select second', 'select third'];
   for (const result of results) {
     await ui.reply(sample(result));
     if (result === results.at(-1)) break;
     ui.typePrompt('refine ' + result);
-    ui.click('Update preview');
+    ui.click('Refine preview'); ui.reviewAndSend('Review revision');
   }
   assert.deepEqual(ui.calls.map(call => call.body.script), [sql, ...results.slice(0, -1)]);
   assert.deepEqual(ui.all('pre').map(text), results);
@@ -342,43 +355,44 @@ test('enforces both input limits without silently clipping SQL or blocking promp
   ui.click('SQL assistant');
   assert.equal(ui.input().props.maxLength, 2000);
   ui.typePrompt('   ');
-  assert.ok(ui.button('Generate SQL').props.disabled);
+  assert.ok(ui.button('Review request').props.disabled);
   ui.typePrompt('a'.repeat(2001));
-  assert.ok(ui.button('Generate SQL').props.disabled);
+  assert.ok(ui.button('Review request').props.disabled);
   ui.typePrompt('a'.repeat(2000));
   ui.attach(true);
   assert.match(ui.content(), /12001 \/ 12000/);
-  assert.ok(ui.button('Generate SQL').props.disabled);
+  assert.ok(ui.button('Review request').props.disabled);
   ui.attach(false);
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   assert.equal(ui.calls[0].body.script, '');
   assert.equal(ui.calls[0].body.prompt.length, 2000);
   await ui.reply(sample('y'.repeat(12000)));
   ui.typePrompt('refine');
-  ui.click('Update preview');
+  ui.click('Refine preview'); ui.reviewAndSend('Review revision');
   assert.equal(ui.calls[1].body.script.length, 12000);
   await ui.reply(sample('z'.repeat(12001)));
   ui.typePrompt('refine');
-  assert.ok(ui.button('Update preview').props.disabled);
+  ui.click('Refine preview');
+  assert.ok(ui.button('Review revision').props.disabled);
   ui.click('New SQL');
-  assert.equal(ui.button('Generate SQL').props.disabled, false);
+  assert.equal(ui.button('Review request').props.disabled, false);
 });
 
 test('cancel and Escape abort outstanding requests, late responses cannot replace a newer preview', async t => {
   const ui = setup(t);
   ui.click('SQL assistant');
   ui.typePrompt('first');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   ui.click('Cancel');
   assert.equal(ui.calls[0].init.signal.aborted, true);
   assert.equal(ui.input().props.value, 'first');
   ui.typePrompt('second');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   await ui.reply(sample('newer'));
   await ui.reply(sample('older'), 200, ui.calls[0]);
   assert.deepEqual(ui.all('pre').map(text), ['newer']);
   ui.typePrompt('third');
-  ui.click('Update preview');
+  ui.click('Refine preview'); ui.reviewAndSend('Review revision');
   ui.escape();
   assert.equal(ui.calls[2].init.signal.aborted, true);
   ui.click('SQL assistant');
@@ -393,7 +407,7 @@ test('editing mid-request invalidates consent and aborts, changed revisions prev
   ui.click('SQL assistant');
   ui.attach(true);
   ui.typePrompt('first');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   const edited = { ...ui.task, draft: { ...ui.task.draft, script: 'select edited' } };
   ui.update({ task: edited });
   assert.equal(ui.calls[0].init.signal.aborted, true);
@@ -404,7 +418,7 @@ test('editing mid-request invalidates consent and aborts, changed revisions prev
   ui.click('Start over');
   assert.equal(ui.checkbox().props.checked, false);
   ui.typePrompt('second');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   await ui.reply(sample());
   ui.update({ task: { ...ui.task, revision: ui.task.revision + 1 } });
   assert.match(ui.content(), /editor context changed/);
@@ -417,20 +431,20 @@ test('source changes, disabled state and task switches cannot carry pending work
   const ui = setup(t);
   ui.click('SQL assistant');
   ui.typePrompt('first');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   await ui.reply(sample());
   ui.update({ source: { ...ui.source, database: 'other_db' } });
   assert.ok(ui.button('Replace entire SQL script').props.disabled);
   ui.click('Start over');
   ui.typePrompt('second');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   ui.update({ disabled: true });
   assert.ok(ui.calls[1].init.signal.aborted);
   ui.update({ disabled: false });
   assert.equal(ui.all('textarea').length, 0);
   ui.click('SQL assistant');
   ui.typePrompt('third');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   ui.update({ task: { ...ui.task, id: 21 } });
   assert.ok(ui.calls[2].init.signal.aborted);
   ui.click('SQL assistant');
@@ -442,7 +456,7 @@ test('permission denial reports a localized error without replaying the prompt o
   const ui = setup(t, { locale: 'zh-CN' });
   ui.click('SQL 助手');
   ui.typePrompt('查询总数');
-  ui.click('生成 SQL');
+  ui.reviewAndSend('核对需求');
   await ui.reply(null, 403);
   assert.match(text(ui.root.root.findByProps({ role: 'alert' })), /任务权限/);
   assert.doesNotMatch(ui.content(), /raw synthetic/);
@@ -455,20 +469,20 @@ test('malformed and failed responses leave the previous preview and request avai
   const ui = setup(t);
   ui.click('SQL assistant');
   ui.typePrompt('draft');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   await ui.reply(sample());
   ui.typePrompt('fix');
-  ui.click('Update preview');
+  ui.click('Refine preview'); ui.reviewAndSend('Review revision');
   await ui.reply(sample(' '));
   assert.match(ui.content(), /No usable SQL/);
-  ui.click('Retry');
+  ui.reviewAndSend('Review retry');
   await ui.reply(null, 503);
   assert.doesNotMatch(ui.content(), /raw synthetic/);
-  assert.match(ui.content(), /Check local Ollama/);
+  assert.match(ui.content(), /Check Ollama on the BDP server/);
   assert.equal(ui.input().props.value, 'fix');
   assert.equal(ui.all('pre').map(text)[0], 'select 42');
   assert.equal(ui.calls.length, 3);
-  ui.click('Retry');
+  ui.reviewAndSend('Review retry');
   assert.deepEqual(ui.calls[3].body, ui.calls[1].body);
   await ui.reply(sample('select 43'));
   ui.writeText.mock.mockImplementation(async () => { throw Error('unavailable'); });
@@ -482,7 +496,7 @@ test('a display rename keeps the selected target, remapping the same source to a
   ui.update({ readRange: () => ({ from: 0, to: 6, text: 'select' }) });
   ui.click('SQL assistant');
   ui.typePrompt('change');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   await ui.reply(sample());
   ui.update({ source: { ...ui.source, name: 'renamed' } });
   assert.equal(ui.button('Replace selection only').props.disabled, false);
@@ -499,10 +513,72 @@ test('when the live editor refuses an edit, the stale preview never replaces the
   ui.update({ onApply:reject, readRange:()=>({from:0,to:6,text:'select'}) });
   ui.click('SQL assistant');
   ui.typePrompt('change');
-  ui.click('Generate SQL');
+  ui.reviewAndSend('Review request');
   await ui.reply(sample('SELECT'));
   ui.click('Replace selection only');
   assert.equal(reject.mock.callCount(),1);
   assert.match(ui.content(), /editor context changed/);
   assert.ok(ui.button('Replace selection only').props.disabled);
 });
+
+test('review distinguishes BDP identifiers and exact model input, back and clearing revoke consent', async t => {
+  const ui = setup(t);
+  ui.click('SQL assistant');
+  ui.typePrompt('  draft  ');
+  ui.attach(true);
+  ui.click('Review request');
+  assert.deepEqual(ui.all('pre').map(text), ['draft', sql]);
+  assert.match(ui.content(), /BDP only.*#17.*#9/);
+  assert.match(ui.content(), /Ollama/);
+  assert.doesNotMatch(ui.content(), /never include|demo_db/);
+  ui.click('Back to edit');
+  assert.equal(ui.input().props.value, '  draft  ');
+  ui.typePrompt(' ');
+  assert.equal(ui.checkbox().props.checked, false);
+  assert.equal(ui.calls.length, 0);
+  ui.typePrompt('changed');
+  ui.click('Review request');
+  assert.deepEqual(ui.all('pre').map(text), ['changed']);
+  const confirm = ui.button('Confirm and send').props.onClick;
+  act(() => { void confirm(); void confirm(); });
+  assert.equal(ui.calls.length, 1);
+  assert.equal(ui.calls[0].body.script, '');
+  await ui.reply(sample());
+  ui.click('Refine preview');
+  ui.typePrompt('revise');
+  ui.click('Review revision');
+  assert.deepEqual(ui.all('pre').map(text), ['revise', 'select 42']);
+  ui.click('Back to edit');
+  ui.click('Clear chat');
+  assert.equal(ui.input().props.value, '');
+  assert.equal(ui.checkbox().props.checked, false);
+  assert.equal(ui.all('pre').length, 0);
+  assert.equal(ui.onApply.mock.callCount(), 0);
+  assert.equal(ui.calls.length, 1);
+});
+
+for (const change of ['selection', 'revision', 'cluster', 'task', 'permission']) {
+  test('assistant cancels consent when changing ' + change + ' during review', t => {
+    const ui = setup(t, { script: 'abc abc' });
+    const range = { from: 0, to: 3, text: 'abc' };
+    ui.update({ readRange: () => range });
+    ui.click('SQL assistant');
+    ui.typePrompt('check scope');
+    ui.attach(true);
+    ui.click('Review request');
+    assert.ok(ui.button('Confirm and send'));
+    switch (change) {
+      case 'selection':
+        Object.assign(range, { from: 4, to: 7 });
+        ui.click('Confirm and send');
+        break;
+      case 'revision': ui.update({ task: { ...ui.task, revision: 5 } }); break;
+      case 'cluster': ui.update({ source: { ...ui.source, physicalClusterId: 'other' } }); break;
+      case 'task': ui.update({ task: { ...ui.task, id: 21 } }); break;
+      case 'permission': ui.update({ disabled: true }); break;
+    }
+    assert.equal(ui.root.root.findAllByProps({ 'data-testid': 'assistant-send' }).length, 0);
+    assert.equal(ui.calls.length, 0);
+    assert.equal(ui.onApply.mock.callCount(), 0);
+  });
+}
