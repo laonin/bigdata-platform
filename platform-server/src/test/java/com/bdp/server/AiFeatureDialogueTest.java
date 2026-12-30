@@ -587,6 +587,65 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         assertEquals("NEEDS_CLARIFICATION",selectedTurn(session,"只算成功訂單").path("status").asText());
     }
 
+    @Test
+    void contradictoryRevisionDropsTheOldScopeAndDraft() throws Exception {
+        String session = createSession("zh-TW");
+        MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
+        var ready=selectedTurn(session,"近9日每位用戶出金折U金額的最大值");
+        assertEquals("READY_FOR_DRAFT",ready.path("status").asText());
+        var rejected=selectedTurn(session,"改成折USDT");
+        assertEquals("NEEDS_CLARIFICATION",rejected.path("status").asText());
+        assertTrue(rejected.path("draft").isNull());
+        assertTrue(rejected.path("structuredIntent").isNull());
+        var detail = mockMvc.perform(get("/api/v1/ai/sessions/" + session).cookie(ownerCookie))
+                .andExpect(status().isOk()).andReturn();
+        var state = objectMapper.readTree(detail.getResponse().getContentAsByteArray()).path("data");
+        assertTrue(state.path("currentIntent").isNull());
+        assertTrue(state.path("currentDraft").isNull());
+    }
+
+    // Opt-in isolated browser test. Only the two AI POST routes reach MockMvc and in-memory H2.
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after")
+    void withdrawalBrowser() throws Exception {
+        MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
+        var bridge = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        bridge.createContext("/api/v1/ai/sessions", exchange -> {
+            try (exchange) {
+                String path = exchange.getRequestURI().getPath();
+                if (!"POST".equals(exchange.getRequestMethod()) || !path.matches("/api/v1/ai/sessions(/[a-zA-Z0-9_-]+/turns)?")) {
+                    exchange.sendResponseHeaders(404, -1);
+                    return;
+                }
+                var response = mockMvc.perform(post(path).header("X-BDP-Environment","default")
+                        .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                        .content(exchange.getRequestBody().readAllBytes())).andReturn().getResponse();
+                byte[] body = response.getContentAsByteArray();
+                exchange.getResponseHeaders().add("Content-Type","application/json");
+                exchange.sendResponseHeaders(response.getStatus(),body.length);
+                exchange.getResponseBody().write(body);
+            } catch (Exception ex) {
+                throw new java.io.IOException(ex);
+            }
+        });
+        bridge.start();
+        try {
+            var process = new ProcessBuilder("node", "tests/ai-withdrawal-r72.browser.mjs",
+                    System.getProperty("r72.browser"), String.valueOf(bridge.getAddress().getPort()),
+                    String.valueOf(kafkaId), String.valueOf(hbaseSinkId))
+                    .directory(new java.io.File("../platform-ui")).inheritIO().start();
+            try {
+                assertTrue(process.waitFor(100, java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals(0, process.exitValue());
+                assertEquals(0, featureMetaRepository.count());
+            } finally {
+                if (process.isAlive()) process.destroyForcibly();
+            }
+        } finally {
+            bridge.stop(0);
+        }
+    }
+
     private String createSession(String locale) throws Exception {
         MvcResult res = mockMvc.perform(post("/api/v1/ai/sessions").header("X-BDP-Environment", "default")
                         .cookie(ownerCookie)

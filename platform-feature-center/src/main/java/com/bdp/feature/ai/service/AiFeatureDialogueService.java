@@ -451,7 +451,7 @@ public class AiFeatureDialogueService {
 
             FeatureDraftResponse draft = null;
             FeatureDraftRequest compiledDraftRequest = null;
-            StructuredFeatureIntent intentForResponse = readIntent(locked.getCurrentIntentJson());
+            StructuredFeatureIntent intentForResponse = null;
 
             if ("READY_FOR_DRAFT".equals(outcome.status()) && outcome.validatedIntent() != null) {
                 StructuredFeatureIntent validatedIntent = outcome.validatedIntent();
@@ -482,6 +482,8 @@ public class AiFeatureDialogueService {
                 locked.setCurrentDraftId(draft.getDraftId());
                 intentForResponse = validatedIntent;
             } else {
+                // A rejected revision must not seed a future model prompt with superseded conditions.
+                locked.setCurrentIntentJson(null);
                 // Invalidate and discard any stale unconfirmed draft on CLARIFY / REJECT
                 if (locked.getCurrentDraftId() != null) {
                     onboardingService.discardUnconfirmedDraft(locked.getCurrentDraftId());

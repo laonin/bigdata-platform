@@ -1030,6 +1030,10 @@
 .ai-turns>div>div:nth-child(2){border:none;background:none;padding:8px 0;line-height:1.55}
 .ai-turns span{font-family:inherit;font-size:13px}
 .ai-compose{grid-row:4;border-top:1px solid var(--ws-stroke);padding:10px 14px;display:grid;gap:6px;min-width:0}
+.ai-catalog{display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--ws-hover);font-size:14px}
+.ai-catalog button{flex-shrink:0;margin-left:auto}
+.ai-fx-warning,.ai-fx-consent{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--ws-hover);border-left:3px solid #d97706;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.ai-fx-consent input{width:18px;height:18px;flex-shrink:0;margin-top:2px}
 .ai-compose:focus-within{border-top-color:var(--ws-accent)}
 .app-canvas .ai-compose textarea{border:0;resize:vertical;min-height:49px;max-height:100px;background:transparent;color:inherit;box-shadow:none;padding:4px;font-size:16px;line-height:1.4;scroll-margin:0}
 .ai-compose .ai-tools button:last-child{margin-left:auto}

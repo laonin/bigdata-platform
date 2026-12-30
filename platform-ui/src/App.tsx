@@ -1173,6 +1173,8 @@ export default function App() {
             <FeatureStudioPage
               key={queryScope}
               notes={requirements} clusters={clusters}
+              aiCatalog={!grants.has('datasources:datasource:view')?'denied':loadState.datasources.error!=null?'error':loadState.datasources.initialized?'ready':'loading'}
+              retryAiCatalog={refreshDatasources}
               lookupPage={mayOpen(grants,'datasources')?()=>{
                 setAssetTarget({code:'',generation:envGeneration,origin:'lookup',scope:queryScope});
                 navigate('datasources');

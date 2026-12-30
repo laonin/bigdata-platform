@@ -98,6 +98,8 @@ interface FeatureStudioPageProps {
   prepareJob?:(source:DatasourceAsset,sink:DatasourceAsset)=>(()=>void)|undefined;
   datasources: DatasourceAsset[];
   jobs: ComputeJob[];
+  aiCatalog?:'denied'|'loading'|'error'|'ready';
+  retryAiCatalog?:()=>Promise<void>;
   jobRead:JobRead;
   readJobs?:()=>Promise<ComputeJob[]|undefined>;
   features: FeatureMeta[];
@@ -171,6 +173,7 @@ const AI_LAST_SESSION_KEY = 'bdp_ai_last_session_id';
 export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   clusters=[],notes,sourcesPage,lookupPage,jobsPage,prepareJob,
   datasources,
+  aiCatalog='ready',retryAiCatalog,
   jobs,jobRead,readJobs,
   features,
   userRole = 'ADMIN',
@@ -240,9 +243,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [aiValidation, setAiValidation] = useState<ScriptValidationResult | null>(null);
   const [aiValidating, setAiValidating] = useState(false);
   const [aiConfirming, setAiConfirming] = useState(false);
+  const [fxAccepted,setFxAccepted]=useState(false);
   const [aiDryRunBackfill, setAiDryRunBackfill] = useState(defaultDryRun);
   const [conversationJob,setConversationJob]=useState<number>();
   const [aiJobPick,setAiJobPick]=useState<number>();
+  const [retryingCatalog,setRetryingCatalog]=useState(false);
+  const catalogReady=aiCatalog==='ready'&&!retryingCatalog;
   const [aiSourcePick,setAiSourcePick]=useState<number>();
   const [aiSinkPick,setAiSinkPick]=useState<number>();
   const [aiScopeAtSend,setAiScopeAtSend]=useState<string>();
@@ -771,7 +777,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       }
     } catch (err) {
       const code = err instanceof ApiError ? err.code : 'LLM_ERROR';
-      if(!isAbortError(err))setAiError({code,message:t(code==='INVALID_TARGET_TABLE_OVERRIDE'||code==='SINK_DATASOURCE_REQUIRED'?'ux.aiNeedsSink':'ux.aiFailed')});
+      if (!isAbortError(err)) {
+        const message = code==='INVALID_TARGET_TABLE_OVERRIDE'||code==='SINK_DATASOURCE_REQUIRED' ? 'ux.aiNeedsSink'
+          : usdHint ? 'ux.fxFailed' : 'ux.aiFailed';
+        setAiError({code,message:t(message)});
+      }
     } finally {
       sendingRef.current=false;
       setInFlight(undefined);
@@ -793,6 +803,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       persistLastSessionId(created.sessionId);
       setAiMaxTurns(created.maxTurns ?? 0);
       setAiTurns([]);
+      setAiScopeAtSend(undefined);
       setLocalCheck(undefined);
       setAiExamplesOpen(false);
       clearAiDraftState();
@@ -864,7 +875,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const confirmReviewedDraft = async (mode: 'ai' | 'manual') => {
     const ai = mode === 'ai';
     const review = ai ? aiDraft : draft;
-    if (ai && outdated)return;
+    if (ai && (outdated || (fxPreview && !aiDryRunBackfill && !fxAccepted)))return;
     if ((!ai && (staleDraft || generating)) || !review || review.fxReviewRequired || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
     const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
     const boundJob = draftJob(review);
@@ -1158,8 +1169,20 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     if(aiJobPick===undefined && aiJob)setAiJobPick(aiJob.id);
   },[aiJobPick,aiJob?.id]);
   // Omitting jobId on an existing session means "reuse the old job" on the server.
-  const needsFreshSession=!!aiSessionId && conversationJob!=null && !aiJob;
   const aiScope=JSON.stringify([aiSource?.id,aiSource?.version,aiOutput?.id,aiOutput?.version,aiTable,aiJob?.id]);
+  const latestTurn=aiTurns[aiTurns.length-1];
+  const bindingChanged=aiScopeAtSend!=null && aiScopeAtSend!==aiScope;
+  const needsFreshSession=!!aiSessionId && ((conversationJob!=null && !aiJob) || bindingChanged);
+  const fxPreview=!!aiDraft?.coreLogicSummary.fxQualifier;
+  useEffect(()=>{
+    setFxAccepted(false);
+  },[aiDraft,aiScope,aiInput,aiEditedGroovy,aiEditedPython,aiDryRunBackfill,catalogReady,aiError]);
+  function invalidateBinding(){
+    if (aiTurns.length || aiDraft) setAiScopeAtSend('');
+    setFxAccepted(false);
+    setLocalCheck(undefined);
+    setAiError(null);
+  }
   const aiBindings=()=>({
     datasourceId:aiSource?.id, sinkDatasourceId:aiOutput?.id, jobId:aiJob?.id,
     storageType:aiOutput ? aiStorage as 'DORIS'|'HBASE' : undefined, targetTable:aiTable || undefined, locale,
@@ -1171,9 +1194,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const missing = exampleRule && aiSource ? requiredFields(exampleRule,aiSource) : [];
   const edited = hasScriptEdits(aiDraft,aiEditedGroovy,aiEditedPython);
   const localResult = !!aiDraft && localId===aiDraft.draftId;
-  const outdated = !!aiDraft && (localResult ? localKey!==requestScope :
+  const outdated = !!aiDraft && (!catalogReady || (localResult ? localKey!==requestScope :
     aiDraft.datasourceId!==aiSource?.id || aiDraft.sinkDatasourceId!==aiOutput?.id ||
-    aiDraft.coreLogicSummary.targetTable!==aiTable || !!aiInput.trim() || !!aiError || (aiScopeAtSend!=null && aiScopeAtSend!==aiScope));
+    aiDraft.coreLogicSummary.targetTable!==aiTable || !!aiInput.trim() || !!aiError || (aiScopeAtSend!=null && aiScopeAtSend!==aiScope)));
   const pending = aiSending || aiConfirming || aiValidating || aiHistoryLoading;
   const openBindings=()=>{
     setAiOptionsOpen(true);
@@ -1186,7 +1209,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     review?.scrollIntoView({block:'start'});
   };
   function reviewLocal(){
-    if (!allowLocal || pending || !aiInput.trim())return;
+    if (!catalogReady || !allowLocal || pending || !aiInput.trim())return;
     if (!aiSource || !aiOutput){openBindings();return}
     setLocalCheck(requestScope);
     setAiError(null);
@@ -1194,7 +1217,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     requestAnimationFrame(()=>document.getElementById('rule-check')?.focus());
   }
   async function compileRule(){
-    if (!allowLocal || pending || !checked || !exampleRule || !aiSource || !aiOutput ||
+    if (!catalogReady || !allowLocal || pending || !checked || !exampleRule || !aiSource || !aiOutput ||
         missing.length || edited || (localResult && !outdated) || sendingRef.current)return;
     sendingRef.current=true;
     setAiSending(true);
@@ -1226,7 +1249,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   }
   function submitMessage(){
-    if(!aiInput.trim()||pending || edited)return;
+    if(!aiInput.trim()||pending || edited||(!catalogReady&&aiInput.trim()!==t('ai.quickKbList')))return;
     if(canChat || localUsd)void handleSendAiTurn();
     else reviewLocal();
   }
@@ -1236,6 +1259,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     if(!list)return;
     const latest=aiExamplesOpen ? null : list.querySelector<HTMLElement>('[data-ai-latest]');
     list.scrollTop=latest ? Math.max(0,latest.offsetTop-8) : 0;
+    if (latest && aiError && window.innerHeight<=650) {
+      list.closest('.ai-session')?.scrollIntoView({block:'center'});
+    }
   },[subTab,aiTurns,aiError,aiOptionsOpen,aiDetailsOpen,checked,aiExamplesOpen,inFlight]);
   useEffect(()=>{
     if(subTab!=='ai')return;
@@ -1509,6 +1535,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             violations={opts.activeViolations}
           />
 
+          {opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && canConfirm &&
+            <label className="ai-fx-consent" data-testid="ai-fx-consent">
+              <input type="checkbox" checked={fxAccepted} disabled={blocked||opts.disabled||opts.isConfirming}
+                onChange={e=>setFxAccepted(e.target.checked)}/>
+              <span>{t(edited?'ux.fxEditedAccept':'ux.fxAccept')}</span>
+            </label>}
           <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <label className="inline-flex items-center gap-2.5 text-[13px] text-slate-600 dark:text-slate-300 cursor-pointer">
               <input
@@ -1525,7 +1557,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               disabled={
                 isViewer || !act('features:feature:confirm') ||
                 (!opts.dryRun && (!canUseJob(boundJob) || checkingJobs || !availableSink(opts.activeDraft.sinkDatasourceId))) ||
-              blocked || opts.disabled || opts.isValidating ||
+                (opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && !fxAccepted) ||
+                blocked || opts.disabled || opts.isValidating ||
                 opts.isConfirming ||
                 (opts.activeValidation !== null && !opts.activeValidation.valid)
               }
@@ -1765,7 +1798,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 onClick={handleNewAiSession}><Plus size={17}/><span>{t('ai.newChatBtn')}</span></button>}
               {aiDraft&&<button className="ops-link" type="button" onClick={openReview}>{t('ux.aiView')}</button>}
             </div>
-            {dialogue&&<button type="button" disabled={aiSending} className="ai-binding" data-testid="ai-binding" aria-expanded={aiOptionsOpen}
+            {dialogue&&!catalogReady&&<div className="ai-catalog" role={aiCatalog==='error'?'alert':'status'} data-testid="ai-catalog-state">
+              <span>{t(retryingCatalog||aiCatalog==='loading'?'common.loading':aiCatalog==='denied'?'ux.aiCatalogDenied':'ux.aiCatalogFailed')}</span>
+              {aiCatalog==='error'&&retryAiCatalog&&<button type="button" className="ops-link" data-testid="ai-catalog-retry"
+                disabled={retryingCatalog||pending} onClick={async()=>{
+                  setRetryingCatalog(true);
+                  try{await retryAiCatalog()}finally{setRetryingCatalog(false)}
+                }}>{t('common.retry')}</button>}
+            </div>}
+            {dialogue&&catalogReady&&<button type="button" disabled={aiSending} className="ai-binding" data-testid="ai-binding" aria-expanded={aiOptionsOpen}
               onClick={()=>{setAiOptionsOpen(!aiOptionsOpen);setAiDetailsOpen(false)}}>
               <span>{aiSource?'#'+aiSource.id+' '+aiSource.datasourceCode:t('ux.aiPickSource')}</span>
               <ArrowRight size={14}/>
@@ -1880,7 +1921,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 </div>
                 <p>{t('ai.guardrailHint')}</p>
               </div>
-              {aiOptionsOpen&&dialogue&&<div className="ai-settings" data-testid="ai-bindings">
+              {aiOptionsOpen&&catalogReady&&dialogue&&<div className="ai-settings" data-testid="ai-bindings">
                 <h3 id="ai-setup-title" tabIndex={-1}>{t('ux.aiSetup')}</h3>
                 {(!aiSource||!aiOutput)&&<p role="status">{t('ux.aiMissing')}</p>}
                 <label>{t('ux.aiPickSource')}
@@ -1888,7 +1929,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     onChange={e=>{
                       const id=Number(e.target.value);
                       setAiSourcePick(id);
-                      if(aiSource?.id!==id)setAiJobPick(undefined);
+                      if(aiSource?.id!==id){invalidateBinding();setAiJobPick(undefined)}
                     }}>
                     {!aiSource&&<option disabled value="">{t(aiSources.length?'ux.aiPickSource':'ux.noStream')}</option>}
                     {aiSources.map(k=>
@@ -1897,17 +1938,17 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 </label>
                 <label>{t('ux.aiPickSink')}
                   <select id="ai-output" data-testid="ai-sink-datasource-select" disabled={pending||!verifiedSinks.length} value={aiOutput?.id??''}
-                    onChange={e=>{const id=Number(e.target.value);setAiSinkPick(id)}}>
+                    onChange={e=>{const id=Number(e.target.value);if(id!==aiOutput?.id)invalidateBinding();setAiSinkPick(id)}}>
                     {!aiOutput&&<option disabled value="">{t(verifiedSinks.length?'ux.aiPickSink':'ux.aiNoSink')}</option>}
                     {verifiedSinks.map(s=><option key={s.id} value={s.id}>#{s.id} {s.datasourceCode} · {s.datasourceType} · {s.tableName}</option>)}
                   </select>
                 </label>
                 {aiSource&&aiOutput&&<FeatureJob {...jobAccess} mode="draft" source={aiSource} sinkId={aiOutput.id}
-                  selected={aiJobPick??aiJob?.id} change={setAiJobPick} disabled={isViewer||checkingJobs||pending}/>}
+                  selected={aiJobPick??aiJob?.id} change={id=>{invalidateBinding();setAiJobPick(id)}} disabled={isViewer||checkingJobs||pending}/>}
                 <button type="button" className="bd-btn" onClick={()=>{setAiOptionsOpen(false);aiEditor.current?.focus()}}>{t('ux.aiBack')}</button>
               </div>}
               {inFlight&&<AiTurnProgress {...inFlight}/>}
-              {!inFlight&&!aiOptionsOpen&&!aiDetailsOpen&&<>
+              {!inFlight&&(!aiOptionsOpen||!catalogReady)&&!aiDetailsOpen&&<>
                 {!aiTurns.length&&!aiError&&!checked&&!aiDraft&&!aiExamplesOpen&&<section className="ai-start">
                   <h2>{t(dialogue?'ux.aiPrompt':'ai.examplesToggle')}</h2>
                   {!canChat&&!aiStatusLoading&&<p>{t(allowLocal?'ux.aiLocalHelp':'ux.readChat')}</p>}
@@ -2069,7 +2110,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   })}
 
                 </div>}
-                {allowLocal&&originalAmount&&!checked&&!edited&&!aiError&&!aiDraft&&
+                {catalogReady&&allowLocal&&originalAmount&&!checked&&!edited&&!aiError&&!aiDraft&&
                   <button type="button" className="ops-link" disabled={pending} data-testid="ai-original-rule" onClick={()=>{
                     if(aiInput.trim() && aiInput!==originalAmount){suggestChat(originalAmount);return}
                     setAiInput(originalAmount);
@@ -2085,7 +2126,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   {allowLocal&&!usdHint&&aiInput.trim()&&<button type="button" className="ops-link" onClick={reviewLocal}>{t('ux.aiCheck')}</button>}
                 </div>}
                 {edited && <p role="status">{t('ux.aiLocalEdit')}</p>}
-                {checked&&allowLocal&&<div id="rule-check" data-ai-latest="" tabIndex={-1} className="ai-check">
+                {checked&&catalogReady&&allowLocal&&<div id="rule-check" data-ai-latest="" tabIndex={-1} className="ai-check">
                   {!exampleRule?<><p role="alert">{t('ux.aiNoMatch')}</p>
                     <button className="ops-link" onClick={()=>setAiExamplesOpen(true)}>{t('ai.examplesToggle')}</button>
                     <button className="ops-link" onClick={()=>setSubTab('studio')}>{manualLabel}</button></>:
@@ -2103,17 +2144,17 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               </>}
             </div>
             {(canChat||allowLocal)&&<div className="ai-compose">
-              {needsFreshSession&&canChat&&<p className="bd-muted" role="status">{t('ux.aiSessionChange')}</p>}
-              <textarea ref={aiEditor} data-testid="ai-input" rows={2} aria-label={t('ux.aiPrompt')} placeholder={t('ux.aiInput')}
+              {needsFreshSession&&<p className="bd-muted" role="status">{t(bindingChanged?'ux.fxBindingChanged':'ux.aiSessionChange')}</p>}
+              <textarea ref={aiEditor} data-testid="ai-input" rows={2} aria-label={t('ux.aiPrompt')} placeholder={t(latestTurn?.providerId==='platform-rule'&&!needsFreshSession?'ux.aiFollowUp':'ux.aiInput')}
                 readOnly={aiSending} value={aiInput} onChange={e=>{setAiInput(e.target.value);setLocalCheck(undefined);setAiError(null)}}
                 onKeyDown={e=>{if(!e.nativeEvent.isComposing&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();submitMessage()}}}/>
               <div className="ai-tools">
                 <button type="button" className="ops-link" data-testid="ai-examples-toggle" disabled={pending} aria-expanded={aiExamplesOpen}
                   onClick={()=>{setAiExamplesOpen(!aiExamplesOpen);setAiDetailsOpen(false);setAiOptionsOpen(false)}}>{t('ai.examplesToggle')}</button>
-                {canChat&&allowLocal&&!usdHint&&<button type="button" className="ops-link" disabled={pending||!aiInput.trim()||edited}
+                {catalogReady&&canChat&&allowLocal&&!usdHint&&<button type="button" className="ops-link" disabled={pending||!aiInput.trim()||edited}
                   onClick={reviewLocal}>{t('ux.aiLocal')}</button>}
                 <button type="button" className="bd-btn primary" data-testid="ai-send-btn"
-                  disabled={pending||!aiInput.trim()||edited||aiStatusLoading||aiModelSwitching} onClick={submitMessage}>
+                  disabled={pending||!aiInput.trim()||edited||aiStatusLoading||aiModelSwitching||(!catalogReady&&aiInput.trim()!==t('ai.quickKbList'))} onClick={submitMessage}>
                   {canChat&&<Send size={15}/>} {t(aiSending?'ux.aiWait':canChat?'ux.aiSend':localUsd?'ux.usdCheck':'ux.aiCheck')}
                 </button>
               </div>
@@ -2127,7 +2168,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             }}>← {t('ux.aiBack')}</button>
             {localResult&&<p className="bd-muted">{t('ux.aiLocalNote')}</p>}
             {outdated&&<p role="alert">{t('ux.aiChanged')}</p>}
-            <DraftScope draft={aiDraft} edited={edited}/>
+            {!outdated&&fxPreview&&!edited&&<p className="ai-fx-warning" data-testid="ai-fx-warning">
+              {t('ux.fxPreview')}
+            </p>}
+            {!outdated&&<DraftScope draft={aiDraft} edited={edited}/>}
                 {renderDraftReviewPanel({
                   activeDraft: aiDraft,
                   activeCodeTab: aiCodeTab,

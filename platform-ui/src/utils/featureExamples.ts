@@ -5,8 +5,8 @@ export type Rule = { days:number; metric:'COUNT'|'MAX'; filter:''|'WITHDRAW' };
 // Routes explicit amount conversions or a correction to a rules-only turn. The API validates all terms.
 export function requestsUsdCheck(message:string, previousRule:boolean) {
   const text=message.normalize('NFKC').trim();
-  return /折|美元|美金|米ドル|[换換]算|in\s+usd/i.test(text) ||
-    (previousRule && /^(?:改|修改|按|维度|纬度|維度|緯度|分组|分組)/.test(text) && !localRule(message));
+  return /折|美元|美金|米ドル|[换換]算|(?:in|to)\s+usd/i.test(text) ||
+    (previousRule && /^(?:改|修改|按|维度|纬度|維度|緯度|分组|分組|直近|(?:change to )?(?:the )?last )/i.test(text) && !localRule(message));
 }
 
 // A whole-sentence grammar: never drop an extra qualifier, filter, or grouping.

@@ -795,7 +795,7 @@ public class StructuredIntentValidator {
     private String detectNonUsdCurrency(String userMessage, StructuredFeatureIntent intent) {
         if (intent != null && intent.isUseFxConversion() && intent.getTargetCurrency() != null && !intent.getTargetCurrency().isBlank()) {
             String ccy = intent.getTargetCurrency().trim().toUpperCase(Locale.ROOT);
-            if (!"USD".equals(ccy) && !"USDT".equals(ccy)) {
+            if (!"USD".equals(ccy)) {
                 return ccy;
             }
         }
@@ -885,7 +885,7 @@ public class StructuredIntentValidator {
         return kafka.getDatasourceCode();
     }
 
-    private boolean isNumericType(String colType) {
+    static boolean isNumericType(String colType) {
         String upper = colType.toUpperCase(Locale.ROOT);
         for (String num : NUMERIC_COLUMN_TYPES) {
             if (upper.equals(num) || upper.startsWith(num + "(")) {

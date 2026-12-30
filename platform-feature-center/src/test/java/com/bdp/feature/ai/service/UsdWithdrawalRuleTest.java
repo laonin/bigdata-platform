@@ -69,6 +69,40 @@ class UsdWithdrawalRuleTest {
         assertNull(out.getIntent());
     }
 
+    @ParameterizedTest @ValueSource(strings={"zh-TW", "zh-CN", "en", "ja"})
+    void identifiesTheMissingMappingWithoutAskingForKnownTerms(String locale) {
+        var ctx = context();
+        String request = "最近七天，按 user_id 統計出金折U金額的最大值";
+        var rate = UsdWithdrawalRule.parse(request,locale,ctx,86L,null,true);
+        assertNull(rate.getIntent());
+        String reply = rate.getClarificationQuestions().get(0);
+        for (String term : List.of("7","UTC","user_id","WITHDRAW","MAX","currency","usd_rate","HBASE_LOOKUP"))
+            assertTrue(reply.contains(term),reply);
+        ctx.getKafkaSources().get(0).setTableSchemas(Map.of("fields", Map.of("user_id","STRING","amount","STRING",
+                "event_time","BIGINT","biz_type","STRING")));
+        var mapping = UsdWithdrawalRule.parse(request,locale,ctx,86L,null,true);
+        assertNull(mapping.getIntent());
+        String problem = mapping.getClarificationQuestions().get(0);
+        assertTrue(problem.contains("currency"));
+        assertTrue(problem.contains("amount"));
+        assertFalse(problem.contains("event_time"));
+    }
+
+    @Test void safeRevisionsAndContradictionsAreDistinct() {
+        var ctx = context(rates);
+        var first = UsdWithdrawalRule.parse(FULL,"en",ctx,86L,null,true).getIntent();
+        for (String edit : List.of("last 12 days", "直近12日間に変更", "改為近12天")) {
+            var next=UsdWithdrawalRule.parse(edit,"en",ctx,86L,first,true).getIntent();
+            assertEquals(12,next.getWindowValue());
+            assertTrue(UsdWithdrawalRule.sameMetric(next));
+            assertTrue(next.isUseFxConversion());
+        }
+        for (String change : List.of("改成入金", "改為總額", "改成折USDT", "改成近3 0天", "只計成功訂單"))
+            assertNull(UsdWithdrawalRule.parse(change,"en",ctx,86L,first,true).getIntent());
+        ctx.getKafkaSources().get(0).setDatasourceCode("other");
+        assertNull(UsdWithdrawalRule.parse("改為近12天","en",ctx,86L,first,true).getIntent());
+    }
+
     @Test void disallowsAmbiguousOrIneligibleLookups() {
         for(var ctx : List.of(context(), context(profile),context(lookup(90,"token","currency","liq_weight")),
                 context(lookup(87,"rates","token","usd_rate")), context(lookup(87,"rates","currency","points","usd_rate")),

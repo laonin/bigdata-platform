@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 final class UsdWithdrawalRule {
     static final String PROVIDER = "platform-rule";
     private static final String PERIOD = "(?:最近|近|過去|过去)([1-9][0-9]{0,2})[天日]";
-    private static final String USER = "(?:按|每位|每個|每个|各)?用[戶户]";
+    private static final String USER = "(?:按|每位|每個|每个|各)?(?:用[戶户]|user_?id)";
     private static final String ACTION = "(?:統計|统计|計算|计算|求|查詢|查询)?";
     private static final String FX = "(?:折(?:合|算|算成|算[為为])?|[換换]算(?:成|[為为])?)(?:u|usd|美元|美金)";
     private static final String SINGLE = "(?:單筆|单笔)?";
@@ -26,14 +26,17 @@ final class UsdWithdrawalRule {
     private static final String ORDER = "(?:出金的?(?:"+MAX+SINGLE+CONVERTED+AMOUNT
             + "|"+CONVERTED+MAX+"(?:"+AMOUNT+"|是多少)"
             + "|"+AMOUNT+CONVERTED+MAX
+            + "|"+CONVERTED+AMOUNT+"的?"+MAX
             + "|"+MAX+AMOUNT+"(?:\\("+FX+"\\)|"+FX+"|,?先"+FX+",?再取"+MAX+"))"
             + "|最大"+SINGLE+"出金"+AMOUNT+"(?:\\("+FX+"\\)|"+FX+"))";
     private static final Pattern COMPLETE = Pattern.compile(
-            "(?:我需要|我想要|我想|請|请|幫我|帮我)?"+ACTION+"(?:"+PERIOD+"的?"+USER+"的?"+ACTION
+            "(?:我需要|我想要|我想|請|请|幫我|帮我)?"+ACTION+"(?:"+PERIOD+",?的?"+USER+"的?"+ACTION
                     + "|"+USER+ACTION+PERIOD+"的?)的?"+SINGLE+ORDER
                     + "|maximumwithdrawalamountinusdperuseroverthelast([1-9][0-9]{0,2})days"
                     + "|直近([1-9][0-9]{0,2})日間のユーザー別の?米ドル換算後の最大出金額");
     private static final Pattern PERIOD_EDIT = Pattern.compile("(?:修改[為为]|改成|改[為为]|改到|改用|改)(?:最近|近|過去|过去)?([1-9][0-9]{0,2})[天日]");
+    private static final Pattern OTHER_PERIOD_EDIT = Pattern.compile(
+            "(?:(?:changeto)?(?:the)?last|直近)([1-9][0-9]{0,2})(?:days|日間(?:に変更)?)");
     private static final Pattern CONVERT = Pattern.compile("(?:已[經经])?(?:明[確确])?(?:需要|改成|改[為为]|改用)?"+FX+"(?:"+AMOUNT+")?了?");
     private static final Pattern MONEY = Pattern.compile("折|[換换]算|[换換]成|美元|美金|匯率|汇率|欧元|歐元|人民币|人民幣|米ドル|(?:in|to)usd");
     private static final Pattern SINGLE_CURRENCY = Pattern.compile("(?:只|僅|仅|限定|限於|限于|只算|仅算|僅算|only)(?:統計|统计|計算|计算)?(?:[a-z]{3,6}|单币|單幣)");
@@ -91,6 +94,15 @@ final class UsdWithdrawalRule {
         return out;
     }
 
+    static String scope(String locale, int days) {
+        return AiLocalizedTextBuilder.msg(locale,
+                "每位用戶 · 近 " + days + " 個 UTC 日 · 出金逐筆折算後取最大值",
+                "每位用户 · 近 " + days + " 个 UTC 日 · 出金逐笔折算后取最大值",
+                "ユーザー別 · 直近 " + days + " 日（UTC） · 出金ごとに換算後、最大値を集計",
+                "Per user · last " + days + " UTC days · convert each withdrawal before taking the maximum")
+                + " · user_id / WITHDRAW / MAX";
+    }
+
     static String review(String locale, StructuredFeatureIntent intent) {
         int days = intent.getWindowValue();
         String rate = intent.getFxLookupCode()+".usd_rate";
@@ -114,6 +126,7 @@ final class UsdWithdrawalRule {
         boolean revision = false;
         if (days == null && sameMetric(prior)) {
             var edit = PERIOD_EDIT.matcher(text);
+            if (!edit.matches()) edit = OTHER_PERIOD_EDIT.matcher(text);
             if (edit.matches() && prior.isUseFxConversion()) {
                 days = Integer.valueOf(edit.group(1));
                 revision = true;
@@ -124,6 +137,12 @@ final class UsdWithdrawalRule {
             }
         }
         if (days==null) {
+            if (text.matches(".*(?:折(?:算|合)?|[換换]算(?:成|[為为])?|in|to)usdt.*"))
+                return clarify(AiLocalizedTextBuilder.msg(locale,
+                        "無法以 USDT 為目標幣別。只支援美元，未替換幣別或生成草稿。",
+                        "无法以 USDT 为目标币种。仅支持美元，未替换币种或生成草稿。",
+                        "USDT 建ては未対応です。USD への置き換えや下書き作成は行っていません。",
+                        "USDT as a target is unsupported. No USD substitution or draft was made."));
             boolean maximum = text.contains("最大") || text.contains("maximum") || text.contains("max(");
             boolean currency = MONEY.matcher(text).find() || SINGLE_CURRENCY.matcher(text).find();
             boolean newConstraint = sameMetric(prior) && prior.isUseFxConversion()
@@ -133,33 +152,46 @@ final class UsdWithdrawalRule {
             if (!rulesOnly && !newConstraint && !isConversionEdit(text) && !(maximum && currency)
                     && !(sameMetric(prior) && currency && !text.contains("入金") && !text.contains("总额") && !text.contains("總額"))) return null;
             return clarify(AiLocalizedTextBuilder.msg(locale,
-                    "無法完整保留這些條件。請確認期間、出金、用戶分組及是否逐筆折算美元。未套用其他幣種、狀態、門檻或精確小時限制。",
-                    "无法完整保留这些条件。请确认期间、出金、用户分组及是否逐笔折算美元。未套用其他币种、状态、门槛或精确小时限制。",
-                    "条件をすべて反映できません。期間、ユーザー別出金、取引ごとの米ドル換算を確認してください。通貨、状態、しきい値、厳密な時間指定は適用していません。",
-                    "These conditions cannot all be preserved. Check the period, per-user withdrawals and per-event USD conversion. No currency, status, threshold or exact-hour filter was applied."));
+                    "目前規則無法完整套用這次修改。其他幣別、狀態、門檻或精確小時限制不可省略，未產稿。請編輯原需求或使用手動規則。",
+                    "当前规则无法完整应用本次修改。其他币种、状态、门槛或精确小时限制不可省略，未生成草稿。请编辑原需求或使用手动规则。",
+                    "通貨、状態、しきい値、厳密な時間指定などの条件は省略できません。下書きは未作成です。元の依頼を編集するか手動ルールを使用してください。",
+                    "No draft. Currency, status, threshold and exact-hour constraints cannot be dropped. Edit the original request or use manual rules."));
         }
         if (days<2 || days>365) return clarify(AiLocalizedTextBuilder.msg(locale,
                 "請指定 2 至 365 個 UTC 日。","请指定 2 至 365 个 UTC 日。","UTC で 2～365 日を指定してください。","Specify 2–365 UTC days."));
         var sources = metadata.getKafkaSources();
         var source = preferred==null ? (sources.size()==1?sources.get(0):null)
                 : sources.stream().filter(s -> preferred.equals(s.getDatasourceId())).findFirst().orElse(null);
-        if (source==null || !(source.getTableSchemas().get("fields") instanceof Map<?,?> fields)
-                || !fields.keySet().containsAll(List.of("user_id","currency","amount","biz_type","event_time"))
-                || !source.getCandidateDimensions().contains("user_id")
-                || (revision && (!source.getDatasourceCode().equals(prior.getSourceDatasourceCode())
-                    || !StructuredIntentValidator.resolveTableName(source).equals(prior.getSourceTable()))))
-            return clarify(AiLocalizedTextBuilder.msg(locale,
-                    "請選擇具備以下欄位且允許按用戶分組的來源","请选择具备以下字段且允许按用户分组的来源",
-                    "次の列とユーザー別集計に対応するソースを選択してください","Select a source with user grouping and these fields")
-                    + " · user_id, currency, amount, biz_type, event_time");
+        String summary = scope(locale, days) + "\n";
+        if (source == null || (revision && (!source.getDatasourceCode().equals(prior.getSourceDatasourceCode())
+                || !StructuredIntentValidator.resolveTableName(source).equals(prior.getSourceTable()))))
+            return clarify(summary + AiLocalizedTextBuilder.msg(locale,
+                    "來源已變更或未指定。請選擇來源後重新核對完整需求。", "来源已变更或未指定。请选择来源后重新核对完整需求。",
+                    "ソースを選び直し、依頼全体を再確認してください。", "Select the source and recheck the full request."));
+        Map<?,?> fields = source.getTableSchemas().get("fields") instanceof Map<?,?> f ? f : Map.of();
+        var missing = new java.util.ArrayList<String>();
+        for (var key : List.of("user_id","currency","amount","biz_type","event_time")) {
+            if (fields.get(key) == null || fields.get(key).toString().isBlank()
+                    || ("amount".equals(key) && !StructuredIntentValidator.isNumericType(fields.get(key).toString())))
+                missing.add(key);
+        }
+        if (!source.getCandidateDimensions().contains("user_id")) missing.add("user_id (" +
+                AiLocalizedTextBuilder.msg(locale,"候選維度","候选维度","集計キー","grouping key") + ")");
+        if (!missing.isEmpty()) return clarify(summary + AiLocalizedTextBuilder.msg(locale,
+                "請在 Kafka 來源補齊或修正映射，或切換來源再核對", "请在 Kafka 来源补齐或修正映射，或切换来源再核对",
+                "Kafka のマッピングを修正するかソースを変更して再確認してください", "Fix these Kafka mappings or switch source and recheck")
+                + " · " + String.join(", ", missing));
         var rates = rates(metadata);
+        if (rates.isEmpty()) return clarify(summary + AiLocalizedTextBuilder.msg(locale,
+                "請先註冊並啟用匯率維表，再重新核對。", "请先注册并启用汇率维表，再重新核对。",
+                "レート表を登録、有効化して再確認してください。", "Register and activate a rate lookup, then recheck.")
+                + " HBASE_LOOKUP · currency → usd_rate");
         if (rates.size()!=1 || !singleRate(rates.get(0)) || (revision && prior.isUseFxConversion()
                 && !rates.get(0).getDatasourceCode().equals(prior.getFxLookupCode())))
-            return clarify(AiLocalizedTextBuilder.msg(locale,
-                    "請核對依 currency 查詢的 usd_rate 維表。缺少、已變更或有多個選項時，請在手動規則指定維表及欄位。",
-                    "请核对按 currency 查询的 usd_rate 维表。缺失、已变更或有多个选项时，请在手动规则指定维表及字段。",
-                    "currency をキーとする usd_rate を確認し、不足、変更、複数候補の場合は手動でテーブルと列を指定してください。",
-                    "Check the currency-keyed usd_rate lookup. If missing, changed or ambiguous, select the table and column in manual rules."));
+            return clarify(summary + AiLocalizedTextBuilder.msg(locale,
+                    "匯率映射不唯一或已變更。請核對後只保留一個有效映射。", "汇率映射不唯一或已变更。请核对后只保留一个有效映射。",
+                    "レートの候補が複数または変更されました。有効な対応を一つにしてください。", "Lookup changed or ambiguous. Verify a single mapping.")
+                    + " currency → usd_rate · " + rates.stream().map(r -> "#" + r.getDatasourceId() + " " + r.getTableName()).toList());
         var intent = new StructuredFeatureIntent();
         intent.setSourceDatasourceCode(source.getDatasourceCode());
         intent.setSourceTable(StructuredIntentValidator.resolveTableName(source));

@@ -29,3 +29,7 @@
 ## Workflow follow-up
 
 - 全部任務實作並通過 WSL 實境端到端驗收後，執行 `openspec archive realtime-feature-platform` 將 4 份平臺與特徵能力規格沉澱至 `openspec/specs/` 長期知識庫。
+
+## R72 AI 特徵預覽
+- [x] R72.1 驗證單輪折算、條件修正、映射阻擋與預覽風險提示，保留既有對話測試。
+- [x] R72.2 四語縮窗操作驗證清單失敗重試、空清單、失敗保稿和來源切換。隔離驗收見 docs/ux-review/r72/README.md。

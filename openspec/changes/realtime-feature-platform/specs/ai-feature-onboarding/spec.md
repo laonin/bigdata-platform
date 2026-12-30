@@ -41,3 +41,16 @@ The system SHALL automatically execute the Doris offline Python backfill script 
 #### Scenario: Auto-dispatch Doris baseline backfill upon confirmation
 - **WHEN** a confirmed lifetime or YoY/DoD historical feature is saved with `status = 0`
 - **THEN** the platform automatically runs the Python backfill against Doris up to cutoff timestamp `T0`, stores baseline values, and marks the feature ready for Flink hot-loading
+
+### Requirement: AI 折算預覽與來源狀態
+
+系統 SHALL 在用戶、UTC 日窗、出金、逐筆折算、最大值皆明確且來源和結果庫有效、只有一個合規匯率映射時，單輪回傳 READY_FOR_DRAFT，不重問既有條件。預覽 MUST 區分元資料匹配與實際匯率核驗。
+
+#### Scenario: 單輪產生可審核預覽
+- **WHEN** 使用者輸入近三日每位用戶出金最大折 U 金額
+- **THEN** 首屏揭露目標 USD、USD 與 USDT 按 1、其餘缺率按 0 及低估風險，未查實際匯率。AI 頁實際確認前須主動接受，變更腳本、需求或綁定後不得沿用勾選。
+- **AND** 改時間時保留逐筆折算和分組。缺欄、缺表、歧義或相悖限制不得產稿。切換來源不得提交舊預覽。
+
+#### Scenario: 來源清單不可用
+- **WHEN** 清單載入失敗
+- **THEN** AI 頁顯示失敗並提供重試，保留輸入，不推論清單為空或提交舊綁定。成功載入空清單時才顯示缺少候選項。
