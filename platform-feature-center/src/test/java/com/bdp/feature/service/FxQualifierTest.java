@@ -141,7 +141,7 @@ class FxQualifierTest {
         request.setFxQualifier("points");
         var result = compiler.generate(request, metadata);
         assertEquals("points", result.summary().getFxQualifier());
-        assertTrue(result.pythonScript().contains("CAST(fx.points AS DECIMAL"));
+        assertTrue(result.pythonScript().contains("fx.points AS fx_rate"));
         assertTrue(result.groovyScript().contains("currency, 'points', BigDecimal.ZERO"));
     }
 
@@ -192,7 +192,7 @@ class FxQualifierTest {
         assertTrue(result.groovyScript().contains("lookupHBaseDecimal('rates', currency, 'usd_rate', BigDecimal.ZERO)"));
         assertTrue(result.pythonScript().contains("\"feature_version\": 2"));
         assertTrue(result.pythonScript().contains("\"fx_qualifier\": \"usd_rate\""));
-        assertTrue(result.pythonScript().contains("CAST(fx.usd_rate AS DECIMAL"));
+        assertTrue(result.pythonScript().contains("fx.usd_rate AS fx_rate"));
         assertEquals(List.of("points", "usd_rate"), lookup.getQualifiers());
 
         var catalog = mock(DatasourceService.class);
@@ -216,7 +216,7 @@ class FxQualifierTest {
         var resolver = new OfflineDatasourceResolver(catalog);
         var inspector = new FeatureInspectionService(null, null, catalog, null, mapper, null, resolver, null, null);
         String sql = inspector.buildIndependentOfflineRecalcSql(feature, summary.getDimensions(), "lab", 1700000000000L);
-        assertTrue(sql.contains("CAST(fx.usd_rate AS DECIMAL"));
+        assertTrue(sql.contains("fx.usd_rate AS fx_rate"));
         registered.setSchemaMetadata(Map.of("qualifiers", List.of("points")));
         assertEquals("INVALID_FX_LOOKUP", assertThrows(BdpException.class, () -> resolver.resolve(feature)).getErrorCode());
     }

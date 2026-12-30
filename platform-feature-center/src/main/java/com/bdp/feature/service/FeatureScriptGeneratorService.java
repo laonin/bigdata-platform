@@ -488,7 +488,7 @@ public class FeatureScriptGeneratorService {
             sb.append("    min_bucket = curr_bucket - max(0, win_ms - bucket_ms)\n");
         }
         sb.append("    sql = f\"\"\"\n");
-        sb.append("        SELECT\n");
+        sb.append("        ").append(FxSql.select(!lookups.isEmpty(), summary.getMetricType()).stripTrailing()).append("\n");
         sb.append("            '{CONFIG_HEADER['feature_code']}' AS feature_code,\n");
         String conflict = lookups.isEmpty() ? null : "MAX(fx.rate_conflict) = 1";
         sb.append("            ").append(FxSql.checkedKey("{composite_key_expr}", conflict)).append(" AS composite_key,\n");

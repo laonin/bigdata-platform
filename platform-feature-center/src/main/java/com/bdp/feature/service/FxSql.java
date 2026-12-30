@@ -7,6 +7,14 @@ final class FxSql {
     // CompositeKeyEncoder always includes '='. This key cannot represent a transaction group.
     static final String CONFLICT = "FX_RATE_CONFLICT";
 
+    // A pair of DECIMAL(p <= 38) columns can require 76 digits before per-event rounding.
+    // Doris may otherwise reduce the product to scale 6. Scope both settings to this SELECT.
+    static String select(boolean fx, String metric) {
+        return fx && !"COUNT".equals(metric)
+                ? "SELECT /*+ SET_VAR(enable_decimal256=true, enable_strict_cast=true) */ "
+                : "SELECT ";
+    }
+
     // Match Java String.trim() on the currency dimension. Build the regex escape in SQL so that
     // Python, the client and the database do not each have to re-escape a backslash.
     static String currencyKey(String column) {
@@ -37,18 +45,19 @@ final class FxSql {
         // Group keys preserve case. Currency lookup folds case after applying the same trim.
         return "LEFT JOIN (SELECT fx_ccy, MIN(fx_rate) AS rate_usd, "
                 + "CASE WHEN MIN(fx_rate) <> MAX(fx_rate) OR "
-                + "(COUNT(raw_rate) > 0 AND COUNT(raw_rate) < COUNT(1)) THEN 1 ELSE 0 END AS rate_conflict "
+                + "(COUNT(fx_rate) > 0 AND COUNT(fx_rate) < COUNT(1)) THEN 1 ELSE 0 END AS rate_conflict "
                 + "FROM (SELECT UPPER(" + currencyKey("fx.currency") + ") AS fx_ccy, "
-                + "fx." + qualifier + " AS raw_rate, "
-                + "COALESCE(CAST(fx." + qualifier + " AS DECIMAL(38, 8)), CAST(0.0 AS DECIMAL(38, 8))) AS fx_rate "
+                + "fx." + qualifier + " AS fx_rate "
                 + "FROM " + database + "." + table + " AS fx WHERE " + currencyKey("fx.currency") + " <> '') AS rates "
                 + "GROUP BY fx_ccy) AS fx ON UPPER(t.currency) = fx.fx_ccy ";
     }
 
     static String amount(String field) {
-        return "CAST(t." + field + " AS DECIMAL(38, 8)) * "
-                + "(CASE WHEN UPPER(t.currency) IN ('USD', 'USDT') THEN CAST(1.0 AS DECIMAL(38, 8)) "
-                + "ELSE COALESCE(fx.rate_usd, CAST(0.0 AS DECIMAL(38, 8))) END)";
+        // Keep the native decimal scales through multiplication. Match Groovy's per-event
+        // HALF_UP before SUM/MAX, without widening the rate via CASE or COALESCE first.
+        return "CASE WHEN UPPER(t.currency) IN ('USD', 'USDT') THEN CAST(t." + field + " AS DECIMAL(38, 8)) "
+                + "WHEN fx.rate_usd IS NULL THEN CAST(0 AS DECIMAL(38, 8)) "
+                + "ELSE CAST(t." + field + " * fx.rate_usd AS DECIMAL(38, 8)) END";
     }
 
     // Keep the existing result shape. Never expose a usable amount on an ambiguous group.

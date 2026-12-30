@@ -392,6 +392,7 @@ public class FeatureInspectionService {
         }
 
         String joinClause = hasFxLookup ? FxSql.join(dorisDb, fxTable, fxQualifier) : "";
+        String select = FxSql.select(hasFxLookup, metric);
         String conflictColumn = hasFxLookup ? "fx.rate_conflict AS rate_conflict, " : "";
 
         // Period-over-period growth rate reconciliation (DoD / MoM / YoY) matching TimeBucketWindowView + safeGrowthRate
@@ -420,7 +421,7 @@ public class FeatureInspectionService {
                     + "SELECT composite_key, MAX(bucket_epoch) AS curr_bucket "
                     + "FROM bucketed GROUP BY composite_key"
                     + ") "
-                    + "SELECT " + FxSql.checkedKey("l.composite_key", conflict) + " AS composite_key, "
+                    + select + FxSql.checkedKey("l.composite_key", conflict) + " AS composite_key, "
                     + "CAST(" + FxSql.checkedValue(growth, conflict) + " AS DECIMAL(38, 8)) AS expected_val "
                     + "FROM key_latest AS l "
                     + "INNER JOIN bucketed AS c ON l.composite_key = c.composite_key AND l.curr_bucket = c.bucket_epoch "
@@ -456,7 +457,7 @@ public class FeatureInspectionService {
                     + "SELECT composite_key, MAX(bucket_epoch) AS curr_bucket "
                     + "FROM filtered GROUP BY composite_key"
                     + ") "
-                    + "SELECT " + FxSql.checkedKey("f.composite_key", conflict) + " AS composite_key, "
+                    + select + FxSql.checkedKey("f.composite_key", conflict) + " AS composite_key, "
                     + "CAST(" + FxSql.checkedValue(rollingAggExpr, conflict) + " AS DECIMAL(38, 8)) AS expected_val "
                     + "FROM filtered AS f "
                     + "INNER JOIN key_anchors AS a ON f.composite_key = a.composite_key "
@@ -478,7 +479,7 @@ public class FeatureInspectionService {
         String groupByClause = dims.stream().map(d -> "t." + d).collect(Collectors.joining(", "));
 
         StringBuilder sql = new StringBuilder();
-        sql.append("SELECT ")
+        sql.append(select)
                 .append(FxSql.checkedKey(compositeKeyExpr, conflict)).append(" AS composite_key, ")
                 .append("CAST(").append(FxSql.checkedValue(aggExpr, conflict)).append(" AS DECIMAL(38, 8)) AS expected_val ")
                 .append("FROM ").append(sourceTable).append(" AS t ")

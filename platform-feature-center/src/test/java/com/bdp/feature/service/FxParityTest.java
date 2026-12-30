@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.util.*;
 
@@ -36,6 +37,11 @@ class FxParityTest {
             storage, mapper, mock(FeatureEnvironmentSupport.class), resolver, null, null);
 
     private GeneratedFeatureBundle generate(String metric, String window, List<String> dims) throws Exception {
+        return generate(metric, window, dims, null, 3600L);
+    }
+
+    private GeneratedFeatureBundle generate(String metric, String window, List<String> dims,
+                                             String filter, long seconds) throws Exception {
         var metadata = new CrossSourceMetadataContext();
         var kafka = new CrossSourceMetadataContext.KafkaSourceSchema();
         kafka.setDatasourceId(1L);
@@ -61,8 +67,9 @@ class FxParityTest {
         req.setLookupDatasourceIds(List.of(3L));
         req.setMetricType(metric);
         req.setWindowType(window);
-        if (!window.equals("LIFETIME")) req.setWindowSizeSeconds(3600L);
+        if (!window.equals("LIFETIME")) req.setWindowSizeSeconds(seconds);
         req.setAmountField("amount");
+        req.setFilterTypeValue(filter);
         req.setStorageType("HBASE");
         req.setTargetTable("metrics");
         req.setSinkDatasourceId(4L);
@@ -194,12 +201,155 @@ class FxParityTest {
         }
     }
 
+    @Test void rollingMaxKeepsSubCentRates() throws Exception {
+        checkDecimalEvents("MAX", "ROLLING");
+    }
+
+    @Test void lifetimeSumRoundsEachProduct() throws Exception {
+        checkDecimalEvents("SUM", "LIFETIME");
+    }
+
+    @Test void rollingSumRoundsEachProduct() throws Exception {
+        checkDecimalEvents("SUM", "ROLLING");
+    }
+
+    private record Payment(String user, String currency, String amount, String type) {
+        Payment(String user, String currency, String amount) { this(user, currency, amount, "WITHDRAW"); }
+    }
+
+    private void checkDecimalEvents(String metric, String window) throws Exception {
+        var bundle = generate(metric, window, List.of("user_id"), "WITHDRAW", 259200L);
+        var rates = Map.of("TINY", "0.000000004", "BIG", "100000000", "MINI", "0.000000000001",
+                "USD", "7", "USDT", "9",
+                "HALF", "0.5", "NEG", "-0.5", "ZERO", "0", "UP", "0.000000006", "TIE", "0.000000005");
+        var payments = List.of(
+                new Payment("F4", " tiny ", "100000000"), new Payment("F4", "USD", "0.20"),
+                new Payment("F4", "USD", "500", "DEPOSIT"),
+                new Payment("reverse", "BIG", "0.000000004"),
+                new Payment("small", "MINI", "1000000000000"),
+                new Payment("large", "TINY", "99999999999999999999999999"),
+                new Payment("fixed", "USDT", "1.234567895"),
+                new Payment("below", "TINY", "1"), new Payment("tie", "TIE", "1"),
+                new Payment("above", "UP", "1"),
+                new Payment("twice", "HALF", "0.00000001"), new Payment("twice", "HALF", "0.00000001"),
+                new Payment("negative", "NEG", "0.00000001"),
+                new Payment("missing", "AUD", "5000"), new Payment("nullRate", "NUL", "5"),
+                new Payment("zero", "ZERO", "5"), new Payment("nullCode", null, "5"),
+                new Payment("ignored", "USD", "-2"), new Payment("ignored", "USD", null),
+                new Payment("ignored", "USD", "0"));
+        boolean max = metric.equals("MAX");
+        var expected = new TreeMap<String, String>();
+        expected.put("F4", max ? "0.40000000" : "0.60000000");
+        expected.put("reverse", "0.40000000");
+        expected.put("small", "1.00000000");
+        expected.put("large", "400000000000000000.00000000");
+        expected.put("fixed", "1.23456790");
+        for (String key : List.of("below", "missing", "nullRate", "zero", "nullCode"))
+            expected.put(key, "0.00000000");
+        expected.put("tie", "0.00000001");
+        expected.put("above", "0.00000001");
+        expected.put("twice", max ? "0.00000001" : "0.00000002");
+        expected.put("negative", "-0.00000001");
+
+        var stream = new TreeMap<String, String>();
+        var event = new UnifiedEvent();
+        event.setTableName("orders");
+        try (var script = new GroovySandboxEngine().compile(bundle.summary().getFeatureCode(), 1, bundle.groovyScript())) {
+            var groups = new TreeMap<String, BigDecimal>();
+            for (var payment : payments) {
+                var fields = new HashMap<String, Object>();
+                fields.put("user_id", payment.user());
+                fields.put("currency", payment.currency());
+                fields.put("amount", payment.amount());
+                fields.put("biz_type", payment.type());
+                event.setFields(fields);
+                var row = new UnifiedEventRow(event);
+                if (!script.filter(row)) continue;
+                var enriched = script.lookup(row, (table, code) -> {
+                    assertFalse(Set.of("USD", "USDT").contains(code));
+                    if ("NUL".equals(code)) return Collections.singletonMap("usd_rate", null);
+                    return rates.containsKey(code) ? Map.of("usd_rate", rates.get(code)) : Map.of();
+                });
+                groups.merge(payment.user(), script.extractMetric(row, enriched), max ? BigDecimal::max : BigDecimal::add);
+            }
+            groups.forEach((key, value) -> stream.put(key, value.toPlainString()));
+        }
+        String preview = preview(bundle), audit = inspect(bundle);
+        if (Boolean.getBoolean("r73.export")) {
+            mapper.writeValue(Path.of("target", "r73-" + metric + "-" + window + ".json").toFile(),
+                    Map.of("payments", payments, "rates", rates, "expected", expected, "preview", preview, "audit", audit));
+        }
+        try (var db = DriverManager.getConnection("jdbc:h2:mem:;MODE=MySQL"); var stmt = db.createStatement()) {
+            stmt.execute("CREATE DOMAIN IF NOT EXISTS STRING AS VARCHAR");
+            stmt.execute("CREATE SCHEMA lab");
+            stmt.execute("CREATE TABLE lab.dwd_orders(user_id varchar,currency varchar,amount decimal(38,12),"
+                    + "event_time bigint,biz_type varchar)");
+            stmt.execute("CREATE TABLE lab.rates(currency varchar,usd_rate decimal(38,12))");
+            stmt.execute("INSERT INTO lab.rates VALUES ('NUL',NULL),(' tiny ',0.000000004)");
+            try (var insert = db.prepareStatement("INSERT INTO lab.rates VALUES (?,?)")) {
+                for (var rate : rates.entrySet()) {
+                    insert.setString(1, rate.getKey());
+                    insert.setBigDecimal(2, new BigDecimal(rate.getValue()));
+                    insert.executeUpdate();
+                }
+            }
+            try (var insert = db.prepareStatement("INSERT INTO lab.dwd_orders VALUES (?,?,?,?,?)")) {
+                for (var p : payments) {
+                    insert.setString(1, p.user());
+                    insert.setString(2, p.currency());
+                    insert.setBigDecimal(3, p.amount() == null ? null : new BigDecimal(p.amount()));
+                    insert.setLong(4, T0 - 1);
+                    insert.setString(5, p.type());
+                    insert.executeUpdate();
+                }
+            }
+            var base = decimalResults(stmt, preview, "base_val");
+            var check = decimalResults(stmt, audit, "expected_val");
+            assertAll(() -> assertEquals(expected, stream), () -> assertEquals(expected, base),
+                    () -> assertEquals(expected, check));
+
+            // H2 ignores hints. Lock in the Doris query scope separately from the arithmetic.
+            stmt.execute("INSERT INTO lab.rates VALUES ('tiny',0.000000003)");
+            for (var sql : List.of(preview, audit)) {
+                assertTrue(sql.contains("SELECT /*+ SET_VAR(enable_decimal256=true, enable_strict_cast=true) */"));
+                int conflicts = 0;
+                try (var rs = stmt.executeQuery(sql)) {
+                    while (rs.next()) {
+                        if (FxSql.CONFLICT.equals(rs.getString("composite_key"))) {
+                            assertNull(rs.getBigDecimal(sql.equals(preview) ? "base_val" : "expected_val"));
+                            conflicts++;
+                        }
+                    }
+                }
+                assertEquals(3, conflicts, "F4, large, below");
+            }
+            stmt.execute("INSERT INTO lab.dwd_orders VALUES ('overflow','BIG',100000000000000000000000,"
+                    + "1699999999999,'WITHDRAW')");
+            for (var sql : List.of(preview, audit)) {
+                var error = assertThrows(java.sql.SQLException.class, () -> stmt.executeQuery(sql));
+                assertTrue(error.getSQLState().startsWith("22"), error::getMessage);
+            }
+        }
+    }
+
+    private Map<String, String> decimalResults(java.sql.Statement stmt, String sql, String column) throws Exception {
+        var values = new TreeMap<String, String>();
+        try (var rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                var key = rs.getString("composite_key");
+                assertTrue(key.startsWith("user_id="), key);
+                assertNull(values.put(key.substring(8), rs.getBigDecimal(column).toPlainString()));
+            }
+        }
+        return values;
+    }
+
     @Test void normalizedCurrencyControlsLookupGroupKeyAndReturnedDimension() throws Exception {
         var b = generate("SUM", "LIFETIME", List.of("user_id", "currency"));
         var preflight = new ScriptPreFlightValidator(mapper, PYTHON).validateDualScripts(b.groovyScript(), b.pythonScript());
         assertTrue(preflight.isValid(), () -> preflight.getViolations().toString());
-        assertTrue(b.pythonScript().contains("UPPER(t.currency) IN ('USD', 'USDT') THEN CAST(1.0 AS DECIMAL(38, 8))"));
-        assertTrue(b.pythonScript().contains("COALESCE(CAST(fx.usd_rate AS DECIMAL(38, 8)), CAST(0.0 AS DECIMAL(38, 8)))"));
+        assertTrue(b.pythonScript().contains("UPPER(t.currency) IN ('USD', 'USDT') THEN CAST(t.amount AS DECIMAL(38, 8))"));
+        assertTrue(b.pythonScript().contains("WHEN fx.rate_usd IS NULL THEN CAST(0 AS DECIMAL(38, 8))"));
         for (String sql : List.of(preview(b), inspect(b))) {
             String rates = "('EUR',1.2),(' eur ',1.20),('EUR',1.2)";
             var value = query(sql, rates, " EUR ", "\tEUR", "", " \t ", null);
