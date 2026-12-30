@@ -112,3 +112,19 @@
   .sql-assistant .sa-question { max-width: 100%; }
   .sql-assistant .sa-compare pre { max-height: max(8rem, 25dvh); }
 }
+
+.sql-assistant .sa-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.sql-assistant .sa-routing {
+  border-block: 1px solid var(--ws-stroke);
+  padding-block: 8px;
+  font-size: 13px;
+}
+.sql-assistant .sa-review h4 {font-weight: 600;}
+.sql-assistant .sa-review pre {margin: 0; padding: 10px; max-height: 24dvh;}
+.sql-assistant .sa-review strong {font-weight: 600;}
+.sql-assistant .sa-review .bd-row {padding-block: 4px;}
