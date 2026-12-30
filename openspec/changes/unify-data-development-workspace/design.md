@@ -21,3 +21,11 @@
 斷線時僅由同一分頁的 App 在記憶體保留已修改緩衝。重新核對使用者 ID、帳號、環境 ID/編碼、完整有效授權及目錄。登出、換人、換環境或權限變更即丟棄，重新整理無法復原。
 
 沿用服務端修訂鎖。比對本頁與最新草稿，禁止以新修訂號重送過期內容。資產跳轉攜帶環境世代與非敏感座標，重新取得目錄並核對後才能開新稿。大量資料在隔離服務產生，測量互動與呈現成本。
+
+## 官方設計參考與採用範圍
+
+- [DataWorks](https://help.aliyun.com/zh/dataworks/user-guide/data-integration-new-data-studio/) 的統一開發與運維路徑縮短往返。BDP 保留現有特徵規則和發佈條件，避免暗示具備全量 CDC。
+- [Databricks](https://docs.databricks.com/aws/en/sql/user/sql-editor/write-queries) 的計算資源選擇和授權物件瀏覽讓上下文靠近 SQL。BDP 明示庫和映射，禁止自動選第一個集群或自動啟動。
+- [Redshift](https://docs.aws.amazon.com/redshift/latest/mgmt/query-editor-v2-query-run.html) 的連線、資料庫及頁籤分工適用於多稿。BDP 頁籤使用修訂檢查，不宣稱共用 Worker 連線。
+- [AWS Glue](https://docs.aws.amazon.com/glue/latest/dg/job-editor-features.html) 的下方預覽適合對照程式。BDP 將參數預覽與已執行日誌分開，未執行時不產生模擬結果。
+- 來源清單以中性分隔和單一開發動作為主。IDE 將來源、操作、程式、輸出分層。概覽優先顯示異常實例，保留來源與運維去向。每輪用上一輪同內容的亮色簡中、暗色繁中截圖驗收。
