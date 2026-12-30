@@ -222,8 +222,10 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         assertEquals("READY_FOR_DRAFT", t2.path("status").asText());
         String py2 = t2.path("draft").path("pythonScript").asText();
         // Unified FX rule: USD/USDT = 1.0, non-USD missing FX rate = 0.0 (never 1.0!)
-        assertTrue(py2.contains("UPPER(t.currency) IN ('USD', 'USDT') THEN CAST(1.0 AS DECIMAL(38, 8))"));
-        assertTrue(py2.contains("COALESCE(CAST(fx.usd_rate AS DECIMAL(38, 8)), CAST(0.0 AS DECIMAL(38, 8)))"));
+        assertTrue(py2.contains("UPPER(t.currency) IN ('USD', 'USDT') THEN CAST(t.amount AS DECIMAL(38, 8))"));
+        assertTrue(py2.contains("WHEN fx.rate_usd IS NULL THEN CAST(0 AS DECIMAL(38, 8))"));
+        assertTrue(py2.contains("ELSE CAST(t.amount * fx.rate_usd AS DECIMAL(38, 8)) END"));
+        assertFalse(py2.contains("CAST(fx.usd_rate AS DECIMAL(38, 8))"));
         assertTrue(t2.path("draft").path("coreLogicSummary").path("formulaDescription").asText().contains("missing non-USD FX rate=0"));
 
         // Turn 3: 改30天保留維度
@@ -555,7 +557,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         assertEquals("WITHDRAW", summary.path("filterBizType").asText());
         assertEquals(259200, summary.path("windowSizeSeconds").asInt());
         assertEquals("[\"user_id\"]", summary.path("dimensions").toString());
-        assertTrue(draft.path("pythonScript").asText().contains("MAX(CAST(t.amount"));
+        assertTrue(draft.path("pythonScript").asText().contains("MAX(CASE WHEN UPPER(t.currency)"));
         assertTrue(draft.path("groovyScript").asText().contains("usd_rate"));
         assertEquals("usd_rate", response.path("compiledDraftRequest").path("fxQualifier").asText());
     }
