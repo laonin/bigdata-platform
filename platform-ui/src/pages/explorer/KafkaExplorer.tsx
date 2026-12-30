@@ -30,6 +30,7 @@ import type {
 import { useI18n } from '../../i18n/I18nContext';
 import { useModalBehavior } from '../../hooks/useModalBehavior';
 import { ValueViewer } from '../../components/explorer/ValueViewer';
+import {checkRange, kafkaCopy} from './kafkaRange';
 
 type KafkaSubView = 'overview' | 'topics' | 'groups';
 type TopicDetailTab = 'messages' | 'partitions' | 'configs' | 'groups' | 'produce';
@@ -41,7 +42,8 @@ interface KafkaExplorerProps {
 }
 
 export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRole = 'ADMIN', onNotify }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = kafkaCopy[locale];
   const { act } = usePermission();
   const canCreate = act('explorer:kafka:create');
   const canProduce = act('explorer:kafka:produce');
@@ -99,6 +101,16 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
   const filter = useRef<HTMLInputElement>(null);
   const restore = useRef(false);
   const ready = !loadingList && !topicsFailed && !!overview;
+  const expected = topics.find(item=>item.name===selectedTopic)?.partitionCount ?? 0;
+  const offsetInput = seekMode==='OFFSET' ? seekOffset : undefined;
+  const bounds = checkRange(topicDetail,expected,partition,offsetInput);
+  const missingSelection = partition!==-1 && !topicDetail?.partitions.some(p=>p.partition===partition);
+  const jump = (target:number,offset:number) => {
+    setLiveTail(false);
+    setPartition(target);
+    setSeekOffset(String(offset));
+    requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-testid=kafka-offset]')?.focus());
+  };
   const showingGroups = subView === 'groups';
   const pending = showingGroups ? groupState === 'loading' : loadingList;
   const failed = showingGroups ? groupState === 'failed' : topicsFailed;
@@ -173,16 +185,23 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
     const id = ++seq.current.detail;
     setDetailFailed(false);
     try {
-      const detail = await bdpApi.kafkaTopicDetail(clusterId, name);
-      if (id === seq.current.detail) setTopicDetail(detail);
+      const response = await bdpApi.kafkaTopicDetail(clusterId, name);
+      if (id !== seq.current.detail) return;
+      if (response.name !== name) throw new Error('Topic changed');
+      const detail = {...response, partitions:response.partitions ?? []};
+      setTopicDetail(detail);
+      return detail;
     } catch {
-      if (id === seq.current.detail) setDetailFailed(true);
+      if (id === seq.current.detail) {
+        setTopicDetail(null);
+        setDetailFailed(true);
+      }
     }
   }, [clusterId]);
 
   const inFlight = useRef(false);
   const fetchMessages = useCallback(
-    async (silent = false) => {
+    async (silent = false, initial = false) => {
       if (!selectedTopic || !ready || (silent && inFlight.current)) return;
       const id = ++seq.current.messages;
       inFlight.current = true;
@@ -193,6 +212,17 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
         setMessages([]);
       }
       try {
+        // Retention can move between opening the topic and submitting a seek.
+        if (initial || partition!==-1 || offsetInput!==undefined) {
+          const detail = await loadTopicDetail(selectedTopic);
+          if (id !== seq.current.messages) return;
+          if (!detail || checkRange(detail,expected,partition,offsetInput).blocked) {
+            setLiveTail(false);
+            setMessages([]);
+            setMsgMeta(null);
+            return;
+          }
+        }
         const res = await bdpApi.kafkaBrowseMessages(clusterId, selectedTopic, {
           partition, seek: seekMode,
           offset: seekMode === 'OFFSET' && seekOffset !== '' ? Number(seekOffset) : undefined,
@@ -215,7 +245,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
         }
       }
     },
-    [ready, clusterId, selectedTopic, partition, seekMode, seekOffset, seekTs, limit, keyword],
+    [ready, clusterId, selectedTopic, partition, seekMode, seekOffset, seekTs, limit, keyword,
+      expected, offsetInput, loadTopicDetail],
   );
 
   useEffect(() => {
@@ -232,8 +263,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
     setLiveTail(false);
     setTopicDetail(null);
     if (ready && selectedTopic) {
-      void loadTopicDetail(selectedTopic);
-      void fetchMessages();
+      void fetchMessages(false,true);
     }
     return () => { seq.current.detail++; };
     // Query edits invalidate results but only the Query button or live mode should execute them.
@@ -521,7 +551,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                     <div className="mt-1 flex items-center gap-3 text-[10px] font-mono text-slate-500 dark:text-slate-400">
                       <span>P:{item.partitionCount}</span>
                       <span>RF:{item.replicationFactor}</span>
-                      <span>{item.messageCount.toLocaleString()} msgs</span>
+                      <span>Δ offset {item.messageCount.toLocaleString()}</span>
                     </div>
                   </button>
                 );
@@ -551,7 +581,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                       <div className="flex flex-wrap items-center gap-3 mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">
                         <span>P: {topicDetail.partitionCount}</span>
                         <span>RF: {topicDetail.replicationFactor}</span>
-                        <span>{topicDetail.messageCount.toLocaleString()} msgs</span>
+                        <span>Δ offset {topicDetail.messageCount.toLocaleString()}</span>
                       </div>
                     )}
                   </div>
@@ -584,8 +614,17 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
 
                 {detailFailed && <div role="alert" className="explorer-warning">
                   {t('ux.detailFailed')}
-                  <button type="button" className="bd-btn" onClick={() => void loadTopicDetail(selectedTopic)}>{t('common.retry')}</button>
+                  <button type="button" className="bd-btn" onClick={() => void fetchMessages(false,true)}>{t('common.retry')}</button>
                 </div>}
+                {(bounds.missing || bounds.unavailable.length>0) && (
+                  <div role="alert" className="explorer-warning flex-wrap" data-testid="kafka-partition-warning">
+                    <div>
+                      {bounds.missing && <p>{copy.missing} {missingSelection ? 'P'+partition : ''}</p>}
+                      {!!bounds.unavailable.length && <p>{copy.unavailable} · {bounds.unavailable.map(p=>'P'+p.partition).join(', ')}</p>}
+                    </div>
+                    <button type="button" className="bd-btn" disabled={loadingMsgs} onClick={()=>void loadTopics()}>{copy.refresh}</button>
+                  </div>
+                )}
                 {/* Messages Tab */}
                 {detailTab === 'messages' && (
                   <div className="space-y-3">
@@ -611,6 +650,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                           className="mt-1 w-full min-h-[36px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
                         >
                           <option value={-1}>{t('exp.k.allPartitions')}</option>
+                          {missingSelection && <option value={partition} disabled>P{partition} · {copy.missing}</option>}
                           {topicDetail?.partitions.map((p) => (
                             <option key={p.partition} value={p.partition}>
                               P{p.partition}
@@ -623,6 +663,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                           {t('exp.k.offset')}
                           <input
                             type="number"
+                            data-testid="kafka-offset"
+                            min={0}
                             value={seekOffset}
                             onChange={(e) => setSeekOffset(e.target.value)}
                             className="mt-1 w-full min-h-[36px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono"
@@ -657,19 +699,39 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                           type="text"
                           value={keyword}
                           onChange={(e) => setKeyword(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Enter' && fetchMessages()}
+                          onKeyDown={(e) => e.key === 'Enter' && !bounds.blocked && !loadingMsgs && fetchMessages()}
                           placeholder="user_id / event..."
                           className="mt-1 w-full min-h-[36px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
                         />
                       </label>
                     </div>
 
+                    {bounds.invalid && <p role="alert" className="explorer-warning">{copy.invalid}</p>}
+                    {!!bounds.outside.length && (
+                      <div className="explorer-warning flex-wrap" role="alert" data-testid="kafka-offset-warning">
+                        <div className="max-h-48 overflow-auto space-y-2">
+                          {bounds.outside.map(p=><div key={p.partition}>
+                            <strong>P{p.partition} · {p.earliestOffset===p.latestOffset ? copy.none :
+                              Number(seekOffset)<p.earliestOffset ? copy.expired : copy.beyond}</strong>
+                            <code> [{p.earliestOffset}, {p.latestOffset})</code>
+                            {p.earliestOffset<p.latestOffset && <div className="flex flex-wrap gap-2 mt-1">
+                              <button className="bd-btn" type="button" data-testid={'kafka-jump-first-'+p.partition}
+                                onClick={()=>jump(p.partition,p.earliestOffset)}>{copy.first} {p.earliestOffset}</button>
+                              <button className="bd-btn" type="button" data-testid={'kafka-jump-last-'+p.partition}
+                                onClick={()=>jump(p.partition,p.latestOffset-1)}>{copy.last} {p.latestOffset-1}</button>
+                            </div>}
+                          </div>)}
+                        </div>
+                        <span>{copy.range}</span>
+                        <button type="button" className="bd-btn" onClick={()=>void loadTopicDetail(selectedTopic)}>{copy.refresh}</button>
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => fetchMessages()}
-                          disabled={loadingMsgs}
+                          disabled={loadingMsgs || bounds.blocked}
                           data-testid="kafka-fetch-messages-btn"
                           className="min-h-[36px] px-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
                         >
@@ -679,6 +741,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                         <button
                           type="button"
                           onClick={() => setLiveTail((v) => !v)}
+                          disabled={!liveTail && bounds.blocked}
                           className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition ${
                             liveTail
                               ? 'bg-emerald-500/15 border-emerald-400 text-emerald-700 dark:text-emerald-300'
@@ -701,14 +764,15 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                     {loadingMsgs ? <p role="status">{t('common.loading')}</p>
                       : messageError ? <p role="alert">{t('ux.messagesFailed')}</p>
                       : !msgMeta ? null : messages.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-10 text-center text-sm text-slate-500">
-                        {t('exp.k.noMessages')}
+                      <div data-testid="kafka-empty-page" role="status" className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-10 text-center text-sm text-slate-500">
+                        {msgMeta.truncated || bounds.missing ? copy.partial : keyword.trim() ? copy.filtered : copy.page}
                       </div>
                     ) : (
                       <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1" data-testid="kafka-messages-list">
                         {messages.map((m) => {
                           const rowKey = `${m.partition}:${m.offset}`;
                           const open = expandedMsg.has(rowKey);
+                          const empty = m.value.text==='' && m.value.format!=='NULL' && !m.value.truncated;
                           const entries = m.headerEntries ?? Object.entries(m.headers ?? {}).map(([key, value]) => ({ key, value }));
                           return (
                             <div
@@ -719,7 +783,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                                 type="button"
                                 aria-expanded={open}
                                 onClick={() => toggleExpandMsg(rowKey)}
-                                className="w-full px-3 py-2 flex items-center gap-2 text-left text-xs hover:bg-slate-100/80 dark:hover:bg-slate-800/50 transition"
+                                className="w-full px-3 py-2 flex flex-wrap items-center gap-2 text-left text-xs hover:bg-slate-100/80 dark:hover:bg-slate-800/50 transition"
                               >
                                 {open ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 shrink-0" />}
                                 <span className="font-mono font-semibold text-sky-600 dark:text-cyan-300 shrink-0">
@@ -736,8 +800,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                                     key={m.key.text}
                                   </span>
                                 )}
-                                <span className="flex-1 font-mono text-[11px] text-slate-600 dark:text-slate-300 truncate">
-                                  {m.value.text || 'null'}
+                                <span className="flex-1 min-w-[6rem] font-mono text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                                  {empty ? copy.empty+' · 0 B' : m.value.text ?? 'NULL'}
                                 </span>
                               </button>
                               {open && (
@@ -762,12 +826,12 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                                   </div>
                                   <div>
                                     <div className="text-[10px] font-semibold uppercase text-slate-400 mb-1">{t('exp.k.value')}</div>
-                                    <ValueViewer
+                                    {empty ? <p className="text-xs">{copy.empty} · 0 B</p> : <ValueViewer
                                       text={m.value.text}
                                       format={m.value.format}
                                       truncated={m.value.truncated}
                                       originalBytes={m.value.originalBytes}
-                                    />
+                                    />}
                                   </div>
                                 </div>
                               )}
@@ -790,8 +854,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                           <th className="px-3 py-2">{t('exp.k.replicas')}</th>
                           <th className="px-3 py-2">{t('exp.k.isr')}</th>
                           <th className="px-3 py-2">{t('exp.k.earliest')}</th>
-                          <th className="px-3 py-2">{t('exp.k.latest')}</th>
-                          <th className="px-3 py-2">{t('exp.k.count')}</th>
+                          <th className="px-3 py-2">{t('exp.k.latest')} · {copy.range}</th>
+                          <th className="px-3 py-2">Δ offset</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
