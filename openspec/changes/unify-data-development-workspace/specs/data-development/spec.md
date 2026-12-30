@@ -729,3 +729,7 @@ The authenticated worker bridge SHALL preserve HTTP 403 and expose only the fixe
 #### Scenario: 合法跨庫
 - **WHEN** 使用一般可跨庫來源，或同名表僅出現在別名、字串和註解
 - **THEN** 不憑文字阻擋，仍需原單句驗證與資料源權限檢查
+
+#### Scenario: 已核對的 Doris 唯讀查詢
+- **WHEN** 有權讀取的操作者確認已綁定 Doris 離線來源的一條 SELECT
+- **THEN** 只執行一次受限查詢並在開發頁顯示真實欄名、資料列、空值、截斷與耗時，不重送 Worker，不保存查詢結果，不使未授權者看到資料

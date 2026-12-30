@@ -398,6 +398,10 @@ public class ExplorerClusterRegistry {
     }
 
     public ResolvedDorisExplorerTarget resolveDoris(Long environmentId, String clusterId) {
+        return resolveDoris(environmentId,clusterId,null);
+    }
+
+    public ResolvedDorisExplorerTarget resolveDoris(Long environmentId,String clusterId,String expectedPhysical) {
         Objects.requireNonNull(environmentId, "environmentId must not be null");
         if (clusterId == null || clusterId.isBlank()) {
             throw new BdpException("CLUSTER_NOT_FOUND", "Doris clusterId is required", 400);
@@ -413,6 +417,11 @@ public class ExplorerClusterRegistry {
                     environmentId, entity.getEnvironmentId(), "CLUSTER", trimmed);
             assertClusterUsableForExplorer(entity, BuiltInComponentPlugins.TYPE_DORIS, PluginCapabilities.DATA_EXPLORER_DORIS);
             ResolvedClusterConfig resolved = clusterService.resolveDecryptedCluster(entity.getId());
+            if (expectedPhysical!=null && (!expectedPhysical.equals(resolved.physicalClusterId())
+                    || !environmentId.equals(resolved.environmentId()) || !trimmed.equals(resolved.clusterCode())
+                    || !BuiltInComponentPlugins.TYPE_DORIS.equals(resolved.clusterType())
+                    || resolved.configVersion()!=(entity.getConfigVersion()==null?1:entity.getConfigVersion())))
+                throw new BdpException("EDITOR_PREVIEW_CHANGED","Doris 叢集設定已變動",409);
             DorisClusterInfo info = toDorisClusterInfo(entity);
             return new ResolvedDorisExplorerTarget(
                     info,
@@ -420,6 +429,9 @@ public class ExplorerClusterRegistry {
                     resolved.secretConfig()
             );
         }
+
+        if (expectedPhysical!=null)
+            throw new BdpException("EDITOR_QUERY_SOURCE","找不到已核對的 Doris 叢集",409);
 
         // 2. "default" alias resolution if environment has a default registered DORIS cluster
         if (DEFAULT_ID.equals(trimmed)) {

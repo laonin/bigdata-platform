@@ -190,6 +190,11 @@ public class DorisExplorerService {
     public DorisSqlQueryResponse executeSql(Long environmentId,
                                             String clusterId,
                                             DorisSqlQueryRequest request) {
+        return executeRegisteredSql(environmentId,clusterId,null,request);
+    }
+
+    public DorisSqlQueryResponse executeRegisteredSql(Long environmentId,String clusterId,String physical,
+                                                      DorisSqlQueryRequest request) {
         if (request == null) {
             throw new BdpException("UNSUPPORTED_SQL", "SQL request body is required", 400);
         }
@@ -207,7 +212,8 @@ public class DorisExplorerService {
         }
         int effectiveLimit = normalizeLimit(request.limit());
 
-        ResolvedDorisExplorerTarget target = clusterRegistry.resolveDoris(environmentId, clusterId);
+        ResolvedDorisExplorerTarget target = physical==null ? clusterRegistry.resolveDoris(environmentId, clusterId)
+                : clusterRegistry.resolveDoris(environmentId,clusterId,physical);
         if (!explicitDbProvided && target.info().defaultDatabase() != null && !target.info().defaultDatabase().isBlank()) {
             selectedDb = DorisReadOnlySqlGuard.requireSafeIdentifier(target.info().defaultDatabase(), "database");
         }
