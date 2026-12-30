@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PermissionContext, useScopedPermissions } from './security/PermissionGate';
+import {jobState} from './utils/jobSearch';
 import {featureJobSeed} from './utils/jobContracts';
 import { canAct, loginDestination, mayOpen, mobileItems } from './security/policy';
 import { Workflow } from 'lucide-react';
@@ -413,6 +414,18 @@ export default function App() {
   },[policy,currentUser,envReady,draftScope]);
   const queryScope = envGeneration + ':' + draftScope;
   const canDesign=mayOpen(grants,'scheduler') && mayOpen(grants,'jobs') && mayOpen(grants,'datasources');
+  // Keep only the previous permission flags, never job names or totals across a policy reset.
+  const jobAccess=React.useRef<{scope:string; flags:string[]}>();
+  const [reduced,setReduced]=useState('');
+  useEffect(()=>{
+    if(!currentUser){jobAccess.current=undefined;setReduced('');return}
+    if(!envReady || 'pending' in policy || policy.error)return;
+    const scope=JSON.stringify([currentUser.id,activeEnvCode]);
+    const flags=[...grants].filter(g=>g.includes('jobs:job') || g==='menu:jobs');
+    const previous=jobAccess.current;
+    if(previous?.scope===scope && previous.flags.some(g=>!grants.has(g)))setReduced(queryScope);
+    jobAccess.current={scope,flags};
+  },[currentUser,envReady,activeEnvCode,policy,grants,queryScope]);
   const jobView=React.useMemo<import('./pages/ComputeJobsPage').JobView>(()=>({}),[queryScope]);
   const designOrigin=React.useMemo(()=>crypto.getRandomValues(new Uint32Array(4)).join('-'),[queryScope]);
   const fromDesign=canDesign && window.history.state?.designOrigin===designOrigin;
@@ -546,14 +559,25 @@ export default function App() {
   }, [grants]);
 
   const jobSequence=useRef(0);
-  const readJobs = useCallback(async (signal?:AbortSignal) => {
+  const readJobs = useCallback(async (signal?:AbortSignal,review=false) => {
     if (!grants.has('jobs:job:view')) return;
     const seq=++jobSequence.current;
     const epoch = envEpochRef.current;
+    setLoadState(prev=>({...prev,jobs:{initialized:false,error:null}}));
     try {
+      if(review){
+        const me=await bdpApi.getMe(signal);
+        if(seq!==jobSequence.current || epoch!==envEpochRef.current)return;
+        const visible=new Set(me.permissions??[]);
+        if(me.id!==currentUser?.id || visible.size!==grants.size || [...grants].some(g=>!visible.has(g))){
+          window.dispatchEvent(new Event('bdp-policy-changed'));
+          throw new Error('Job visibility changed');
+        }
+      }
       const list = await bdpApi.listJobs(signal);
       if (seq!==jobSequence.current || epoch !== envEpochRef.current) return;
-      if(!Array.isArray(list))throw new Error('Invalid job list');
+      if(!Array.isArray(list) || list.some(j=>j.environmentId!=null && j.environmentId!==activeEnvId.current))
+        throw new Error('Invalid job list');
       setJobs(list);
       setLoadState((prev) => ({ ...prev, jobs: { initialized: true, error: null } }));
       return list;
@@ -562,7 +586,7 @@ export default function App() {
       const msg = err instanceof Error ? err.message : String(err);
       setLoadState((prev) => ({ ...prev, jobs: { initialized: true, error: msg } }));
     }
-  }, [grants]);
+  }, [grants,currentUser?.id]);
 
   const refreshJobs = useCallback(async()=>{await readJobs()},[readJobs]);
   const previousModule=useRef(activeNav);
@@ -735,13 +759,7 @@ export default function App() {
   const upCount = components.filter((c) => c.status === 'UP').length;
   const totalComponents = components.length;
   const runningJobs = jobs.filter(
-    (j) =>
-      j.status === 'RUNNING' ||
-      j.status === 'REPLAYING' ||
-      j.status === 'WARMING_UP' ||
-      j.attemptStatus === 'RUNNING' ||
-      j.attemptStatus === 'REPLAYING' ||
-      j.attemptStatus === 'WARMING_UP',
+    j=>['RUNNING','REPLAYING','WARMING_UP'].includes(jobState(j)),
   ).length;
   const onlineFeatures = features.filter((f) => f.status === 1 || f.lifecycleStage === 'ONLINE').length;
   const isLocal = isLocalBrowserHost();
@@ -1086,7 +1104,8 @@ export default function App() {
           {(activeNav==='ops'||overview===envGeneration) && mayOpen(grants,'ops') && (
             <div hidden={activeNav!=='ops'}>
             <ClusterOpsPage active={activeNav==='ops'}
-              jobsState={loadState.jobs}
+              jobsState={loadState.jobs} environment={activeEnvCode} reduced={reduced===queryScope}
+              reviewJobs={()=>readJobs(AbortSignal.timeout(15_000),true)}
               clustersReady={clusterState === 'ready'}
               associationsReady={mayOpen(grants,'datasources') &&
                 loadState.datasources.initialized && !loadState.datasources.error && loadState.jobs.initialized && !loadState.jobs.error}
@@ -1153,7 +1172,7 @@ export default function App() {
 
           {activeNav === 'jobs' && (
             <ComputeJobsPage
-              key={queryScope} view={jobView} environmentId={activeEnvId.current}
+              key={queryScope} view={jobView} environment={activeEnvCode} environmentId={activeEnvId.current}
               inspectAsset={mayOpen(grants,'datasources') && loadState.datasources.initialized &&
                 !loadState.datasources.error && !loadState.jobs.error ? (code,id)=>{
                   setAssetTarget({code,id,generation:envGeneration,origin:'jobs',scope:queryScope});

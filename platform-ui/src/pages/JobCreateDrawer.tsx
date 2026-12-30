@@ -8,7 +8,7 @@ import { useModalBehavior } from '../hooks/useModalBehavior';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { usePermission } from '../security/PermissionGate';
 import { attemptState, jobIdentityErrors, launchRequest, newJobCode } from '../utils/jobContracts';
-import { jobStateKey } from '../utils/jobSearch';
+import { jobState, jobStateKey } from '../utils/jobSearch';
 import type { ClusterItem, ComputeJob, DatasourceAsset } from '../types/api';
 
 const EXPERIMENTAL_FLINK_MODES = new Set(['YARN_APPLICATION','KUBERNETES_APPLICATION']);
@@ -317,7 +317,7 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
                 <p id="job-code-hint" aria-live="polite" className={codeHint?'job-invalid':''}>{t(codeHint??'ux.jobUnique')}</p>
                 {existing && !receipt && <details className="job-original">
                   <summary>{t('ux.jobExisting')} · #{existing.id}</summary>
-                  <bdi>{existing.jobName}</bdi> · {existing.jobCode} · {t(jobStateKey(existing.attemptStatus||existing.status))}
+                  <bdi>{existing.jobName}</bdi> · {existing.jobCode} · {t(jobStateKey(jobState(existing)))}
                   <p>Flink · {existing.flinkClusterCode||'—'} · {t('jobs.formParallelism')} {existing.parallelism}</p>
                 </details>}
               </div>

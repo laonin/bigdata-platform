@@ -7,6 +7,7 @@ import { FontProvider } from './theme/FontSettings';
 import './components/AiWithdrawalReview.css';
 import './index.css';
 import './workbench.css';
+import './pages/JobDiagnostic.css';
 import './theme/typography.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

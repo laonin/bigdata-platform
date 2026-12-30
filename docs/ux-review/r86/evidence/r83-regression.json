@@ -1,0 +1,284 @@
+{
+  "phase": "after",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [
+        {
+          "createOnly": true,
+          "jobCode": "qa_83",
+          "jobName": "QA synthetic",
+          "flinkClusterId": 13,
+          "datasourceIds": [
+            71
+          ],
+          "sinkIds": [
+            72
+          ],
+          "parallelism": 7,
+          "jobConfig": {
+            "pollIntervalMs": 5000
+          }
+        },
+        {
+          "createOnly": true,
+          "jobCode": "qa_84",
+          "jobName": "即時特徵計算",
+          "flinkClusterId": 13,
+          "datasourceIds": [
+            71
+          ],
+          "sinkIds": [
+            72
+          ],
+          "parallelism": 2,
+          "jobConfig": {
+            "pollIntervalMs": 5000
+          }
+        },
+        {
+          "createOnly": true,
+          "jobCode": "qa_84",
+          "jobName": "QA corrected",
+          "flinkClusterId": 13,
+          "datasourceIds": [
+            71
+          ],
+          "sinkIds": [
+            72
+          ],
+          "parallelism": 2,
+          "jobConfig": {
+            "pollIntervalMs": 5000
+          }
+        },
+        {
+          "createOnly": true,
+          "jobCode": "qa_85",
+          "jobName": "即時特徵計算",
+          "flinkClusterId": 13,
+          "datasourceIds": [
+            71
+          ],
+          "sinkIds": [
+            72
+          ],
+          "parallelism": 2,
+          "jobConfig": {
+            "pollIntervalMs": 5000
+          }
+        }
+      ],
+      "reads": [
+        [
+          "a",
+          0
+        ],
+        [
+          "a",
+          0
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "b",
+          0
+        ]
+      ],
+      "shots": [
+        "after-1366-timeout.png",
+        "after-1366-resume.png",
+        "after-1366-matched.png"
+      ],
+      "draft": [
+        "qa_83",
+        "QA synthetic",
+        "7",
+        "13",
+        2
+      ],
+      "pendingAt16s": false,
+      "lost": "提交狀態未知 · qa_83\n\n提交結果未定。請在作業清單與 Flink 核對，避免重複啟動。",
+      "restored": [
+        "qa_83",
+        "QA synthetic",
+        "7",
+        "13",
+        2
+      ],
+      "checks": [
+        "暫時查無此編碼，可能仍在處理。稍後再查。",
+        "同編碼的紀錄與設定無法唯一核對。",
+        "查回失敗，請稍後再查。"
+      ],
+      "match": "已提交，作業已登記 · #83 · qa_83 · 運行中",
+      "ack": "已提交，作業已登記 · #84 · qa_84 · 未知\n\n執行結果未定，請核對 Flink，避免重複啟動。",
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [
+        {
+          "createOnly": true,
+          "jobCode": "qa_83",
+          "jobName": "QA synthetic",
+          "flinkClusterId": 13,
+          "datasourceIds": [
+            71
+          ],
+          "sinkIds": [
+            72
+          ],
+          "parallelism": 7,
+          "jobConfig": {
+            "pollIntervalMs": 5000
+          }
+        },
+        {
+          "createOnly": true,
+          "jobCode": "qa_84",
+          "jobName": "即時特徵計算",
+          "flinkClusterId": 13,
+          "datasourceIds": [
+            71
+          ],
+          "sinkIds": [
+            72
+          ],
+          "parallelism": 2,
+          "jobConfig": {
+            "pollIntervalMs": 5000
+          }
+        },
+        {
+          "createOnly": true,
+          "jobCode": "qa_84",
+          "jobName": "QA corrected",
+          "flinkClusterId": 13,
+          "datasourceIds": [
+            71
+          ],
+          "sinkIds": [
+            72
+          ],
+          "parallelism": 2,
+          "jobConfig": {
+            "pollIntervalMs": 5000
+          }
+        },
+        {
+          "createOnly": true,
+          "jobCode": "qa_85",
+          "jobName": "即時特徵計算",
+          "flinkClusterId": 13,
+          "datasourceIds": [
+            71
+          ],
+          "sinkIds": [
+            72
+          ],
+          "parallelism": 2,
+          "jobConfig": {
+            "pollIntervalMs": 5000
+          }
+        }
+      ],
+      "reads": [
+        [
+          "a",
+          0
+        ],
+        [
+          "a",
+          0
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "b",
+          0
+        ]
+      ],
+      "shots": [
+        "after-375-timeout.png",
+        "after-375-resume.png",
+        "after-375-matched.png"
+      ],
+      "draft": [
+        "qa_83",
+        "QA synthetic",
+        "7",
+        "13",
+        2
+      ],
+      "pendingAt16s": false,
+      "lost": "提交狀態未知 · qa_83\n\n提交結果未定。請在作業清單與 Flink 核對，避免重複啟動。",
+      "restored": [
+        "qa_83",
+        "QA synthetic",
+        "7",
+        "13",
+        2
+      ],
+      "checks": [
+        "暫時查無此編碼，可能仍在處理。稍後再查。",
+        "同編碼的紀錄與設定無法唯一核對。",
+        "查回失敗，請稍後再查。"
+      ],
+      "match": "已提交，作業已登記 · #83 · qa_83 · 運行中",
+      "ack": "已提交，作業已登記 · #84 · qa_84 · 未知\n\n執行結果未定，請核對 Flink，避免重複啟動。",
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}
