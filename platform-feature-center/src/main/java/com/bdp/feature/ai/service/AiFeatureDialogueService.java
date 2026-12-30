@@ -382,23 +382,40 @@ public class AiFeatureDialogueService {
         // execution settings can never tear across mixed revisions (concurrent switches apply immediately
         // to any turn that has not yet begun HTTP inference).
         CrossSourceMetadataContext metadata = metadataRetriever.retrieve(userMessage, preferredDsId, List.of());
-        List<Map<String, Object>> kbCatalog = knowledgeService.buildCompactPromptCatalog(20);
         boolean sameBindings = Objects.equals(preferredDsId, sessionSnap.getDefaultDatasourceId())
                 && Objects.equals(preferredSink, sessionSnap.getDefaultSinkDatasourceId())
                 && Objects.equals(preferredJobId, sessionSnap.getDefaultJobId());
         StructuredFeatureIntent previous = sameBindings && StructuredIntentValidator.maximumFieldCorrection(userMessage)
                 ? continuation(snap.currentIntent(), snap.recentTurns(), metadata, preferredDsId) : null;
         boolean recovered = previous != null && previous != snap.currentIntent();
-        List<FeatureLlmProvider.LlmMessage> messages = buildPromptMessages(
-                skill, metadata, kbCatalog, recovered ? previous : sameBindings ? snap.currentIntent() : null,
-                sameBindings ? snap.recentTurns() : List.of(), userMessage, effectiveLocale, recovered);
-
-        AiRuntimeConfigService.EffectiveAiConfig inferenceConfig = runtimeConfigService.resolveEffectiveConfig();
-        long inferenceConfigOptVersion = inferenceConfig.optVersion();
-        FeatureLlmProviderRouter.BoundProvider boundProvider = providerRouter.bindSnapshot(inferenceConfig);
-        FeatureLlmProvider.LlmChatResult chatResult = boundProvider.chatStructured(messages, skill.responseJsonSchema());
-        LlmDialogueOutput parsedOutput = intentValidator.parseStrictJson(
-                chatResult.rawJsonContent(), chatResult.providerId(), chatResult.modelName());
+        var config = runtimeConfigService.resolveEffectiveConfig();
+        long inferenceConfigOptVersion = config.optVersion();
+        var history = snap.recentTurns();
+        var prior = sameBindings && !history.isEmpty() && "READY_FOR_DRAFT".equals(history.get(history.size()-1).getStatus())
+                ? snap.currentIntent() : null;
+        String locale = AiLocalizedTextBuilder.resolveLocale(effectiveLocale, userMessage);
+        String requestText = userMessage;
+        if (sameBindings && !history.isEmpty() && UsdWithdrawalRule.isConversionEdit(userMessage)) {
+            var last = history.get(history.size()-1);
+            if ("NEEDS_CLARIFICATION".equals(last.getStatus())
+                    && UsdWithdrawalRule.completeDays(UsdWithdrawalRule.compact(last.getUserMessage())) != null)
+                requestText = last.getUserMessage();
+        }
+        var rule = UsdWithdrawalRule.parse(requestText, locale, metadata, preferredDsId, prior, req.isRulesOnly());
+        FeatureLlmProvider.LlmChatResult chatResult;
+        LlmDialogueOutput parsedOutput;
+        if (rule != null) {
+            parsedOutput = rule;
+            chatResult = new FeatureLlmProvider.LlmChatResult(UsdWithdrawalRule.PROVIDER, "usd-withdrawal-v1",
+                    null, System.currentTimeMillis()-startMs, null, null);
+        } else {
+            var messages = buildPromptMessages(skill, metadata, knowledgeService.buildCompactPromptCatalog(20),
+                    recovered ? previous : sameBindings ? snap.currentIntent() : null,
+                    sameBindings ? history : List.of(), userMessage, effectiveLocale, recovered);
+            chatResult = providerRouter.bindSnapshot(config).chatStructured(messages, skill.responseJsonSchema());
+            parsedOutput = intentValidator.parseStrictJson(
+                    chatResult.rawJsonContent(), chatResult.providerId(), chatResult.modelName());
+        }
 
         StructuredIntentValidator.ValidationOutcome outcome = intentValidator.validate(
                 userMessage, effectiveLocale, parsedOutput, metadata, skill,
@@ -406,6 +423,9 @@ public class AiFeatureDialogueService {
                 preferredSpec != null ? preferredSpec.getDatasourceId() : null,
                 req.getSinkDatasourceId() != null && preferredSpec != null,
                 previous);
+
+        String reply = rule != null && "READY_FOR_DRAFT".equals(outcome.status())
+                ? UsdWithdrawalRule.review(locale, outcome.validatedIntent()) : outcome.assistantReply();
 
         // Phase 4: Atomically persist turn, session state, and compiled draft snapshot in MySQL
         return transactionTemplate.execute(status -> {
@@ -474,7 +494,7 @@ public class AiFeatureDialogueService {
             turnEntity.setTurnIndex(nextTurnIndex);
             turnEntity.setUserMessage(userMessage);
             turnEntity.setStatus(outcome.status());
-            turnEntity.setAssistantReply(outcome.assistantReply());
+            turnEntity.setAssistantReply(reply);
             turnEntity.setClarificationQuestionsJson(writeCompactJson(outcome.clarificationQuestions()));
             turnEntity.setUnsupportedConstraintsJson(writeCompactJson(outcome.unsupportedConstraints()));
             turnEntity.setValidationIssuesJson(writeCompactJson(outcome.validationIssues()));
@@ -501,7 +521,7 @@ public class AiFeatureDialogueService {
             resp.setTurnIndex(nextTurnIndex);
             resp.setMaxTurns(properties.getSession().getMaxTurns());
             resp.setStatus(outcome.status());
-            resp.setAssistantReply(outcome.assistantReply());
+            resp.setAssistantReply(reply);
             resp.setClarificationQuestions(new ArrayList<>(outcome.clarificationQuestions()));
             resp.setUnsupportedConstraints(new ArrayList<>(outcome.unsupportedConstraints()));
             resp.setValidationIssues(new ArrayList<>(outcome.validationIssues()));
@@ -609,6 +629,7 @@ public class AiFeatureDialogueService {
         }
         var source = metadata.getKafkaSources().stream().filter(k -> sourceId.equals(k.getDatasourceId())).findFirst();
         if (source.isEmpty()) return null;
+        if (UsdWithdrawalRule.splitNumber(last.getUserMessage())) return null;
         String text = last.getUserMessage().replaceAll("\\s+", "").replaceFirst("[。！!]$", "")
                 .replace("三天", "3天").replace("七天", "7天");
         var period = java.util.regex.Pattern.compile(
@@ -728,6 +749,7 @@ public class AiFeatureDialogueService {
         req.setSourceTable(intent.getSourceTable());
         req.setDimensions(new ArrayList<>(intent.getDimensions()));
         req.setLookupDatasourceIds(new ArrayList<>(bundle.lookupDatasourceIds()));
+        req.setFxQualifier(bundle.summary().getFxQualifier());
         req.setMetricType(intent.getMetricType());
         req.setWindowType(intent.getWindowType());
         req.setWindowSizeSeconds(bundle.windowSizeSeconds() > 0 ? bundle.windowSizeSeconds() : null);

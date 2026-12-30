@@ -124,7 +124,9 @@ public class FeatureScriptGeneratorService {
         summary.setTargetStorage(storageType);
         summary.setTargetTable(targetTable);
         summary.setGenerationMode(AI_COMPILER_MODE);
-        summary.setGenerationModeNotice("由本地模型 (" + trace.modelName() + ") 透過版本化 Skill ("
+        summary.setGenerationModeNotice("platform-rule".equals(trace.providerId())
+                ? "平台規則直接解析並編譯，未呼叫模型。需人工確認後方可上線。"
+                : "由本地模型 (" + trace.modelName() + ") 透過版本化 Skill ("
                 + trace.skillVersion() + ") 解析結構化意圖，並由確定性編譯器生成腳本（需人工確認後方可上線）");
         summary.setProviderId(trace.providerId());
         summary.setModelName(trace.modelName());

@@ -3,6 +3,10 @@ package com.bdp.feature.ai.dto;
 public class AiDialogueTurnRequest extends com.bdp.feature.dto.EnvironmentRequest {
     private Long sinkDatasourceId;
 
+    private boolean rulesOnly;
+    public boolean isRulesOnly() { return rulesOnly; }
+    public void setRulesOnly(boolean rulesOnly) { this.rulesOnly = rulesOnly; }
+
     private String message;
     private Long datasourceId;
     private Long jobId;

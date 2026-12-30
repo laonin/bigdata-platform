@@ -152,6 +152,48 @@ class FxParityTest {
         }
     }
 
+    @Test void maximumUsesConvertedAmountPerEventBeforeAggregation() throws Exception {
+        var bundle = generate("MAX", "ROLLING", List.of("user_id"));
+        var event = new UnifiedEvent();
+        event.setTableName("orders");
+        try (var script = new GroovySandboxEngine().compile(bundle.summary().getFeatureCode(), 1, bundle.groovyScript())) {
+            BigDecimal max = BigDecimal.ZERO;
+            for (String c : List.of("USD","USDT","EUR","JPY","AUD")) {
+                String amount = switch(c) {
+                    case "EUR" -> "30";
+                    case "JPY" -> "1000";
+                    case "AUD" -> "5000";
+                    default -> "33";
+                };
+                event.setFields(Map.of("currency", c, "amount", amount, "user_id", "A"));
+                var row = new UnifiedEventRow(event);
+                var enriched = script.lookup(row, (table, key) -> switch (key) {
+                    case "EUR" -> Map.of("usd_rate","1.20");
+                    case "JPY" -> Map.of("usd_rate","0.01");
+                    default -> Map.of();
+                });
+                max = max.max(script.extractMetric(row, enriched));
+            }
+            assertEquals(0, new BigDecimal("36").compareTo(max));
+        }
+        for (String sql : List.of(preview(bundle), inspect(bundle))) {
+            try (var db = DriverManager.getConnection("jdbc:h2:mem:;MODE=MySQL"); var stmt = db.createStatement()) {
+                stmt.execute("CREATE DOMAIN IF NOT EXISTS STRING AS VARCHAR");
+                stmt.execute("CREATE SCHEMA lab");
+                stmt.execute("CREATE TABLE lab.dwd_orders(user_id varchar,currency varchar,amount decimal(38,8),event_time bigint)");
+                stmt.execute("CREATE TABLE lab.rates(currency varchar,usd_rate decimal(38,8))");
+                stmt.execute("INSERT INTO lab.rates VALUES ('EUR',1.2),('JPY',0.01)");
+                stmt.execute("INSERT INTO lab.dwd_orders VALUES ('A','EUR',30,1699999999999),('A','JPY',1000,1699999999999),"
+                        + "('A','USD',33,1699999999999),('A','USDT',33,1699999999999),('A','AUD',5000,1699999999999)");
+                try(var rs=stmt.executeQuery(sql)) {
+                    assertTrue(rs.next());
+                    assertEquals(0,new BigDecimal("36").compareTo(rs.getBigDecimal(sql.contains(" AS base_val")?"base_val":"expected_val")));
+                    assertFalse(rs.next());
+                }
+            }
+        }
+    }
+
     @Test void normalizedCurrencyControlsLookupGroupKeyAndReturnedDimension() throws Exception {
         var b = generate("SUM", "LIFETIME", List.of("user_id", "currency"));
         var preflight = new ScriptPreFlightValidator(mapper, PYTHON).validateDualScripts(b.groovyScript(), b.pythonScript());

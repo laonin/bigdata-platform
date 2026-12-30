@@ -538,6 +538,55 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
                         "targetTable","suggested")))).andExpect(status().isBadRequest());
     }
 
+    @Test
+    void completeUsdMaximumDoesNotAskTheModelOrInheritHistory() throws Exception {
+        String session = createSession("zh-CN");
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("CLARIFY", "需要换汇吗？",
+                List.of("wallet_address"), "SUM", "amount", "SLIDING", 24, "HOUR", "",
+                false, "", "", "HBASE", "wrong", "unrelated")));
+        selectedTurn(session, "DEX wallet_address 24小时");
+        var response = selectedTurn(session, "我需要统计最近3天用户出金的最大折U金额");
+        assertEquals("READY_FOR_DRAFT", response.path("status").asText());
+        assertEquals("platform-rule", response.path("providerId").asText());
+        var draft = response.path("draft");
+        var summary = draft.path("coreLogicSummary");
+        assertEquals("usd_rate", summary.path("fxQualifier").asText());
+        assertEquals("MAX", summary.path("metricType").asText());
+        assertEquals("WITHDRAW", summary.path("filterBizType").asText());
+        assertEquals(259200, summary.path("windowSizeSeconds").asInt());
+        assertEquals("[\"user_id\"]", summary.path("dimensions").toString());
+        assertTrue(draft.path("pythonScript").asText().contains("MAX(CAST(t.amount"));
+        assertTrue(draft.path("groovyScript").asText().contains("usd_rate"));
+        assertEquals("usd_rate", response.path("compiledDraftRequest").path("fxQualifier").asText());
+    }
+
+    @Test
+    void oldClarificationAndVerifiedEditsPreserveCurrencyAndPeriod() throws Exception {
+        String session = createSession("zh-CN");
+        MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("CLARIFY", "需要换汇吗？",
+                List.of("wallet_address"), "SUM", "amount", "SLIDING", 24, "HOUR", "",
+                false, "", "", "HBASE", "wrong", "unrelated")));
+        selectedTurn(session, "DEX wallet_address 24小时");
+        selectedTurn(session, "請確認幣種");
+        var old = aiTurnRepository.findBySessionIdOrderByTurnIndexAsc(session).get(1);
+        old.setUserMessage("我需要统计最近3天用户出金的最大折U金额");
+        assertNull(old.getStructuredIntentJson());
+        aiTurnRepository.saveAndFlush(old);
+        MockProviderConfig.HANDLER.set(msgs -> { throw new AssertionError("Unexpected model call"); });
+        int days = 3;
+        for (String text : List.of("已經明確需要折U了", "按照现有字段，纬度为userid，求amount的最大值","改成7天")) {
+            var response = selectedTurn(session,text);
+            if (text.contains("7")) days=7;
+            assertEquals("READY_FOR_DRAFT", response.path("status").asText(),text);
+            var summary = response.path("draft").path("coreLogicSummary");
+            assertEquals("usd_rate", summary.path("fxQualifier").asText());
+            assertEquals("MAX", summary.path("metricType").asText());
+            assertEquals("WITHDRAW", summary.path("filterBizType").asText());
+            assertEquals(86400*days,summary.path("windowSizeSeconds").asInt());
+        }
+        assertEquals("NEEDS_CLARIFICATION",selectedTurn(session,"只算成功訂單").path("status").asText());
+    }
+
     private String createSession(String locale) throws Exception {
         MvcResult res = mockMvc.perform(post("/api/v1/ai/sessions").header("X-BDP-Environment", "default")
                         .cookie(ownerCookie)

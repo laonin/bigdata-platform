@@ -431,7 +431,11 @@ public class StructuredIntentValidator {
         // Source, job and sink equality is checked by the caller. Revalidate all fields below.
         String text = msgText.toLowerCase(Locale.ROOT).replaceAll("[\\s，。、,：:]", "");
         boolean fieldCorrection = maximumFieldCorrection(text);
-        boolean retainingWindow = fieldCorrection && previous != null && !previous.isUseFxConversion()
+        boolean sameFx = previous != null && previous.isUseFxConversion() == raw.isUseFxConversion()
+                && (!previous.isUseFxConversion() || (UsdWithdrawalRule.sameMetric(previous)
+                    && Objects.equals(previous.getFxLookupCode(), raw.getFxLookupCode())
+                    && "USD".equals(previous.getTargetCurrency()) && "USD".equals(raw.getTargetCurrency())));
+        boolean retainingWindow = fieldCorrection && sameFx
                 && "ROLLING".equals(previous.getWindowType())
                 && Objects.equals(previous.getSourceDatasourceCode(), resolvedKafka.getDatasourceCode())
                 && Objects.equals(previous.getSourceTable(), resolvedTable);
@@ -616,7 +620,7 @@ public class StructuredIntentValidator {
         if (scopeMismatch || (explicitMax && (!"MAX".equals(metricType) || !"amount".equals(amountField)))
                 || (text.matches(".*交易(?:次數|次数|筆數|笔数).*") && !"COUNT".equals(metricType))
                 || (text.contains("出金") && !"WITHDRAW".equals(filterBizType))
-                || (fieldCorrection && (!validatedDims.equals(List.of("user_id")) || !retainingWindow || raw.isUseFxConversion()))) {
+                || (fieldCorrection && (!validatedDims.equals(List.of("user_id")) || !retainingWindow))) {
             issues.add("Business scope differs from request");
             questions.add(AiLocalizedTextBuilder.msg(loc,
                     "時間、篩選或指標與需求不一致。請一起指定期間、分組、交易類別及計算方式。",
@@ -669,7 +673,13 @@ public class StructuredIntentValidator {
                     } else {
                         // The structured intent selects an asset, never an individual column.
                         var choices = FeatureBindings.fxQualifiers(resolvedLookup);
-                        if (choices.size() == 1) {
+                        if (UsdWithdrawalRule.singleRate(resolvedLookup)) {
+                            if (!approvedFields.contains("currency")) {
+                                issues.add("FX_SOURCE_CURRENCY_REQUIRED");
+                                questions.add(AiLocalizedTextBuilder.msg(loc, "請選擇含 currency 欄位的來源。",
+                                        "请选择包含 currency 字段的来源。","currency 列を含むソースを選択してください。",
+                                        "Select a source with a currency field."));
+                            }
                             fxQual = choices.get(0);
                         } else {
                             issues.add(choices.isEmpty() ? "INVALID_FX_LOOKUP" : "FX_QUALIFIER_REQUIRED");
@@ -819,17 +829,13 @@ public class StructuredIntentValidator {
 
     private CrossSourceMetadataContext.HBaseLookupSchema resolveHBaseLookup(String fxLookupCode,
                                                                             CrossSourceMetadataContext metadata) {
-        if (metadata.getHbaseLookups().isEmpty()) return null;
-        if (fxLookupCode != null && !fxLookupCode.isBlank()) {
-            String code = fxLookupCode.trim();
-            return metadata.getHbaseLookups().stream()
-                    .filter(h -> code.equalsIgnoreCase(h.getDatasourceCode())
-                            || (h.getTableName() != null && code.equalsIgnoreCase(h.getTableName()))
-                            || (h.getQualifiers() != null && h.getQualifiers().stream().anyMatch(q -> code.equalsIgnoreCase(q))))
-                    .findFirst()
-                    .orElse(null);
-        }
-        return metadata.getHbaseLookups().get(0);
+        var rates = UsdWithdrawalRule.rates(metadata);
+        if (rates.size() != 1) return null;
+        var rate = rates.get(0);
+        if (fxLookupCode != null && !fxLookupCode.isBlank()
+                && !fxLookupCode.trim().equalsIgnoreCase(rate.getDatasourceCode())
+                && !fxLookupCode.trim().equalsIgnoreCase(rate.getTableName())) return null;
+        return rate;
     }
 
     private long resolveWindowSizeSeconds(String windowType, Integer value, String unit) {

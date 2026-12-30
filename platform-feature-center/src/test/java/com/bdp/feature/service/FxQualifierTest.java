@@ -250,6 +250,9 @@ class FxQualifierTest {
         assertEquals("FX_QUALIFIER_REQUIRED", assertThrows(BdpException.class,
                 () -> compiler.compileFromStructuredIntent(intent, metadata, kafka, lookup, trace)).getErrorCode());
         lookup.setQualifiers(List.of("usd_rate"));
+        var missing = validator.validate("convert to USD", "en", output, metadata, skill, 1L, "HBASE", "metrics");
+        assertEquals("NEEDS_CLARIFICATION", missing.status());
+        kafka.setTableSchemas(Map.of("tableName", "events", "fields", Map.of("amount", "DECIMAL", "currency", "STRING")));
         var ready = validator.validate("convert to USD", "en", output, metadata, skill, 1L, "HBASE", "metrics");
         assertEquals("READY_FOR_DRAFT", ready.status(), ready::assistantReply);
         assertTrue(ready.assistantReply().contains("usd_rate"));
