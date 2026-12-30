@@ -5,7 +5,8 @@ import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
 import { offlineApi as api } from '../../api/offline';
 import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
-import { errorText,taskLabel,type Impact,type Plan,type Run,type Task } from './model';
+import {feedback} from './actionFeedback';
+import {taskLabel,type Impact,type Plan,type Run,type Task } from './model';
 import { isAbortError } from '../../api/client';
 
 export interface WizardTarget {taskId:number; businessTime?:number; previous?:Run; run?:Run; cascade?:boolean}
@@ -47,10 +48,10 @@ export function BackfillWizard({target,tasks,close,done}: {
     if (plan.taskId && plan.cascade) {
       api.downstream(plan.taskId).then(ids => {
         if (!disposed) setList(ids.filter(id => id !== plan.taskId));
-      }).catch(e => {if (!disposed && !isAbortError(e)) setError(errorText(e));});
+      }).catch(e => {if (!disposed && !isAbortError(e)) setError(feedback[locale].read);});
     }
     return () => { disposed = true; };
-  }, [plan.taskId,plan.cascade]);
+  }, [plan.taskId,plan.cascade,locale]);
 
   async function next() {
     if (busy || (step===4 && !reviewed)) return;
@@ -63,7 +64,7 @@ export function BackfillWizard({target,tasks,close,done}: {
         done();
       } else setStep(step + 1);
     } catch (e) {
-      if (!isAbortError(e)) setError(overlapMessage(e,locale)??errorText(e));
+      if (!isAbortError(e)) setError(overlapMessage(e,locale)??(step===4?feedback[locale].failed:feedback[locale].read));
       if (step===4) {setStep(2);setImpact(undefined);}
     } finally { setBusy(false); }
   }

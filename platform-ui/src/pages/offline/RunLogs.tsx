@@ -7,7 +7,8 @@ import { offlineApi } from '../../api/offline';
 import { isAbortError } from '../../api/client';
 import { useI18n } from '../../i18n/I18nContext';
 import { runText } from './editorRunPolicy';
-import { ended, errorText, failed, type Run, type Engine } from './model';
+import {feedback} from './actionFeedback';
+import { ended, failed, type Run, type Engine } from './model';
 
 /** 畫面與一次嘗試綁定，重試時從序號零重新追趕。每輪只在上一輪結束後排程。 */
 export function RunLogs({run,locate=false,engine,compact=false}:{run:Run;locate?:boolean;engine?:Engine;compact?:boolean}) {
@@ -57,7 +58,7 @@ export function RunLogs({run,locate=false,engine,compact=false}:{run:Run;locate?
         }
       } catch (e) {
         if (!stale && !isAbortError(e)) {
-          setPage(prev => prev?.scope!==scope ? prev : {...prev,loading:false,error:errorText(e)});
+          setPage(prev => prev?.scope!==scope ? prev : {...prev,loading:false,error:'read'});
         }
       }
     }
@@ -93,7 +94,7 @@ export function RunLogs({run,locate=false,engine,compact=false}:{run:Run;locate?
       : cancelled && <p role="status" className="bd-muted">{t('ux.sqlInterrupted')}</p>}
     {hint && <p role="alert" className="bd-error">{t(hint)}</p>}
     {latest && !changes && <RunSummary run={run}/>}
-    {error && <p role="alert" className="bd-error">{error} <button className="ops-link" onClick={()=>setRetry(x=>x+1)}>{t('common.retry')}</button></p>}
+    {error && <p role="alert" className="bd-error">{feedback[locale].log} <button className="ops-link" onClick={()=>setRetry(x=>x+1)}>{feedback[locale].readLog}</button></p>}
     {(!compact || displayed>0) && <details open={!changes || undefined}>
       <summary className="cursor-pointer">{t('off.logs')} · {attemptLabel(attempt||run.attemptNo)} · {matches.length} / {chunks.length}</summary>
       {compact && <div className="bd-muted">{run.slot?.startsWith('E')?runText[locale].snapshot:t('ux.trialSnapshot')} · {t('off.logsLimit')}</div>}

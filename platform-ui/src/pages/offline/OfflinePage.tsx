@@ -1,3 +1,4 @@
+import {feedback} from './actionFeedback';
 import {WorkspaceVisible} from '../../hooks/useVisibleOverlay';
 import {ModuleBoundary} from '../../components/ModuleBoundary';
 import { lazy, useEffect, useState } from 'react';
@@ -15,7 +16,8 @@ const Operations = lazy(() => import('./Operations'));
 
 /** 環境變更由 App 重新掛載，站內頁籤保留已開啟且未儲存的編輯緩衝。 */
 export default function OfflinePage({active=true,user,env,datasources,target,find,integration,changeView,recovery,scope}: {active?:boolean;recovery?:React.MutableRefObject<import('./Studio').Recovery|undefined>;scope?:string;integration?:IntegrationProps;changeView?:(design:boolean)=>void;find?:()=>void;target?:{id:number;source?:import('./model').Source};user: AuthUser; env: string; datasources: DatasourceAsset[]}) {
-  const { t,formatDateTime } = useI18n();
+  const { t,formatDateTime,locale } = useI18n();
+  const words=feedback[locale];
   const { has } = usePermission();
   const studio = has('tab:scheduler:task') && has('scheduler:task:view');
   const ops = has('tab:scheduler:instance') && has('scheduler:instance:view');
@@ -25,7 +27,7 @@ export default function OfflinePage({active=true,user,env,datasources,target,fin
   const [built,setBuilt]=useState(false);
   useEffect(()=>{if(design)setBuilt(true)},[design]);
   function choose(batch:boolean){changeView?.(false);setEditing(batch)}
-  const data = useOffline();
+  const data = useOffline(editing);
   const denial=data.rejection;
   const [selection,select]=useState(target);
   const [visited,setVisited]=useState(!batch);
@@ -46,7 +48,12 @@ export default function OfflinePage({active=true,user,env,datasources,target,fin
       </button></>}
     </header>
     {!design && <>
-    {data.sourceError && <div role="alert" className="bd-row bd-error">{t('ux.srcError')}<button className="bd-btn" disabled={data.loading} onClick={data.refresh}>{t('common.retry')}</button></div>}
+    {data.sourceError && <div role="alert" className="bd-row bd-error">{t('ux.srcError')}<button className="bd-btn" disabled={data.loading} onClick={data.refresh}>{words.status}</button></div>}
+    {data.readFailed && <div role="alert" className="bd-row bd-error" data-testid={data.error||denial?'offline-refresh-error':'offline-action-error'}>
+      <span className="min-w-0 flex-1">{words.read}</span>
+      <button className="bd-btn" disabled={data.loading||data.busy} onClick={data.refresh}>{words.status}</button>
+      <button aria-label={t('common.close')} onClick={data.clearRead}><X size={15}/></button>
+    </div>}
     {data.loading && <div className="bd-muted bd-row" role="status"><RefreshCw size={14} className="animate-spin"/>{t('common.loading')}</div>}
     {studio && denial && has('scheduler:task:publish') && data.tasks.some(task=>task.id===denial.taskId) &&
       <div className="bd-row bd-error" role="alert" tabIndex={-1} data-testid="offline-action-error">
@@ -56,7 +63,7 @@ export default function OfflinePage({active=true,user,env,datasources,target,fin
         </span>
         <button aria-label={t('common.close')} onClick={data.clearRejection}><X size={15}/></button>
       </div>}
-    {data.error ? <div className="bd-row bd-error" role="alert" tabIndex={-1} data-testid={denial?"offline-refresh-error":"offline-action-error"}><div className="flex-1">
+    {data.error ? <div className="bd-row bd-error" role="alert" tabIndex={-1} data-testid={denial?"offline-refresh-error":"offline-action-error"}><div className="min-w-0 flex-1">
         {data.error}
         {!!data.cycle.length && <ol className="bd-row mt-1">
           {data.cycle.map(({id,name},index) => <li key={index} className="bd-row">
@@ -65,7 +72,7 @@ export default function OfflinePage({active=true,user,env,datasources,target,fin
           </li>)}
         </ol>}
       </div>
-      <button className="bd-btn" onClick={data.refresh} disabled={data.loading}>{t('common.retry')}</button>
+      {!data.readFailed && <button className="bd-btn" onClick={data.refresh} disabled={data.loading||data.busy}>{words.status}</button>}
       <button aria-label={t('common.close')} onClick={() => data.setError('')}><X size={15}/></button></div>
       : data.message && <p role="status" className="bd-badge ok">{data.message}</p>}
     </>}
