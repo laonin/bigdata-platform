@@ -1,5 +1,6 @@
 import { ReplayRisk } from './ReplayRisk';
 import { useEffect, useRef, useState } from 'react';
+import { batchReview, overlapMessage } from './batchReview';
 import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
 import { offlineApi as api } from '../../api/offline';
@@ -14,7 +15,8 @@ const steps = ['scope','range','strategy','impact','submit'] as const;
 export function BackfillWizard({target,tasks,close,done}: {
   target:WizardTarget; tasks:Task[]; close:()=>void; done:()=>void;
 }) {
-  const { t,formatDateTime } = useI18n();
+  const { t,formatDateTime,locale } = useI18n();
+  const words=batchReview[locale];
   const { act } = usePermission();
   const zone=tasks.find(task=>task.id===target.taskId)?.draft.zone;
   const today = new Intl.DateTimeFormat('sv-SE',{timeZone:zone || undefined,year:'numeric',month:'2-digit',day:'2-digit'}).format(target.businessTime ?? Date.now());
@@ -61,7 +63,7 @@ export function BackfillWizard({target,tasks,close,done}: {
         done();
       } else setStep(step + 1);
     } catch (e) {
-      if (!isAbortError(e)) setError(errorText(e));
+      if (!isAbortError(e)) setError(overlapMessage(e,locale)??errorText(e));
       if (step===4) {setStep(2);setImpact(undefined);}
     } finally { setBusy(false); }
   }
@@ -106,7 +108,8 @@ export function BackfillWizard({target,tasks,close,done}: {
         <p>{target.run ? '#' + target.run.id + ' · v' + target.run.versionNo+' · '+formatDateTime(target.run.bizTime) : plan.from + ' → ' + plan.to}</p>
         <p>{t('off.parallel')} · {plan.parallel} {plan.serial && t('off.serial')}</p>
         <p>{t('off.impact')} · {impact.taskIds.length} {plan.cascade && ' · '+t('off.scope')}</p>
-        {impact.taskIds.map(id => <span key={id} className="block break-all">#{id} {taskLabel(tasks,id)} {impact.versions?.[id] && '· v'+impact.versions[id]}</span>)}
+        {impact.taskIds.length>1 && <p className="bd-muted">{words.wait}</p>}
+        {impact.taskIds.map(id => <span key={id} className="block break-all">{id===plan.taskId?words.root:words.child} · #{id} {taskLabel(tasks,id)} {impact.versions?.[id] && '· v'+impact.versions[id]}</span>)}
         {target.previous?.hiveInterrupted && <p>{t('ux.original')} · #{target.previous.id} · v{target.previous.versionNo}</p>}
         <ReplayRisk run={target.run??target.previous}/>
         {step===4 && <label className="bd-row cursor-pointer">

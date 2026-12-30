@@ -90,6 +90,103 @@ class BatchTest {
     }
 
     @Test
+    void simultaneousPreviewMayNotEnqueueAnOverlappingDownstreamTwice() {
+        var second=confirm(new Request(2,LEAP.plusDays(1),LEAP.plusDays(2),false,List.of(),1,false,null,null));
+        long batch=submit(request(true,false,2));
+        // No instances yet. A paused plan still reserves its unmaterialized dates.
+        tx.executeWithoutResult(s->service.pause(batch));
+        var conflict=assertThrows(BdpException.class,()->tx.execute(s->service.submit(second)));
+        assertEquals("BATCH_OVERLAP",conflict.getErrorCode());
+        assertEquals(1,service.list().size());
+        assertNotEquals(batch,submit(new Request(2,LEAP.plusDays(2),LEAP.plusDays(2),false,List.of(),1,false,null,null)));
+    }
+
+    @Test
+    void sameTimeIsBlockedWhileCancellationIsPendingButNotAfterTerminal() {
+        var second=confirm(request(false,false,1));
+        long first=submit(request(false,false,1));tick();
+        db.update("UPDATE bdp_offline_task_instance SET state='RUNNING' WHERE batch_id=?",first);
+        tx.executeWithoutResult(s->service.cancel(first));
+        assertEquals("BATCH_OVERLAP",assertThrows(BdpException.class,()->tx.execute(s->service.submit(second))).getErrorCode());
+        db.update("UPDATE bdp_offline_task_instance SET state='KILLED' WHERE batch_id=?",first);
+        assertNotEquals(first,submit(request(false,false,1)));
+    }
+
+    @Test
+    void concurrentSubmitsFromTwoPriorReadsOnlyCreateOneBatch() throws Exception {
+        var plan=confirm(request(false,false,1));
+        var gate=new CyclicBarrier(2);
+        var pool=Executors.newFixedThreadPool(2);
+        var isolation=BatchService.class.getMethod("submit",Request.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class).isolation();
+        tx.setIsolationLevel(isolation.value());
+        Callable<String> attempt=()->{
+            try {
+                return tx.execute(status->{
+                    assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM bdp_offline_backfill_batch",Integer.class));
+                    try { gate.await(5,TimeUnit.SECONDS); }
+                    catch(Exception e) { throw new AssertionError(e); }
+                    service.submit(plan);
+                    return "CREATED";
+                });
+            } catch(BdpException e) {
+                return e.getErrorCode();
+            }
+        };
+        try {
+            var a=pool.submit(attempt);
+            var b=pool.submit(attempt);
+            assertEquals(Set.of("CREATED","BATCH_OVERLAP"),
+                    Set.of(a.get(10,TimeUnit.SECONDS),b.get(10,TimeUnit.SECONDS)));
+            assertEquals(1,service.list().size());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void sameDateAndDifferentVersionOnlyCompeteAtTheSameInstant() {
+        long first=submit(request(false,false,1));
+        db.update("INSERT INTO bdp_offline_task_version VALUES (1,2,?,'v2','synthetic',0)",
+                snapshot("0 0 0 * * *","Asia/Taipei","PYTHON"));
+        db.update("UPDATE bdp_offline_task SET published_no=2 WHERE id=1");
+        assertEquals("BATCH_OVERLAP",assertThrows(BdpException.class,
+                ()->service.preview(request(false,false,1))).getErrorCode());
+        db.update("INSERT INTO bdp_offline_task_version VALUES (1,3,?,'v3','synthetic',0)",
+                snapshot("0 30 0 * * *","Asia/Taipei","PYTHON"));
+        db.update("UPDATE bdp_offline_task SET published_no=3 WHERE id=1");
+        assertNotEquals(first,submit(request(false,false,1)));
+    }
+
+    @Test
+    void retryMustRespectAnIndependentPlanForAFailedSlot() {
+        long first=submit(request(false,false,1));
+        tick();
+        db.update("UPDATE bdp_offline_task_instance SET state='FAILED' WHERE batch_id=?",first);
+        tick();
+        long second=submit(request(false,false,1));
+        assertEquals("BATCH_OVERLAP",assertThrows(BdpException.class,
+                ()->tx.execute(s->service.retry(first))).getErrorCode());
+        tx.executeWithoutResult(s->service.cancel(second));
+        long retry=tx.execute(s->service.retry(first));
+        assertEquals(retry,tx.execute(s->service.retry(first)).longValue());
+    }
+
+    @Test
+    void tooManyPendingPlansNeverProduceAnUncheckedPreviewOrAffectOtherEnvironments() {
+        long first=submit(request(false,false,1));
+        for(int i=0;i<100;i++) db.update("""
+                INSERT INTO bdp_offline_backfill_batch(environment_id,plan,max_parallel,cursor_no,state,created_at)
+                SELECT environment_id,plan,max_parallel,cursor_no,state,created_at FROM bdp_offline_backfill_batch WHERE id=?
+                """,first);
+        var next=new Request(1,LEAP.plusDays(1),LEAP.plusDays(1),false,List.of(),1,false,null,null);
+        assertEquals("BATCH_OVERLAP_UNVERIFIED",assertThrows(BdpException.class,
+                ()->service.preview(next)).getErrorCode());
+        env=2;
+        assertEquals(1,service.preview(new Request(5,LEAP,LEAP,false,List.of(),1,false,null,null)).count());
+    }
+
+    @Test
     void cascadeDeduplicatesAndHonorsInclusiveDateBounds() {
         var preview = service.preview(request(true, false, 3));
         assertEquals(List.of(1L, 2L, 3L, 4L), preview.taskIds());

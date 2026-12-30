@@ -4,6 +4,7 @@ import {Neighbors} from './Neighbors';
 import {ModuleBoundary} from '../../components/ModuleBoundary';
 import { lazy, useState } from 'react';
 import { offlineApi as api } from '../../api/offline';
+import { batchReview } from './batchReview';
 import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
 import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
@@ -21,7 +22,8 @@ const batchOperations = {pause:'off.pause',resume:'off.resume',retry:'off.retryF
 
 /** 集中管理運維分頁、歷史分頁游標與批次操作，使用目前環境授權控制操作入口。 */
 export default function Operations({data,edit}: {data:Workspace;edit?:(id:number)=>void}) {
-  const { t, formatDateTime } = useI18n();
+  const { t, formatDateTime, locale } = useI18n();
+  const batchWords=batchReview[locale];
   const { act,has } = usePermission();
   const [view,setView] = useState<View>('overview');
   const [query,setQuery] = useState('');
@@ -31,7 +33,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
   const [wizard,setWizard] = useState<WizardTarget>();
   const [detail,setDetail] = useState<{taskId:number;runId?:number}>();
   const [versions,setVersions] = useState<Version[]>();
-  const [confirmation,confirm] = useState<{title:string;description:React.ReactNode;action?:string;apply:()=>Promise<unknown>}>();
+  const [confirmation,confirm] = useState<{title:string;description:React.ReactNode;action?:string;dismiss?:string;apply:()=>Promise<unknown>}>();
   const [older,setOlder] = useState<Run[]>([]);
   const [end,setEnd] = useState(false);
   const all = [...data.runs,...older.filter(x => !data.runs.some(r => r.id===x.id))];
@@ -69,8 +71,16 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
         </span>,apply:()=>api.batch(batch.id,op,retryCount(batch))});
       return;
     }
+    if(op==='cancel'){
+      confirm({title:batchWords.stop+' · #'+batch.id,action:batchWords.stop,dismiss:batchWords.keep,
+        description:<span className="block space-y-2" data-testid="cancel-scope">
+          <strong className="block">{t('off.success')} {batch.success} / {batch.total} · {batchWords.pending} {batch.waiting}</strong>
+          <span className="block">{batchWords.effect}</span>
+        </span>,apply:()=>api.batch(batch.id,op)});
+      return;
+    }
     confirm({title:t(batchOperations[op]),description:'#'+batch.id+' · '+t('off.instances')+' '+batch.total+
-      ' · '+t('ux.unsuccessful')+' '+batch.failed+' · '+t('off.waiting')+' '+batch.waiting,
+      ' · '+t('ux.unsuccessful')+' '+batch.failed+' · '+batchWords.pending+' '+batch.waiting,
       apply:() => api.batch(batch.id,op)});
   }
   function switchView(next:View) {
@@ -139,12 +149,12 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
       },false)}>{t('off.next')}</button>}
     </>}
     {view==='batch' && <div className="bd-scroll bd-batches"><table>
-      <thead><tr>{(['batchId','created','status','progress','success','failed','waiting'] as const).map(k => <th key={k}>{k==='failed'?t('ux.unsuccessful'):t(`off.${k}`)}</th>)}
+      <thead><tr>{(['batchId','created','status','progress','success','failed','waiting'] as const).map(k => <th key={k}>{k==='failed'?t('ux.unsuccessful'):k==='waiting'?batchWords.pending:t(`off.${k}`)}</th>)}
         <th>{t('perm.action')}</th></tr></thead>
       <tbody>{data.batches.map(batch => <tr key={batch.id}>
         <td><button className="bd-btn" onClick={() => {switchView('instances');setBatchId(batch.id);}}>#{batch.id}</button></td>
         <td>{formatDateTime(batch.createdAt)}</td><td title={batch.state}>{batch.state==='DONE'?t(batch.failed?'ux.doneIssues':'ux.batchDone'):batch.state}</td>
-        <td><span className="md:hidden">{t('off.progress')} </span><progress className="block w-24" value={batch.success+batch.failed} max={batch.total||1} aria-label={t('off.progress')}/>{batch.success+batch.failed} / {batch.total}</td><td><span className="md:hidden">{t('off.success')} </span>{batch.success}</td><td><span className="md:hidden">{t('ux.unsuccessful')} </span>{batch.failed?<button className="bd-btn danger" onClick={()=>{switchView('failed');setBatchId(batch.id)}}>{batch.failed}</button>:0}</td><td><span className="md:hidden">{t('off.waiting')} </span>{batch.waiting}</td>
+        <td><span className="md:hidden">{t('off.progress')} </span><progress className="block w-24" value={batch.success+batch.failed} max={batch.total||1} aria-label={t('off.progress')}/>{batch.success+batch.failed} / {batch.total}</td><td><span className="md:hidden">{t('off.success')} </span>{batch.success}</td><td><span className="md:hidden">{t('ux.unsuccessful')} </span>{batch.failed?<button className="bd-btn danger" onClick={()=>{switchView('failed');setBatchId(batch.id)}}>{batch.failed}</button>:0}</td><td><span className="md:hidden">{batchWords.pending} </span>{batch.waiting}</td>
         <td><div className="bd-row">
           {batch.state==='ACTIVE' && act('scheduler:backfill:cancel') && <button className="bd-btn" onClick={() => batchChange(batch,'pause')}>{t('off.pause')}</button>}
           {batch.state==='PAUSED' && canBackfill && <button className="bd-btn" onClick={() => batchChange(batch,'resume')}>{t('off.resume')}</button>}
@@ -212,7 +222,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
     {wizard && <BackfillWizard target={wizard} tasks={data.tasks} close={() => setWizard(undefined)}
       done={() => {setWizard(undefined);switchView('batch');void data.refresh();}}/>}
     <ConfirmDialog open={!!confirmation} title={confirmation?.title ?? ''} description={confirmation?.description ?? ''}
-      confirmLabel={confirmation?.action??t('common.confirm')} cancelLabel={t('common.cancel')} onCancel={() => confirm(undefined)}
+      confirmLabel={confirmation?.action??t('common.confirm')} cancelLabel={confirmation?.dismiss??t('common.cancel')} onCancel={() => confirm(undefined)}
       onConfirm={() => {if (confirmation) void data.execute(confirmation.apply);confirm(undefined);}}/>
   </div>;
 }

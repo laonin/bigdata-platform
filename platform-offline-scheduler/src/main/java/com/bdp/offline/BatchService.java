@@ -5,6 +5,7 @@ import com.bdp.offline.lineage.Dag;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -85,7 +86,8 @@ public class BatchService {
     }
 
     /** 鎖環境後重算並比對預覽，任何版本、選取範圍或並發策略變更皆拒絕整筆提交。 */
-    @Transactional
+    // Environment resolution can read before FOR UPDATE. Re-read after waiting for the preceding submit.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Preview submit(Request request) {
         long env = access.environment();
         store.lock(env);
@@ -99,6 +101,7 @@ public class BatchService {
     }
 
     private Preview preview(long env, Request request, Plan plan) {
+        checkOverlap(env,plan);
         String canonical = store.json(List.of(env, access.username(), request.parallel(), request.cascade(),
                 request.taskId(), Objects.toString(request.rerunId(), ""), plan));
         try {
@@ -110,6 +113,78 @@ public class BatchService {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("無法計算補算計畫摘要", e);
         }
+    }
+
+    // Only backfill work competes here. Completed periods may be deliberately rerun.
+    // Read plans first: materialization atomically advances a lane and creates its instance.
+    private void checkOverlap(long env,Plan incoming) {
+        Map<Long,Lane> wanted = new HashMap<>();
+        long from=Long.MAX_VALUE, end=Long.MIN_VALUE;
+        for (Lane lane:incoming.lanes) {
+            wanted.put(lane.taskId,lane);
+            from=Math.min(from,lane.next);
+            end=Math.max(end,lane.end);
+        }
+        int[] budget={MAX_SLOTS};
+        db.query("""
+                SELECT id,plan FROM bdp_offline_backfill_batch
+                WHERE environment_id=? AND state IN ('ACTIVE','PAUSED') ORDER BY id DESC LIMIT 101
+                """, (org.springframework.jdbc.core.RowCallbackHandler) r -> {
+            if (r.getRow()>100) throw cannotCheck();
+            for (Lane active:store.decode(r.getString(2),Plan.class).lanes) {
+                Lane candidate=wanted.get(active.taskId);
+                if (candidate==null || active.next>=active.end || active.next>=candidate.end || candidate.next>=active.end) continue;
+                // Start at the later first instant. Equal dates alone do not imply equal slots.
+                long at=Math.max(active.next,candidate.next);
+                long until=Math.min(active.end,candidate.end);
+                CronExpression cron=expression(candidate.cron);
+                ZoneId zone=ZoneId.of(candidate.zone);
+                if (candidate.retryTimes.isEmpty()) {
+                    if(at!=candidate.next) at=following(cron,zone,at-1);
+                    for (; at<until; at=following(cron,zone,at)) {
+                        if (--budget[0]<0) throw cannotCheck();
+                        if (contains(active,at)) throw overlap(r.getLong(1),active.taskId,at);
+                    }
+                } else {
+                    for (long retry:candidate.retryTimes) {
+                        if (--budget[0]<0) throw cannotCheck();
+                        if (retry>=at && retry<until && contains(active,retry)) throw overlap(r.getLong(1),active.taskId,retry);
+                    }
+                }
+            }
+        },env);
+        var args=new ArrayList<Object>(wanted.keySet());
+        args.add(env);args.add(from);args.add(end);
+        db.query("""
+                SELECT i.batch_id,i.task_id,i.biz_time FROM bdp_offline_task_instance i
+                JOIN bdp_offline_task t ON t.id=i.task_id
+                WHERE i.batch_id IS NOT NULL AND i.task_id IN (%s) AND t.environment_id=?
+                AND i.biz_time>=? AND i.biz_time<?
+                AND i.state IN ('WAITING_DEPENDENCY','QUEUED','DISPATCHED','RUNNING','RETRY_WAIT','CANCEL_REQUESTED')
+                LIMIT 4097
+                """.formatted(String.join(",",Collections.nCopies(wanted.size(),"?"))),
+                (org.springframework.jdbc.core.RowCallbackHandler) r -> {
+            if (r.getRow()>4096) throw cannotCheck();
+            long id=r.getLong(2), at=r.getLong(3);
+            if (contains(wanted.get(id),at)) throw overlap(r.getLong(1),id,at);
+        },args.toArray());
+    }
+
+    private static boolean contains(Lane lane,long at) {
+        if (at<lane.next || at>=lane.end) return false;
+        if (at==lane.next) return true;
+        return lane.retryTimes.isEmpty()
+                ? following(expression(lane.cron),ZoneId.of(lane.zone),at-1)==at
+                : Collections.binarySearch(lane.retryTimes,at)>=0;
+    }
+
+    private static BdpException overlap(long batch,long task,long at) {
+        return new BdpException("BATCH_OVERLAP","相同任務及業務時刻已有未結束的補算",409,
+                Map.of("batchId",batch,"taskId",task,"bizTime",at));
+    }
+
+    private static BdpException cannotCheck() {
+        return new BdpException("BATCH_OVERLAP_UNVERIFIED","尚無法核對全部未結束批次，請縮小範圍或稍後重試",409);
     }
 
     private long insertPlan(long env, Plan plan, int parallel) {
@@ -251,12 +326,7 @@ public class BatchService {
                     SELECT plan FROM bdp_offline_backfill_batch WHERE id=? AND environment_id=?
                     """, String.class, candidate, env), Plan.class);
             for (Lane lane : plan.lanes) {
-                if (lane.taskId != upstream || bizTime < lane.next || bizTime >= lane.end) continue;
-                if (lane.next == bizTime) return key;
-                boolean planned = lane.retryTimes.isEmpty()
-                        ? following(expression(lane.cron), ZoneId.of(lane.zone), bizTime - 1) == bizTime
-                        : Collections.binarySearch(lane.retryTimes, bizTime) >= 0;
-                if (planned) return key;
+                if (lane.taskId == upstream && contains(lane,bizTime)) return key;
             }
             if (plan.sourceBatch == null) return "CRON";
             // 來源必須為更早建立的批次，防止異常資料造成無限遞迴。
@@ -428,12 +498,12 @@ public class BatchService {
      * 未知結果 LOST 需先人工對帳，不能因批量操作而重複寫入。
      * @return 新批次識別，重複提交時回傳既有重試批次識別
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public long retry(long id) {
         return retry(id,null);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public long retry(long id,Integer expected) {
         access.require("scheduler:instance:rerun");
         long env = access.environment();
@@ -466,7 +536,9 @@ public class BatchService {
         // 終態不可改寫。暫停時仍可能有工作結束，不可悄悄增加確認範圍。
         if (expected!=null && total!=expected)
             throw new BdpException("BATCH_PREVIEW_CHANGED","失敗範圍已變更，請重新核對",409);
-        long retry = insertPlan(env, new Plan(lanes, total, plan.serial, null, 0, null, id), batch.parallel);
+        Plan retryPlan = new Plan(lanes, total, plan.serial, null, 0, null, id);
+        checkOverlap(env,retryPlan);
+        long retry = insertPlan(env,retryPlan,batch.parallel);
         Plan updated = new Plan(plan.lanes, plan.total, plan.serial, plan.openDay, plan.reviewedFailures, retry, plan.sourceBatch);
         changed(db.update("UPDATE bdp_offline_backfill_batch SET plan=? WHERE id=?", store.json(updated), id));
         return retry;
