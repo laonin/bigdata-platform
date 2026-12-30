@@ -240,6 +240,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   });
   const [chats]=useState(()=>notes?.chats??new Map<string,ChatNote>());
   const [reply,setReply]=useState<PendingReply>();
+  // An undo offer lives only in the tab that reviewed this unmodified draft.
+  const lastLiveDraft=useRef<string|undefined>(undefined);
+  const [undoText,setUndoText]=useState<string>();
+  const [undoOpen,setUndoOpen]=useState(false);
+  function resetUndo(){
+    lastLiveDraft.current=undefined;
+    setUndoOpen(false);
+    setUndoText(undefined);
+  }
   const [checkingReply,setCheckingReply]=useState(false);
   const detailRequest=useRef<AbortController|null>(null);
   const listRequest=useRef<AbortController|null>(null);
@@ -430,6 +439,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   function restoreNote(note?:ChatNote){
+    resetUndo();
     setAiInput(note?.text??'');
     setReply(note?.reply);
     setAiScopeAtSend(note?.scope);
@@ -845,6 +855,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         latencyMs: resp.latencyMs,
         createdAt: resp.createdAt,
       };
+      const canRestore=resp.restorableTurnIndex!=null && resp.restorableTurnIndex===latestTurn?.turnIndex &&
+        resp.turnIndex===latestTurn.turnIndex+1 && aiSessionId===sid && aiScopeAtSend===aiScope &&
+        aiDraft && aiDraft.revision===1 && aiDraft.draftId===lastLiveDraft.current &&
+        latestTurn.draftId===aiDraft.draftId && !aiDraft.fxReviewRequired &&
+        withdrawalDays(aiDraft,aiEditedGroovy,aiEditedPython)!=null;
+      setUndoText(canRestore?latestTurn.userMessage:undefined);
+      lastLiveDraft.current=resp.draft?.draftId;
       setAiTurns((prev) => [...prev, turnRec]);
       setAiInput('');
       setConversationJob(aiJob?.id);
@@ -1282,11 +1299,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const statusPending=latestTurn?.validationIssues?.some(issue=>/^USD_WITHDRAWAL_(SUCCESS|STATUS)_PENDING:/.test(issue));
   const bindingChanged=aiScopeAtSend!=null && aiScopeAtSend!==aiScope;
   const needsFreshSession=!!aiSessionId && ((conversationJob!=null && !aiJob) || bindingChanged);
+  const canUndo=!!(undoText && statusPending && !needsFreshSession && aiScopeAtSend===aiScope &&
+    !reply && !aiError && catalogReady && dialogue && !aiDraft);
+  const resubmitting=canUndo && aiInput.trim()===undoText;
   const fxPreview=!!aiDraft?.coreLogicSummary.fxQualifier;
   useEffect(()=>{
     setFxAccepted(false);
   },[aiDraft,aiScope,aiInput,aiEditedGroovy,aiEditedPython,aiDryRunBackfill,catalogReady,aiError]);
   function invalidateBinding(){
+    resetUndo();
     cancelDetail();
     if (aiTurns.length || aiDraft) setAiScopeAtSend('');
     setFxAccepted(false);
@@ -1723,6 +1744,22 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       <ConfirmDialog open={replaceCode} title={t('ux.overwriteScripts')} description={t('ux.overwriteScriptsHint')}
         destructive={false} cancelLabel={t('common.cancel')} confirmLabel={t('feat.generateBtn')}
         onCancel={()=>{setReplaceCode(false);setReviewing(true)}} onConfirm={()=>{setReplaceCode(false);void handleGenerateDraft()}}/>
+      <ConfirmDialog open={undoOpen&&canUndo} destructive={false} title={t('ux.aiStatusUndo')}
+        description={<>
+          {t('ux.aiStatusNotice')}
+          <strong className="block my-2 whitespace-pre-wrap" data-testid="ai-undo-original">{undoText}</strong>
+          {aiInput!==''&&aiInput!==undoText&&<strong data-testid="ai-status-overwrite">{t('ux.aiStatusOverwrite')}</strong>}
+        </>}
+        confirmLabel={t('ux.aiStatusFill')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')}
+        confirmDisabled={!canUndo||pending||edited} onCancel={()=>setUndoOpen(false)}
+        onConfirm={()=>{
+          setUndoOpen(false);
+          if(!canUndo||!undoText||pending||edited)return;
+          setAiInput(undoText);
+          setLocalCheck(undefined);
+          setFxAccepted(false);
+          requestAnimationFrame(()=>aiEditor.current?.focus());
+        }}/>
       <ConfirmDialog open={!!chatReplacement} title={t('ux.replaceMessage')} description={chatReplacement??''}
         destructive={false} cancelLabel={t('common.cancel')} confirmLabel={t('common.confirm')}
         onCancel={()=>setChatReplacement(undefined)} onConfirm={()=>{if(chatReplacement){setAiInput(chatReplacement);setSubTab('ai');}setChatReplacement(undefined);}}/>
@@ -2232,8 +2269,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                             </div>
                           )}
 
+                          {turn===latestTurn&&canUndo&&<div className="my-2">
+                            <p className="font-semibold">{t('ux.aiStatusInvalid')}</p>
+                            <button type="button" data-testid="ai-status-undo" className="bd-btn primary"
+                              disabled={pending||edited} onClick={()=>setUndoOpen(true)}>{t('ux.aiStatusUndo')}</button>
+                          </div>}
                           {turn===latestTurn&&catalogReady&&dialogue&&statusPending&&
-                            <button className="bd-btn primary" type="button" data-testid="ai-status-source"
+                            <button className={canUndo?"ops-link mr-3":"bd-btn primary"} type="button" data-testid="ai-status-source"
                               disabled={pending||edited} onClick={openBindings}>{t('ux.aiPickSource')}</button>}
                           {turn.status==='NEEDS_CLARIFICATION'&&(canChat||allowLocal)&&(
                             <button className="ops-link" type="button" disabled={pending||edited} data-testid={'ai-turn-edit-'+turn.turnIndex} onClick={()=>{suggestChat(turn.userMessage);aiEditor.current?.focus()}}>{t('ux.aiEditAgain')}</button>
@@ -2313,7 +2355,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   onClick={reviewLocal}>{t('ux.aiLocal')}</button>}
                 <button type="button" className="bd-btn primary" data-testid="ai-send-btn"
                   disabled={!!(reply&&(!reply.checked||(!canChat&&!localUsd)))||pending||!aiInput.trim()||edited||aiStatusLoading||aiModelSwitching||(!catalogReady&&aiInput.trim()!==t('ai.quickKbList'))} onClick={submitMessage}>
-                  {canChat&&<Send size={15}/>} {reply?.checked&&reply.message===aiInput.trim()&&!needsFreshSession?
+                  {canChat&&<Send size={15}/>} {resubmitting&&!aiSending?
+                    <span data-testid="ai-status-resubmit">{t('ux.aiStatusSubmit')}</span>:reply?.checked&&reply.message===aiInput.trim()&&!needsFreshSession?
                     <span data-testid="ai-retry">{t('ux.aiRetry')}</span>:t(aiSending?'ux.aiWait':canChat?'ux.aiSend':localUsd?'ux.usdCheck':'ux.aiCheck')}
                 </button>
               </div>

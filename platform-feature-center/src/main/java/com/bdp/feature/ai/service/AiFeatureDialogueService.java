@@ -323,7 +323,8 @@ public class AiFeatureDialogueService {
         record SessionSnapshot(
                 BdpFeatureAiSessionEntity session,
                 StructuredFeatureIntent currentIntent,
-                List<BdpFeatureAiTurnEntity> recentTurns
+                List<BdpFeatureAiTurnEntity> recentTurns,
+                BdpFeatureAiTurnEntity lastInstruction
         ) {}
 
         SessionSnapshot snap = transactionTemplate.execute(status -> {
@@ -337,7 +338,10 @@ public class AiFeatureDialogueService {
             List<BdpFeatureAiTurnEntity> allTurns = turnRepository.findBySessionIdOrderByTurnIndexAsc(sessionId);
             int ctxLimit = Math.max(2, properties.getSession().getContextWindowTurns());
             int start = Math.max(0, allTurns.size() - ctxLimit);
-            return new SessionSnapshot(s, readIntent(s.getCurrentIntentJson()), allTurns.subList(start, allTurns.size()));
+            int instruction = allTurns.size() - 1;
+            while (instruction >= 0 && "KNOWLEDGE_ANSWER".equals(allTurns.get(instruction).getStatus())) instruction--;
+            return new SessionSnapshot(s, readIntent(s.getCurrentIntentJson()), allTurns.subList(start, allTurns.size()),
+                    instruction >= 0 ? allTurns.get(instruction) : null);
         });
         if (snap == null) {
             throw new BdpException("AI_SESSION_NOT_FOUND", "AI dialogue session not found: " + sessionId, 404);
@@ -406,10 +410,17 @@ public class AiFeatureDialogueService {
                 requestText = last.getUserMessage();
         }
         var lastTurn = sameBindings && !history.isEmpty() ? history.get(history.size()-1) : null;
-        List<String> issues = lastTurn != null && "NEEDS_CLARIFICATION".equals(lastTurn.getStatus())
-                && UsdWithdrawalRule.PROVIDER.equals(lastTurn.getProviderId())
-                ? readList(lastTurn.getValidationIssuesJson(), new TypeReference<>() {}) : List.of();
+        // Knowledge turns never resolve or cancel a pending filter, even beyond the prompt history limit.
+        var instruction = sameBindings ? snap.lastInstruction() : null;
+        List<String> issues = instruction != null && "NEEDS_CLARIFICATION".equals(instruction.getStatus())
+                && UsdWithdrawalRule.PROVIDER.equals(instruction.getProviderId())
+                ? readList(instruction.getValidationIssuesJson(), new TypeReference<>() {}) : List.of();
         var statusReview = UsdWithdrawalRule.statusReview(userMessage, locale, metadata, preferredDsId, prior, issues);
+        boolean offerOriginalText = statusReview != null && prior != null && lastTurn != null && lastTurn.getTurnIndex() == expectedTurnCount
+                && lastTurn.getDraftId() != null && lastTurn.getDraftId().equals(sessionSnap.getCurrentDraftId())
+                && UsdWithdrawalRule.PROVIDER.equals(lastTurn.getProviderId())
+                && "usd-withdrawal-v1".equals(lastTurn.getModelName())
+                && UsdWithdrawalRule.canRefill(lastTurn.getUserMessage(), userMessage, prior, statusReview);
         var rule = statusReview == null
                 ? UsdWithdrawalRule.parse(requestText, locale, metadata, preferredDsId, prior, req.isRulesOnly()) : null;
         FeatureLlmProvider.LlmChatResult chatResult;
@@ -537,6 +548,7 @@ public class AiFeatureDialogueService {
             resp.setClarificationQuestions(new ArrayList<>(outcome.clarificationQuestions()));
             resp.setUnsupportedConstraints(new ArrayList<>(outcome.unsupportedConstraints()));
             resp.setValidationIssues(new ArrayList<>(outcome.validationIssues()));
+            if (offerOriginalText) resp.setRestorableTurnIndex(expectedTurnCount);
             resp.setReferencedKnowledge(List.of());
             resp.setStructuredIntent(intentForResponse);
             resp.setCompiledDraftRequest(compiledDraftRequest);

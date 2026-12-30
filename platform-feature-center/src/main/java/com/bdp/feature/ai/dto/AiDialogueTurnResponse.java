@@ -11,6 +11,10 @@ import java.util.List;
 public class AiDialogueTurnResponse {
     private String sessionId;
     private int turnIndex;
+    // Ephemeral permission to offer the immediately preceding text. Never restores an intent or draft.
+    private Integer restorableTurnIndex;
+    public Integer getRestorableTurnIndex() { return restorableTurnIndex; }
+    public void setRestorableTurnIndex(Integer value) { restorableTurnIndex = value; }
     private int maxTurns;
     private String status; // READY_FOR_DRAFT | NEEDS_CLARIFICATION | REJECTED | KNOWLEDGE_ANSWER
     private String assistantReply;

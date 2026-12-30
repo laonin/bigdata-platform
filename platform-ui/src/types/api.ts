@@ -653,6 +653,7 @@ export interface AiSessionResponse {
 }
 
 export interface AiDialogueTurnResponse {
+  restorableTurnIndex?: number | null;
   sessionId: string;
   turnIndex: number;
   maxTurns: number;

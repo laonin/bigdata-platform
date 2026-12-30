@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import {ruleFlow,original} from './ai-rule-flow.browser.mjs';
+
+await ruleFlow('r95',async({page,get,activate,lang,before,turns,requests,shot,input,send,source})=>{
+  const edit=({'zh-TW':'只看成功','zh-CN':'只统计成功订单',en:'Only successful withdrawals',ja:'成功した出金のみ'})[lang];
+  const review=get('ai-draft-review-panel'),undo=get('ai-status-undo');
+  const consent=get('ai-fx-consent').locator('input');
+  const submit=async(text,n,index=n)=>{
+    await input.fill(text);
+    if(index===1){
+      await activate(get('ai-binding'));
+      await get('ai-source-select').selectOption(source);
+    }
+    await activate(send);
+    await get('ai-turn-'+index).waitFor();
+    assert.equal(turns.length,n);
+  };
+  await consent.check();
+  await activate(get('ai-review-back'));
+  await submit(edit,2);
+  assert.equal(turns[1].status,'NEEDS_CLARIFICATION');
+  assert.equal(await review.count(),0);
+  await shot('status');
+  if(before){
+    assert.equal(await undo.count(),0);
+    await activate(get('ai-turn-edit-2'));
+    assert.equal(await input.inputValue(),edit);
+    await activate(get('ai-new-chat-btn'));
+    await get('ai-turn-2').waitFor({state:'hidden'});
+    await submit(original+'，'+edit,3,1);
+    assert.equal(turns[2].draft,null);
+    assert.ok(!turns[2].validationIssues.includes('USD_WITHDRAWAL_SUCCESS_PENDING:3'));
+    await shot('combined');
+    return;
+  }
+  const count=requests.length;
+  await undo.press('Enter');
+  await get('confirm-dialog-cancel').waitFor();
+  await page.keyboard.press('Escape');
+  await get('confirm-dialog-overlay').waitFor({state:'hidden'});
+  assert.equal(await input.inputValue(),'');
+  const unsent='  another draft\nkeep these lines  ';
+  await input.fill(unsent);
+  await activate(undo);
+  await get('ai-status-overwrite').waitFor();
+  assert.ok((await get('confirm-dialog-overlay').innerText()).includes(original));
+  await shot('confirm');
+  await activate(get('confirm-dialog-cancel'));
+  assert.equal(await input.inputValue(),unsent);
+  await activate(undo);
+  await activate(get('confirm-dialog-confirm'));
+  await get('confirm-dialog-overlay').waitFor({state:'hidden'});
+  assert.equal(await input.inputValue(),original);
+  assert.equal(await review.count(),0);
+  await get('ai-status-resubmit').waitFor();
+  await shot('restored');
+  assert.equal(requests.length,count);
+  await activate(send);
+  await get('usd-scope').waitFor();
+  assert.equal(requests.length,count+1);
+  assert.equal(requests.at(-1).expectedTurnCount,2);
+  assert.equal(requests.at(-1).message,original);
+  assert.equal(turns[2].status,'READY_FOR_DRAFT');
+  assert.notEqual(turns[2].draft.draftId,turns[0].draft.draftId);
+  assert.equal(await consent.isChecked(),false);
+  await activate(get('ai-review-back'));
+  await activate(get('ai-new-chat-btn'));
+  await get('ai-turn-3').waitFor({state:'hidden'});
+  await submit(original+'，'+edit,4,1);
+  assert.equal(turns[3].status,'NEEDS_CLARIFICATION');
+  assert.equal(turns[3].draft,null);
+  assert.ok(turns[3].validationIssues.includes('USD_WITHDRAWAL_SUCCESS_PENDING:3'));
+  assert.equal(await review.count(),0);
+  assert.equal(await undo.count(),0);
+  await shot('combined');
+  await submit(original,5,2);
+  await get('usd-scope').waitFor();
+  await activate(get('ai-review-back'));
+  await submit(edit,6,3);
+  await undo.waitFor();
+  await activate(get('ai-binding'));
+  await get('ai-source-select').selectOption('9001');
+  await activate(get('ai-binding'));
+  assert.equal(await undo.count(),0);
+});

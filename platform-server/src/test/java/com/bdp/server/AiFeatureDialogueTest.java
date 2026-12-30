@@ -607,6 +607,46 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void originalTextOfferRequiresAnAdjacentCompleteRequestAndNeverRestoresTheDraft() throws Exception {
+        MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
+        String original = "最近3天用户出金的最大折U金额";
+        String session = createSession("zh-CN");
+        var first = selectedTurn(session,original);
+        var blocked = selectedTurn(session,"只看成功");
+        assertEquals(1,blocked.path("restorableTurnIndex").asInt());
+        assertFalse(blocked.hasNonNull("draft"));
+        assertFalse(blocked.hasNonNull("structuredIntent"));
+        var fresh = selectedTurn(session,original);
+        assertNotEquals(first.path("draft").path("draftId"),fresh.path("draft").path("draftId"));
+        mockMvc.perform(get("/api/v1/features/draft/" + first.path("draft").path("draftId").asText())
+                .cookie(ownerCookie)).andExpect(status().isNotFound());
+        assertEquals("READY_FOR_DRAFT",selectedTurn(session,"改成7天").path("status").asText());
+        var revised = selectedTurn(session,"只看成功");
+        assertFalse(revised.hasNonNull("restorableTurnIndex"));
+        assertTrue(revised.path("validationIssues").toString().contains("SUCCESS_PENDING:7"));
+        var standalone = selectedTurn(createSession("zh-CN"),original+"，只看成功");
+        assertEquals("NEEDS_CLARIFICATION",standalone.path("status").asText());
+        assertTrue(standalone.path("validationIssues").toString().contains("SUCCESS_PENDING:3"));
+        for (String field : List.of("draft","structuredIntent","compiledDraftRequest","restorableTurnIndex"))
+            assertFalse(standalone.hasNonNull(field));
+    }
+
+    @Test
+    void knowledgeLookupCannotSilentlyDropAnUnresolvedSuccessCondition() throws Exception {
+        String session = createSession("zh-CN");
+        MockProviderConfig.HANDLER.set(messages -> okResult(intentJson("PRODUCE_INTENT", "ok",
+                List.of("user_id"), "MAX", "amount", "ROLLING", 7, "DAY", "WITHDRAW",
+                true, "dim_fx_rate", "USD", "HBASE", "bdp_rt_feature_store", "unfiltered")));
+        assertEquals("READY_FOR_DRAFT",selectedTurn(session,"近3日每位用戶出金折U金額的最大值").path("status").asText());
+        assertEquals("NEEDS_CLARIFICATION",selectedTurn(session,"只看成功").path("status").asText());
+        assertEquals("KNOWLEDGE_ANSWER",selectedTurn(session,"目前有哪些已上線特徵？").path("status").asText());
+        var edit = selectedTurn(session,"改成7天");
+        assertEquals("NEEDS_CLARIFICATION",edit.path("status").asText());
+        assertFalse(edit.hasNonNull("draft"));
+        assertTrue(edit.path("validationIssues").toString().contains("USD_WITHDRAWAL_SUCCESS_PENDING:3"));
+    }
+
+    @Test
     void wallClockRequestCannotBeRewrittenByTheProviderAsEventDays() throws Exception {
         String session = createSession("zh-CN");
         MockProviderConfig.HANDLER.set(messages -> okResult(intentJson("PRODUCE_INTENT", "ok",
@@ -667,7 +707,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
 
     // Opt-in isolated browser test. Only the two AI POST routes reach MockMvc and in-memory H2.
     @Test
-    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after|r85-before|r85-after|r91-before|r91-after|r91-regression")
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after|r85-before|r85-after|r91-before|r91-after|r91-regression|r95-before|r95-after")
     void withdrawalBrowser() throws Exception {
         MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
         var bridge = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
@@ -695,6 +735,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
             boolean regression = mode.equals("r91-regression");
             for (String phase : regression ? List.of("after","r85-after","r91-after") : List.of(mode)) {
                 String script = switch (phase.split("-")[0]) {
+                    case "r95" -> "tests/ai-undo-r95.browser.mjs";
                     case "r91" -> "tests/ai-window-r91.browser.mjs";
                     case "r85" -> "tests/ai-status-r85.browser.mjs";
                     default -> "tests/ai-withdrawal-r72.browser.mjs";
