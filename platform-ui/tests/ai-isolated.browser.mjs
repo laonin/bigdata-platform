@@ -23,7 +23,8 @@ export async function startIsolatedUi(round,phase){
     server.once('error',reject);
     server.listen({host:'127.0.0.1',port,exclusive:true},()=>{server.off('error',reject);resolve()});
   });
-  try{await bind(18182)}catch(e){if(e.code!=='EADDRINUSE')throw e;await bind(0)}
+  if(round==='r102'||process.env.AI_TEST_EPHEMERAL==='1')await bind(0);
+  else try{await bind(18182)}catch(e){if(e.code!=='EADDRINUSE')throw e;await bind(0)}
   const origin='http://127.0.0.1:'+server.address().port;
   console.error(round,phase,origin);
   return {origin,close(){server.close();server.closeAllConnections()}};
@@ -48,7 +49,7 @@ export async function isolated(round,phase,test){
         await page.waitForTimeout(250);
         await page.screenshot({path:out+phase+'-'+lang+'-'+name+'.png'});
       };
-      async function open(api,source=11,sink=22,enabled=true){
+      async function open(api,source=11,sink=22,enabled=true,fixtures={}){
         const items=[{id:+source,datasourceCode:'kafka_fin_ledger_rt',datasourceType:'KAFKA',candidateDimensions:['user_id']},
           {id:9001,datasourceCode:'other',datasourceType:'KAFKA',candidateDimensions:['user_id']},
           {id:+sink,datasourceCode:'hbase_rt_feature_store',datasourceType:'HBASE_SINK',tableName:'bdp_rt_feature_store'}]
@@ -56,12 +57,13 @@ export async function isolated(round,phase,test){
         await page.route('**/*',async route=>{
           const req=route.request(),url=new URL(req.url()),path=url.pathname.replace(/^\/api\/v1/,'');
           if(url.origin!==origin)return route.abort();
-          if(path==='/features'||path.startsWith('/assets/'))return route.continue();
+          if(url.pathname==='/features'||url.pathname.startsWith('/assets/'))return route.continue();
           const ok=data=>route.fulfill({json:{success:true,data}});
+          if(fixtures.catalog && (path==='/features' || path.startsWith('/features/')))return fixtures.catalog({path,req,route,ok});
           if(path.startsWith('/ai/sessions'))return api({route,req,path,ok});
           if(req.method()!=='GET')return route.abort();
-          return ok(({'/auth/me':{id:1,username:round,role:'ADMIN',permissions},'/environments':[{id:1,envCode:'default',envName:'QA',status:'ACTIVE'}],
-            '/datasources':items,'/ai/status':{enabled,reachable:enabled,modelAvailable:enabled,modelName:'fixture'}})[path]??[]);
+          return ok(({'/auth/me':{id:1,username:round,role:'ADMIN',permissions:fixtures.permissions?.(permissions)??permissions},'/environments':[{id:1,envCode:'default',envName:'QA',status:'ACTIVE'}],
+            '/datasources':items,'/ai/status':{environmentId:1,enabled,reachable:enabled,modelAvailable:enabled,modelName:'fixture'}})[path]??[]);
         });
         await page.addInitScript(l=>localStorage.setItem('bdp.console.locale',l),lang);
         await page.goto(origin+'/features');

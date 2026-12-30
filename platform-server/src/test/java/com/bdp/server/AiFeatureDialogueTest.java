@@ -607,6 +607,41 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void sameCodeRejectsEvenDryRunWithoutChangingTheExistingFeature() throws Exception {
+        MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
+        var ready = selectedTurn(createSession("zh-CN"), "最近3天用户出金的最大折U金额");
+        var draft = ready.path("draft");
+        var existing = new com.bdp.feature.entity.BdpFeatureMetaEntity();
+        existing.setEnvironmentId(draft.path("environmentId").asLong());
+        existing.setFeatureCode(draft.path("coreLogicSummary").path("featureCode").asText());
+        existing.setFeatureName("Earlier settlement");
+        existing.setVersion(8);
+        existing.setDatasourceId(kafkaId);
+        existing.setSinkDatasourceId(hbaseSinkId);
+        existing.setTargetTable("bdp_rt_feature_store");
+        existing.setStorageType("HBASE");
+        existing.setSourceTable("fin_ledger");
+        existing.setDimensionsJson("[\"user_id\"]");
+        existing.setMetricType("SUM");
+        existing.setWindowType("ROLLING");
+        existing.setWindowSizeSeconds(604800L);
+        existing.setCoreLogicSummary("{}");
+        existing.setGroovyScript("synthetic original");
+        long id = featureMetaRepository.saveAndFlush(existing).getId();
+        String path = "/api/v1/features/draft/" + draft.path("draftId").asText();
+        var response = mockMvc.perform(post(path + "/confirm").header("X-BDP-Environment","default")
+                .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("confirmedBy","fixture","dryRunBackfill",true))))
+                .andExpect(status().isConflict()).andReturn().getResponse();
+        assertEquals("FEATURE_DUPLICATE_CODE",objectMapper.readTree(response.getContentAsByteArray()).path("code").asText());
+        var retained = featureMetaRepository.findById(id).orElseThrow();
+        assertEquals(1,featureMetaRepository.count());
+        assertEquals(8,retained.getVersion());
+        assertEquals("synthetic original",retained.getGroovyScript());
+        mockMvc.perform(get(path).cookie(ownerCookie)).andExpect(status().isOk());
+    }
+
+    @Test
     void originalTextOfferRequiresAnAdjacentCompleteRequestAndNeverRestoresTheDraft() throws Exception {
         MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
         String original = "最近3天用户出金的最大折U金额";
@@ -707,7 +742,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
 
     // Opt-in isolated browser test. Only the two AI POST routes reach MockMvc and in-memory H2.
     @Test
-    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after|r85-before|r85-after|r91-before|r91-after|r91-regression|r95-before|r95-after")
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after|r85-before|r85-after|r91-before|r91-after|r91-regression|r95-before|r95-after|r102-before|r102-after")
     void withdrawalBrowser() throws Exception {
         MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
         var bridge = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
@@ -733,8 +768,11 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         try {
             String mode = System.getProperty("r72.browser");
             boolean regression = mode.equals("r91-regression");
-            for (String phase : regression ? List.of("after","r85-after","r91-after") : List.of(mode)) {
+            var phases = regression ? List.of("after","r85-after","r91-after")
+                    : mode.equals("r102-after") ? List.of("r102-after","r95-after") : List.of(mode);
+            for (String phase : phases) {
                 String script = switch (phase.split("-")[0]) {
+                    case "r102" -> "tests/ai-duplicates-r102.browser.mjs";
                     case "r95" -> "tests/ai-undo-r95.browser.mjs";
                     case "r91" -> "tests/ai-window-r91.browser.mjs";
                     case "r85" -> "tests/ai-status-r85.browser.mjs";
@@ -743,6 +781,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
                 var builder = new ProcessBuilder("node", script, phase, String.valueOf(bridge.getAddress().getPort()),
                         String.valueOf(kafkaId), String.valueOf(hbaseSinkId))
                         .directory(new java.io.File("../platform-ui")).inheritIO();
+                if (mode.equals("r102-after")) builder.environment().put("AI_TEST_BUILD","r102");
                 if (regression) {
                     builder.environment().put("AI_TEST_BUILD","r91");
                     builder.environment().put("R76_REVIEW","after");

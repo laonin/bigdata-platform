@@ -360,7 +360,7 @@ export default function App() {
   const [loadState, setLoadState] = useState<{
     datasources: ResourceLoadState;
     jobs: ResourceLoadState;
-    features: ResourceLoadState;
+    features: ResourceLoadState & { forbidden?: boolean };
   }>({
     datasources: { initialized: false, error: null },
     jobs: { initialized: false, error: null },
@@ -582,7 +582,7 @@ export default function App() {
     } catch (err) {
       if (isAbortError(err) || epoch !== envEpochRef.current) return;
       const msg = err instanceof Error ? err.message : String(err);
-      setLoadState((prev) => ({ ...prev, features: { initialized: true, error: msg } }));
+      setLoadState((prev) => ({ ...prev, features: { initialized: true, error: msg, forbidden: err instanceof ApiError && err.status === 403 } }));
     }
   }, [grants]);
 
@@ -1209,6 +1209,8 @@ export default function App() {
               userRole={currentUser.role}
               initialized={loadState.features.initialized}
               loadError={loadState.features.error}
+              listEnvironment={activeEnvId.current}
+              listForbidden={loadState.features.forbidden}
               onRefreshFeatures={refreshFeatures}
               onNotify={notify}
             />

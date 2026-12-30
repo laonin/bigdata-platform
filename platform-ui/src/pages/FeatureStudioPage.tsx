@@ -1,5 +1,7 @@
 import { UnavailableSinks } from '../components/CatalogIssue';
 import {requestsUsdCheck} from '../utils/featureExamples';
+import {AiFeatureCheck,AiConflictLink} from '../components/AiFeatureCheck';
+import {checkVisibleFeatures} from '../utils/aiFeatureMatches';
 import {AiWithdrawalReview} from '../components/AiWithdrawalReview';
 import {withdrawalDays} from '../utils/aiWithdrawalReview';
 import {DraftScope,RuleExample} from '../components/RuleExample';
@@ -117,6 +119,8 @@ interface FeatureStudioPageProps {
   userRole?: UserRole;
   initialized?: boolean;
   loadError?: string | null;
+  listEnvironment?: number | null;
+  listForbidden?: boolean;
   onRefreshFeatures: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }
@@ -190,6 +194,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
+  listEnvironment,
+  listForbidden,
   onRefreshFeatures,
   onNotify,
 }) => {
@@ -274,6 +280,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [inFlight,setInFlight]=useState<{text:string;started:number}>();
   const [aiSending, setAiSending] = useState(false);
   const [aiError, setAiError] = useState<{ code?: string; message: string } | null>(null);
+  const [rejectedDraft,setRejectedDraft]=useState<{id:string;rows:FeatureMeta[]}>();
   const [aiDraft, setAiDraft] = useState<FeatureDraftResponse | null>(null);
   const [aiCodeTab, setAiCodeTab] = useState<'groovy' | 'python'>('groovy');
   const [aiEditedGroovy, setAiEditedGroovy] = useState('');
@@ -993,7 +1000,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const confirmReviewedDraft = async (mode: 'ai' | 'manual') => {
     const ai = mode === 'ai';
     const review = ai ? aiDraft : draft;
-    if (ai && (outdated || (fxPreview && !aiDryRunBackfill && !fxAccepted)))return;
+    if (ai && (codeConflict || outdated || (fxPreview && !aiDryRunBackfill && !fxAccepted)))return;
     if ((!ai && (staleDraft || generating)) || !review || review.fxReviewRequired || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
     const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
     const boundJob = draftJob(review);
@@ -1049,6 +1056,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       await onRefreshFeatures();
     } catch (err) {
       if (isAbortError(err) || needsFxReview(err, review, ai)) return;
+      if (ai && err instanceof ApiError && err.code==='FEATURE_DUPLICATE_CODE') {
+        setRejectedDraft({id:review.draftId,rows:features});
+        requestAnimationFrame(()=>document.getElementById('ai-list-check')?.focus());
+        return;
+      }
       if (err instanceof ApiError && err.details && typeof err.details === 'object') {
         const det = err.details as ScriptValidationResult;
         if (Array.isArray(det.violations)) (ai ? setAiValidation : setValidation)(det);
@@ -1302,6 +1314,17 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const canUndo=!!(undoText && statusPending && !needsFreshSession && aiScopeAtSend===aiScope &&
     !reply && !aiError && catalogReady && dialogue && !aiDraft);
   const resubmitting=canUndo && aiInput.trim()===undoText;
+  const canViewFeatures=!listForbidden && has('features:feature:view');
+  const listCheck=React.useMemo(()=>aiDraft?checkVisibleFeatures({
+    draft:aiDraft,rows:features,environmentId:listEnvironment,allowed:canViewFeatures,initialized,loadError,
+  }):null,[aiDraft,features,listEnvironment,canViewFeatures,initialized,loadError]);
+  // A server conflict supersedes the snapshot until a complete new list arrives.
+  const serverConflict=!!aiDraft && !!rejectedDraft && rejectedDraft.id===aiDraft.draftId &&
+    (features===rejectedDraft.rows || !!listCheck?.incomplete);
+  useEffect(()=>{
+    if(rejectedDraft && !serverConflict)setRejectedDraft(undefined);
+  },[rejectedDraft,serverConflict]);
+  const codeConflict=serverConflict || listCheck?.kind==='code';
   const fxPreview=!!aiDraft?.coreLogicSummary.fxQualifier;
   useEffect(()=>{
     setFxAccepted(false);
@@ -1564,6 +1587,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             </section>}
             </>}
 
+            {opts.confirmTestId==='ai-confirm-btn' && listCheck &&
+              <AiFeatureCheck key={opts.activeDraft.draftId} check={listCheck} draft={opts.activeDraft}
+                reported={serverConflict} refresh={onRefreshFeatures}/>}
             <FeatureJob {...jobAccess} mode="review" source={reviewSource(opts.activeDraft)}
               sinkId={opts.activeDraft.sinkDatasourceId} bound={opts.activeDraft.jobId} selected={picks[opts.activeDraft.draftId]}
               change={id=>setPicks(prev=>({...prev,[opts.activeDraft.draftId]:id}))}
@@ -1699,6 +1725,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             violations={opts.activeViolations}
           />
 
+          {opts.confirmTestId==='ai-confirm-btn' && codeConflict && <AiConflictLink/>}
           {opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && canConfirm &&
             <label className="ai-fx-consent" data-testid="ai-fx-consent">
               <input type="checkbox" checked={fxAccepted} disabled={blocked||opts.disabled||opts.isConfirming}
@@ -1721,6 +1748,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               disabled={
                 isViewer || !act('features:feature:confirm') ||
                 (!opts.dryRun && (!canUseJob(boundJob) || checkingJobs || !availableSink(opts.activeDraft.sinkDatasourceId))) ||
+                (opts.confirmTestId==='ai-confirm-btn' && codeConflict) ||
                 (opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && !fxAccepted) ||
                 blocked || opts.disabled || opts.isValidating ||
                 opts.isConfirming ||
