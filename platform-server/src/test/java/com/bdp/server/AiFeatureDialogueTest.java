@@ -481,7 +481,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
                         .content(objectMapper.writeValueAsString(Map.of("message", message, "locale", "zh-CN",
                                 "sinkDatasourceId", hbaseSinkId, "storageType", "HBASE", "targetTable", "bdp_rt_feature_store"))))
                 .andExpect(status().isOk()).andReturn();
-        return objectMapper.readTree(response.getResponse().getContentAsString()).path("data");
+        return objectMapper.readTree(response.getResponse().getContentAsByteArray()).path("data");
     }
 
     @Test
@@ -607,6 +607,32 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void successRevisionPreservesOnlyDisplayContextAndRevokesPriorDraft() throws Exception {
+        MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
+        String session = createSession("zh-CN");
+        var ready = selectedTurn(session,"近3日每位用戶出金折U金額的最大值");
+        String id = ready.path("draft").path("draftId").asText();
+        assertFalse(id.isBlank());
+        for (String correction : List.of("只看成功", "status=1", "改为近7天")) {
+            var turn = selectedTurn(session, correction);
+            assertEquals("NEEDS_CLARIFICATION", turn.path("status").asText());
+            assertTrue(turn.path("draft").isNull());
+            assertTrue(turn.path("structuredIntent").isNull());
+            assertFalse(turn.hasNonNull("compiledDraftRequest"));
+            String reply = turn.path("assistantReply").asText();
+            for (String token : List.of("成功", "3", "UTC", "USD", "最大值", "出金", "用户"))
+                assertTrue(reply.contains(token),reply);
+        }
+        mockMvc.perform(get("/api/v1/features/draft/" + id).cookie(ownerCookie)).andExpect(status().isNotFound());
+        var response = mockMvc.perform(get("/api/v1/ai/sessions/" + session).cookie(ownerCookie))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var current = objectMapper.readTree(response.getContentAsByteArray()).path("data");
+        assertTrue(current.path("currentDraft").isNull());
+        assertTrue(current.path("currentIntent").isNull());
+        assertEquals(4,current.path("turns").size());
+    }
+
+    @Test
     void contradictoryRevisionDropsTheOldScopeAndDraft() throws Exception {
         String session = createSession("zh-TW");
         MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
@@ -625,7 +651,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
 
     // Opt-in isolated browser test. Only the two AI POST routes reach MockMvc and in-memory H2.
     @Test
-    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after")
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after|r85-before|r85-after")
     void withdrawalBrowser() throws Exception {
         MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
         var bridge = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
@@ -649,7 +675,9 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         });
         bridge.start();
         try {
-            var process = new ProcessBuilder("node", "tests/ai-withdrawal-r72.browser.mjs",
+            String script = System.getProperty("r72.browser").startsWith("r85-")
+                    ? "tests/ai-status-r85.browser.mjs" : "tests/ai-withdrawal-r72.browser.mjs";
+            var process = new ProcessBuilder("node", script,
                     System.getProperty("r72.browser"), String.valueOf(bridge.getAddress().getPort()),
                     String.valueOf(kafkaId), String.valueOf(hbaseSinkId))
                     .directory(new java.io.File("../platform-ui")).inheritIO().start();

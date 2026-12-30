@@ -87,6 +87,80 @@ final class UsdWithdrawalRule {
                 && "ROLLING".equals(prior.getWindowType()) && "DAY".equals(prior.getWindowUnit());
     }
 
+    private static final Pattern STATUS = Pattern.compile(
+            "成功|[狀状][態态]|失[敗败]|ステータス|success|succeed|status|result_code|failed");
+    private static final Pattern ONLY_SUCCESS = Pattern.compile(
+            "(?:只|僅|仅)(?:看|要|算|計|计|統計|统计|保留)?成功的?(?:出金|交易|訂單|订单)?"
+            + "|成功(?:した)?(?:出金|取引|注文)?のみ"
+            + "|only(?:success(?:ful)?|succeeded)(?:withdrawals?|orders?|transactions?)?"
+            + "|successful(?:withdrawals?|orders?|transactions?)only");
+    private static final Pattern PENDING_STATUS = Pattern.compile("USD_WITHDRAWAL_(SUCCESS|STATUS)_PENDING:([1-9][0-9]{0,2})");
+
+    /** A blocked correction carries a display-only scope. It can never seed a compiler or a model. */
+    static StructuredIntentValidator.ValidationOutcome statusReview(
+            String message, String locale, CrossSourceMetadataContext metadata, Long preferred,
+            StructuredFeatureIntent prior, List<String> previousIssues) {
+        String text = compact(message);
+        if (completeDays(text) != null) return null; // a new, self-contained request
+        var pending = PENDING_STATUS.matcher(previousIssues.size()==1 ? previousIssues.get(0) : "");
+        boolean blocked = pending.matches();
+        boolean known = sameMetric(prior) && prior.isUseFxConversion() && "USD".equals(prior.getTargetCurrency());
+        boolean success = ONLY_SUCCESS.matcher(text).matches();
+        if (!blocked && !success && !(known && STATUS.matcher(text).find())) return null;
+        if (prior != null && !known && !blocked) return null; // keep other metrics on their original path
+
+        if (!known && !blocked) {
+            String missing = AiLocalizedTextBuilder.msg(locale,
+                    "無法在目前來源確認原需求。請選好來源，連同狀態條件一起描述完整需求。未產稿。",
+                    "无法在当前来源确认原需求。请选择来源，连同状态条件一起描述完整需求。未生成草稿。",
+                    "このソースで元の条件を確認できません。ソースを選び、状態を含む条件全体を再入力してください。下書きはありません。",
+                    "No verified request for this source. Select a source and restate the full request including status. No draft.");
+            return new StructuredIntentValidator.ValidationOutcome("NEEDS_CLARIFICATION", missing, List.of(missing),
+                    List.of(), List.of("STATUS_SCOPE_REQUIRED"), null, null, null);
+        }
+
+        int days = blocked ? Integer.parseInt(pending.group(2)) : prior.getWindowValue();
+        boolean requestedSuccess = success || (blocked && "SUCCESS".equals(pending.group(1)));
+        var sources = metadata.getKafkaSources();
+        var source = sources.stream().filter(s -> preferred == null ? sources.size()==1 : preferred.equals(s.getDatasourceId()))
+                .findFirst().orElse(null);
+        boolean statusField = source != null && source.getTableSchemas() != null
+                && source.getTableSchemas().get("fields") instanceof Map<?,?> fields
+                && StructuredIntentValidator.hasStatusColumn(fields.keySet().stream().map(Object::toString)
+                        .collect(java.util.stream.Collectors.toSet()));
+        String scope = AiLocalizedTextBuilder.msg(locale,
+                "原需求為近 " + days + " 個 UTC 日，每筆正額出金折 U（USD）後按用戶取最大值。",
+                "原需求为近 " + days + " 个 UTC 日，每笔正额出金折 U（USD）后按用户取最大值。",
+                "元の条件は直近 " + days + " 日（UTC）の正の出金を1件ずつ USD に換算し、ユーザー別に最大値を集計することです。",
+                "Original request for " + days + " UTC days. Convert each positive withdrawal to USD and take the maximum per user.");
+        String label = requestedSuccess ? AiLocalizedTextBuilder.msg(locale,
+                "「只看成功」尚未套用。", "“只看成功”尚未应用。", "「成功のみ」は未適用です。", "Success only is not applied.")
+                : AiLocalizedTextBuilder.msg(locale, "狀態限制尚未套用。", "状态限制尚未应用。",
+                        "状態条件は未適用です。", "The status condition is not applied.");
+        String reason = statusField ? AiLocalizedTextBuilder.msg(locale,
+                "有狀態欄，但未核實欄值含義，不能按值篩選。", "有状态字段，但未核实字段值含义，不能按值筛选。",
+                "状態列はありますが、値の意味が未確認で絞り込めません。", "A status column exists, but its values are unverified and cannot be filtered.")
+                : AiLocalizedTextBuilder.msg(locale,
+                "來源缺少可核對的狀態欄。", "来源缺少可核对的状态字段。",
+                "確認可能な状態列がありません。", "No verifiable status column was found.");
+        String next = AiLocalizedTextBuilder.msg(locale,
+                "請先核對來源的狀態欄和代碼，或改用已按條件篩選的來源再提交完整需求。目前無有效草稿。",
+                "请先核对来源的状态字段和代码，或改用已按条件筛选的来源再提交完整需求。当前无有效草稿。",
+                "状態列とコードを確認するか、絞り込み済みのソースで条件全体を再入力してください。有効な下書きはありません。",
+                "Verify the status field and codes, or select a prefiltered source and resubmit the full request. No active draft.");
+        var rates = rates(metadata);
+        boolean rateOk = rates.size()==1 && singleRate(rates.get(0))
+                && (!known || rates.get(0).getDatasourceCode().equals(prior.getFxLookupCode()));
+        String fx = rateOk ? "" : "\n" + AiLocalizedTextBuilder.msg(locale,
+                "請重新核對單一匯率映射與缺率計 0 的低估風險。", "请重新核对唯一汇率映射与缺率计 0 的低估风险。",
+                "レート対応を一つにし、欠損時 0 による過小評価を確認してください。",
+                "Verify one rate mapping. Missing rates count as 0 and may understate results.") + " currency → usd_rate";
+        String answer = scope + "\n" + label + " " + reason + "\n" + next + fx;
+        String issue = "USD_WITHDRAWAL_" + (requestedSuccess ? "SUCCESS" : "STATUS") + "_PENDING:" + days;
+        return new StructuredIntentValidator.ValidationOutcome("NEEDS_CLARIFICATION", answer, List.of(next),
+                List.of(), List.of(issue), null, null, null);
+    }
+
     private static LlmDialogueOutput clarify(String question) {
         var out = new LlmDialogueOutput();
         out.setAction("CLARIFY");

@@ -2,6 +2,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {requestsUsdCheck,localRule,originalCurrencyOption,requiredFields,evaluateExample,matchesRule} from '../src/utils/featureExamples.ts';
 
+test('route status revisions only after a platform rule',()=>{
+  for(const message of ['只看成功','只算成功订单','成功した出金のみ','Only successful withdrawals','status=1']){
+    assert.equal(requestsUsdCheck(message,true),true);
+    assert.equal(requestsUsdCheck(message,false),false);
+    assert.equal(localRule(message),undefined);
+  }
+});
+
 test('count only positive events within seven UTC buckets per user',()=>{
   for(const message of ['按用戶統計最近 7 天的交易次數','按用户统计最近七天的交易笔数','Count transactions per user over the last 7 days','直近7日間のユーザー別取引件数']){
     const rule=localRule(message);

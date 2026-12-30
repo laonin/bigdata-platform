@@ -103,6 +103,25 @@ class UsdWithdrawalRuleTest {
         assertNull(UsdWithdrawalRule.parse("改為近12天","en",ctx,86L,first,true).getIntent());
     }
 
+    @Test void aColumnNameDoesNotProveItsSuccessCode() {
+        var ctx=context(rates);
+        var prior=UsdWithdrawalRule.parse(FULL,"en",ctx,86L,null,false).getIntent();
+        ctx.getKafkaSources().get(0).setTableSchemas(Map.of("tableName","events",
+                "fields",Map.of("status","INT", "order_status","STRING")));
+        for(String edit:List.of("只看成功","仅统计成功订单","成功した出金のみ","only successful withdrawals","status=1")){
+            var result=UsdWithdrawalRule.statusReview(edit,"en",ctx,86L,prior,List.of());
+            assertNull(result.validatedIntent());
+            assertTrue(result.assistantReply().contains("unverified"),result.assistantReply());
+            assertFalse(result.assistantReply().contains("=1"));
+        }
+        var missing=UsdWithdrawalRule.statusReview("只看成功","en",context(),86L,prior,List.of());
+        assertTrue(missing.assistantReply().contains("usd_rate"));
+        var changed=UsdWithdrawalRule.statusReview("只看成功","en",ctx,91L,null,List.of());
+        assertFalse(changed.assistantReply().contains("UTC"));
+        assertNull(changed.validatedIntent());
+        assertNull(UsdWithdrawalRule.statusReview("last 7 days","en",ctx,86L,prior,List.of()));
+    }
+
     @Test void disallowsAmbiguousOrIneligibleLookups() {
         for(var ctx : List.of(context(), context(profile),context(lookup(90,"token","currency","liq_weight")),
                 context(lookup(87,"rates","token","usd_rate")), context(lookup(87,"rates","currency","points","usd_rate")),

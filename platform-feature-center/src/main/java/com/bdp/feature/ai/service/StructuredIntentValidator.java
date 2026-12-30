@@ -895,7 +895,7 @@ public class StructuredIntentValidator {
         return false;
     }
 
-    private boolean hasStatusColumn(Set<String> approvedFields) {
+    static boolean hasStatusColumn(Set<String> approvedFields) {
         for (String f : approvedFields) {
             if (STATUS_COLUMN_NAMES.contains(f.toLowerCase(Locale.ROOT))) return true;
         }

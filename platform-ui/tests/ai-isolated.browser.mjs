@@ -26,7 +26,7 @@ export async function isolated(round,phase,test){
   });
   try{await bind(18182)}catch(e){if(e.code!=='EADDRINUSE')throw e;await bind(0)}
   const origin='http://127.0.0.1:'+server.address().port;
-  console.log(round,phase,origin);
+  console.error(round,phase,origin);
   let browser;
   try{
     browser=await chromium.launch({executablePath:process.env.R72_CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -64,7 +64,7 @@ export async function isolated(round,phase,test){
         await test({open,page,get,shot,lang,width,input:get('ai-input'),send:get('ai-send-btn')});
         assert.deepEqual(errors,[]);
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-        console.log(lang,width,'PASS');
+        console.error(lang,width,'PASS');
       }catch(e){await shot('failure');console.error(errors,await page.locator('body').innerText().then(s=>s.slice(-450)));throw e}
       finally{await page.close()}
     }
