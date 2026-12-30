@@ -106,7 +106,11 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [focused,setFocused]=useState(false);
   const [more,setMore]=useState(false);
   const pointer=useRef(0);
-  const resize=(n:number)=>setSizes(prev=>({...prev,result:Math.min(450,Math.max(105,n))}));
+  const [fitQuery,setFitQuery]=useState(false);
+  const resize=(n:number)=>{
+    setFitQuery(false);
+    setSizes(prev=>({...prev,result:Math.min(450,Math.max(105,n))}));
+  };
   const [maximized,maximize]=useState(false);
   const [panel,setPanel]=useState<'preview'|'history'|'query'>();
   const [query,setQuery]=useState<QueryResult>();
@@ -199,6 +203,9 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     node.scrollIntoView({block:'center'});
   },[result]);
   const visiblePanel=panel??(run && historyAllowed?'history':undefined);
+  // Keep the initial fit local to this result. Dragging and other panels use the saved preference.
+  const outputHeight=fitQuery && visiblePanel==='query' && result
+    ? Math.max(sizes.result,Math.min(380,170+result.response.rowCount*32)) : sizes.result;
   const expanded=showResults && ((visiblePanel==='query' && !!result)||visiblePanel==='preview'||(visiblePanel==='history' && historyAllowed && !!run));
   function togglePanel(next:'preview'|'history'|'query') {
     maximize(false);
@@ -474,7 +481,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     </WorkbenchDrawer>}
     <div className="bd-studio" data-left={!task || (!focused && sizes.left)} data-right={!!task && !focused && settingsVisible}
       data-focused={focused} data-results={expanded} data-max={expanded && maximized}
-      style={{'--tree':sizes.tree+'px','--settings':sizes.settings+'px','--output':sizes.result+'px'} as React.CSSProperties}>
+      style={{'--tree':sizes.tree+'px','--settings':sizes.settings+'px','--output':outputHeight+'px'} as React.CSSProperties}>
       <div className="bd-narrow bd-row mb-3">
         {(['tasks','script','basic'] as const).map(id => <button className="bd-btn" disabled={!task && id==='basic'} aria-pressed={section===id} key={id}
           onClick={() => setSection(id)}>{t(`off.${id}`)}</button>)}
@@ -559,7 +566,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
                 }:undefined}
                 onQueryStart={()=>setQuery(undefined)}
                 onResult={rows=>{
-                  setQuery(rows);setSelectionExpired(false);setPanel('query');setFocused(false);maximize(false);
+                  setQuery(rows);setFitQuery(true);setSelectionExpired(false);setPanel('query');setFocused(false);maximize(false);
                   setSizes(prev=>({...prev,output:true}));
                 }}
                 onSubmitted={(id,sql,from,to)=>{
@@ -567,10 +574,10 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
                 }}/> : undefined}
             readOnly={!editable || data.busy} schema={schema} report={data.report}/>
           {expanded && !maximized && <div className="bd-split" role="separator" aria-orientation="horizontal" tabIndex={0}
-            aria-label={t('ux.results')} aria-valuemin={105} aria-valuemax={450} aria-valuenow={sizes.result}
-            onPointerDown={e=>{pointer.current=sizes.result+e.clientY;e.currentTarget.setPointerCapture(e.pointerId);}}
+            aria-label={t('ux.results')} aria-valuemin={105} aria-valuemax={450} aria-valuenow={outputHeight}
+            onPointerDown={e=>{pointer.current=outputHeight+e.clientY;e.currentTarget.setPointerCapture(e.pointerId);}}
             onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))resize(pointer.current-e.clientY);}}
-            onKeyDown={e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();resize(sizes.result+(e.key==='ArrowUp'?20:-20));}}}/>}
+            onKeyDown={e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();resize(outputHeight+(e.key==='ArrowUp'?20:-20));}}}/>}
           {!focused && <div className="bd-console" role="region" ref={consoleRoot} tabIndex={-1} aria-label={t('ux.results')}>
             <div className="bd-console-tabs">
               {result && <button aria-expanded={expanded && visiblePanel==='query'} onClick={()=>togglePanel('query')}>{queryLabels.rows} ({result.response.rowCount})</button>}
@@ -603,7 +610,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
                 onClick={()=>setSelectionExpired(!adjustDate.current?.(result))}>{queryLabels.adjust}</button>}
               {selectionExpired && <p role="alert">{queryLabels.reselect}</p>}
             </div>}
-            <div className="bd-query-grid" tabIndex={0} role="region" aria-label={queryLabels.rows}>
+            <div className="bd-query-grid" data-compact={result.response.columns.length<=4 && result.response.rowCount>=3 && result.response.rowCount<=4} tabIndex={0} role="region" aria-label={queryLabels.rows}>
               <table aria-label={queryLabels.rows}>
                 <thead><tr>{result.response.columns.map(column=><th scope="col" key={column}>{column}</th>)}</tr></thead>
                 <tbody>{result.response.rows.map((row,index)=><tr key={index}>{result.response.columns.map(column=>

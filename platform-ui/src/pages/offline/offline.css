@@ -360,3 +360,10 @@ button:focus-visible .bd-task-name .long-title{display:inline}
 .bd-business label,.bd-business input {min-width:0;max-width:100%}
 .bd-query-empty {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .bd-query-empty [role=alert]{flex-basis:100%}
+
+@container (max-width:520px) {
+ .bd-query-grid[data-compact=true] {max-height:none}
+ .bd-query-grid[data-compact=true] tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px}
+ .bd-query-grid[data-compact=true] td {display:flex;flex-direction:column;gap:0;padding:0;line-height:17px;min-width:0}
+ .bd-query-grid[data-compact=true] td:before {font-size:12px}
+}
