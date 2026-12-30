@@ -693,3 +693,33 @@
  .ops-instances .ops-record>span:last-child {grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}
 
 }
+
+
+.explorer-warning {display:flex;align-items:center;gap:8px;justify-content:space-between;padding:8px 10px;background:var(--ws-hover);border-left:3px solid #c07b10;font-size:13px;overflow-wrap:anywhere}
+.explorer-warning button {flex-shrink:0;min-height:36px}
+.held-query {display:grid;gap:8px;font-size:14px}
+.held-query textarea {border:1px solid var(--ws-stroke);background:var(--ws-paper);color:var(--ws-text);padding:10px}
+.catalog-toggle {display:none}
+@media(max-width:1279px){
+ .catalog-toggle {display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 10px;min-height:40px;text-align:left;overflow-wrap:anywhere;background:var(--shell-rail);border-bottom:1px solid var(--ws-stroke);color:var(--ws-text);font-size:14px}
+ #doris-browser[data-open=false]{display:none}
+}
+@media(max-width:640px){
+ .explorer-head {gap:6px}
+ .explorer-head>div:first-child,.explorer-head>div:first-child>div {width:100%;min-width:0}
+ .explorer-head>div:first-child label {flex:1}
+ .explorer-head>div:first-child select {width:100%;padding:6px}
+ .explorer-head [role=tablist] {display:flex;gap:6px;justify-content:space-between}
+ .explorer-head [role=tab] svg {display:none}
+ .explorer-head [role=tab] {font-size:12px;min-height:36px}
+ [data-testid=doris-sql-explorer]{margin-top:8px!important;gap:6px}
+ .query-main>div:not(.explorer-warning){padding:8px}
+ .query-main>div+div,.query-main>div>*+* {margin-top:8px}
+ .query-actions h2,.query-run>div>span:first-child{display:none}
+ .query-actions>div {gap:5px}
+ .query-actions [data-testid=doris-sql-autocomplete-toggle]{padding:4px}
+ .query-actions [data-testid=doris-sql-autocomplete-toggle] svg {display:none}
+ .query-run [data-testid=doris-sql-run-btn]{padding:6px 10px}
+ .query-main [data-testid=doris-sql-editor] {height:150px;min-height:120px}
+ .explorer-warning {padding:5px 8px;font-size:13px}
+}

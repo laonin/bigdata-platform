@@ -16,7 +16,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useQueryDraft, type SwitchQuery } from './useQueryDraft';
+import { useQueryDraft, type QueryNoteRef, type SwitchQuery } from './useQueryDraft';
 import { ApiError, bdpApi, getActiveEnvironment, isAbortError } from '../../api/client';
 import type {
   DorisColumnInfo,
@@ -49,6 +49,7 @@ interface AtomicQueryOutcome {
 
 interface DorisSqlExplorerProps {
   active?: boolean;
+  note?:QueryNoteRef;
   switchRef?: React.Ref<SwitchQuery>;
   clusterId: string;
   defaultDatabase?: string;
@@ -81,19 +82,22 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   defaultDatabase,
   onNotify,
   active = true,
-  switchRef,
+  switchRef, note,
 }) => {
   const { t } = useI18n();
   const activeEnv = getActiveEnvironment() || 'default';
 
+  const [saved]=useState(()=>note?.current?.engine==='doris' && note.current.clusterId===clusterId?note.current:undefined);
+  const [catalogOpen,setCatalogOpen]=useState(false);
+  const retryButton=useRef<HTMLButtonElement>(null);
   const [databases, setDatabases] = useState<DorisDatabaseInfo[]>([]);
   const [dbsClusterId, setDbsClusterId] = useState<string | null>(null);
-  const [includeSystem, setIncludeSystem] = useState(false);
-  const [selectedDb, setSelectedDb] = useState<string>(defaultDatabase || '');
+  const [includeSystem, setIncludeSystem] = useState(saved?.includeSystem??false);
+  const [selectedDb, setSelectedDb] = useState<string>(saved?.database??defaultDatabase??'');
   const [tables, setTables] = useState<DorisTableSummary[]>([]);
-  const [previousDb,setPreviousDb]=useState<string>();
+  const [previousDb,setPreviousDb]=useState<string|undefined>(saved?.previousDb);
   const [interrupted,setInterrupted]=useState(false);
-  const {authored, request, dialog} = useQueryDraft(switchRef, active);
+  const {authored, request, dialog} = useQueryDraft(switchRef, active,!!saved);
   const executing=useRef(false);
   const [tableFilter, setTableFilter] = useState('');
   const [loadingDbs, setLoadingDbs] = useState(false);
@@ -107,10 +111,13 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   const [schemaView, setSchemaView] = useState<DorisTableSchemaResponse | null>(null);
   const [loadingSchema, setLoadingSchema] = useState(false);
 
-  const [sql, setSql] = useState<string>(QUICK_EXAMPLES[0]);
+  const [sql, setSql] = useState<string>(saved?.sql??QUICK_EXAMPLES[0]);
+  React.useLayoutEffect(()=>{
+    if(note)note.current=authored.current?{engine:'doris',clusterId,sql,database:selectedDb,previousDb,includeSystem}:undefined;
+  });
   const [selectionRange, setSelectionRange] = useState<[number, number]>([
-    QUICK_EXAMPLES[0].length,
-    QUICK_EXAMPLES[0].length,
+    sql.length,
+    sql.length,
   ]);
   const [limit, setLimit] = useState<number>(200);
   const [running, setRunning] = useState(false);
@@ -395,7 +402,8 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       setDatabases([]);
       setTablesByDb({});
       setColumnsByTable({});
-      const initialDb = defaultDatabase || '';
+      const initialDb = saved?.database??defaultDatabase??'';
+      if(saved?.database==='')userOverrideDbRef.current='';
       selectedDbRef.current = initialDb;
       setSelectedDb(initialDb);
       setTables([]);
@@ -490,7 +498,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   const canQuery = usePermission().act('explorer:doris:sql');
   const runDirectSql = useCallback(
     async (executableSql: string, dbOverride?: string, showExecutedBanner = false) => {
-      if (!canQuery) return;
+      if (!canQuery || (saved && dbsClusterId!==clusterId)) return;
       const trimmed = executableSql.trim();
       if (!trimmed || !clusterId) return;
       const targetClusterId = clusterId;
@@ -554,7 +562,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
         }
       }
     },
-    [clusterId, limit, activeEnv, canQuery],
+    [clusterId, limit, activeEnv, canQuery, saved, dbsClusterId],
   );
 
   const resolvedExecution = useMemo(
@@ -696,8 +704,10 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start" data-testid="doris-sql-explorer">
       {dialog}
-      {/* Left Sidebar: Databases & Tables Browser */}
-      <div className="xl:col-span-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-3.5 space-y-3 min-w-0">
+      <button className="catalog-toggle" aria-controls="doris-browser" aria-expanded={catalogOpen} onClick={()=>setCatalogOpen(v=>!v)}>
+        <span>{t('ux.catalogPanel')} · {selectedDb || clusterId}</span><span aria-hidden>{catalogOpen?'−':'+'}</span>
+      </button>
+      <div id="doris-browser" data-open={catalogOpen} className="xl:col-span-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-3.5 space-y-3 min-w-0">
         <div className="flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 min-w-0">
             <Database className="w-3.5 h-3.5 text-amber-500 shrink-0" />
@@ -718,7 +728,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
               type="button"
               onClick={() => loadDatabases(clusterId, includeSystem, { isClusterSwitch: false })}
               disabled={loadingDbs}
-              aria-label={t('exp.refresh')}
+              aria-label={t('ux.reloadDb')} title={t('ux.reloadDb')}
               className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingDbs ? 'animate-spin' : ''}`} />
@@ -742,15 +752,6 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
           ))}
         </select>
 
-        {browseError && (
-          <div className="rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 p-2.5 text-[11px] text-amber-800 dark:text-amber-200 break-all">
-            <div role="alert" className="space-y-2 text-sm">
-              <p>{/DORIS_JDBC_CONNECT_FAILED|jdbc|communications link/i.test(browseError)?t('ux.dorisFailed'):t('common.loadFailed')}</p>
-              <button className="bd-btn" disabled={loadingDbs||loadingTables} onClick={()=>dbsClusterId===clusterId && selectedDb?loadTables(clusterId,selectedDb):loadDatabases(clusterId,includeSystem,{isClusterSwitch:false})}>{t('common.retry')}</button>
-            </div>
-          </div>
-        )}
-
         <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/70 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
@@ -767,7 +768,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
                 type="button"
                 onClick={() => loadTables(clusterId, selectedDb)}
                 disabled={loadingTables}
-                aria-label={t('exp.refresh')}
+                aria-label={t('ux.reloadTables')} title={t('ux.reloadTables')}
                 className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400"
               >
                 <RefreshCw className={`w-3 h-3 ${loadingTables ? 'animate-spin' : ''}`} />
@@ -852,9 +853,19 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       </div>
 
       {/* Center: SQL Editor (with Selection/Cursor Execution & Autocomplete), Schema Inspector & ResultGrid */}
-      <div className={(historyOpen?'xl:col-span-6':'xl:col-span-9')+' space-y-4 min-w-0'}>
+      <div className={(historyOpen?'xl:col-span-6':'xl:col-span-9')+' query-main space-y-4 min-w-0'}>
+        {browseError && <div className="explorer-warning" role="alert">
+          <span>{/DORIS_JDBC_CONNECT_FAILED|jdbc|communications link/i.test(browseError)?t('ux.dorisFailed'):t('common.loadFailed')}</span>
+          <button ref={retryButton} className="bd-btn" data-testid="retry-catalog" onClick={async()=>{
+            if(dbsClusterId===clusterId && selectedDb)await loadTables(clusterId,selectedDb);
+            else await loadDatabases(clusterId,includeSystem,{isClusterSwitch:false});
+            requestAnimationFrame(()=>{
+              if(document.activeElement===document.body)(retryButton.current??document.querySelector<HTMLElement>('[data-testid=doris-sql-editor]'))?.focus({preventScroll:true});
+            });
+          }}>{t(dbsClusterId===clusterId && selectedDb?'ux.retryTables':'ux.retryDb')}</button>
+        </div>}
         <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="query-actions flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">{t('exp.d.title')}</h2>
               <button className="ops-link" type="button" data-testid="toggle-sql-history" aria-expanded={historyOpen}
@@ -935,7 +946,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
             testId="doris-sql-editor"
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="query-run flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-mono text-slate-400">{t('exp.s.shortcutHint')}</span>
               <label className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
@@ -958,7 +969,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
             {canQuery && (<button
               type="button"
               onClick={() => handleRunFromEditor()}
-              disabled={running || previousDb!==undefined || resolvedExecution.mode === 'empty'}
+              disabled={running || (!!saved && dbsClusterId!==clusterId) || previousDb!==undefined || resolvedExecution.mode === 'empty'}
               data-testid="doris-sql-run-btn"
               className="min-h-[40px] px-5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-sm disabled:opacity-60 transition"
             >

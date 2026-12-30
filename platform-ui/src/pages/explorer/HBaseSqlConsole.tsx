@@ -1,4 +1,4 @@
-import { useQueryDraft, type SwitchQuery } from './useQueryDraft';
+import { useQueryDraft, type SwitchQuery, type QueryNoteRef } from './useQueryDraft';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Play,
@@ -25,6 +25,7 @@ interface HistoryEntry {
 
 interface HBaseSqlConsoleProps {
   active?: boolean;
+  note?:QueryNoteRef;
   switchRef?: React.Ref<SwitchQuery>;
   clusterId: string;
   seed: { sql: string; nonce: number } | null;
@@ -39,11 +40,17 @@ const EXAMPLES = [
   "SELECT * FROM dim_fx_rate WHERE rowkey = 'BTC'",
 ];
 
-export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, seed, onNotify, switchRef, active = true }) => {
+export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, seed, onNotify, switchRef, active = true, note }) => {
   const { t } = useI18n();
-  const {authored, request, dialog} = useQueryDraft(switchRef, active);
-  const [sql, setSql] = useState(EXAMPLES[2]);
-  const [selectionRange, setSelectionRange] = useState<[number, number]>([EXAMPLES[2].length, EXAMPLES[2].length]);
+  const [saved]=useState(()=>note?.current?.engine==='sql' && note.current.clusterId===clusterId?note.current:undefined);
+  const {authored, request, dialog} = useQueryDraft(switchRef, active,!!saved);
+  const [sql, setSql] = useState(saved?.sql??EXAMPLES[2]);
+  React.useLayoutEffect(()=>{
+    if(note)note.current=authored.current?{engine:'sql',clusterId,sql}:undefined;
+  });
+  const runningRequest=React.useRef<AbortController>();
+  useEffect(()=>()=>runningRequest.current?.abort(),[]);
+  const [selectionRange, setSelectionRange] = useState<[number, number]>([sql.length, sql.length]);
   const [running, setRunning] = useState(false);
 
   const replaceEditorSql = useCallback((nextSql: string) => {
@@ -65,7 +72,11 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
       setResult(null);
       setSqlError(null);
       try {
-        const res = await bdpApi.hbaseExecuteSql(clusterId, trimmed);
+        runningRequest.current?.abort();
+        const controller=new AbortController();
+        runningRequest.current=controller;
+        const res = await bdpApi.hbaseExecuteSql(clusterId, trimmed,undefined,controller.signal);
+        if(controller.signal.aborted)return;
         setResult(res);
         setHistory((prev) => {
           const next = [{ sql: trimmed, at: Date.now() }, ...prev.filter((h) => h.sql !== trimmed)].slice(0, MAX_HISTORY);
@@ -87,7 +98,7 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
   );
 
   useEffect(() => {
-    if (seed?.sql) {
+    if (seed?.sql && !saved) {
       request('table', () => replaceEditorSql(seed.sql));
       // Opening a table prepares SQL only. Execution requires an explicit action.
     }

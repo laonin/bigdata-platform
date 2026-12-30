@@ -1,8 +1,8 @@
-import type { SwitchQuery } from './useQueryDraft';
+import { useQueryDraft, type SwitchQuery, type QueryNote } from './useQueryDraft';
 import { usePermission } from '../../security/PermissionGate';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Compass, Radio, HardDrive, TerminalSquare, Database, RefreshCw, AlertTriangle } from 'lucide-react';
-import { bdpApi, isAbortError } from '../../api/client';
+import { bdpApi } from '../../api/client';
 import type {
   ExplorerClusterDoris,
   ExplorerClusterHBase,
@@ -24,11 +24,22 @@ interface DataExplorerPageProps {
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }
 
+function HeldQuery({note,switchRef,active}:{note:QueryNote;switchRef:DataExplorerPageProps['switchRef'];active:boolean}){
+  const {dialog}=useQueryDraft(switchRef,active,true);
+  const {t}=useI18n();
+  return <label className="held-query">{t('ux.heldQuery')}
+    <textarea readOnly value={note.sql} rows={6} data-testid="held-sql"/>
+    {dialog}
+  </label>;
+}
+
 export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = 'ADMIN', onNotify, active, switchRef }) => {
   const { t } = useI18n();
+  const note=React.useRef<QueryNote>();
   const switchView: SwitchQuery = apply => {
-    if (switchRef.current) switchRef.current(apply);
-    else apply();
+    const change=()=>{note.current=undefined;apply();};
+    if (switchRef.current) switchRef.current(change);
+    else change();
   };
   const { has, act } = usePermission();
   const canOpen = (tab: ExplorerTab) => tab === 'sql'
@@ -45,29 +56,36 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const latest=React.useRef<AbortController>();
   const loadClusters = useCallback(async () => {
+    latest.current?.abort();
+    const request=new AbortController();
+    latest.current=request;
     setLoading(true);
+    setError(null);
     try {
-      const res = await bdpApi.explorerClusters();
+      const res = await bdpApi.explorerClusters(request.signal);
+      if(request.signal.aborted || latest.current!==request)return;
       const dorisList = res.doris ?? [];
       setKafkaClusters(res.kafka);
       setHBaseClusters(res.hbase);
       setDorisClusters(dorisList);
-      setSelectedKafkaId((prev) => (prev && res.kafka.some((c) => c.id === prev) ? prev : res.kafka[0]?.id || ''));
-      setSelectedHBaseId((prev) => (prev && res.hbase.some((c) => c.id === prev) ? prev : res.hbase[0]?.id || ''));
-      setSelectedDorisId((prev) => (prev && dorisList.some((c) => c.id === prev) ? prev : dorisList[0]?.id || ''));
-      setError(null);
+      // Keep a missing ID as a disabled selection. Never aim at the next row.
+      setSelectedKafkaId(prev=>prev || res.kafka[0]?.id || '');
+      setSelectedHBaseId(prev=>prev || res.hbase[0]?.id || '');
+      setSelectedDorisId(prev=>prev || dorisList[0]?.id || '');
     } catch (err) {
-      if (!isAbortError(err)) {
-        setError(err instanceof Error ? err.message : String(err));
-      }
+      if (request.signal.aborted || latest.current!==request)return;
+      setKafkaClusters([]);setHBaseClusters([]);setDorisClusters([]);
+      setError('unavailable');
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted && latest.current===request)setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadClusters();
+    void loadClusters();
+    return ()=>latest.current?.abort();
   }, [loadClusters]);
 
   const handleOpenInSql = (tableName: string) => {
@@ -101,6 +119,12 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
   if (!active && tab !== 'sql' && tab !== 'doris') return null;
   const activeClusterId = isKafka ? selectedKafkaId : isDoris ? selectedDorisId : selectedHBaseId;
 
+  const choices=isKafka?kafkaClusters:isDoris?dorisClusters:hbaseClusters;
+  const permitted=!!tab && canOpen(tab);
+  const missing=!!activeClusterId && !choices.some(c=>c.id===activeClusterId);
+  const ready=permitted && !missing && !loading && !error;
+  const held=permitted && note.current?.clusterId===activeClusterId && note.current.engine===tab?note.current:undefined;
+  const placeholder=missing?<option disabled value={activeClusterId}>{t('ux.missingTarget')}</option>:null;
   return (
     <div className="space-y-4 md:space-y-5" data-testid="data-explorer-page">
       <div className="explorer-head">
@@ -117,6 +141,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
                   data-testid="explorer-kafka-cluster-select"
                   className="min-h-[38px] max-w-full px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
                 >
+                  {placeholder}
                   {kafkaClusters.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} ({c.bootstrapServers})
@@ -131,6 +156,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
                   data-testid="explorer-doris-cluster-select"
                   className="min-h-[38px] max-w-full px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                 >
+                  {placeholder}
                   {dorisClusters.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} ({c.feHost}:{c.queryPort})
@@ -145,6 +171,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
                   data-testid="explorer-hbase-cluster-select"
                   className="min-h-[38px] max-w-full px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                 >
+                  {placeholder}
                   {hbaseClusters.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} ({c.zkQuorum}:{c.zkPort})
@@ -156,12 +183,12 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
 
             <button
               type="button"
-              onClick={loadClusters}
-              disabled={loading}
+              data-testid="reload-clusters" onClick={loadClusters}
+              aria-busy={loading} aria-label={t('ux.reloadClusters')} title={t('ux.reloadClusters')}
               className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 inline-flex items-center gap-1.5 text-xs font-medium transition shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">{t('exp.refresh')}</span>
+              <span>{t('ux.reloadClusters')}</span>
             </button>
           </div>
         </div>
@@ -196,37 +223,25 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
         </div>
       </div>
 
-      {error && (
-        <div className="rounded-2xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 p-4 flex items-center gap-3 text-sm text-amber-800 dark:text-amber-200">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span className="flex-1">{error}</span>
-          <button
-            type="button"
-            onClick={loadClusters}
-            className="px-3 py-1 rounded-lg bg-amber-200/70 dark:bg-amber-500/20 text-xs font-semibold hover:opacity-90"
-          >
-            {t('common.retry')}
-          </button>
-        </div>
-      )}
+      {loading && <p role="status">{t('common.loading')}</p>}
+      {!loading && (error||missing) && <div className="explorer-warning" role="alert">
+        <span>{t(error?'ux.clusterLoadError':'ux.targetGone')}</span>
+        <button className="bd-btn" onClick={()=>{document.querySelector<HTMLButtonElement>('[data-testid=reload-clusters]')?.focus();void loadClusters();}}>{t('ux.retryClusters')}</button>
+      </div>}
+      {!loading && !error && !activeClusterId && <p className="bd-muted">{t('exp.noCluster')}</p>}
+      {!ready && held && <HeldQuery note={held} active={active} switchRef={switchRef}/>}
 
-      {!loading && !activeClusterId && (
-        <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center text-sm text-slate-500">
-          {t('exp.noCluster')}
-        </div>
-      )}
-
-      {tab === 'kafka' && selectedKafkaId && (
+      {ready && tab === 'kafka' && selectedKafkaId && (
         <KafkaExplorer clusterId={selectedKafkaId} userRole={userRole} onNotify={onNotify} />
       )}
-      {tab === 'hbase' && selectedHBaseId && (
+      {ready && tab === 'hbase' && selectedHBaseId && (
         <HBaseExplorer clusterId={selectedHBaseId} onOpenInSql={handleOpenInSql} onNotify={onNotify} />
       )}
-      {tab === 'sql' && selectedHBaseId && (
-        <HBaseSqlConsole active={active} switchRef={switchRef} key={selectedHBaseId} clusterId={selectedHBaseId} seed={sqlSeed} onNotify={onNotify} />
+      {ready && tab === 'sql' && selectedHBaseId && (
+        <HBaseSqlConsole note={note} active={active} switchRef={switchRef} key={selectedHBaseId} clusterId={selectedHBaseId} seed={sqlSeed} onNotify={onNotify} />
       )}
-      {tab === 'doris' && selectedDorisId && (
-        <DorisSqlExplorer
+      {ready && tab === 'doris' && selectedDorisId && (
+        <DorisSqlExplorer note={note}
           active={active}
           switchRef={switchRef}
           key={selectedDorisId}

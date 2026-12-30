@@ -13,8 +13,8 @@ const descriptions = {
 type Change = { source: keyof typeof descriptions; apply: () => void };
 export type SwitchQuery = (apply: Change['apply'], source?: 'scope') => void;
 
-export function useQueryDraft(switchRef?: Ref<SwitchQuery>, active = true) {
-  const authored = useRef(false);
+export function useQueryDraft(switchRef?: Ref<SwitchQuery>, active = true, initialAuthored = false) {
+  const authored = useRef(initialAuthored);
   const { t } = useI18n();
   const [pending, setPending] = useState<Change>();
   const request = useCallback((source: Change['source'], apply: Change['apply']) => {
@@ -54,3 +54,12 @@ export function useQueryDraft(switchRef?: Ref<SwitchQuery>, active = true) {
   });
   return {authored, request, dialog};
 }
+
+
+// Refresh may unmount a console. Keep only handwritten SQL and its context
+// in the permission-scoped explorer, never query results or connection data.
+export type QueryNote = {
+  engine:'sql'|'doris'; clusterId:string; sql:string;
+  database?:string; previousDb?:string; includeSystem?:boolean;
+};
+export type QueryNoteRef = {current:QueryNote|undefined};

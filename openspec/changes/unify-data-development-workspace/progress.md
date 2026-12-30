@@ -354,3 +354,16 @@ R35 同版全新回環 QA。20 個組件、503 個離線任務、12 筆合成終
 [七模組操作矩陣](../../../docs/ux-review/r36/matrix.md) · [mobile-before](../../../docs/ux-review/r36/r36-mobile-before.png) · [mobile-after](../../../docs/ux-review/r36/r36-mobile-after.png) · [wide-before](../../../docs/ux-review/r36/r36-wide-before.png) · [wide-after](../../../docs/ux-review/r36/r36-wide-after.png) · [detail-before](../../../docs/ux-review/r36/r36-detail-before.png) · [detail-after](../../../docs/ux-review/r36/r36-detail-after.png) · [long](../../../docs/ux-review/r36/r36-long.png) · [long-detail](../../../docs/ux-review/r36/r36-long-detail.png) · [en-after](../../../docs/ux-review/r36/r36-en-after.png) · [ja-after](../../../docs/ux-review/r36/r36-ja-after.png) · [zh-CN-after](../../../docs/ux-review/r36/r36-zh-CN-after.png) · [zh-TW-after](../../../docs/ux-review/r36/r36-zh-TW-after.png) · [create](../../../docs/ux-review/r36/r36-create.png) · [flow](../../../docs/ux-review/r36/r36-flow.png)
 
 18080 2026-12-30 13:57:17 +08:00 R36 14568 -> 128060 assets/index-CySRmMf8.js assets/index-sUJd23oS.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=877 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 37 輪
+
+R36 獨立複驗通過。R37 重整清單時卸載舊連線與結果，保留相同授權範圍內的手寫內容和資料庫上下文；舊請求取消且不得覆蓋最新清單。手機收合庫表，分類標示重新整理與重試，Kafka 初次錯誤就地顯示。清單變更用 platform-ui/tests/explorer.browser.mjs 於獨立 QA 分頁模擬，未改真實配置。
+
+前端 72、後端 60、建置通過，38 份資產一致，健康 UP、授權、#13 與 #14 心跳正常。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/10/14/14/9/10/5/4/4/9。清單刷新會清除查詢結果、頁內歷史與表結構。未驗實際撤銷帳號或分散式壓力，清單異序為受控前端回歸。接續手機角色授權查核。
+
+[七模組操作矩陣](../../../docs/ux-review/r37/matrix.md) · [mobile-before](../../../docs/ux-review/r37/r37-mobile-before.png) · [mobile-after](../../../docs/ux-review/r37/r37-mobile-after.png) · [wide-before](../../../docs/ux-review/r37/r37-wide-before.png) · [wide-after](../../../docs/ux-review/r37/r37-wide-after.png) · [retry-before](../../../docs/ux-review/r37/r37-retry-before.png) · [retry-after](../../../docs/ux-review/r37/r37-retry-after.png) · [open](../../../docs/ux-review/r37/r37-open.png) · [missing](../../../docs/ux-review/r37/r37-missing.png) · [failed](../../../docs/ux-review/r37/r37-failed.png) · [restored](../../../docs/ux-review/r37/r37-restored.png) · [hbase](../../../docs/ux-review/r37/r37-hbase.png)
+
+18080 2026-12-30 14:03:43 +08:00 R37 128060 -> 123464 assets/index-eyNQ6eBj.js assets/index-BxcEHjNa.css jar=6034FF3A907A4D8AAC176F75772641112F361AB2F60B12ADE78435CFCD78DADE catalog=85,89 gapMs=822 /ops JS CSS hashes health csrf auth rbac jobs OK

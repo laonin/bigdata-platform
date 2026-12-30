@@ -513,7 +513,7 @@ export const bdpApi = {
     request<FeatureKnowledgeRebuildResponse>('/api/v1/knowledge/features/rebuild', { method: 'POST' }),
 
   // 7. Data Explorer (Kafka UI + HBase Browser & SQL)
-  explorerClusters: () => request<ExplorerClustersResponse>('/api/v1/explorer/clusters'),
+  explorerClusters: (signal?:AbortSignal) => request<ExplorerClustersResponse>('/api/v1/explorer/clusters',{signal}),
   kafkaOverview: (clusterId: string) =>
     request<KafkaOverview>(`/api/v1/explorer/kafka/${encodeURIComponent(clusterId)}/overview`),
   kafkaTopics: (clusterId: string, includeInternal = false) =>
@@ -588,10 +588,10 @@ export const bdpApi = {
       `/api/v1/explorer/hbase/${encodeURIComponent(clusterId)}/tables/${encodeURIComponent(table)}/rows?${qs.toString()}`,
     );
   },
-  hbaseExecuteSql: (clusterId: string, sql: string, limit?: number) =>
+  hbaseExecuteSql: (clusterId: string, sql: string, limit?: number, signal?:AbortSignal) =>
     request<HBaseSqlQueryResponse>(`/api/v1/explorer/hbase/${encodeURIComponent(clusterId)}/sql`, {
       method: 'POST',
-      body: JSON.stringify(limit !== undefined ? { sql, limit } : { sql }),
+      signal, body: JSON.stringify(limit !== undefined ? { sql, limit } : { sql }),
     }),
   dorisDatabases: (clusterId: string, includeSystem = false, options?: { signal?: AbortSignal }) =>
     request<DorisDatabaseInfo[]>(

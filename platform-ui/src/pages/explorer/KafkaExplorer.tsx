@@ -90,6 +90,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [groupDetail, setGroupDetail] = useState<KafkaConsumerGroupDetail | null>(null);
 
+  const [topicsFailed,setTopicsFailed]=useState(false);
   const loadTopics = useCallback(async () => {
     setLoadingList(true);
     try {
@@ -97,6 +98,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
         bdpApi.kafkaOverview(clusterId),
         bdpApi.kafkaTopics(clusterId, includeInternal),
       ]);
+      setTopicsFailed(false);
       setOverview(ov);
       setTopics(ts);
       setSelectedTopic((prev) => {
@@ -105,12 +107,12 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
       });
     } catch (err) {
       if (!isAbortError(err)) {
-        onNotify('error', 'Kafka', err instanceof Error ? err.message : String(err));
+        setTopicsFailed(true);
       }
     } finally {
       setLoadingList(false);
     }
-  }, [clusterId, includeInternal, onNotify]);
+  }, [clusterId, includeInternal]);
 
   const loadGroups = useCallback(async () => {
     try {
@@ -274,6 +276,9 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
 
   return (
     <div className="space-y-4">
+      {topicsFailed && <div role="alert" className="explorer-warning">
+        <span>{t('ux.kafkaTopicsFailed')}</span><button type="button" className="bd-btn" aria-busy={loadingList} onClick={()=>{if(!loadingList)void loadTopics();}}>{t('common.retry')}</button>
+      </div>}
       {/* Sub-navigation & safety badge */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 p-1 gap-1">
