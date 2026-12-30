@@ -499,3 +499,14 @@ R43 的日文來源需 75 px、只有 67 px，切換模組會替換第五項。R
 [七模組操作矩陣](../../../docs/ux-review/r47/matrix.md) · [cursor-before](../../../docs/ux-review/r47/r47-cursor-before.png) · [cursor-after](../../../docs/ux-review/r47/r47-cursor-after.png) · [binary](../../../docs/ux-review/r47/r47-binary.png) · [error](../../../docs/ux-review/r47/r47-error.png) · [phone](../../../docs/ux-review/r47/r47-phone.png)
 
 18080 2026-12-30 15:20:01 +08:00 R47 127608 -> 111576 assets/index-C3vVDdQS.js assets/index-BoCeAG19.css jar=CA5301F71AB698F131E9D6F0534334DD68A8423A5322AA79077D6EBE20B67EDB catalog=85,89 gapMs=1017 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 48 輪
+
+四個狀態計數優先，沒有樣本就不展示容量、耗時及重複時間警告。作業關聯不推斷組件故障。1366 首版 y344 比基線多一行，複看截圖後把提示移至搜尋旁，回到 y317。375 繁中暗色及 390 日文亮色的首筆異常均上移 124px。前端 79、Java 調度 129、建置通過，JAR 沿用 R47。#13、#14 心跳正常。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。樣本與作業 503 另用受控回應，未主動探測真實組件或壓測。下一步處理登出跨身分回跳。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r48/matrix.md) · [1366-before](../../../docs/ux-review/r48/r48-1366-before.png) · [1366-after](../../../docs/ux-review/r48/r48-1366-after.png) · [1366-unknown-before](../../../docs/ux-review/r48/r48-1366-unknown-before.png) · [1366-unknown-after](../../../docs/ux-review/r48/r48-1366-unknown-after.png) · [390-before](../../../docs/ux-review/r48/r48-390-before.png) · [390-after](../../../docs/ux-review/r48/r48-390-after.png) · [390-unknown-before](../../../docs/ux-review/r48/r48-390-unknown-before.png) · [390-unknown-after](../../../docs/ux-review/r48/r48-390-unknown-after.png) · [375-before](../../../docs/ux-review/r48/r48-375-before.png) · [375-after](../../../docs/ux-review/r48/r48-375-after.png) · [375-unknown-before](../../../docs/ux-review/r48/r48-375-unknown-before.png) · [375-unknown-after](../../../docs/ux-review/r48/r48-375-unknown-after.png) · [detail](../../../docs/ux-review/r48/r48-detail.png) · [back](../../../docs/ux-review/r48/r48-back.png) · [samples](../../../docs/ux-review/r48/r48-samples.png)
+
+18080 2026-12-30 15:25:59 +08:00 R48 111576 -> 106608 assets/index-CAM2KWZy.js assets/index-BrPA1tuU.css jar=CA5301F71AB698F131E9D6F0534334DD68A8423A5322AA79077D6EBE20B67EDB catalog=85,89 gapMs=1018 /ops JS CSS hashes health csrf auth rbac jobs OK

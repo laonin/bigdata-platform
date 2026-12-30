@@ -144,6 +144,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
 
   const {grants}=usePermission();
   const showJobs=mayOpen(grants,'jobs');
+  const showImpact=showJobs&&!!associationsReady;
   const [view,setView]=useState<'components'|'flow'|'jobs'>('components');
   const [filter,setFilter]=useState<'all'|'incident'|'unknown'|'ok'>('all');
   const [query,setQuery]=useState('');
@@ -166,19 +167,20 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   const associations=useMemo(()=>new Map(components.map(comp=>{
     const group=clusters.find(c=>c.clusterCode===comp.instanceCode&&c.clusterType===comp.componentType);
     const related=assets.filter(d=>d.clusterId!=null?d.clusterId===group?.id:d.clusterCode===comp.instanceCode);
-    const links=showJobs?jobs.filter(j=>(comp.componentType==='FLINK' && (j.flinkClusterId!=null?j.flinkClusterId===group?.id:j.flinkClusterCode===comp.instanceCode))||
+    const links=showImpact?jobs.filter(j=>(comp.componentType==='FLINK' && (j.flinkClusterId!=null?j.flinkClusterId===group?.id:j.flinkClusterCode===comp.instanceCode))||
       related.some(d=>j.datasourceIds?.includes(d.id)||j.sinkIds?.includes(d.id))):[];
     return [comp.instanceCode,{related,links,failures:links.filter(j=>(j.attemptStatus||j.status)==='FAILED').length}];
-  })),[components,clusters,assets,jobs,showJobs]);
+  })),[components,clusters,assets,jobs,showImpact]);
   const matches=sortedComponents.filter(c=>{
     const {links,failures}=associations.get(c.instanceCode)!;
-    if(binding==='linked'&&!links.length||binding==='failed'&&!failures)return false;
+    if(showImpact && (binding==='linked'&&!links.length||binding==='failed'&&!failures))return false;
     return [c.displayName,c.componentType,c.instanceCode].join(' ').toLowerCase().includes(query.trim().toLowerCase());
   });
   const visible=matches.filter(c=>filter==='all'||healthGroup(c.status)===filter)
     .sort((a,b)=>order==='jobs'?associations.get(b.instanceCode)!.links.length-associations.get(a.instanceCode)!.links.length:
       order==='name'?a.displayName.localeCompare(b.displayName):0);
-  const timed=visible.some(c=>c.latencyMs>0);
+  const timed=visible.some(c=>c.latencyMs>0 && Number.isFinite(Date.parse(c.checkedAt)));
+  const hasProbe=visible.some(c=>Number.isFinite(Date.parse(c.checkedAt)));
   const observation=useMemo(()=>sample(components.filter(c=>c.latencyMs>0)),[components]);
   useEffect(()=>{setLatencyHistory(prev=>collect(prev,observation));},[observation]);
   const slotInfo=capacity(components.filter(c=>c.componentType==='FLINK'));
@@ -204,7 +206,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   function describe(comp:ComponentHealthReport){
     if(comp.status==='UP')return '—';
     if(comp.status==='DEGRADED')return t('ux.degraded');
-    if(comp.status!=='DOWN')return t('ux.checkProbe');
+    if(comp.status!=='DOWN')return t('ux.unconfirmed');
     if(comp.componentType==='DORIS' && /jdbc|connection|communications link/i.test(comp.message??''))return t('ux.dorisFailed');
     if(comp.componentType==='KAFKA')return t('ux.kafkaFailed');
     return t('ux.probeFailed');
@@ -265,35 +267,38 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
     </div>
     {loadError && <div role="alert" className="bd-error">{t('ops.loadErrorTitle')} · {t('ops.loadErrorHint')} <button onClick={onRefreshAll}>{t('common.retry')}</button></div>}
     {view==='components' && <>
-      <div className="ops-summary">
+      <div className="ops-summary" data-samples={Number(!!slotInfo)+Number(!!observation)}>
         {groups.map(([key,label])=><button key={key} data-alert={key==='incident' && matches.some(c=>healthGroup(c.status)==='incident')} aria-pressed={filter===key} data-group={key} onClick={()=>setFilter(key)}>
-          {t(label)}<strong data-testid={key==='all'?'ops-stat-components-value':undefined}>{!initialized && !components.length?'—':
+          <span>{t(key==='unknown'?'ops.statusUnknown':label)}</span><strong data-testid={key==='all'?'ops-stat-components-value':undefined}>{!initialized && !components.length?'—':
           key==='all'?matches.length:matches.filter(c=>healthGroup(c.status)===key).length}</strong>
         </button>)}
-        <div>{t('ops.flinkSlotsTitle')}<strong data-testid="slot-capacity">{slotInfo?(slotInfo.used??'—')+'/'+slotInfo.total:'—'}</strong></div>
-        <div>{t('ux.meanCheck')}<strong>{observation?formatNumber(observation.ms)+' ms':'—'}
+        {slotInfo&&<div>{t('ops.flinkSlotsTitle')}<strong data-testid="slot-capacity">{(slotInfo.used??'—')+'/'+slotInfo.total}</strong></div>}
+        {observation&&<div>{t('ux.meanCheck')}<strong>{formatNumber(observation.ms)+' ms'}
           {sparkPoints.length>1 && <svg data-testid="latency-trend" width="74" height="24" viewBox="0 0 120 38" aria-hidden><path d={sparkLinePath} fill="none" stroke="currentColor" strokeWidth="2"/></svg>}
-        </strong></div>
+        </strong></div>}
       </div>
-      <div className="ops-search"><Search size={15}/><input type="search" aria-label={t('ux.lookup')} placeholder={t('ux.lookup')} value={query} onChange={e=>setQuery(e.target.value)}/>
+      <div className="ops-search ops-filters"><Search size={15}/><input type="search" aria-label={t('ux.lookup')} placeholder={t('ux.lookup')} value={query} onChange={e=>setQuery(e.target.value)}/>
         {showJobs&&!associationsReady&&<span>{t('ux.incompleteLink')}</span>}
-        {showJobs&&<select aria-label={t('ux.jobCount')} value={binding} onChange={e=>setBinding(e.target.value)}>
+        {showImpact&&<select aria-label={t('ux.jobCount')} value={binding} onChange={e=>setBinding(e.target.value)}>
           <option value="">{t('off.all')}</option>
           <option value="linked">{t('ux.boundOnly')}</option>
           <option value="failed">{t('ux.failedOnly')}</option>
         </select>}
         <select aria-label={t('ux.orderBy')} value={order} onChange={e=>setOrder(e.target.value)}>
           <option value="incident">{t('ux.incidentFirst')}</option>
-          {showJobs&&<option value="jobs">{t('ux.jobFirst')}</option>}
+          {showImpact&&<option value="jobs">{t('ux.jobFirst')}</option>}
           <option value="name">{t('ux.instanceName')}</option>
         </select>
         <span role="status">{visible.length} / {components.length}</span>
         {(query||filter!=='all'||binding||order!=='incident') && <button className="ops-link" onClick={reset}>{t('ux.resetAssets')}</button>}
+        {!hasProbe&&!!visible.length&&<p className="ops-no-time">{t('ux.noProbeTime')}</p>}
       </div>
-      <div className="ops-table ops-instances" data-timed={timed} data-jobs={showJobs}>
+      <div className="ops-table ops-instances" style={{'--ops-columns':[
+        'minmax(160px,1.2fr)','80px',timed?'85px':'',hasProbe?'108px':'',showImpact?'minmax(140px,1fr)':'','minmax(120px,1.3fr)'
+      ].join(' ')} as React.CSSProperties}>
         <div className="ops-record ops-cols"><span>{t('ux.instanceName')}</span><span>{t('off.status')}</span>
-          {timed&&<span>{t('ux.latency')}</span>}<span>{t('ux.regProbe')}</span>
-          {showJobs&&<span>{t('ux.jobCount')}</span>}<span>{t('ops.detailMessage')}</span>
+          {timed&&<span>{t('ux.latency')}</span>}{hasProbe&&<span>{t('ux.regProbe')}</span>}
+          {showImpact&&<span>{t('ux.jobCount')}</span>}<span>{t('ops.detailMessage')}</span>
         </div>
         {!visible.length && <p className="p-5">{t(loading?'common.loading':components.length?'ux.noMatch':loadError?'ops.headingError':'ops.emptyComponents')}</p>}
         {visible.map((comp,index)=>{
@@ -303,7 +308,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
               const blockedRemote = webUi ? isRemoteBlockedLocalUrl(webUi.url) : false;
               const metricEntries = Object.entries(comp.metrics || {});
           const signals=probeSignals(comp.message);
-          const {related,links}=associations.get(comp.instanceCode)!;
+          const {related,links,failures}=associations.get(comp.instanceCode)!;
           const origin='instance-'+comp.instanceCode;
           const groupKey=healthGroup(comp.status);
           const heading=order==='incident'&&filter==='all'&&(!index||healthGroup(visible[index-1].status)!==groupKey);
@@ -313,10 +318,12 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
             <button id={origin} aria-expanded={isExpanded} className="ops-record" onClick={()=>setExpandedCode(isExpanded?null:comp.instanceCode)}>
               <span>{isExpanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}<b>{comp.displayName}</b> <code>{comp.instanceCode}</code></span>
               <span data-group={healthGroup(comp.status)}>{statusMeta.text}</span>
-              {timed&&<span><span className="compact-label">{t('ux.latency')} </span>{comp.latencyMs>0?formatNumber(comp.latencyMs)+' ms':'—'}</span>}
-              <time><span className="compact-label">{t('ux.regProbe')} </span>{comp.checkedAt?formatTime(comp.checkedAt):'—'}</time>
-              {showJobs&&<span><span className="compact-label">{t('ux.jobCount')} </span>{associationsReady?links.length:links.length?'≥ '+links.length:'—'}</span>}
-              <span className="truncate" title={describe(comp)}>{describe(comp)}</span>
+              {timed&&<span><span className="compact-label">{t('ux.latency')} </span>{comp.latencyMs>0&&Number.isFinite(Date.parse(comp.checkedAt))?formatNumber(comp.latencyMs)+' ms':'—'}</span>}
+              {hasProbe&&<time><span className="compact-label">{t('ux.regProbe')} </span>{Number.isFinite(Date.parse(comp.checkedAt))?formatTime(comp.checkedAt):'—'}</time>}
+              {showImpact&&<span className="ops-linked" data-failures={failures>0}>
+                {links.length?t('ux.linkedState',{count:links.length,failed:failures}):<><span className="compact-label">{t('ux.jobCount')} </span>0</>}
+              </span>}
+              <span className="truncate ops-diagnosis" title={describe(comp)}>{groupKey==='incident'?describe(comp):''}</span>
             </button>
             {isExpanded && <div className="ops-context" data-testid={comp.componentType==='DORIS'?'doris-health':undefined}>
               <b>{comp.componentType} {comp.version}</b>
@@ -325,7 +332,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
                 {probingCode===comp.instanceCode?t('ops.probing'):t('ops.probeOne')}
               </button>}
               {showJobs && !associationsReady && <span>{t('ux.incompleteLink')}</span>}
-              {showJobs && (associationsReady||links.length>0) && <span className="ops-impact">{t('ux.boundJobs',{count:links.length,failed:links.filter(j=>jobState(j)==='FAILED').length})}</span>}
+              {!!links.length&&<span className="ops-impact">{t('ux.notCause')}</span>}
               {links.length>1&&<button className="ops-link" onClick={()=>inspectJob([...links].sort(byFailure)[0].id,comp.instanceCode)}>{t('ux.watch')} ({links.length})</button>}
               {[...links].sort(byFailure).slice(0,3).map(j=><button key={j.id} className="ops-link" onClick={()=>inspectJob(j.id,comp.instanceCode)}>{j.jobName} · {t(jobStateKey(jobState(j)))}</button>)}
               {!!related.length && <span>{t('ux.related')}</span>}{related.map(d=>assetLink(d,origin))}
@@ -343,7 +350,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
                         <div className="rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 px-3 py-2 min-w-0">
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">{t('ops.detailCheckedAt')}</div>
                           <div className="text-xs font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
-                            {formatDateTime(comp.checkedAt)}
+                            {Number.isFinite(Date.parse(comp.checkedAt))?formatDateTime(comp.checkedAt):'—'}
                           </div>
                         </div>
                       </div>
