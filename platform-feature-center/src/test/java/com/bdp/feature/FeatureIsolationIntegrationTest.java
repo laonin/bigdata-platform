@@ -495,6 +495,108 @@ class FeatureIsolationIntegrationTest {
         verifyNoInteractions(executor,storage);
     }
 
+    private void fxColumns(String... names) throws Exception {
+        jdbc.update("UPDATE bdp_datasource SET schema_metadata=? WHERE id=17",
+                mapper.writeValueAsString(Map.of("columnFamily", "cf", "qualifiers", names)));
+    }
+
+    private String fxDraft(boolean legacy, String... names) throws Exception {
+        datasource(17, 1, 10, "HBASE_LOOKUP", "fx", "daily_rates", "ACTIVE", true);
+        fxColumns(names);
+        var req = request(12);
+        req.setLookupDatasourceIds(List.of(17L));
+        req.setFxQualifier(names[0]);
+        var id = service.createDraft(req).getDraftId();
+        if (legacy) {
+            var draft = drafts.findById(id).orElseThrow();
+            var json = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(draft.getRequestSnapshotJson());
+            json.remove("fxQualifier");
+            draft.setRequestSnapshotJson(json.toString());
+            drafts.save(draft);
+        }
+        return id;
+    }
+
+    @Test void fxReviewLegacyAmbiguityCannotPublishOrDryRun() throws Exception {
+        var id = fxDraft(true, "points", "usd_rate");
+        var confirm = new FeatureConfirmRequest();
+        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, confirm));
+        confirm.setDryRunBackfill(true);
+        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, confirm));
+        assertEquals(0, features.count());
+        assertEquals("DRAFT_REVIEW", service.getDraft(id).getStage());
+        assertTrue(service.getDraft(id).isFxReviewRequired());
+        verifyNoInteractions(executor);
+    }
+
+    @Test void fxReviewCannotPinLegacyFirstColumnThroughScriptEdit() throws Exception {
+        var id = fxDraft(true, "points", "usd_rate");
+        var update = new FeatureDraftUpdateRequest();
+        update.setEditedGroovyScript("// note\n" + service.getDraft(id).getGroovyScript());
+        error("FX_REVIEW_REQUIRED", 409, () -> service.reviseDraft(id, update));
+        assertEquals(1, service.getDraft(id).getRevision());
+        assertFalse(drafts.findById(id).orElseThrow().getRequestSnapshotJson().contains("fxQualifier"));
+    }
+
+    @Test void fxReviewPinnedReorderAllowedButRemovedOrMismatchedColumnBlocked() throws Exception {
+        var id = fxDraft(false, "usd_rate", "points");
+        fxColumns("points");
+        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, new FeatureConfirmRequest()));
+        fxColumns("points", "usd_rate");
+        var draft = drafts.findById(id).orElseThrow();
+        var snapshot = draft.getRequestSnapshotJson();
+        draft.setRequestSnapshotJson(snapshot.replace("usd_rate", "points"));
+        drafts.save(draft);
+        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, new FeatureConfirmRequest()));
+        draft = drafts.findById(id).orElseThrow();
+        draft.setRequestSnapshotJson(snapshot);
+        drafts.save(draft);
+        assertNotNull(service.confirmDraft(id, new FeatureConfirmRequest()).getId());
+        fxColumns("points");
+        error("DRAFT_ALREADY_CONFIRMED", 409, () -> service.confirmDraft(id, new FeatureConfirmRequest()));
+    }
+
+    @Test void fxReviewOwnerCheckedBeforeLegacyBinding() throws Exception {
+        var id = fxDraft(true, "points", "usd_rate");
+        var draft = drafts.findById(id).orElseThrow();
+        draft.setOwnerKey("dialogue-owner");
+        drafts.save(draft);
+        error("AI_DRAFT_FORBIDDEN", 403, () -> service.confirmDraft(id, new FeatureConfirmRequest(), "other"));
+        error("AI_DRAFT_FORBIDDEN", 403, () -> service.getDraft(id, "other"));
+        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, new FeatureConfirmRequest(), "dialogue-owner"));
+        var regenerate = new FeatureDraftUpdateRequest();
+        regenerate.setWindowSizeSeconds(120L);
+        error("FX_REVIEW_REQUIRED", 409, () -> service.reviseDraft(id, regenerate, "dialogue-owner"));
+        assertEquals(0, features.count());
+    }
+
+    @Test void fxReviewChangesInferredBindingOrOfflineTableRequireRegeneration() throws Exception {
+        var id = fxDraft(true, "usd_rate");
+        var draft = drafts.findById(id).orElseThrow();
+        var json = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(draft.getRequestSnapshotJson());
+        json.remove("lookupDatasourceIds");
+        draft.setRequestSnapshotJson(json.toString());
+        drafts.save(draft);
+        assertFalse(service.getDraft(id).isFxReviewRequired());
+        fxColumns("usd_rate", "points");
+        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, new FeatureConfirmRequest()));
+        fxColumns("usd_rate");
+        jdbc.update("UPDATE bdp_datasource SET storage_binding_json='{\"offlineTable\":\"other_rates\"}' WHERE id=17");
+        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, new FeatureConfirmRequest()));
+    }
+
+    @Test void fxReviewDoesNotChangeNoLookupFlow() {
+        var draft = service.createDraft(request(12));
+        assertFalse(service.getDraft(draft.getDraftId()).isFxReviewRequired());
+        assertNotNull(service.confirmDraft(draft.getDraftId(), new FeatureConfirmRequest()).getId());
+    }
+
+    @Test void fxReviewLegacyMatchingSingleColumnCompatible() throws Exception {
+        var id = fxDraft(true, "usd_rate");
+        assertFalse(service.getDraft(id).isFxReviewRequired());
+        assertNotNull(service.confirmDraft(id, new FeatureConfirmRequest()).getId());
+    }
+
     @Test void lookupFailureIsPropagatedBeforeVerificationAndSnapshot() {
         datasource(17,1,10,"HBASE_LOOKUP","fx","daily_rates","ACTIVE",true);
         jdbc.update("UPDATE bdp_datasource SET schema_metadata='{\"columnFamily\":\"cf\",\"qualifiers\":[\"usd\"]}' WHERE id=17");

@@ -248,7 +248,17 @@ public class FeatureOnboardingService implements JobCutoverProvider {
     @Transactional(readOnly = true)
     public FeatureDraftResponse getDraft(String draftId, String requesterOwnerKey) {
         BdpFeatureDraftEntity entity = requireDraftForOwner(draftId, requesterOwnerKey);
-        return toDraftResponse(entity, null);
+        var response = toDraftResponse(entity, null);
+        if ("DRAFT_REVIEW".equals(entity.getStage())) {
+            try {
+                verifyDraftFx(readDraftRequest(entity.getRequestSnapshotJson()), response.getLookupDatasourceIds(),
+                        response.getCoreLogicSummary());
+            } catch (BdpException unavailable) {
+                // Keep the original review readable without disclosing registry diagnostics.
+                response.setFxReviewRequired(true);
+            }
+        }
+        return response;
     }
 
     @Transactional
@@ -276,13 +286,14 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         Long nextDatasourceId = entity.getDatasourceId();
         List<Long> nextLookupIds = readList(entity.getLookupDatasourceIdsJson(), new TypeReference<>() {});
 
+        verifyDraftFx(originalRequest, nextLookupIds, nextSummary);
         boolean regenerateRequested = update.getWindowSizeSeconds() != null || update.getSinkDatasourceId() != null || update.getTargetTable() != null || update.getStorageType() != null || (update.getPromptAdjustment() != null && !update.getPromptAdjustment().isBlank())
                 || (update.getDimensions() != null && !update.getDimensions().isEmpty())
                 || (update.getMetricType() != null && !update.getMetricType().isBlank())
                 || (update.getWindowType() != null && !update.getWindowType().isBlank());
 
         if (regenerateRequested) {
-            FeatureDraftRequest merged = copyRequest(originalRequest);
+            FeatureDraftRequest merged = snapshotRequest(originalRequest, nextLookupIds, nextSummary);
             if (update.getSinkDatasourceId() != null) {
                 merged.setSinkDatasourceId(update.getSinkDatasourceId());
                 merged.setTargetTable(null); merged.setStorageType(null);
@@ -388,7 +399,9 @@ public class FeatureOnboardingService implements JobCutoverProvider {
             throw new BdpException("INVALID_TARGET_TABLE_OVERRIDE", "Sink must match the reviewed draft", 400);
         if (confirmReq != null)
             sinks.resolve(environment.id(), sinkId, confirmReq.getStorageType(), confirmReq.getTargetTable());
-        validateInputs(draftEntity.getDatasourceId(), readList(draftEntity.getLookupDatasourceIdsJson(), new TypeReference<>() {}));
+        List<Long> lookupIds = readList(draftEntity.getLookupDatasourceIdsJson(), new TypeReference<>() {});
+        validateInputs(draftEntity.getDatasourceId(), lookupIds);
+        verifyDraftFx(originalRequest, lookupIds, summary);
         validateOffline(summary);
         if ("LIFETIME".equals(summary.getWindowType()) != summary.isRequiresOfflineBackfill())
             throw new BdpException("DRAFT_CORRUPTED", "Recompile inconsistent backfill settings", 409);
@@ -1351,6 +1364,39 @@ public class FeatureOnboardingService implements JobCutoverProvider {
     private void validateCompiled(FeatureScriptGeneratorService.GeneratedFeatureBundle bundle) {
         validateInputs(bundle.datasourceId(), bundle.lookupDatasourceIds());
         validateOffline(bundle.summary());
+    }
+
+    // A qualifier in the compiled summary alone may be the pre-selection compiler's first column.
+    // Never let a script-only revision turn that guess into an explicit choice.
+    private void verifyDraftFx(FeatureDraftRequest request, List<Long> ids, CoreLogicSummary summary) {
+        String pinned = request.getFxQualifier();
+        List<Long> selected = request.getLookupDatasourceIds();
+        if (ids.isEmpty() && selected.isEmpty() && pinned == null && (summary == null ||
+                (summary.getFxTable() == null && summary.getOfflineFxTable() == null && summary.getFxQualifier() == null
+                        && (summary.getHbaseLookups() == null || summary.getHbaseLookups().isEmpty())))) return;
+
+        boolean legacy = pinned == null || pinned.isBlank();
+        if (ids.size() != 1 || summary == null || summary.getFxQualifier() == null ||
+                (!ids.equals(selected) && !(legacy && selected.isEmpty()))) throw fxReviewRequired();
+        Long env = environment.id();
+        Long id = ids.get(0);
+        var spec = FeatureBindings.require(datasources, env, id, "HBASE_LOOKUP");
+        var current = datasources.getById(env, id);
+        var choices = CrossSourceMetadataRetriever.extractQualifiers(current.getSchemaMetadata(),
+                spec.getConnectionConfig()).stream().distinct().toList();
+        String reviewed = summary.getFxQualifier();
+        if (!choices.contains(reviewed) || (legacy ? choices.size() != 1 : !reviewed.equals(pinned))
+                || !Objects.equals(spec.getTableName(), summary.getFxTable())) throw fxReviewRequired();
+
+        String mapping = Objects.toString(current.getStorageBinding().get("offlineTable"), "");
+        if (mapping.isBlank()) mapping = Objects.toString(current.getSchemaMetadata().get("offlineDorisTable"), null);
+        String offline = FeatureBindings.offlineLookup(spec.getTableName(), mapping);
+        if (!offline.equals(FeatureBindings.offlineLookup(summary.getFxTable(), summary.getOfflineFxTable())))
+            throw fxReviewRequired();
+    }
+
+    private static BdpException fxReviewRequired() {
+        return new BdpException("FX_REVIEW_REQUIRED", "Select the exchange-rate column and generate a new draft", 409);
     }
 
     private void validateOffline(CoreLogicSummary summary) {

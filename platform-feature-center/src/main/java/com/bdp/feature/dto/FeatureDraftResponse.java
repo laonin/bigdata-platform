@@ -17,6 +17,10 @@ public class FeatureDraftResponse {
     private Long lateDroppedEvents = 0L;
     private Long environmentId;
 
+    private boolean fxReviewRequired;
+    public boolean isFxReviewRequired() { return fxReviewRequired; }
+    public void setFxReviewRequired(boolean value) { fxReviewRequired = value; }
+
     private String draftId;
     private String stage; // DRAFT_REVIEW | CONFIRMED
     private int revision;
