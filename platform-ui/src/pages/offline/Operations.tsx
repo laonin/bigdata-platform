@@ -4,7 +4,9 @@ import {RunSummary} from './RunSummary';
 import {ReplayRisk} from './ReplayRisk';
 import {Neighbors} from './Neighbors';
 import {ModuleBoundary} from '../../components/ModuleBoundary';
-import { lazy, useState } from 'react';
+import { lazy, useLayoutEffect, useRef, useState } from 'react';
+import {matchesRun,useInstancePages} from './instancePages';
+import {instancePageCopy} from './instancePageCopy';
 import { offlineApi as api } from '../../api/offline';
 import { batchReview } from './batchReview';
 import { useI18n } from '../../i18n/I18nContext';
@@ -15,7 +17,7 @@ import { BackfillWizard, type WizardTarget } from './BackfillWizard';
 import { Readiness } from './Readiness';
 import { RunLogs } from './RunLogs';
 import { Overview, WorkerList } from './Overview';
-import { ended, failed, taskLabel, tone, type Batch, type Task, type Run, type Version } from './model';
+import { ended, failed, tone, type Batch, type Task, type Run, type Version } from './model';
 import type { Workspace } from './useOffline';
 
 const DagCanvas = lazy(() => import('./DagCanvas'));
@@ -36,17 +38,27 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
   const [detail,setDetail] = useState<{taskId:number;runId?:number}>();
   const [versions,setVersions] = useState<{owner:typeof detail;entry?:Version}>();
   const [confirmation,confirm] = useState<{title:string;description:React.ReactNode;action?:string;dismiss?:string;apply:()=>Promise<unknown>}>();
-  const [older,setOlder] = useState<Run[]>([]);
-  const [end,setEnd] = useState(false);
-  const all = [...data.runs,...older.filter(x => !data.runs.some(r => r.id===x.id))];
-  const label = (id:number) => taskLabel(data.tasks,id);
+  const words=instancePageCopy[locale];
+  const listing=view==='instances'||view==='failed';
+  const term=useRef<HTMLInputElement>(null);
+  const scroll=useRef<HTMLDivElement>(null);
+  const pager=useInstancePages(data,listing&&!scope,JSON.stringify([view,query,filter,batchId,!!scope]));
+  const {all}=pager;
+  const catalog=new Map(data.tasks.map(task=>[task.id,task]));
+  const label=(id:number)=>catalog.get(id)?.draft.name??'#'+id;
+  useLayoutEffect(()=>{if(scroll.current)scroll.current.scrollTop=0},[pager.index,query,filter,batchId,view,scope]);
   const current = data.tasks.find(task => task.id===detail?.taskId);
   const run = detail && (detail.runId ? (all.find(r => r.id===detail.runId) ?? scope?.items.find(r=>r.id===detail.runId)) : all.find(r => r.taskId===detail.taskId && !!r.versionNo));
   const canBackfill = has('tab:scheduler:backfill') && act('scheduler:backfill:create');
   const views: View[] = ['overview','tasks','instances','dag','batch','workers','failed'];
   const matches = (text:string) => text.toLowerCase().includes(query.trim().toLowerCase());
-  const selected = (scope?.items ?? all).filter(run => (!batchId || run.batchId===batchId) &&
-    (!filter || filter===run.state) && (view!=='failed' || failed(run.state) || (!!batchId && ['KILLED','SKIPPED'].includes(run.state))) && matches(label(run.taskId)+' '+run.id+' '+(run.reason??'')));
+  const included=(run:Run) => (!batchId || run.batchId===batchId) &&
+    (!filter || filter===run.state) && (view!=='failed' || failed(run.state) || (!!batchId && ['KILLED','SKIPPED'].includes(run.state))) &&
+    matchesRun(run,query,label(run.taskId),catalog.get(run.taskId)?.code);
+  const selected=(scope?.items??pager.page.rows).filter(included);
+  const otherMatch=!selected.length && !scope ? pager.pages.findIndex((p,i)=>i!==pager.index && p.rows.some(included)) : -1;
+  const reading=!scope && (!!pager.pending || (!pager.index && data.runState==='loading'));
+  const problem=!scope && (!!pager.failed || (!pager.index && data.runState==='error'));
   const versionNo=run?.versionNo ?? current?.publishedNo;
   const canReadVersion=!!current && has('scheduler:task:view') && !!versionNo;
   const latestVersion=canReadVersion && versions && versions.owner===detail &&
@@ -90,14 +102,15 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
       apply:() => api.batch(batch.id,op)});
   }
   function switchView(next:View) {
-    setTrail([]);setView(next);setScope(undefined);setFilter('');setQuery('');setBatchId(0);
+    pager.go(0);setTrail([]);setView(next);setScope(undefined);setFilter('');setQuery('');setBatchId(0);
   }
   const filtered=!!(scope || query || filter || batchId);
   const showBackfill=view==='batch' || view==='instances';
   const published=data.tasks.filter(task=>task.publishedNo>0);
   const offerPreview=view==='batch' && !data.batches.length && !filtered && canBackfill && published.length>0;
   const empty=<div className="ops-empty" role="status">
-    <p>{t(filtered?'ux.noMatch':view==='failed'?'ux.noFailedRuns':view==='instances'?'ux.noLoadedRuns':
+    <p>{listing && !scope && (!pager.complete || otherMatch>=0) ? words.partial :
+      listing && !scope && !pager.page.rows.length ? words.empty : t(filtered?'ux.noMatch':view==='failed'?'ux.noFailedRuns':view==='instances'?'ux.noLoadedRuns':
       view==='batch'?'ux.noBatches':'off.empty')}</p>
     {offerPreview && <button className="bd-btn primary" onClick={()=>setWizard({taskId:0})}>{t('ux.previewBatch',{count:published.length})}</button>}
     {filtered ? <button className="ops-link" onClick={()=>switchView(view)}>{t('ux.resetAssets')}</button>
@@ -123,7 +136,10 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
     {view==='dag' && (data.tasks.length ? <ModuleBoundary>
       <DagCanvas tasks={data.tasks} runs={all} open={open}/></ModuleBoundary> : empty)}
     {['tasks','instances','failed'].includes(view) && <div className="bd-row">
-      <label className="flex-1"><input type="search" placeholder={t('off.search')} value={query} onChange={e => setQuery(e.target.value)}/></label>
+      <label className="flex-1 min-w-0"><input type="search" ref={term} className={listing?'[&::-webkit-search-cancel-button]:hidden':''} aria-label={listing?words.search:t('off.search')}
+        placeholder={listing?words.search:t('off.search')} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+      {listing && query && <button type="button" aria-label={words.clear} className="bd-btn" data-testid="runs-clear"
+        onClick={()=>{setQuery('');term.current?.focus()}}>×</button>}
       {view!=='tasks' && <label><select aria-label={t('off.status')} value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="">{t('off.all')}</option>
         {[...new Set(all.map(r => r.state))].map(state => <option key={state}>{state}</option>)}
@@ -139,22 +155,49 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
       </tr>)}</tbody>
     </table>{!data.tasks.some(task=>matches(task.code+' '+task.draft.name)) && empty}</div>}
     {(view==='instances' || view==='failed') && <>
-      <p className="bd-muted">{t('ux.runRange')} · {selected.length} / {(scope?.items??all).length} · {clockWords.local} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
-      <div className="bd-scroll bd-runs"><table>
+      {!scope && <div className="space-y-1 text-xs" data-testid="instance-pages" data-page={pager.index+1}>
+        <div className="bd-row">
+          {(pager.index>0 || pager.page.full || pager.pages.length>1) && <>
+            <button className="bd-btn aria-disabled:opacity-50" data-testid="runs-prev" aria-disabled={!pager.index}
+              onClick={()=>{if(pager.index)pager.go(pager.index-1)}}>{words.previous}</button>
+            <span>{words.page} {pager.index+1}</span>
+            <button className="bd-btn aria-disabled:opacity-50" data-testid="runs-next" aria-disabled={!pager.more || !!pager.pending || data.loading}
+              onClick={()=>{if(pager.more && !pager.pending && !data.loading)pager.go(pager.index+1)}}>{words.next}</button>
+          </>}
+          <span role="status" data-testid="runs-range" className="bd-muted">
+            {reading ? words.loading : !problem && <>
+              {words.match} {selected.length} / {pager.page.rows.length}
+              {(pager.more || pager.index>0 || pager.page.full) && ' · '+(pager.more?words.older:words.end)}
+            </>}
+          </span>
+          {otherMatch>=0 && <button type="button" className="ops-link" data-testid="runs-hit"
+            onClick={()=>{term.current?.focus();pager.go(otherMatch)}}>{words.elsewhere} · {words.page} {otherMatch+1}</button>}
+        </div>
+        {pager.index>0 && <p className="bd-muted">{words.history}</p>}
+        {pager.failed && <div role="alert" className="bd-row bd-error">
+          {words.failed}
+          <button className="bd-btn" data-testid="runs-retry" onClick={()=>{term.current?.focus();pager.retry()}}>
+            {words.retryPage.replace('{n}',String(pager.failed.index+1))}
+          </button>
+        </div>}
+        {problem && !pager.failed && !data.readFailed && <div role="alert" className="bd-row bd-error">
+          {words.failed}<button className="bd-btn" onClick={data.refresh}>{words.retry}</button>
+        </div>}
+      </div>}
+      <p className="bd-muted text-xs">{scope?t('ux.snapshot')+' · '+selected.length+' / '+scope.items.length:t('ux.runRange')} · {clockWords.local} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+      <div className="bd-scroll bd-runs" ref={scroll} aria-busy={reading}><table>
         <thead><tr><th>ID</th>{(['task','status','version','biz','created','updated'] as const).map(k => <th key={k}>{t(`off.${k}`)}</th>)}<th>{t('ux.runBrief')}</th></tr></thead>
         <tbody>{selected.map(r => <tr key={r.id}>
           <td><button className="bd-btn" onClick={() => {setDetail({taskId:r.taskId,runId:r.id});setVersions(undefined);}}>#{r.id}</button></td>
-          <td title={label(r.taskId)}>{label(r.taskId)}</td><td><span className={'bd-badge '+tone(r.state)}>{r.state}</span></td>
+          <td title={label(r.taskId)}>{label(r.taskId)}
+            {catalog.get(r.taskId)?.code && <small className="block bd-muted break-all whitespace-normal">{catalog.get(r.taskId)?.code}</small>}
+          </td><td><span className={'bd-badge '+tone(r.state)}>{r.state}</span></td>
           <td><span className="sm:hidden">{t('off.version')} </span>{r.versionNo || t('off.run')}</td>
           <td><span className="sm:hidden">{t('off.biz')} </span>{formatDateTime(r.bizTime)}</td>
           <td><span className="sm:hidden">{t('off.created')} </span>{formatDateTime(r.createdAt)}</td>
           <td><span className="sm:hidden">{t('off.updated')} </span>{formatDateTime(r.updatedAt)}</td><td><RunSummary run={r} compact/></td>
         </tr>)}</tbody>
-      </table>{!selected.length && empty}</div>
-      {!scope && !end && data.runs.length===500 && <button className="bd-btn" disabled={data.busy} onClick={() => data.execute(async () => {
-        const page = await api.runs(all[all.length-1].id);
-        setEnd(page.length<500);setOlder(prev => [...prev,...page]);
-      },false)}>{t('off.next')}</button>}
+      </table>{!selected.length && !reading && !problem && empty}</div>
     </>}
     {view==='batch' && <div className="bd-scroll bd-batches"><table>
       <thead><tr>{(['batchId','created','status','progress','success','failed','waiting'] as const).map(k => <th key={k}>{k==='failed'?t('ux.unsuccessful'):k==='waiting'?batchWords.pending:t(`off.${k}`)}</th>)}
