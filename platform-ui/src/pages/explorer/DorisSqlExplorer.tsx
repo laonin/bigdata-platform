@@ -34,6 +34,12 @@ import { resolveTargetSql, type SqlCompletionCatalog } from '../../utils/dorisSq
 const AUTOCOMPLETE_PREF_KEY = 'bdp-doris-sql-autocomplete';
 const MAX_HISTORY = 20;
 
+// Keep both ends visible even when similar statements differ only in their last predicate.
+function historyPreview(sql: string) {
+  const chars = Array.from(sql);
+  return chars.length <= 160 ? sql : chars.slice(0, 96).join('') + ' … ' + chars.slice(-64).join('');
+}
+
 // DorisExplorerService appends a marker after 8192 UTF-16 code units. A
 // shorter literal ending with the same text is not evidence of truncation.
 function truncatedCells({columns, rows}: DorisSqlQueryResponse) {
@@ -56,17 +62,22 @@ function truncatedCells({columns, rows}: DorisSqlQueryResponse) {
   return affected.join(' · ');
 }
 
-interface HistoryEntry {
+interface SubmittedQuery {
   sql: string;
   database: string;
   clusterId: string;
   environment: string;
+  limit: number;
+}
+
+interface HistoryEntry extends SubmittedQuery {
+  preview: string;
   at: number;
 }
 
 interface AtomicQueryOutcome {
   data: DorisSqlQueryResponse;
-  executedSql: string;
+  query: SubmittedQuery;
   showExecutedSqlBanner: boolean;
 }
 
@@ -147,10 +158,10 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
     sql.length,
   ]);
   const [limit, setLimit] = useState<number>(200);
-  const [running, setRunning] = useState(false);
-  // Coupled atomic outcome so executedSql banner and ResultGrid never mismatch during pending queries
+  const [pendingQuery, setPendingQuery] = useState<SubmittedQuery | null>(null);
+  const running = pendingQuery !== null;
   const [queryOutcome, setQueryOutcome] = useState<AtomicQueryOutcome | null>(null);
-  const [sqlError, setSqlError] = useState<{ code?: string; message: string } | null>(null);
+  const [sqlError, setSqlError] = useState<{ code?: string; message: string; query?: SubmittedQuery } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [copiedJson, setCopiedJson] = useState(false);
@@ -192,16 +203,22 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   const sqlReqSeqRef = useRef(0);
   const sqlAbortRef = useRef<AbortController | null>(null);
 
-  // App keeps the editor mounted while other modules are visible.
-  React.useLayoutEffect(() => {
-    if (active || !executing.current) return;
+  const clearQuery = useCallback(() => {
+    setInterrupted(executing.current);
     ++sqlReqSeqRef.current;
     sqlAbortRef.current?.abort();
     executing.current = false;
-    setRunning(false);
+    setPendingQuery(null);
+    setSqlError(null);
     setQueryOutcome(null);
-    setInterrupted(true);
-  }, [active]);
+    setInspectedCell(null);
+    setCopiedJson(false);
+  }, []);
+
+  // App keeps the editor mounted while other modules are visible.
+  React.useLayoutEffect(() => {
+    if (!active && executing.current) clearQuery();
+  }, [active, clearQuery]);
 
   const prefetchAbortRef = useRef<AbortController | null>(null);
 
@@ -262,7 +279,9 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
     setSelectionRange((prev) => (prev[0] === start && prev[1] === end ? prev : [start, end]));
   }, []);
 
-  const replaceEditorSql = useCallback((nextSql: string) => {
+  const replaceEditorSql = useCallback((nextSql: string, database = selectedDbRef.current) => {
+    // A different database is invalidated by applyDatabaseSelection below.
+    if (database === selectedDbRef.current) clearQuery();
     sqlRef.current = nextSql;
     authored.current=false;
     setOrigin(undefined);
@@ -271,7 +290,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
     const endPos: [number, number] = [nextSql.length, nextSql.length];
     selectionRef.current = endPos;
     setSelectionRange(endPos);
-  }, [authored]);
+  }, [authored, clearQuery]);
 
   /**
    * Centralized database transition helper: invalidates previous database's table list and schema
@@ -286,16 +305,8 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
     if (prevDb !== nextDb) {
       setTableFilter('');
       setBrowseError(null);
-      setInterrupted(executing.current);
-      executing.current=false;
+      clearQuery();
       if(authored.current)setPreviousDb(db=>db===nextDb?undefined:db??prevDb);
-      sqlAbortRef.current?.abort();
-      ++sqlReqSeqRef.current;
-      setRunning(false);
-      setSqlError(null);
-      setQueryOutcome(null);
-      setInspectedCell(null);
-      setCopiedJson(false);
       tableAbortRef.current?.abort();
       ++tableReqSeqRef.current;
       schemaAbortRef.current?.abort();
@@ -307,7 +318,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
     }
     selectedDbRef.current = nextDb;
     setSelectedDb(nextDb);
-  }, []);
+  }, [clearQuery, authored]);
 
   const loadTables = useCallback(async (targetClusterId: string, dbName: string) => {
     tableAbortRef.current?.abort();
@@ -426,15 +437,13 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       ++tableReqSeqRef.current;
       schemaAbortRef.current?.abort();
       ++schemaReqSeqRef.current;
-      sqlAbortRef.current?.abort();
-      ++sqlReqSeqRef.current;
+      clearQuery();
       prefetchAbortRef.current?.abort();
       prefetchAbortRef.current = new AbortController();
       prefetchedKeysRef.current.clear();
       userOverrideDbRef.current = null;
       recoveryDbRef.current = '';
 
-      setRunning(false);
       setLoadingTables(false);
       setLoadingSchema(false);
       setDbsClusterId(null);
@@ -448,8 +457,6 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       setTables([]);
       setTableFilter('');
       setSchemaView(null);
-      setQueryOutcome(null);
-      setSqlError(null);
       setBrowseError(null);
       setHistory([]);
       loadDatabases(clusterId, includeSystem, { isClusterSwitch: true, preferredDb: initialDb });
@@ -459,7 +466,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       }
       loadDatabases(clusterId, includeSystem, { isClusterSwitch: false });
     }
-  }, [clusterId, includeSystem, defaultDatabase, activeEnv, loadDatabases]);
+  }, [clusterId, includeSystem, defaultDatabase, activeEnv, loadDatabases, clearQuery]);
 
   // Load tables ONLY once databases have been discovered for the active clusterId
   useEffect(() => {
@@ -541,7 +548,10 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       const trimmed = executableSql.trim();
       if (!trimmed || !clusterId) return;
       const targetClusterId = clusterId;
-      const effectiveDb = dbOverride !== undefined ? dbOverride : selectedDbRef.current;
+      const effectiveDb = (dbOverride ?? selectedDbRef.current).trim();
+      const query: SubmittedQuery = {
+        sql: trimmed, database: effectiveDb, clusterId: targetClusterId, environment: activeEnv, limit,
+      };
 
       sqlAbortRef.current?.abort();
       const reqId = ++sqlReqSeqRef.current;
@@ -549,7 +559,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       sqlAbortRef.current = controller;
 
       executing.current=true;
-      setRunning(true);
+      setPendingQuery(query);
       setInterrupted(false);
       setInspectedCell(null);
       setSqlError(null);
@@ -562,20 +572,14 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
         if (reqId !== sqlReqSeqRef.current || activeClusterRef.current !== targetClusterId) {
           return;
         }
-        // Publish result and executedSql atomically together!
         setQueryOutcome({
           data: res,
-          executedSql: trimmed,
+          query,
           showExecutedSqlBanner: showExecutedBanner,
         });
+        setCopiedJson(false);
         setHistory((prev) => {
-          const entry: HistoryEntry = {
-            sql: trimmed,
-            database: effectiveDb,
-            clusterId: targetClusterId,
-            environment: activeEnv,
-            at: Date.now(),
-          };
+          const entry: HistoryEntry = { ...query, preview: historyPreview(query.sql), at: Date.now() };
           const next = [
             entry,
             ...prev.filter(
@@ -590,14 +594,14 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
         }
         setQueryOutcome(null);
         if (err instanceof ApiError) {
-          setSqlError({ code: err.code, message: err.message });
+          setSqlError({ query, code: err.code, message: err.message });
         } else {
-          setSqlError({ message: err instanceof Error ? err.message : String(err) });
+          setSqlError({ query, message: err instanceof Error ? err.message : String(err) });
         }
       } finally {
         if (reqId === sqlReqSeqRef.current && activeClusterRef.current === targetClusterId) {
           executing.current=false;
-          setRunning(false);
+          setPendingQuery(null);
         }
       }
     },
@@ -741,6 +745,21 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   const result = queryOutcome?.data ?? null;
   const clipped = useMemo(() => result ? truncatedCells(result) : '', [result]);
   const target = `${activeEnv} / ${clusterId} / ${selectedDb || '—'}`;
+
+  const querySummary = (query: SubmittedQuery, label: string, showSql = true) => (
+    <div className="min-w-0 text-xs">
+      <div className="query-scope">
+        <strong>{label}</strong>
+        <code>{query.environment} / {query.clusterId} / {query.database || t('exp.d.noDbContext')}</code>
+        <span>{copy.limit} {query.limit}</span>
+      </div>
+      {showSql && (
+        <code className="mt-1 block max-h-36 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono">
+          {query.sql}
+        </code>
+      )}
+    </div>
+  );
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start" data-testid="doris-sql-explorer">
@@ -967,7 +986,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
           </div>
 
           </details>
-          <p className="query-scope"><span>{t('exp.d.currentDb')}</span> <code>{target}</code>{running && <span role="status">{t('common.loading')}</span>}</p>
+          <p className="query-scope"><span>{t('exp.d.currentDb')}</span> <code>{target}</code></p>
           {interrupted && <p role="status" className="bd-muted" data-testid="doris-interrupted">{copy.stopped}</p>}
           {origin ? <div role="alert" className="query-switch" data-testid="doris-rebind">
             <span>{copy.origin} <code>{origin.environment} / {origin.clusterId} / {origin.database || '—'}</code></span>
@@ -1085,6 +1104,12 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
           </div>
         )}
 
+        {pendingQuery && (
+          <div role="status" data-testid="doris-pending-query" className="query-switch">
+            {querySummary(pendingQuery, t('exp.s.running'))}
+          </div>
+        )}
+
         {/* SQL Error Banner */}
         {sqlError && (
           <div
@@ -1102,6 +1127,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
                 )}
               </div>
               <div className="text-xs font-mono break-all">{sqlError.code==='DORIS_JDBC_CONNECT_FAILED'?t('ux.dorisFailed'):sqlError.message}</div>
+              {sqlError.query && querySummary(sqlError.query, copy.submitted)}
             </div>
           </div>
         )}
@@ -1109,17 +1135,11 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
         {/* Atomic Query Result Summary & Grid */}
         {queryOutcome && result && (
           <div className="space-y-3" data-testid="doris-sql-result" id="doris-sql-result" tabIndex={-1}>
-            {(running || queryOutcome.showExecutedSqlBanner || sql.trim()!==queryOutcome.executedSql) && (
-              <div
-                data-testid="doris-executed-sql-banner"
-                className="px-3 py-1.5 rounded-xl bg-slate-100/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 text-[11px] font-mono text-slate-600 dark:text-slate-300 truncate"
-              >
-                <span className="font-semibold text-amber-700 dark:text-amber-300 mr-1.5">
-                  {t('exp.d.executedSqlLabel')}:
-                </span>
-                <span>{queryOutcome.executedSql}</span>
-              </div>
-            )}
+            <div data-testid="doris-executed-sql-banner"
+              className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+              {querySummary(queryOutcome.query, running ? copy.previousResult : copy.result,
+                running || queryOutcome.showExecutedSqlBanner || sql.trim() !== queryOutcome.query.sql)}
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
@@ -1200,7 +1220,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
                   if(h.database && (dbsClusterId!==clusterId || !databases.some(d=>d.name===h.database))){
                     onNotify('error',t('ux.dbGone'));return;
                   }
-                  replaceEditorSql(h.sql);
+                  replaceEditorSql(h.sql, h.database);
                   applyDatabaseSelection(h.database,true);
                   authored.current=true;
                   setHistoryOpen(false);
@@ -1208,8 +1228,8 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
                 })}
                 className="w-full text-left p-2.5 rounded-xl bg-slate-50/80 hover:bg-amber-50/70 dark:bg-slate-950/60 dark:hover:bg-amber-500/15 border border-slate-200/60 dark:border-slate-800 transition"
               >
-                <div className="font-mono text-[11px] text-slate-700 dark:text-slate-200 line-clamp-2 break-all">
-                  {h.sql}
+                <div className="font-mono text-xs text-slate-700 dark:text-slate-200 [overflow-wrap:anywhere]">
+                  {h.preview}
                 </div>
                 <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 mt-1">
                   <span className="font-mono truncate">{h.database || t('exp.d.noDbContext')}</span>

@@ -2,6 +2,10 @@ import type { Locale } from '../../i18n/I18nContext';
 
 export const dorisCopy = {
   'zh-TW': {
+    submitted: '已送出',
+    previousResult: '上次結果',
+    result: '結果來源',
+    limit: '上限',
     title: '處理未儲存的 Doris SQL',
     warning: '切換環境會清除結果與歷史。保留的 SQL 只在本頁暫存，重新綁定前無法執行。',
     stay: '留在此頁',
@@ -15,6 +19,10 @@ export const dorisCopy = {
     cells: '偵測到欄位截斷標記，只保留前 8192 個 UTF-16 單位。受影響的欄位與列號',
   },
   'zh-CN': {
+    submitted: '已提交',
+    previousResult: '上次结果',
+    result: '结果来源',
+    limit: '上限',
     title: '处理未保存的 Doris SQL',
     warning: '切换环境会清除结果和历史。保留的 SQL 仅在本页暂存，重新绑定前无法执行。',
     stay: '留在此页',
@@ -28,6 +36,10 @@ export const dorisCopy = {
     cells: '检测到字段截断标记，仅保留前 8192 个 UTF-16 单位。受影响的字段与行号',
   },
   en: {
+    submitted: 'Submitted',
+    previousResult: 'Previous result',
+    result: 'Result source',
+    limit: 'Limit',
     title: 'Unsaved Doris SQL',
     warning: 'Switching clears results and history. Draft SQL stays in memory on this page. Rebind the database before running it.',
     stay: 'Stay on this page',
@@ -41,6 +53,10 @@ export const dorisCopy = {
     cells: 'Truncation marker detected after 8192 UTF-16 units. Affected columns and row numbers',
   },
   ja: {
+    submitted: '送信済み',
+    previousResult: '前回の結果',
+    result: '結果の取得元',
+    limit: '上限',
     title: '未保存の Doris SQL',
     warning: '切り替えると結果と履歴が消去されます。SQL はこのページに一時的に保持され、実行には接続先の再設定が必要です。',
     stay: 'このページに留まる',
