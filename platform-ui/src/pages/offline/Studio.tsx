@@ -13,7 +13,7 @@ import { Properties } from './Properties';
 import { TaskTree } from './TaskTree';
 import { RunLogs } from './RunLogs';
 import { LineageReview } from './LineageReview';
-import { copyLocal, targetNames, newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
+import { sameSource, copyLocal, targetNames, newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
 import type { Workspace } from './useOffline';
 
 interface Buffer { key:number; task:Task; dirty:boolean; checked?:boolean }
@@ -43,7 +43,7 @@ function Divider({side,set}:{side:'left'|'right';set:(value:number)=>void}) {
 export default function Studio({data,actor,storageKey,datasources,target,find,recovery,scope,userId}:{
   recovery?:React.MutableRefObject<Recovery|undefined>;scope?:string;userId?:number;
   find?:()=>void;
-  target?:{id:number};
+  target?:{id:number;source?:import('./model').Source};
   data:Workspace; actor:string; storageKey:string; datasources:DatasourceAsset[];
 }) {
   const { t,formatDateTime } = useI18n();
@@ -106,6 +106,11 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>}>();
   const [newFolder,setNewFolder] = useState<{parentId:number;name:string}>();
   const [runId,setRunId] = useState(0);
+  function tabLabel({task,key}:Buffer) {
+    const source=data.sources.find(s=>s.id===task.draft.datasourceId && s.type===task.draft.type);
+    const title=task.draft.name || t('off.new')+' '+Math.abs(key);
+    return [title,task.code,source && '#'+source.id+' '+source.database+' · '+source.name].filter(Boolean).join(' · ');
+  }
   const current = buffers.find(b => b.key === selected);
   const task = current?.task;
   // 新目錄也可能來自斷線復原。永遠不將遠端修訂號套到未儲存的本地腳本。
@@ -127,9 +132,25 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   useEffect(()=>{
     document.querySelector<HTMLElement>('.bd-strip [aria-current="page"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   },[selected]);
+  // 從資產頁進入時重新取得授權目錄。目錄世代、庫或叢集改變都不沿用舊選擇。
+  useEffect(()=>{
+    const requested=target?.source;
+    if(!requested || !act('scheduler:task:create'))return;
+    let live=true;
+    void Promise.resolve().then(()=>live?data.refresh():undefined).then(list=>{
+      if(!live || !list)return;
+      const item=list.find(s=>sameSource(requested,s));
+      if(!item){data.setError(t('ux.srcConflict'));return;}
+      const next=newTask(actor);
+      open({...next,draft:{...next.draft,datasourceId:item.id}},true);
+      setSection('script');
+      requestAnimationFrame(()=>document.querySelector<HTMLElement>('.bd-studio .cm-content')?.focus());
+    });
+    return ()=>{live=false;};
+  },[target]);
   const opened=useRef<typeof target>();
   useEffect(()=>{
-    if(!target || target===opened.current) return;
+    if(!target || target.source || target===opened.current) return;
     const item=data.tasks.find(x=>x.id===target.id);
     if(item){opened.current=target;open(item);}
   },[target,data.tasks]);
@@ -298,8 +319,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         <div className="flex overflow-x-auto min-w-0 flex-1">
           {buffers.map(item => <div key={item.key} className={'flex shrink-0 items-center px-2 border-b-2 ' + (selected===item.key
             ? 'bg-white dark:bg-slate-900 border-sky-600' : 'border-transparent')}>
-            <button aria-current={selected===item.key?'page':undefined} title={item.task.draft.name+' · '+item.task.code} className="text-xs font-semibold p-2.5 truncate max-w-52" onClick={() => select(item.key)}>
-              {item.dirty && '● '}{item.task.draft.name || t('off.new')+' '+Math.abs(item.key)}</button>
+            <button aria-current={selected===item.key?'page':undefined} title={tabLabel(item)} className="text-xs font-semibold p-2.5 truncate max-w-52" onClick={() => select(item.key)}>
+              {item.dirty && '● '}{item.task.draft.name || tabLabel(item)}</button>
             <button aria-label={t('common.close')} onClick={e => stop(e,item)}><X size={13}/></button>
           </div>)}
         </div>

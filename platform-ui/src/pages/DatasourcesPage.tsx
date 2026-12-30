@@ -1,3 +1,5 @@
+import { offlineApi } from '../api/offline';
+import { developmentSource,type Source } from './offline/model';
 import { usePermission } from '../security/PermissionGate';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -37,7 +39,11 @@ import { useI18n, type TranslationKey } from '../i18n/I18nContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
+export interface AssetFilters {type:'ALL'|DatasourceType; search:string}
 interface DatasourcesPageProps {
+  filters:React.MutableRefObject<AssetFilters|undefined>;
+  environment?:string;
+  develop?:(source:Source)=>void;
   target?:{code:string};
   datasources: DatasourceAsset[];
   clusters?: ClusterItem[];
@@ -106,7 +112,7 @@ function requiredClusterTypeForDatasource(dsType: DatasourceType): string {
 
 export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   datasources,
-  clusters: propClusters,target,
+  clusters: propClusters,target,filters,environment='',develop,
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
@@ -143,8 +149,22 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
 
   const clusterById = useMemo(() => new Map(clusters.map((c) => [c.id, c])), [clusters]);
 
-  const [filterType, setFilterType] = useState<'ALL' | DatasourceType>('ALL');
-  const [search, setSearch] = useState('');
+  const [options,setOptions]=useState<Source[]>([]);
+  const [optionsFailed,setOptionsFailed]=useState(false);
+  const [retry,requestOptions]=useState(0);
+  const canDevelop=!!develop;
+  useEffect(()=>{
+    let live=true;
+    setOptions([]);setOptionsFailed(false);
+    if(canDevelop)void offlineApi.sources().then(list=>{if(live)setOptions(list);})
+      .catch(()=>{if(live)setOptionsFailed(true);});
+    return ()=>{live=false;};
+  },[canDevelop,environment,datasources,retry]);
+
+  const [filterType, setFilterType] = useState<'ALL' | DatasourceType>(filters.current?.type??'ALL');
+  const [search, setSearch] = useState(filters.current?.search??'');
+  const searchBox=React.useRef<HTMLInputElement>(null);
+  useEffect(()=>{filters.current={type:filterType,search};},[filterType,search,filters]);
   useEffect(()=>{if(target){setFilterType('ALL');setSearch(target.code);}},[target]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAsset, setEditingAsset] = useState<DatasourceAsset | null>(null);
@@ -229,6 +249,8 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
     if (search.trim()) {
       const q = search.toLowerCase();
       return (
+        ('#'+d.id)===q || (d.clusterCode||'').toLowerCase().includes(q) ||
+        String(d.connectionConfig?.database??'').toLowerCase().includes(q) ||
         d.datasourceCode.toLowerCase().includes(q) ||
         d.datasourceName.toLowerCase().includes(q) ||
         d.datasourceType.toLowerCase().includes(q) ||
@@ -515,47 +537,6 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
     setNewQualInput('');
   };
 
-  const renderStatusBadges = (ds: DatasourceAsset) => {
-    const boundCluster = ds.clusterCode || (ds.clusterId ? clusterById.get(ds.clusterId)?.clusterCode : null);
-    return (
-      <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
-        {boundCluster && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300">
-            <Server className="w-3 h-3 text-sky-500 shrink-0" />
-            <span>{boundCluster}</span>
-          </span>
-        )}
-        {ds.status === 'PENDING_VERIFICATION' ? (
-          <span
-            title={t('badge.pendingVerificationHint')}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/40"
-          >
-            <AlertTriangle className="w-3 h-3 shrink-0" />
-            {t('badge.pendingVerification')}
-          </span>
-        ) : ds.status === 'FENCED_COLLISION' ? (
-          <span
-            title={t('badge.fencedCollisionHint')}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-300 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/40"
-          >
-            <ShieldAlert className="w-3 h-3 shrink-0" />
-            {t('badge.fencedCollision')}
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35">
-            {ds.status || t('badge.active')}
-          </span>
-        )}
-        {ds.physicalVerified && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50/70 text-emerald-800 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/25">
-            <Fingerprint className="w-3 h-3 shrink-0" />
-            <span>{t('badge.physicalVerified')}</span>
-          </span>
-        )}
-      </div>
-    );
-  };
-
   const renderPurposeSummary = (ds: DatasourceAsset) => {
     const authoritativeTable =
       ds.tableName ||
@@ -609,7 +590,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
       return (
         <div className="space-y-1 text-[13px] min-w-0">
           <div className="font-mono text-slate-800 dark:text-slate-200 break-all">
-            {String(ds.connectionConfig?.database || '—')}.{authoritativeTable}
+            {String(ds.connectionConfig?.database || '—')}.<wbr/>{authoritativeTable}
           </div>
           {hostLabel && (
             <div className="text-xs font-mono text-slate-500 dark:text-slate-400 break-all">
@@ -632,7 +613,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
     'min-h-[42px] w-full px-3 rounded-xl bg-white dark:bg-slate-950/75 border border-slate-300/80 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500';
 
   return (
-    <div className="space-y-5">
+    <div className="asset-workspace space-y-4">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
         <div className="min-w-0">
@@ -688,21 +669,21 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
           ))}
         </select>
 
-        <div className="hidden md:flex flex-wrap gap-1.5">
+        <div className="asset-types hidden md:flex flex-wrap">
           {TYPE_FILTERS.map((f) => {
             const active = filterType === f.key;
             return (
               <button
                 key={f.key}
                 type="button"
-                onClick={() => setFilterType(f.key)}
+                aria-pressed={active} onClick={() => setFilterType(f.key)}
                 className={`min-h-[38px] px-3.5 rounded-xl text-[13px] font-medium border transition ${
                   active
                     ? 'bg-sky-50 text-sky-700 border-sky-300 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-sky-500/40 shadow-sm'
                     : 'bg-white/80 text-slate-600 border-slate-200/80 hover:text-slate-900 dark:bg-slate-900/60 dark:text-slate-400 dark:border-slate-800 dark:hover:text-slate-100'
                 }`}
               >
-                {t(f.labelKey)}
+                {t(f.labelKey)} <span aria-hidden="true">{f.key==='ALL'?datasources.length:datasources.filter(x=>x.datasourceType===f.key).length}</span>
               </button>
             );
           })}
@@ -712,9 +693,9 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            value={search}
+            ref={searchBox} value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('ds.searchPlaceholder')}
+            aria-label={t('ds.searchPlaceholder')} placeholder={t('ux.assetFind')}
             className="min-h-[42px] w-full pl-10 pr-3.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700/80 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500"
           />
         </div>
@@ -744,6 +725,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         </div>
       )}
 
+      {optionsFailed && <p className="text-sm" role="alert">{t('ux.srcError')} <button className="underline" onClick={()=>requestOptions(n=>n+1)}>{t('common.retry')}</button></p>}
       {/* Content */}
       {!initialized ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -758,156 +740,48 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
       ) : filtered.length === 0 ? (
         <div className="surface-card rounded-2xl p-10 text-center space-y-2">
           <Database className="w-9 h-9 text-slate-400 mx-auto" />
-          <div className="text-base font-semibold text-slate-900 dark:text-white">{t('ds.emptyTitle')}</div>
-          <p className="text-sm text-slate-500 dark:text-slate-400">{t('ds.emptyHint')}</p>
+          <div className="text-base font-semibold text-slate-900 dark:text-white">{t(datasources.length?'ux.noAssetsFound':'ds.emptyTitle')}</div>
+          {datasources.length ? <button className="bd-btn" onClick={()=>{setSearch('');setFilterType('ALL');searchBox.current?.focus();}}>{t('ux.resetAssets')}</button> :
+          <p className="text-sm text-slate-500 dark:text-slate-400">{t('ds.emptyHint')}</p>}
         </div>
       ) : (
-        <>
-          {/* Desktop Aligned Table (>= lg) */}
-          <div className="hidden lg:block surface-card rounded-2xl overflow-hidden">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/80 text-[13px] text-slate-500 dark:text-slate-400">
-                  <th className="py-3.5 px-4 font-semibold">{t('ds.colName')}</th>
-                  <th className="py-3.5 px-4 font-semibold w-56">{t('ds.colType')}</th>
-                  <th className="py-3.5 px-4 font-semibold">{t('ds.colPurpose')}</th>
-                  {canMutate && <th className="py-3.5 px-4 font-semibold text-right w-44">{t('ds.colActions')}</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800 text-sm">
-                {filtered.map((ds) => {
-                  const theme = DS_THEME[ds.datasourceType] || DS_THEME.KAFKA;
-                  const TypeIcon = theme.icon;
-                  return (
-                    <tr key={ds.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
-                      <td className="py-3.5 px-4 align-top">
-                        <div className="flex items-start gap-3">
-                          <span
-                            className={`w-9 h-9 rounded-xl bg-gradient-to-br ${theme.avatar} text-white flex items-center justify-center shadow-sm shrink-0 mt-0.5`}
-                          >
-                            <TypeIcon className="w-4 h-4" />
-                          </span>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-slate-900 dark:text-white">{ds.datasourceName}</div>
-                            <div className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5">
-                              #{ds.id} · {ds.datasourceCode}
-                            </div>
-                            {renderStatusBadges(ds)}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 align-top">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${theme.pill}`}>
-                            {typeLabel(ds.datasourceType)}
-                          </span>
-                          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">v{ds.version}</span>
-                        </div>
-                        {ds.datasourceType === 'HBASE_LOOKUP' && (
-                          <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1.5">
-                            <Sparkles className="w-3 h-3" />
-                            <span>{t('ds.hotLoadTag')}</span>
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 align-top">{renderPurposeSummary(ds)}</td>
-                      {canMutate && (
-                        <td className="py-3.5 px-4 align-top text-right">
-                          <div className="inline-flex items-center justify-end gap-2">
-                            {edit && (<button
-                              type="button"
-                              onClick={() => openEditModal(ds)}
-                              className="min-h-[38px] px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-[13px] font-medium inline-flex items-center gap-1.5 transition"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                              <span>{t('common.edit')}</span>
-                            </button>)}
-                            {remove && (<button
-                              type="button"
-                              onClick={() => setDeleteTarget(ds)}
-                              aria-label={t('common.delete')}
-                              className="min-h-[38px] px-2.5 rounded-xl bg-slate-100 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-slate-500 hover:text-rose-600 dark:bg-slate-800/80 dark:hover:bg-rose-500/15 dark:border-slate-700 dark:hover:border-rose-500/40 dark:text-slate-400 dark:hover:text-rose-300 text-[13px] inline-flex items-center transition"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>)}
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        <section className="asset-list" aria-label={t('ds.title')}>
+          <div className="asset-row asset-columns">
+            <span>{t('ds.colName')} · {filtered.length}</span>
+            <span>{t('ds.colType')}</span><span>{t('ds.colPurpose')}</span>
+            <span>{t('ds.formCluster')}</span><span>{t('ds.colActions')}</span>
           </div>
-
-          {/* Mobile & Tablet Single-Column Cards (< lg) */}
-          <div className="lg:hidden space-y-3">
-            {filtered.map((ds) => {
-              const theme = DS_THEME[ds.datasourceType] || DS_THEME.KAFKA;
-              const TypeIcon = theme.icon;
-              return (
-                <div key={ds.id} className="surface-card rounded-2xl overflow-hidden relative">
-                  <div className={`h-1 bg-gradient-to-r ${theme.strip}`} />
-                  <div className="p-4 space-y-3">
-                    <div className="flex items-start gap-3">
-                      <span
-                        className={`w-10 h-10 rounded-xl bg-gradient-to-br ${theme.avatar} text-white flex items-center justify-center shadow-sm shrink-0`}
-                      >
-                        <TypeIcon className="w-5 h-5" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${theme.pill}`}>
-                            {typeLabel(ds.datasourceType)}
-                          </span>
-                          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">v{ds.version}</span>
-                          {ds.datasourceType === 'HBASE_LOOKUP' && (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                              <Sparkles className="w-3 h-3" />
-                              {t('ds.hotLoadTag')}
-                            </span>
-                          )}
-                        </div>
-                        <h3 className="text-[15px] font-bold text-slate-900 dark:text-white mt-1.5 break-words">
-                          {ds.datasourceName}
-                        </h3>
-                        <div className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5 break-all">
-                          #{ds.id} · {ds.datasourceCode}
-                        </div>
-                        {renderStatusBadges(ds)}
-                      </div>
-                    </div>
-
-                    <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800">
-                      {renderPurposeSummary(ds)}
-                    </div>
-
-                    {canMutate && (
-                      <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
-                        {edit && (<button
-                          type="button"
-                          onClick={() => openEditModal(ds)}
-                          className="min-h-[42px] flex-1 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                          <span>{ds.datasourceType === 'HBASE_LOOKUP' ? t('ds.editHotUpgrade') : t('common.edit')}</span>
-                        </button>)}
-                        {remove && (<button
-                          type="button"
-                          onClick={() => setDeleteTarget(ds)}
-                          className="min-h-[42px] px-3.5 rounded-xl bg-slate-100 hover:bg-rose-50 border border-slate-200 text-slate-600 hover:text-rose-600 dark:bg-slate-800/80 dark:hover:bg-rose-500/15 dark:border-slate-700 dark:text-slate-300 dark:hover:text-rose-300 text-sm inline-flex items-center justify-center gap-1.5 transition"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                          <span>{t('common.delete')}</span>
-                        </button>)}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </>
+          {filtered.map(ds=>{
+            const cluster=clusterById.get(ds.clusterId??0);
+            const source=develop && developmentSource(ds,environment,cluster,options);
+            const Icon=(DS_THEME[ds.datasourceType]??DS_THEME.KAFKA).icon;
+            return <article className="asset-row" data-testid={'asset-row-'+ds.id} key={ds.id}>
+              <div className="flex items-start gap-3">
+                <Icon className="size-4 mt-1 shrink-0 text-slate-500"/>
+                <div><h3>{ds.datasourceName}</h3><code>#{ds.id} · {ds.datasourceCode}</code></div>
+              </div>
+              <div><span>{typeLabel(ds.datasourceType)}</span>
+                <small>v{ds.version} · {ds.status}{ds.physicalVerified?' · '+t('badge.physicalVerified'):''}</small>
+              </div>
+              <div className="asset-purpose">{renderPurposeSummary(ds)}</div>
+              <div><code>{ds.clusterCode||cluster?.clusterCode||'—'}</code>
+                {cluster && <small className="asset-health" data-state={cluster.healthStatus}>{t('ux.health')} · {cluster.healthStatus||'—'}</small>}
+              </div>
+              <div className="asset-actions">
+                {source && <button type="button" className="asset-start" onClick={()=>develop?.(source)}>{t('ux.startSql')}</button>}
+                {edit && <button type="button" title={t('common.edit')} aria-label={t('common.edit')+' · '+ds.datasourceName} onClick={()=>openEditModal(ds)}><Edit3 size={15}/></button>}
+                {remove && <button type="button" title={t('common.delete')} aria-label={t('common.delete')+' · '+ds.datasourceName} onClick={()=>setDeleteTarget(ds)}><Trash2 size={15}/></button>}
+              </div>
+              {source && source.availability==='UNMAPPED' && <details className="asset-help">
+                <summary>{t('ux.mappingHelp')}</summary>
+                <p>{t('ux.handoff')}</p>
+                <code>{environment} / #{source.id} / {source.type} / {source.physicalClusterId} / {source.database}</code>
+              </details>}
+              {!source && develop && ds.datasourceType==='DORIS' && !optionsFailed && options.length>0 &&
+                <small className="asset-help">{t(ds.physicalVerified?'ux.srcConflict':'ux.srcInvalid')}</small>}
+            </article>;
+          })}
+        </section>
       )}
 
       {/* Responsive Create / Edit Modal */}

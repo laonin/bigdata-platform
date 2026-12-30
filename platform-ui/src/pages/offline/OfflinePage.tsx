@@ -10,7 +10,7 @@ const Studio = lazy(() => import('./Studio'));
 const Operations = lazy(() => import('./Operations'));
 
 /** 環境變更由 App 重新掛載，站內頁籤保留已開啟且未儲存的編輯緩衝。 */
-export default function OfflinePage({user,env,datasources,target,find,integrate,recovery,scope}: {recovery?:React.MutableRefObject<import('./Studio').Recovery|undefined>;scope?:string;integrate?:()=>void;find?:()=>void;target?:{id:number};user: AuthUser; env: string; datasources: DatasourceAsset[]}) {
+export default function OfflinePage({user,env,datasources,target,find,integrate,recovery,scope}: {recovery?:React.MutableRefObject<import('./Studio').Recovery|undefined>;scope?:string;integrate?:()=>void;find?:()=>void;target?:{id:number;source?:import('./model').Source};user: AuthUser; env: string; datasources: DatasourceAsset[]}) {
   const { t } = useI18n();
   const { has } = usePermission();
   const studio = has('tab:scheduler:task') && has('scheduler:task:view');

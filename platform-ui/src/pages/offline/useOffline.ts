@@ -47,6 +47,7 @@ export function useOffline() {
       if (seq !== reads.current.catalog || !live.current) return;
       setCatalog({tasks,folders,sources:sources??[],sourceError:sources===null});
       await refreshActivity();
+      return sources;
     } catch (e) { if (seq === reads.current.catalog) report(e); }
     finally { if (seq === reads.current.catalog && live.current) setLoading(false); }
   }, [grants,refreshActivity,report]);

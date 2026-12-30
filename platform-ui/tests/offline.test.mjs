@@ -339,3 +339,13 @@ test('copy name stays recognizable at the front of a narrow tab and respects UTF
   assert.ok(second.draft.name.length<=128 && second.draft.name.isWellFormed());
   assert.notEqual(first.code,second.code);
 });
+
+test('Doris quick start rejects cross-scope, sink, cluster, database and mapping drift',async()=>{
+  const {developmentSource,sameSource}=await import('../src/pages/offline/model.ts');
+  const ds={id:85,datasourceCode:'sales',datasourceType:'DORIS',environmentCode:'dev',clusterCode:'c',status:'ACTIVE',physicalVerified:true,connectionConfig:{database:'b'}};
+  const s={id:85,name:'sales',cluster:'c',type:'DORIS_SQL',database:'b',physicalClusterId:'p',availability:'UNMAPPED'};
+  const valid=d=>developmentSource(d,'dev',undefined,[s]);
+  assert.equal(valid(ds),s);
+  for(const change of [{id:89},{environmentCode:'qa'},{datasourceType:'DORIS_SINK'},{physicalVerified:false},{clusterCode:'else'}])assert.equal(valid({...ds,...change}),undefined);
+  for(const change of [{database:'b2'},{physicalClusterId:'q'},{type:'MYSQL_SQL'},{availability:'CONFLICT'}])assert.equal(sameSource(s,{...s,...change}),false);
+});

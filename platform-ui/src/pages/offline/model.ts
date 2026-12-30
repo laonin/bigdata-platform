@@ -152,3 +152,21 @@ export function copyLocal(task:Task,actor:string,existing:string[],names:string[
   }
   return {...newTask(actor),code,draft:{...task.draft,name,owner:actor,confirmed:false}};
 }
+
+/** 只接受同環境且已核對的離線連線，不能從配置同名、下拉序號或結果庫推測。 */
+export function developmentSource(asset:import('../../types/api').DatasourceAsset,env:string,
+  cluster:import('../../types/api').ClusterItem|undefined,sources:Source[]) {
+  if(asset.datasourceType!=='DORIS' || asset.status!=='ACTIVE' || !asset.physicalVerified ||
+    asset.environmentCode!==env || !asset.clusterCode || !asset.connectionConfig.database) return;
+  return sources.find(s=>s.id===asset.id && s.type==='DORIS_SQL' && s.cluster===asset.clusterCode &&
+    s.name===asset.datasourceCode && s.database===asset.connectionConfig.database && !!s.physicalClusterId &&
+    (!cluster || (cluster.environmentId===asset.environmentId && cluster.clusterCode===s.cluster &&
+      cluster.clusterType==='DORIS' && cluster.physicalClusterId===s.physicalClusterId)) &&
+    (s.availability==='MAPPED'||s.availability==='UNMAPPED'));
+}
+
+export function sameSource(a:Source,b:Source){
+  return a.type==='DORIS_SQL' && b.type===a.type && a.id===b.id && a.name===b.name &&
+    a.cluster===b.cluster && a.physicalClusterId===b.physicalClusterId && a.database===b.database &&
+    (b.availability==='MAPPED'||b.availability==='UNMAPPED');
+}
