@@ -1,3 +1,4 @@
+import { assetProbeKey } from '../utils/assetStatus';
 import type { ClusterItem, ComputeJob, DatasourceAsset } from '../types/api';
 import { useI18n } from '../i18n/I18nContext';
 
@@ -19,13 +20,12 @@ export function JobBindings({job,sources,clusters,open}:{
           if(!asset || asset.id!==id || (input?asset.datasourceType!=='KAFKA':!['DORIS_SINK','HBASE_SINK'].includes(asset.datasourceType)))
             return <span key={id} className="block bd-muted">#{id} · {t('ux.bindingUnavailable')}</span>;
           const cluster=clusters?.find(c=>c.id===asset.clusterId);
-          const health=cluster?.healthStatus;
-          const probe=t(health==='UP'?'ops.statusUp':health==='DOWN'?'ops.statusDown':
-            health==='DEGRADED'?'ops.statusDegraded':'ops.statusUnknown');
+          const probe=t(assetProbeKey(cluster?.healthStatus));
           const focus='binding-'+job.id+'-'+direction+'-'+id;
           const content=<><b>{asset.datasourceName} · #{id}</b>
             <span>{asset.datasourceType} · {asset.datasourceCode}</span>
-            <span>{cluster?.clusterCode} · {t('ux.regProbe')} · {probe}</span></>;
+            <span>{asset.clusterId==null && !asset.clusterCode?t('ux.noClusterBinding'):
+              [cluster?.clusterCode||asset.clusterCode,t('ux.regProbe'),probe].filter(Boolean).join(' · ')}</span></>;
           return open && asset.datasourceCode
             ? <button type="button" key={id} id={focus} onClick={()=>open(asset,focus)}>{content}</button>
             : <div className="binding-info" key={id}>{content}</div>;

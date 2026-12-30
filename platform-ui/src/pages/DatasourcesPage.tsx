@@ -1,3 +1,4 @@
+import { assetProbeKey,registrationKey } from '../utils/assetStatus';
 import { offlineApi } from '../api/offline';
 import { developmentSource,type Source } from './offline/model';
 import { usePermission } from '../security/PermissionGate';
@@ -642,7 +643,9 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   return (
     <div className="asset-workspace space-y-4">
       <div className="asset-head">
-        <h1>{t('ux.inventory')} <span>{datasources.length}</span></h1>
+        <h1>{t('ux.inventory')} <span role="status" aria-atomic="true" data-testid="asset-count">
+          {!initialized?t('common.loading'):loadError?'—':t('ux.assetMatches',{count:filtered.length,total:datasources.length})}
+        </span></h1>
         {!canMutate && <span>{t('rbac.viewerReadOnly')}</span>}
         {create && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -663,7 +666,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
       {(pin||returnToOps||returnToJobs)&&<div className="asset-origin">
         {returnToJobs&&<button type="button" className="ops-link" onClick={returnToJobs} data-testid="return-job">← {t('ux.backJob')}</button>}
         {returnToOps&&<button type="button" className="ops-link" onClick={returnToOps} data-testid="return-inspection">← {t('ux.backInspect')}</button>}
-        {pin&&<><span>{t('ux.specifiedAsset')} · {match?'#'+match.id+' · '+match.datasourceCode:t('ux.regUnavailable')}</span>
+        {pin&&<><span>{t('ux.specifiedAsset')} · {match?'#'+match.id+' · '+match.datasourceCode:initialized && !loadError?t('ux.bindingUnavailable'):t('ux.regUnavailable')}</span>
           <button type="button" className="ops-link" onClick={restoreList}>{t('ux.backInventory')}</button></>}
       </div>}
       {/* Filter Bar */}
@@ -765,9 +768,9 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
       ) : (
         <section className="asset-list" data-development={!!develop} aria-label={t('ds.title')}>
           <div className="asset-row asset-columns">
-            <span>{t('ds.colName')} · {filtered.length}</span>
+            <span>{t('ds.colName')}</span>
             <span>{t('ds.formType')}</span><span>{t('ux.objectPath')}</span>
-            <span>{t('ds.formCluster')} · {t('ux.health')}</span>
+            <span>{t('ux.probeColumn')}</span>
             {develop && <span>{t('ux.eligibility')}</span>}
             <span>{t('ds.colActions')}</span>
           </div>
@@ -793,7 +796,10 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
               <span>{typeLabel(ds.datasourceType)}</span>
               <code className="asset-purpose">{db && <>{db}.<wbr/></>}{object}</code>
               <div><code>{ds.clusterCode||cluster?.clusterCode||'—'}</code>
-                <small className="asset-health" data-state={cluster?.healthStatus}>{cluster?.healthStatus||t('ops.statusUnknown')}</small>
+                <small className="asset-health" data-state={cluster?.healthStatus} title={cluster?.healthStatus}>
+                  {ds.clusterId==null && !ds.clusterCode?t('ux.noClusterBinding'):
+                    t('ux.regProbe')+' · '+t(assetProbeKey(cluster?.healthStatus))}
+                </small>
               </div>
               {develop && <div className="asset-eligibility">
                 <span>{state}</span>
@@ -804,7 +810,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
               </div>
               {expanded && <section className="asset-detail" aria-label={ds.datasourceName}>
                 <div><h3>{t('ds.colPurpose')}</h3>{renderPurposeSummary(ds)}</div>
-                <div><h3>v{ds.version} · {ds.status}{ds.physicalVerified?' · '+t('badge.physicalVerified'):''}</h3>
+                <div><h3 title={ds.status}>v{ds.version} · {t('ux.registration')} · {t(registrationKey(ds.status))}{ds.physicalVerified?' · '+t('badge.physicalVerified'):''}</h3>
                   {develop && isDoris && <div className="source-coordinate">
                     <code>{environment} / #{ds.id} / {cluster?.clusterCode || ds.clusterCode || '—'} / {db || '—'}</code>
                     <button className="ops-link" type="button" onClick={async()=>{
@@ -920,7 +926,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                     <option value="">{t('ds.formClusterNone')}</option>
                     {compatibleClusters.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.clusterName} ({c.clusterCode}) · {c.status} · {t('ux.health')} {c.healthStatus || '—'}
+                        {c.clusterName} ({c.clusterCode}) · {t(registrationKey(c.status))} · {t('ux.regProbe')} {t(assetProbeKey(c.healthStatus))}
                         {c.defaultCluster ? ` [${t('env.defaultBadge')}]` : ''}
                       </option>
                     ))}

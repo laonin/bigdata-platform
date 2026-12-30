@@ -688,3 +688,11 @@ test('job bindings only navigate to exact authorized input and sink IDs with a s
   const stale=await render(t,JobBindings,{...props,sources:new Map([[92,sink]]),open});
   assert.equal(stale.root.findAllByType('button').length,0);
 });
+
+test('cluster probes stay separate from asset registration in both job and inventory views',async()=>{
+  const {assetProbeKey,registrationKey}=await import('../src/utils/assetStatus.ts');
+  assert.deepEqual(['UP','DOWN','DEGRADED','UNKNOWN','ACTIVE',undefined].map(assetProbeKey),
+    ['ops.statusUp','ops.statusDown','ops.statusDegraded','ops.statusUnknown','ops.statusUnknown','ops.statusUnknown']);
+  assert.deepEqual(['ACTIVE','DISABLED','FENCED_COLLISION','PENDING_VERIFICATION','UP'].map(registrationKey),
+    ['ops.spiActive','badge.disabled','ux.assetFenced','ux.assetPending','ops.statusUnknown']);
+});
