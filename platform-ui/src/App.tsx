@@ -501,14 +501,15 @@ export default function App() {
       if (isAbortError(err) || !isCurrent()) return;
       const msg = err instanceof Error ? err.message : String(err);
       setOpsError(msg);
-      notify('error', t('ops.loadErrorTitle'), msg);
+      // The overview renders this error with its own retry action. Background
+      // polling must not cover the current page with unrelated failure toasts.
     } finally {
       if (isCurrent()) {
         setOpsInitialized(true);
         setLoadingOps(false);
       }
     }
-  }, [notify, t, grants]);
+  }, [grants]);
 
   const refreshClusters = useCallback(async () => {
     if (!grants.has('admin:cluster:view')) return;

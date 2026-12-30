@@ -28,7 +28,10 @@ public class CrossSourceMetadataRetriever {
     public CrossSourceMetadataContext retrieve(String prompt, Long preferredDatasourceId, List<Long> explicitLookupIds) {
         if (preferredDatasourceId != null) FeatureBindings.require(datasourceService, environment.id(), preferredDatasourceId, "KAFKA");
         if (explicitLookupIds != null) explicitLookupIds.forEach(id -> FeatureBindings.require(datasourceService, environment.id(), id, "HBASE_LOOKUP"));
-        List<DatasourceResponse> allActive = datasourceService.list(environment.id(), null).stream()
+        // Discovery may ignore a diagnosed, unrelated asset. Explicit bindings above and
+        // execution-time reads stay strict. Never present a degraded entry to a model.
+        List<DatasourceResponse> allActive = datasourceService.listCatalog(environment.id(), null).stream()
+                .filter(ds -> ds.getCatalogIssue() == null)
                 .filter(ds -> "ACTIVE".equalsIgnoreCase(ds.getStatus()) && ds.isPhysicalVerified())
                 .toList();
 

@@ -114,6 +114,20 @@ class FeatureIsolationIntegrationTest {
     private static void error(String code, int status, org.junit.jupiter.api.function.Executable call) {
         BdpException ex = assertThrows(BdpException.class, call); assertEquals(code, ex.getErrorCode()); assertEquals(status, ex.getHttpStatus());
     }
+    @Test void metadataIsolatesIncompleteDorisWithoutChangingAuthoritativeReads() {
+        jdbc.update("INSERT INTO bdp_cluster(id,environment_id,cluster_code,cluster_name,cluster_type,connection_config,physical_cluster_id,status) VALUES (90,1,'broken79','Broken','DORIS',?,'isolated79','ACTIVE')",
+                "{\"feHost\":\"stub.invalid\"}");
+        datasource(91, 1, 90, "DORIS", "bad_source79", "unavailable79", "ACTIVE", true);
+        datasource(92, 1, 90, "DORIS_SINK", "bad_sink79", "unavailable_target79", "ACTIVE", true);
+        var context = metadata.retrieve("unavailable79", 11L, List.of());
+        assertEquals(1, context.getKafkaSources().size());
+        assertEquals(1, context.getDorisSources().size());
+        assertEquals(13L, context.getDorisSources().get(0).getDatasourceId());
+        assertEquals(List.of("feature_values"), context.getApprovedTargetTables().get("DORIS"));
+        error("PLUGIN_SCHEMA_VALIDATION_FAILED",400,() -> registry.getById(1L,91L));
+        error("PLUGIN_SCHEMA_VALIDATION_FAILED",400,() -> registry.getById(1L,92L));
+        error("PLUGIN_SCHEMA_VALIDATION_FAILED",400,() -> registry.list(1L,null));
+    }
     @Test void authoritativeSinkAndEnvironmentIsolation() {
         var req = request(14); var draft = service.createDraft(req);
         assertEquals(14L, draft.getSinkDatasourceId()); assertEquals("HBASE", draft.getCoreLogicSummary().getTargetStorage());
