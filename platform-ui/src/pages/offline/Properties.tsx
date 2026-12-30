@@ -26,7 +26,7 @@ export function Properties({alternative,errors={},cycle,task,catalog,editable,up
   return <div className="p-3 space-y-3">
     <fieldset disabled={!editable} className="space-y-3">
       <h3 className="bd-caption">{t('off.basic')}</h3>
-      <label className="bd-label">{t('off.code')}<span className="bd-muted">{t(!task.id && act('scheduler:lineage:view') && draft.type.endsWith('_SQL')?'ux.codeHint':'ux.fixed')}</span>{note('code')}<input data-field="code" aria-invalid={!!errors.code} value={task.code} disabled={!!task.id} maxLength={64} required onChange={e => code(e.target.value)}/></label>
+      <label className="bd-label">{t('off.code')}<span className="bd-muted">{t(!task.id && act('scheduler:lineage:view') && draft.type.endsWith('_SQL')?'ux.codeHint':'ux.fixed')}</span>{note('code')}<input placeholder={t('ux.codeExample')} data-field="code" aria-invalid={!!errors.code} value={task.code} disabled={!!task.id} maxLength={64} required onChange={e => code(e.target.value)}/></label>
       {alternative&&<button type="button" className="ops-link break-all" data-testid="use-free-code" onClick={()=>{
         code(alternative);
         requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('.bd-studio [data-field="code"]')?.select());
@@ -60,7 +60,7 @@ export function Properties({alternative,errors={},cycle,task,catalog,editable,up
         </div>}
       <details open><summary className="bd-caption cursor-pointer py-1">{t('off.cron')}</summary>
         <div className="space-y-2">
-          <label className="bd-label">Cron<input className="font-mono" value={draft.cron} onChange={e => update({cron:e.target.value})}/></label>
+          <label className="bd-label">Cron<span className="bd-muted">{t('ux.cronGuide')}</span><input className="font-mono" value={draft.cron} onChange={e => update({cron:e.target.value})}/></label>
           <label className="bd-label">{t('off.zone')}<input value={draft.zone} onChange={e => update({zone:e.target.value})}/></label>
           <div className="grid grid-cols-2 gap-2">
             {numeric('priority',t('off.priority'),0)}{numeric('maxParallel',t('off.parallel'),1)}

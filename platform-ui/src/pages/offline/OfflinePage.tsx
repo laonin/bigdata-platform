@@ -31,8 +31,8 @@ export default function OfflinePage({active=true,user,env,datasources,target,fin
       {ops && <button className="bd-btn" aria-pressed={!editing} onClick={() => setEditing(false)}>
         <CircuitBoard size={16}/>{t('off.ops')}</button>}
       <div className="flex-1"/>
-      <label className="bd-row bd-muted"><input type="checkbox" checked={data.auto} onChange={e => data.setAuto(e.target.checked)}/>
-        {t('off.auto')}</label>
+      <label className="bd-row bd-muted" title={t('ux.pollHint')}><input type="checkbox" aria-description={t('ux.pollHint')} checked={data.auto} onChange={e => data.setAuto(e.target.checked)}/>
+        {t('ux.pollActive')}</label>
       <button className="bd-btn" disabled={data.busy || data.loading} onClick={data.refresh}>
         <RefreshCw size={14} className={data.loading || data.busy ? 'animate-spin' : ''}/>{t('common.refresh')}
       </button>
