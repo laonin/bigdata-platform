@@ -51,10 +51,13 @@ export function ScriptEditor({value,type,change,schema,readOnly,report,cursorKey
       editor.dispatch({selection:{anchor:line.from,head:line.to},scrollIntoView:true});
       editor.focus();
     };
+    const measure=()=>editor.requestMeasure();
+    window.addEventListener('bdp-fonts',measure);
     window.addEventListener('bdp-studio-line',jump);
     return () => {
       const {anchor,head}=editor.state.selection.main;
       cursors.set(cursorKey,{anchor,head});
+      window.removeEventListener('bdp-fonts',measure);
       window.removeEventListener('bdp-studio-line',jump); editor.destroy(); view.current = undefined; };
   },[type,isDark,schema,readOnly,locale]);
 

@@ -436,3 +436,21 @@ test('SQL draft guard scopes replacements to a mounted console and waits for exp
   act(()=>root.unmount());
   assert.equal(switchRef.current,null);
 });
+
+
+test('local font preferences reject arbitrary styles and keep language and monospace fallbacks',async()=>{
+  const {automatic,readFonts,stacks}=await import('../src/theme/typography.ts');
+  for (const invalid of ['broken', 'null', '{"ui":"constructor","code":"url(x)"}','{"ui":["tc"]}']) {
+    assert.deepEqual(readFonts(invalid),automatic);
+  }
+  const prefs=readFonts('{"ui":"jheng","code":"courier"}');
+  for(const [locale,face] of [['zh-TW','TC'],['zh-CN','SC'],['ja','JP'],['en','TC']]){
+    assert.match(stacks(automatic,locale).ui,new RegExp('Noto Sans '+face));
+    const {ui,code}=stacks(prefs,locale);
+    assert.match(ui,/^"Microsoft JhengHei".*sans-serif$/);
+    assert.match(code,/^"Courier New".*monospace$/);
+    assert.doesNotMatch(ui+code,/https?:|url\(/);
+    assert.doesNotMatch(code,/Noto Sans|JhengHei|YaHei|Yu Gothic/);
+    assert.match(code,/ui-monospace.*DejaVu Sans Mono/);
+  }
+});

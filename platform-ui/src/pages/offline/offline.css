@@ -5,7 +5,7 @@
 .bd-studio [role=separator]::after { content: ""; position: absolute; border-radius: 4px; background: #94a3b866; width: 3px; height: 44px; top: calc(50% - 22px); left: 2px; }
 .bd-editor { min-width: 0; font-size: 13px; overflow: hidden; }
 .bd-editor .cm-editor { height: clamp(285px,43vh,660px); }
-.bd-editor .cm-scroller { font-family: ui-monospace, Consolas, monospace; overflow: auto; line-height: 1.65; }
+.bd-editor .cm-scroller { font-family: var(--bdp-code, monospace); font-size: 14px; overflow: auto; line-height: 1.65; }
 .bd-editor .cm-gutters { border-right: none; }
 .bd-editor .cm-mergeView { max-height: 55vh; overflow: auto; }
 .bd-studio .bd-side { max-height: max(560px,76vh); overflow: auto; }

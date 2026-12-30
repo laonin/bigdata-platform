@@ -54,6 +54,7 @@ const ComputeJobsPage = React.lazy(() => import('./pages/ComputeJobsPage').then(
 const FeatureStudioPage = React.lazy(() => import('./pages/FeatureStudioPage').then(mod => ({default: mod.FeatureStudioPage})));
 const DataExplorerPage = React.lazy(() => import('./pages/explorer/DataExplorerPage').then(mod => ({default: mod.DataExplorerPage})));
 const AdminPage = React.lazy(() => import('./pages/AdminPage').then(mod => ({default: mod.AdminPage})));
+import { FontButton } from './theme/FontSettings';
 import { LoginPage } from './pages/LoginPage';
 import { LOCALE_OPTIONS, useI18n, type Locale, type TranslationKey } from './i18n/I18nContext';
 import { isLocalBrowserHost } from './utils/network';
@@ -938,6 +939,10 @@ export default function App() {
                   </div>
 
                   <div className="grid gap-2 p-2">
+                    <FontButton onClick={()=>{
+                      setUserMenuOpen(false);
+                      document.querySelector<HTMLButtonElement>('[data-testid=header-user-menu-btn]')?.focus();
+                    }}/>
                     <ThemeToggle/>
             <label className="relative hidden md:inline-flex items-center">
               <Globe className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 pointer-events-none absolute left-2.5" />
@@ -1294,6 +1299,7 @@ export default function App() {
                   })}
                 </div>
 
+                <FontButton onClick={()=>setMobileDrawerOpen(false)}/>
                 {/* Theme & Language Controls inside Drawer */}
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
                   <div className="flex items-center justify-between">

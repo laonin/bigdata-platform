@@ -1,0 +1,60 @@
+html {
+  font-family: var(--bdp-ui, system-ui, sans-serif);
+  font-synthesis: none;
+}
+body, button, input, select, option, textarea, .font-sans, .font-mono, .asset-row code,
+table :is(code, kbd), .bd-work .bd-badge {font-family:var(--bdp-ui,system-ui,sans-serif)}
+:where(table, .asset-list, .bd-matrix) {font-variant-numeric:tabular-nums}
+.app-canvas :is(table, .asset-list, form, .rule-form, .bd-work) :is(.font-semibold, .font-bold, th, b) {font-weight:500}
+.app-canvas :is(.text-\[10px\], .text-\[11px\], .text-\[9px\], .asset-types button span, small) {font-size:12px;line-height:1.45}
+.app-canvas :is(table, form, .asset-list) .text-xs {font-size:13px}
+.app-canvas .asset-row code {font-size:13px;line-height:1.5}
+.app-canvas .asset-title b {font-weight:500}
+.app-canvas [data-testid=data-explorer-page] :is(h2,label,select,.text-xs) {font-size:13px}
+html body :is(pre, pre *, .cm-editor .cm-scroller, textarea.font-mono, [data-testid=doris-sql-editor], [data-testid=hbase-sql-editor], .sql-example) {
+  font-family:var(--bdp-code,monospace);
+  font-variant-ligatures:none;
+}
+html body :is(pre, .cm-editor .cm-scroller, [data-testid=doris-sql-editor], [data-testid=hbase-sql-editor]) {font-size:14px;line-height:1.6}
+.font-launch,.sign-page header,.sign-brand,.sign-password button,.sign-page [type=submit],.type-sheet footer {display:flex;align-items:center;gap:9px}
+.font-launch {font-size:14px;min-height:40px;min-width:40px;justify-content:center;color:var(--text-primary);border-radius:5px}
+.font-launch:hover {background:var(--bg-inset)}
+[data-testid=header-user-menu-popover] .font-launch {justify-content:flex-start}
+.type-backdrop {position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:14px;background:rgb(3 10 23 / .5)}
+.type-sheet,.sign-page {background:var(--bg-surface-solid);color:var(--text-primary);font-size:14px;line-height:1.55}
+.type-sheet {width:min(440px,100%);min-width:0;max-height:94dvh;overflow:auto;border:1px solid var(--border-strong);padding:24px;border-radius:10px}
+.type-sheet h2 {font-size:19px;font-weight:600}
+.type-sheet p,.sign-page p {margin-top:8px;color:var(--text-secondary)}
+.type-sheet label,.sign-page form label {display:block;margin-top:20px;font-weight:500}
+.sign-page :is(input,select),.type-sheet select {font-size:15px;font-weight:400;background:var(--bg-surface-solid);border:1px solid var(--border-strong);border-radius:5px;width:100%;min-height:44px;padding:8px 10px;margin-top:6px}
+.sign-page :focus-visible,.type-sheet :focus-visible,.font-launch:focus-visible {outline:2px solid #3884e9;outline-offset:2px}
+.type-preview {padding:11px 12px;background:var(--bg-inset);margin-top:6px;overflow-wrap:anywhere;white-space:pre-wrap;font-size:15px}
+.type-sheet footer {margin-top:24px;flex-wrap:wrap}
+.type-sheet footer button {min-height:40px;padding:0 12px;border-radius:5px}
+.type-sheet footer button:first-child {margin-right:auto;padding-left:0;color:var(--text-secondary)}
+.type-sheet footer button:not(.type-primary):hover {background:var(--bg-inset)}
+.type-primary {background:#1859c0;color:white;font-weight:500}
+.type-primary:hover {background:#134da8}
+.sign-page {min-height:100dvh;display:flex;flex-direction:column}
+.sign-page header {padding:12px clamp(12px,3vw,40px);border-bottom:1px solid var(--border-subtle)}
+.sign-brand {margin-right:auto;font-size:19px;font-weight:600;letter-spacing:.01em}
+.sign-brand svg {color:var(--ws-accent,#2563eb)}
+.sign-page header select {width:auto;min-height:38px;margin:0;font-size:14px}
+.sign-page main {width:min(360px,calc(100% - 40px));margin:auto; padding:42px 0 max(60px,15vh)}
+.sign-page h1 {font-size:26px;font-weight:600;letter-spacing:-.025em;line-height:1.3;margin-bottom:24px}
+.sign-page input {min-height:46px}
+.sign-page [aria-invalid=true] {border-color:#d44055}
+.sign-page [role=alert] {color:#b62136;font-size:14px}
+.dark .sign-page [role=alert] {color:#ffa1ac}
+.sign-password {position:relative;padding-top:6px}
+.sign-password input {padding-right:50px;margin:0}
+.sign-password button {position:absolute;right:1px;bottom:1px;height:44px;width:44px;justify-content:center;color:var(--text-secondary)}
+.sign-page [type=submit] {margin-top:26px;justify-content:center;min-height:46px;width:100%;font-size:16px;border-radius:5px}
+@media(max-width:600px) {
+  .sign-page input,.type-sheet select,html body :is([data-testid=doris-sql-editor],[data-testid=hbase-sql-editor]) {font-size:16px}
+  .type-sheet {padding:18px}
+  .type-sheet footer {gap:4px}
+  .sign-page header {gap:4px;flex-wrap:wrap}
+  .sign-brand {gap:4px}
+  .sign-page main {padding-bottom:14vh}
+}

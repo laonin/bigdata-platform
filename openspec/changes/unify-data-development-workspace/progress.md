@@ -164,3 +164,16 @@ R19→R20 另用獨立臨時瀏覽器在 18080 驗收，僅允許已註冊 WSL D
 [七模組操作矩陣](../../../docs/ux-review/r22/matrix.md) · [before](../../../docs/ux-review/r22/r22-before.png) · [after](../../../docs/ux-review/r22/r22-after.png) · [phone-before](../../../docs/ux-review/r22/r22-phone-before.png) · [phone-after](../../../docs/ux-review/r22/r22-phone-after.png) · [switch](../../../docs/ux-review/r22/r22-switch.png) · [sink-before](../../../docs/ux-review/r22/r22-sink-before.png) · [sink-after](../../../docs/ux-review/r22/r22-sink-after.png) · [nav-start](../../../docs/ux-review/r22/r22-nav-start.png) · [nav-before](../../../docs/ux-review/r22/r22-nav-before.png) · [nav-after](../../../docs/ux-review/r22/r22-nav-after.png) · [exit](../../../docs/ux-review/r22/r22-exit.png) · [revoked](../../../docs/ux-review/r22/r22-revoked.png) · [zh-TW](../../../docs/ux-review/r22/r22-zh-TW.png) · [zh-CN](../../../docs/ux-review/r22/r22-zh-CN.png) · [ja](../../../docs/ux-review/r22/r22-ja.png) · [en](../../../docs/ux-review/r22/r22-en.png)
 
 18080 2026-12-30 11:19:19 +08:00 R22 128812 -> 119376 assets/index-BNf7MINC.js assets/index-C4GUMjAX.css jar=29DDB5EE3E17783B3F43A0515186CC9260295A6B004E201D42A5EF63969350BB catalog=85,89 gapMs=1063 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 23 輪
+
+登入去除技術棧與口號，保留狀態與必填定位。登入和帳戶偏好分開設定 UI 與等寬字族。只探測列出的本機字體。缺少等寬字型時採系統 monospace，不把比例 CJK 字體置於其前。用本機受限選項儲存，保留原語言主題，模擬裝置拒絕寫入後取消復原成功。獨立 Edge 預覽、Esc、另頁持久化、手機還原，手寫 SQL 不丟稿；在 18080 另測 HBase 輸入、預覽 Courier New、Esc 及保留，未執行查詢。
+
+比較同範圍具有可見直接文字的元素。1313×768 登入頁字重至少 600 的元素 6→2、小於 12px 3→0。1366×768 資產列表等寬 16→0，Doris 等寬 10→2、小字 15→0。前端 59 項、排程相關 60 項、TypeScript、Vite、Maven package 通過。41 份靜態資產一致，健康及兩心跳正常。部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+新 QA 以合成資料建立 503 筆任務、1 條依賴、2 次成功 MySQL 試跑和歷史終態作業，維護狀態 READY。非真實 Kafka / Flink / Doris，缺維表或腳本預檢會拒絕特徵產稿，後續追蹤。未做外部叢集 9.4。量表 14/10/14/15/9/10/5/4/5/9＝95，保留長表、搜尋、外部服務、壓測和平台字型差異。R24 已重現搜索無結果仍保留 3 個舊節點。
+
+[七模組操作矩陣](../../../docs/ux-review/r23/matrix.md) · [login-before](../../../docs/ux-review/r23/r23-login-before.png) · [login-after](../../../docs/ux-review/r23/r23-login-after.png) · [phone-before](../../../docs/ux-review/r23/r23-phone-before.png) · [phone-after](../../../docs/ux-review/r23/r23-phone-after.png) · [table-before](../../../docs/ux-review/r23/r23-table-before.png) · [table-after](../../../docs/ux-review/r23/r23-table-after.png) · [studio-before](../../../docs/ux-review/r23/r23-studio-before.png) · [studio-after](../../../docs/ux-review/r23/r23-studio-after.png) · [sql-before](../../../docs/ux-review/r23/r23-sql-before.png) · [sql-after](../../../docs/ux-review/r23/r23-sql-after.png) · [preview](../../../docs/ux-review/r23/r23-preview.png) · [edited](../../../docs/ux-review/r23/r23-edited.png) · [required](../../../docs/ux-review/r23/r23-required.png) · [font-phone](../../../docs/ux-review/r23/r23-font-phone.png)
+
+18080 2026-12-30 11:39:22 +08:00 R23 119376 -> 126212 assets/index-Cz1hAwno.js assets/index-CqwEqozm.css jar=29DDB5EE3E17783B3F43A0515186CC9260295A6B004E201D42A5EF63969350BB catalog=85,89 gapMs=824 /ops JS CSS hashes health csrf auth rbac jobs OK
