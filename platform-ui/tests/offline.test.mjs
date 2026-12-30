@@ -349,3 +349,17 @@ test('Doris quick start rejects cross-scope, sink, cluster, database and mapping
   for(const change of [{id:89},{environmentCode:'qa'},{datasourceType:'DORIS_SINK'},{physicalVerified:false},{clusterCode:'else'}])assert.equal(valid({...ds,...change}),undefined);
   for(const change of [{database:'b2'},{physicalClusterId:'q'},{type:'MYSQL_SQL'},{availability:'CONFLICT'}])assert.equal(sameSource(s,{...s,...change}),false);
 });
+
+
+test('large task directory pages without losing exact matches beyond the visible slice',async t=>{
+  const rows=Array.from({length:501},(_,i)=>{const row=task(i+1);row.draft.folderId=0;return row;});
+  const open=t.mock.fn();
+  const root=await render(t,TaskTree,{storageKey:'bulk',catalog:{tasks:rows,folders:[]},open,create(){},copy(){},remove(){},folder(){}});
+  assert.ok(!buttons(root).some(b=>content(b).includes('Task 501')));
+  await click(root,'Load more tasks');
+  await click(root,'Task 71');
+  const field=root.root.findByType('input');
+  await act(async()=>field.props.onChange({target:{value:'#501'}}));
+  await click(root,'Task 501');
+  assert.deepEqual(open.mock.calls.map(c=>c.arguments[0].id),[71,501]);
+});

@@ -81,16 +81,28 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     let raw:number[]=[];
     try { const saved=JSON.parse(localStorage.getItem(layoutKey)??'[]');if(Array.isArray(saved))raw=saved; } catch { /* 可在禁用儲存空間時編輯 */ }
     const value=(i:number,lo:number,hi:number,d:number)=>Number.isFinite(raw[i])?Math.min(hi,Math.max(lo,raw[i])):d;
-    return {tree:value(0,185,345,204),settings:value(1,185,345,236),result:value(2,105,450,146),
-      left:raw[3]!==0,right:raw[4]!==0,output:raw[5]!==0};
+    // 舊版自動顯示屬性面板亦會寫入偏好，只遷移自訂尺寸。
+    if(raw.length===6){
+      if(raw[0]===204)delete raw[0];
+      if(raw[1]===236)delete raw[1];
+      if(raw[2]===146)delete raw[2];
+      raw[4]=0;
+    }
+    return {tree:value(0,185,345,236),settings:value(1,185,345,320),result:value(2,105,450,236),
+      left:raw[3]!==0,right:raw[4]===1,output:raw[5]!==0};
   });
   useEffect(()=>{
-    try{localStorage.setItem(layoutKey,JSON.stringify([sizes.tree,sizes.settings,sizes.result,+sizes.left,+sizes.right,+sizes.output]));}catch{/* 僅本頁有效 */}
+    try{localStorage.setItem(layoutKey,JSON.stringify([sizes.tree,sizes.settings,sizes.result,+sizes.left,+sizes.right,+sizes.output,2]));}catch{/* 僅本頁有效 */}
   },[sizes,layoutKey]);
+  const [revealed,reveal]=useState<number>();
+  const settingsVisible=sizes.right || (revealed!==undefined && revealed===selected);
   const [focused,setFocused]=useState(false);
   const [more,setMore]=useState(false);
   const pointer=useRef(0);
   const resize=(n:number)=>setSizes(prev=>({...prev,result:Math.min(450,Math.max(105,n))}));
+  const [maximized,maximize]=useState(false);
+  const [panel,setPanel]=useState<'preview'|'history'>();
+  const cursors=useRef(new Map<number,{anchor:number;head:number}>());
   const showResults=!focused && sizes.output;
   const popup=useRef<HTMLButtonElement>(null);
   useEffect(()=>{
@@ -117,7 +129,17 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [compareId,setCompareId]=useState<number>();
   const latest=task?.id ? data.tasks.find(item=>item.id===task.id && item.revision>task.revision) : undefined;
   const dirty = buffers.some(item => item.dirty);
-  const run = data.runs.find(r => r.id === runId && r.taskId === task?.id) ?? data.runs.find(r => r.taskId === task?.id);
+  const runs=useMemo(()=>data.runs.filter(r=>r.taskId===task?.id).sort((a,b)=>b.createdAt-a.createdAt || b.id-a.id),[data.runs,task?.id]);
+  const run=runs.find(r=>r.id===runId)??runs[0];
+  const historyAllowed=has('scheduler:instance:view');
+  const visiblePanel=panel??(run && historyAllowed?'history':undefined);
+  const expanded=showResults && (visiblePanel==='preview'||(visiblePanel==='history' && historyAllowed && !!run));
+  function togglePanel(next:'preview'|'history') {
+    maximize(false);
+    setPanel(next);
+    setSizes(s=>({...s,output:next!==visiblePanel || !showResults}));
+  }
+  useEffect(()=>{setPanel(undefined);maximize(false);setRunId(0);},[selected]);
   const editable = act(task?.id ? 'scheduler:task:edit' : 'scheduler:task:create');
   const schema = useMemo(() => Object.fromEntries(datasources.flatMap(d => d.tableName
     ? [[d.tableName, Object.keys(d.schemaMetadata ?? {})]] : [])), [datasources]);
@@ -125,7 +147,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   function open(task:Task, create=false) {
     const key = create ? -(++sequence.current) : task.id;
     if (!buffers.some(b => b.key === key)) setBuffers(prev => [...prev,{key,task,dirty:create}]);
-    if(create){setFocused(false);setSizes(prev=>({...prev,right:true}));}
+    if(create){setFocused(false);reveal(key);}
     setMore(false);
     select(key);setSection(create ? 'basic' : 'script');setRunId(0);
   }
@@ -174,7 +196,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     if (field) {
       setBuffers(list=>list.map(b=>b.key===selected?{...b,checked:true}:b));
       setMore(false);setFocused(false);setSection(field==='script'?'script':'basic');
-      setSizes(prev=>({...prev,right:true}));
+      reveal(selected);
       requestAnimationFrame(()=>{
         const input=document.querySelector<HTMLElement>(field==='script'?'.bd-studio .cm-content':'.bd-studio [data-field="'+field+'"]');
         input?.focus();input?.scrollIntoView({block:'center'});
@@ -224,7 +246,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         if (saved) setBuffers(prev => prev.map(b => b.task.id===task.id && !b.dirty ? {...b,task:saved} : b));
       } else setRunId(0);
     };
-    if (type === 'testrun') {setFocused(false);setSizes(prev=>({...prev,output:true}));void data.execute(ok);}
+    if (type === 'testrun') {setPanel('history');setFocused(false);setSizes(prev=>({...prev,output:true}));void data.execute(ok);}
     else setConfirm({title:t(`off.${type}`),task,ok});
   }
   function remove(task:Task) {
@@ -238,7 +260,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const trigger=useRef<HTMLElement|null>(null);
   function inspect(task:Task, kind:Review['kind']) {
     if(kind==='lineage' && invalidSource){
-      setFocused(false);setSection('basic');setSizes(s=>({...s,right:true}));
+      setFocused(false);setSection('basic');reveal(selected);
       requestAnimationFrame(()=>document.querySelector<HTMLSelectElement>('.bd-source')?.focus());
       return;
     }
@@ -300,8 +322,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       {latest.draft.script===task.draft.script ? <p>{t('ux.same')}</p> : <ScriptDiff before={latest.draft.script} after={task.draft.script}/>}
       <SettingsDiff before={latest.draft} after={task.draft} catalog={data}/>
     </WorkbenchDrawer>}
-    <div className="bd-studio" data-left={!task || (!focused && sizes.left)} data-right={!!task && !focused && sizes.right}
-      data-focused={focused} data-results={showResults}
+    <div className="bd-studio" data-left={!task || (!focused && sizes.left)} data-right={!!task && !focused && settingsVisible}
+      data-focused={focused} data-results={expanded} data-max={expanded && maximized}
       style={{'--tree':sizes.tree+'px','--settings':sizes.settings+'px','--output':sizes.result+'px'} as React.CSSProperties}>
       <div className="bd-narrow bd-row mb-3">
         {(['tasks','script','basic'] as const).map(id => <button className="bd-btn" disabled={!task && id==='basic'} aria-pressed={section===id} key={id}
@@ -326,20 +348,27 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         </div>
         <div className="bd-layout">
           {([['left','off.tasks',PanelLeft],['right','off.basic',PanelRight],['output','ux.results',PanelBottom]] as const).map(([k,label,Icon])=>
-            <button key={k} type="button" aria-label={t(label)} title={t(label)} aria-pressed={!focused && sizes[k]}
-              onClick={()=>{setFocused(false);setSizes(prev=>({...prev,[k]:focused || !prev[k]}));}}><Icon size={15}/></button>)}
+            <button key={k} type="button" aria-label={t(label)} title={t(label)} aria-pressed={k==='output'?expanded:!focused && (k==='right'?settingsVisible:sizes[k])}
+              onClick={()=>{setFocused(false);if(k==='output'){togglePanel(run && historyAllowed ? visiblePanel??'history':'preview');return;}
+                if(k==='right'){reveal(undefined);setSizes(prev=>({...prev,right:focused || !settingsVisible}));return;}
+                setSizes(prev=>({...prev,[k]:focused || !prev[k]}));}}><Icon size={15}/>{k==='right' && <span>{t(label)}</span>}</button>)}
           {task && <button type="button" title={t('ux.focus')} aria-label={t('ux.focus')} aria-pressed={focused}
             onClick={()=>setFocused(v=>!v)}>{focused?<Minimize size={15}/>:<Maximize size={15}/>}</button>}
         </div></div>}
         {task ? <>
           <div className="bd-actions bd-row p-2 border-b dark:border-slate-800">
-            {editable && <button className="bd-btn" title="Ctrl+S" disabled={data.busy || !current?.dirty} onClick={save}>
+            <button className="bd-engine" onClick={()=>{setFocused(false);setSection('basic');reveal(selected);
+              requestAnimationFrame(()=>document.querySelector<HTMLSelectElement>('.bd-source')?.focus());}}>
+              <strong>{task.draft.type.replace('_SQL','')}{source && ' · #'+source.id+' / '+source.database}</strong>
+              {required && <span className="bd-muted">{invalidSource?t('off.select'):unavailable?t('ux.designOnly'):t('ux.probeAtRun')}</span>}
+            </button>
+            {editable && <button className="bd-btn primary" title="Ctrl+S" disabled={data.busy || !current?.dirty} onClick={save}>
               <Save size={14}/>{t('common.save')}</button>}
             {act('scheduler:task:testrun') && <button className="bd-btn" title={!persisted ? t('off.saveFirst') : ''}
               disabled={!persisted || data.busy || unavailable} onClick={() => action(task,'testrun')}><Play size={14}/>{t('off.run')}</button>}
             {act('scheduler:lineage:view') && <button className="bd-btn" disabled={data.busy} onClick={() => inspect(task,'lineage')}>
               <GitBranch size={14}/>{t('off.lineage')}</button>}
-            {act('scheduler:task:publish') && <button className="bd-btn primary" disabled={!persisted || data.busy || unavailable}
+            {act('scheduler:task:publish') && <button className="bd-btn" disabled={!persisted || data.busy || unavailable}
               onClick={() => action(task,'publish')}><UploadCloud size={14}/>{t('off.publish')}</button>}
             {!!task.id && <button ref={popup} className="bd-btn bd-more" aria-label={t('common.more')} aria-expanded={more}
               onClick={()=>setMore(!more)}><Ellipsis size={16}/></button>}
@@ -350,37 +379,43 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
               onClick={() => action(task,task.state === 'PAUSED' ? 'resume':'pause')}>{t(task.state==='PAUSED'?'off.resume':'off.pause')}</button>}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs px-3 py-1.5 [overflow-wrap:anywhere]">
-            <strong>{task.draft.type}{source && ' · #'+source.id+' / '+source.database}</strong>
-            {required && <span className="bd-muted">{invalidSource?t('off.select'):unavailable?t('ux.designOnly'):t('ux.probeAtRun')}</span>}
+          <div className="bd-edit-note">
             {current?.dirty && <span className="bd-muted">{!task.id && task.draft.type.endsWith('_SQL') && act('scheduler:lineage:view') && (!task.code.trim() || !task.draft.name.trim()) &&
               <button className="font-semibold underline mr-3 underline-offset-2" disabled={data.busy || !task.draft.script.trim()} onClick={()=>inspect(task,'lineage')}>{t('ux.nameFrom')}</button>}
-            {current.checked && errors.script?<span className="bd-error" role="alert">{errors.script}</span>:<kbd>Ctrl S</kbd>}</span>}
+            {current.checked && errors.script?<span className="bd-error" role="alert">{errors.script}</span>:null}</span>}
           </div>
-          <ScriptEditor key={selected} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
+          <ScriptEditor key={selected} cursorKey={selected} cursors={cursors.current} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
             readOnly={!editable || data.busy} schema={schema} report={data.report}/>
-          {showResults && <div className="bd-split" role="separator" aria-orientation="horizontal" tabIndex={0}
+          {expanded && !maximized && <div className="bd-split" role="separator" aria-orientation="horizontal" tabIndex={0}
             aria-label={t('ux.results')} aria-valuemin={105} aria-valuemax={450} aria-valuenow={sizes.result}
             onPointerDown={e=>{pointer.current=sizes.result+e.clientY;e.currentTarget.setPointerCapture(e.pointerId);}}
             onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))resize(pointer.current-e.clientY);}}
             onKeyDown={e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();resize(sizes.result+(e.key==='ArrowUp'?20:-20));}}}/>}
-          <div className="bd-output" hidden={!showResults}>
+          {!focused && <div className="bd-console">
+            <div className="bd-console-tabs">
+              {!!runs.length && historyAllowed && <button aria-expanded={expanded && visiblePanel==='history'} onClick={()=>togglePanel('history')}>{t('off.history')} ({runs.length})</button>}
+              <button aria-expanded={expanded && visiblePanel==='preview'} onClick={()=>togglePanel('preview')}>{t('off.preview')}</button>
+              {!runs.length && historyAllowed && <span className="bd-muted">{t('ux.noRuns')}</span>}
+              {expanded && <button className="ml-auto" aria-label={t(maximized?'ux.restoreEditor':'ux.maxOutput')} title={t(maximized?'ux.restoreEditor':'ux.maxOutput')}
+                onClick={()=>maximize(v=>!v)}>{maximized?<Minimize size={15}/>:<Maximize size={15}/>}</button>}
+            </div>
+          {expanded && <div className="bd-output">
+          {visiblePanel==='preview' &&
           <div className="bd-run-options bd-row p-2">
             <label className="bd-label flex-1">{t('off.biz')} · UTC<input type="datetime-local" value={business}
               onChange={e => setBusiness(e.target.value)}/></label>
             <button className="bd-btn self-end" disabled={data.busy || !business} onClick={() => inspect(task,'preview')}>{t('off.preview')}</button>
-          </div>
-          {has('scheduler:instance:view') && <div className="bd-results p-3 space-y-2">
+          </div>}
+          {visiblePanel==='history' && historyAllowed && run && <div className="bd-results p-3 space-y-2">
             <label className="bd-label">{t('off.history')}
-              <select disabled={!run} value={run?.id ?? 0} onChange={e => setRunId(Number(e.target.value))}>
-                {!run && <option value={0}>{t('off.empty')}</option>}
-                {data.runs.filter(r => r.taskId === task.id).map(r => <option key={r.id} value={r.id}>
+              <select value={run.id} onChange={e => setRunId(Number(e.target.value))}>
+                {runs.map(r => <option key={r.id} value={r.id}>
                   #{r.id} · {r.state} · {formatDateTime(r.createdAt)} · {(r.updatedAt-r.createdAt)/1000}s</option>)}
               </select>
             </label>
-            {run && act('scheduler:instance:log') && <RunLogs run={run} locate={!current?.dirty && !run.versionNo}/>}
+            {run && act('scheduler:instance:log') && <RunLogs key={run.id} run={run} locate={!current?.dirty && !run.versionNo}/>}
           </div>}
-          </div>
+          </div>}</div>}
         </> : <div className="grid place-items-center min-h-80 p-6">
           <div className="space-y-4 max-w-md">
             <h2 className="font-semibold text-lg">{t('off.studio')}</h2>
@@ -409,7 +444,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     </WorkbenchDrawer>}
     {task && review?.key === selected && (review.kind === 'lineage'
       ? <LineageReview suggestions={editable?targetNames(task,review.result,occupied):[]}
-        adopt={(code,name)=>{change({...task,code,draft:{...task.draft,name}});setSection('basic');setFocused(false);setSizes(s=>({...s,right:true}));dismiss();}}
+        adopt={(code,name)=>{change({...task,code,draft:{...task.draft,name}});setSection('basic');setFocused(false);reveal(selected);dismiss();}}
         current={task} sources={data.sources} tasks={data.tasks} analysis={review.result} close={dismiss}
         apply={editable && act('scheduler:lineage:manage') ? edges => {patch({edges,confirmed:true});dismiss();} : undefined}/>
       : <WorkbenchDrawer title={t(review.kind === 'versions'?'off.versions':'off.preview')} close={dismiss} wide>

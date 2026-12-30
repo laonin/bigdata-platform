@@ -1,5 +1,5 @@
 import { ChevronRight, ChevronDown, FolderClosed, FileCode2, Database, FolderPlus, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
 import type { Task, Catalog } from './model';
@@ -24,6 +24,7 @@ export function TaskTree({catalog,storageKey,active,open,copy,create,folder,remo
 }) {
   const {t} = useI18n();
   const {act} = usePermission();
+  const input=useRef<HTMLInputElement>(null);
   const [search,setSearch] = useState('');
   const [parent,setParent] = useState(0);
   const [menu,setMenu] = useState<Task>();
@@ -46,13 +47,24 @@ export function TaskTree({catalog,storageKey,active,open,copy,create,folder,remo
       <button className="flex flex-1 items-center gap-2 min-w-0 py-2 text-left" onClick={() => visit(task)} title={task.code + ' · ' + task.draft.name}>
         <Icon size={14} className="shrink-0 text-sky-600"/>
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere] leading-4">
-          <span className="block text-[13px] font-medium">{task.draft.name}</span>
+          <span className="bd-task-name block text-[13px] font-medium"><bdi>{task.draft.name}</bdi></span>
           <span className="block text-[11px] bd-muted">{task.publishedNo ? 'v' + task.publishedNo : t('off.draft')} · #{task.id}{task.draft.datasourceId?' / '+task.draft.type.replace('_SQL','')+' #'+task.draft.datasourceId:''}</span>
         </span>
       </button>
       <button className="w-7 h-9 shrink-0" aria-label={t('common.more')} onClick={() => setMenu(task)}>⋯</button>
     </div>;
   }
+  const [limits,setLimits]=useState<Record<number,number>>({});
+  function items(tasks:Task[],folderId:number){
+    const limit=limits[folderId]??40;
+    return <>
+      {tasks.slice(0,limit).map(item)}
+      {tasks.length>limit && <button className="bd-btn w-full" onClick={()=>setLimits(prev=>({...prev,[folderId]:limit+40}))}>
+        {t('ux.moreTasks')} · {limit}/{tasks.length}
+      </button>}
+    </>;
+  }
+  const matches=query?catalog.tasks.filter(task=>(task.code+' '+task.draft.name+' #'+task.id).toLowerCase().includes(query)):catalog.tasks;
   function tree(id:number):React.ReactNode {
     return <>
       {catalog.folders.filter(f => f.parentId === id).map(f => {
@@ -69,17 +81,21 @@ export function TaskTree({catalog,storageKey,active,open,copy,create,folder,remo
           {show && <div className="pl-2 border-l border-slate-200 dark:border-slate-700">{tree(f.id)}</div>}
         </div>;
       })}
-      {catalog.tasks.filter(task => task.draft.folderId === id).map(item)}
+      {items(catalog.tasks.filter(task => task.draft.folderId === id),id)}
     </>;
   }
   return <div className="p-3 space-y-2">
-    <div className="bd-row"><h2 className="bd-caption mr-auto">{t('off.tasks')}</h2>
+    <div className="bd-tree-head">
+    <div className="bd-row"><h2 className="bd-caption mr-auto">{t('off.tasks')} <span role="status">{matches.length}</span></h2>
       {add && <button className="bd-btn" title={t('off.newFolder')} aria-label={t('off.newFolder')} onClick={() => folder(parent)}>
         <FolderPlus size={15}/></button>}
+    {add && <button className="bd-btn" aria-label={t('off.new')} title={t('off.new')} onClick={() => create(parent)}><Plus size={16}/><span className="sr-only">{t('off.new')}</span></button>}
     </div>
-    {add && <button className="bd-btn primary w-full" onClick={() => create(parent)}><Plus size={14}/>{t('off.new')}</button>}
-    <input type="search" placeholder={t('off.search')} value={search} onChange={e => setSearch(e.target.value)}/>
-    {query ? catalog.tasks.filter(task => (task.code + task.draft.name).toLowerCase().includes(query)).map(item) : <>
+    <div className="bd-find-task"><input ref={input} type="search" placeholder={t('off.search')} value={search} aria-label={t('off.search')} onChange={e => {setSearch(e.target.value);setLimits(prev=>({...prev,[-1]:40}));}}/>
+    {search && <button type="button" aria-label={t('ux.clearSearch')} onClick={()=>{setSearch('');input.current?.focus();}}>×</button>}
+    </div>
+    </div>
+    {query ? matches.length?items(matches,-1):<p className="bd-muted">{t('off.empty')}</p> : <>
       <button className={'bd-row py-1 ' + (!parent ? 'font-bold text-sky-600' : '')} onClick={() => setParent(0)}>
         <FolderClosed size={14}/>{t('off.root')}</button>
       <div>{tree(0)}</div>

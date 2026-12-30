@@ -19,7 +19,8 @@ const words:Record<string,string>={
 };
 
 /** 只在頁籤、方言或主題變更時重建編輯器，外部回填內容時保持游標與歷史可用。 */
-export function ScriptEditor({value,type,change,schema,readOnly,report}: {
+export function ScriptEditor({value,type,change,schema,readOnly,report,cursorKey,cursors}: {
+  cursorKey:number; cursors:Map<number,{anchor:number;head:number}>;
   value:string; type:Engine; change:(text:string)=>void; schema:Record<string,string[]>;
   readOnly:boolean; report:(e:unknown)=>void;
 }) {
@@ -39,6 +40,8 @@ export function ScriptEditor({value,type,change,schema,readOnly,report}: {
         if (!readOnly && update.docChanged) listener.current(update.state.doc.toString());
       }),
     ]});
+    const caret=cursors.get(cursorKey);
+    if(caret && Math.max(caret.anchor,caret.head)<=value.length)editor.dispatch({selection:caret,scrollIntoView:true});
     view.current = editor;
     // 只接受目前編輯器中可定位的行號，不從失敗訊息猜測缺失的來源位置。
     const jump=(event:Event)=>{
@@ -49,7 +52,10 @@ export function ScriptEditor({value,type,change,schema,readOnly,report}: {
       editor.focus();
     };
     window.addEventListener('bdp-studio-line',jump);
-    return () => { window.removeEventListener('bdp-studio-line',jump); editor.destroy(); view.current = undefined; };
+    return () => {
+      const {anchor,head}=editor.state.selection.main;
+      cursors.set(cursorKey,{anchor,head});
+      window.removeEventListener('bdp-studio-line',jump); editor.destroy(); view.current = undefined; };
   },[type,isDark,schema,readOnly,locale]);
 
   useEffect(() => {
