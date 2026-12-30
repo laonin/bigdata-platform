@@ -117,8 +117,12 @@ class SchedulerTest {
     }
 
     private DispatchLedger.Attempt dispatch(String type,boolean idempotent,int retries) {
+        return dispatch(type,idempotent,retries,type.endsWith("_SQL")?"select 1":"print(1)");
+    }
+
+    private DispatchLedger.Attempt dispatch(String type,boolean idempotent,int retries,String script) {
         var draft=new Draft("測試",0,"tester",type,type.endsWith("_SQL")?3L:null,
-                type.endsWith("_SQL")?"select 1":"print(1)","0 0 * * * *","UTC",
+                script,"0 0 * * * *","UTC",
                 5,60,retries,5,true,1,idempotent,Map.of(),"","",List.of(),true);
         due(f.publish(f.tx.execute(s->f.service.save(0,new Edit("retry",0,draft)))).id(),3600000);
         f.tx.executeWithoutResult(s->{
@@ -169,6 +173,40 @@ class SchedulerTest {
                 ? new String[]{"SQL_EXECUTION_FAILED"} : new String[]{"QUERY_CANCELLED","SQL_CANCEL_CONFIRMED"};
         f.tx.executeWithoutResult(s->ledger.accept(a,report(a,status,status,1,false,lines),3600001));
         assertEquals(InstanceState.valueOf(expected),runs.get(1,a.run().id()).state());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "DORIS_SQL,1,TIMEOUT,TIMEOUT",
+        "DORIS_SQL,1,FAILED,SQL_EXECUTION_FAILED",
+        "HIVE_SQL,0,TIMEOUT,TIMEOUT",
+        "HIVE_SQL,0,FAILED,SQL_EXECUTION_FAILED",
+        "HIVE_SQL,0,TIMEOUT,SQL_CANCEL_UNCONFIRMED"
+    })
+    void completedStatementStopsReplayEvenAtZero(String type,int affected,String state,String cause) {
+        f.sources.setSources(Map.of(1L,List.of(new Source(3,"engine",type,"dw","test"))));
+        var a=dispatch(type,true,1,"insert into sink_table select * from src_table; select 2");
+        String first="statement 1 affected "+affected;
+        f.tx.executeWithoutResult(s->ledger.accept(a,report(a,state,cause,1,true,first),3600001));
+        String[] events=cause.equals("TIMEOUT")?new String[]{"QUERY_CANCELLED","SQL_CANCEL_CONFIRMED"}:new String[]{cause};
+        f.tx.executeWithoutResult(s->{
+            ledger.accept(a,report(a,state,cause,2,false,events),3600002);
+            planner.release(3620000);
+            ledger.claim("one",1,3620000);
+        });
+        var run=runs.get(1,a.run().id());
+        assertEquals(InstanceState.valueOf(state),run.state());
+        assertEquals("SQL_PARTIAL_EXECUTION:"+cause,run.reason());
+        assertEquals(1,run.attemptNo());
+        assertEquals(first,runs.logs(1,run.id(),1,0).get(0).message());
+        assertTrue(ledger.outstanding().isEmpty());
+    }
+
+    @Test
+    void scriptOutputCannotTriggerSqlPolicy() {
+        var a=dispatch("PYTHON",true,1);
+        f.tx.executeWithoutResult(s->ledger.accept(a,report(a,"FAILED","FAILED",1,false,"statement 1 affected 1"),3600001));
+        assertEquals(RETRY_WAIT,runs.get(1,a.run().id()).state());
     }
 
     @Test

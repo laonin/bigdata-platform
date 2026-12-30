@@ -408,3 +408,5 @@ R40 後端先驗。獨立 [兩次 FE 實測](../../../docs/ux-review/lab-olap36/
 [七模組操作矩陣](../../../docs/ux-review/r40/matrix.md) · [rules-before](../../../docs/ux-review/r40/r40-rules-before.png) · [rules-after](../../../docs/ux-review/r40/r40-rules-after.png) · [run-before](../../../docs/ux-review/r40/r40-run-before.png) · [run-after](../../../docs/ux-review/r40/r40-run-after.png) · [detail](../../../docs/ux-review/r40/r40-detail.png) · [review](../../../docs/ux-review/r40/r40-review.png) · [batch](../../../docs/ux-review/r40/r40-batch.png)
 
 18080 2026-12-30 14:26:33 +08:00 R40 99524 -> 125780 assets/index-feWEzuLm.js assets/index-DTxE6fhL.css jar=4A50697B60772CAD03A8B802564A42ADEDD97D2189C915CDEA865E9DF5563868 catalog=85,89 gapMs=1023 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+R41 調度修正。R40 的獨立重播測試中 4 組多語句仍會第二次派發。改以同一派發的完整語句完成事件判斷，零列也記為可能已寫入。實例附 SQL_PARTIAL_EXECUTION 與原因，保留原日誌及終態。SchedulerTest 24、BatchTest 9 項通過。
