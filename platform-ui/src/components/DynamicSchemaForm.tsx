@@ -30,7 +30,15 @@ export function buildSchemaDefaults(schema?: JsonSchemaObject | null): Record<st
   return result;
 }
 
+const hbaseLabels = {
+  zkQuorum: 'ux.zkHosts', zkPort: 'ux.zkPort', znodeParent: 'ux.zkRoot',
+  webUiUrl: 'ux.hbWeb', columnFamily: 'ux.hbFamily', authMode: 'ux.hbAuth',
+  kerberosPrincipal:'ux.hbPrincipal', masterPrincipal:'ux.hbMaster', regionServerPrincipal:'ux.hbRegion',
+  krb5ConfPath:'ux.hbConfig', rpcTimeoutMs:'ux.hbTimeout', keytabBase64:'ux.hbKeytab'
+} as const;
+
 interface DynamicSchemaFormProps {
+  clusterKind?: string;
   schema?: JsonSchemaObject | null;
   values: Record<string, unknown>;
   onChange: (nextValues: Record<string, unknown>) => void;
@@ -41,6 +49,7 @@ interface DynamicSchemaFormProps {
 
 export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
   schema,
+  clusterKind,
   values,
   onChange,
   isSecret = false,
@@ -52,6 +61,7 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
   const [replacingSecretKeys, setReplacingSecretKeys] = useState<Record<string, boolean>>({});
   const [arrayDrafts, setArrayDrafts] = useState<Record<string, string>>({});
 
+  const hbase = clusterKind === 'HBASE';
   const properties = schema?.properties || {};
   const entries = Object.entries(properties);
   const requiredSet = new Set(schema?.required || []);
@@ -119,10 +129,20 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
 
   const renderField = (key: string, prop: JsonSchemaProperty) => {
     const isRequired = requiredSet.has(key);
-    const label = prop.title || key;
+    const translation = hbase && Object.prototype.hasOwnProperty.call(hbaseLabels, key) ? hbaseLabels[key as keyof typeof hbaseLabels] : undefined;
+    const label = translation ? t(translation) : prop.title || key;
+    const fieldId = testIdPrefix + '-' + key;
+    const help = hbase && translation ? (
+      key === 'zkQuorum' ? t('ux.zkList') :
+      key === 'authMode' ? t('ux.hbExperimental') :
+      key === 'krb5ConfPath' ? t('ux.krbRestriction') :
+      key === 'webUiUrl' ? t('ux.webRestriction') :
+      prop.minimum !== undefined && prop.maximum !== undefined ? prop.minimum + ' – ' + prop.maximum : null
+    ) : prop.description;
     const rawVal = values[key];
     const hasExperimentalNote = Boolean(
-      prop.description && prop.description.toLowerCase().includes('experimental'),
+      prop.description && prop.description.toLowerCase().includes('experimental') &&
+        (!hbase || key !== 'authMode' || rawVal === 'KERBEROS'),
     );
     const hasStoredMask =
       isSecret && storedSecretSet.has(key) && rawVal === SECRET_MASK && !replacingSecretKeys[key];
@@ -146,15 +166,15 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
                 </span>
               )}
             </div>
-            {prop.description && (
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-words">{prop.description}</p>
+            {help && (
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-words">{help}</p>
             )}
           </div>
           <input
             type="checkbox"
             checked={checked}
             onChange={(e) => updateField(key, e.target.checked)}
-            data-testid={`${testIdPrefix}-${key}`}
+            id={fieldId} aria-label={label} data-testid={fieldId}
             className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 accent-sky-500 shrink-0 cursor-pointer"
           />
         </div>
@@ -171,7 +191,7 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
             : '';
       return (
         <div key={key} className="space-y-1">
-          <label className="flex items-center gap-1.5 flex-wrap text-[13px] font-medium text-slate-700 dark:text-slate-200">
+          <label htmlFor={fieldId} className="flex items-center gap-1.5 flex-wrap text-[13px] font-medium text-slate-700 dark:text-slate-200">
             <span>{label}</span>
             {isRequired ? (
               <span className="text-rose-500 font-bold">*</span>
@@ -189,7 +209,7 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
             required={isRequired}
             value={strVal}
             onChange={(e) => updateField(key, e.target.value)}
-            data-testid={`${testIdPrefix}-${key}`}
+            id={fieldId} aria-label={label} data-testid={fieldId}
             className={`${inputClass} font-mono`}
           >
             {!isRequired && prop.default === undefined && <option value="">— {t('admin.schemaOptional')} —</option>}
@@ -200,9 +220,9 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
               </option>
             ))}
           </select>
-          {prop.description && (
+          {help && (
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug break-words">
-              {prop.description}
+              {help}
             </p>
           )}
         </div>
@@ -214,14 +234,14 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
       const list = Array.isArray(rawVal) ? rawVal.map(String) : [];
       return (
         <div key={key} className="sm:col-span-2 space-y-1.5">
-          <label className="flex items-center gap-1.5 flex-wrap text-[13px] font-medium text-slate-700 dark:text-slate-200">
+          <label htmlFor={fieldId} className="flex items-center gap-1.5 flex-wrap text-[13px] font-medium text-slate-700 dark:text-slate-200">
             <span>{label}</span>
             <span className="text-[11px] font-mono text-slate-400">({key})</span>
             {isRequired && <span className="text-rose-500 font-bold">*</span>}
           </label>
-          {prop.description && (
+          {help && (
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug break-words">
-              {prop.description}
+              {help}
             </p>
           )}
           {list.length > 0 && (
@@ -256,7 +276,7 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
                 }
               }}
               placeholder={prop.items?.pattern ? 'host:port' : key}
-              data-testid={`${testIdPrefix}-${key}`}
+              id={fieldId} aria-label={label} data-testid={fieldId}
               className={`${inputClass} font-mono flex-1 min-w-0`}
             />
             <button
@@ -277,7 +297,7 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
       const numVal = rawVal !== undefined && rawVal !== null ? String(rawVal) : '';
       return (
         <div key={key} className="space-y-1">
-          <label className="flex items-center gap-1.5 flex-wrap text-[13px] font-medium text-slate-700 dark:text-slate-200">
+          <label htmlFor={fieldId} className="flex items-center gap-1.5 flex-wrap text-[13px] font-medium text-slate-700 dark:text-slate-200">
             <span>{label}</span>
             {isRequired ? (
               <span className="text-rose-500 font-bold">*</span>
@@ -296,12 +316,12 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
               updateField(key, v === '' ? '' : Number(v));
             }}
             placeholder={prop.default !== undefined ? String(prop.default) : key}
-            data-testid={`${testIdPrefix}-${key}`}
+            id={fieldId} aria-label={label} data-testid={fieldId}
             className={`${inputClass} font-mono`}
           />
-          {prop.description && (
+          {help && (
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug break-words">
-              {prop.description}
+              {help}
             </p>
           )}
         </div>
@@ -313,7 +333,7 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
       return (
         <div key={key} className="sm:col-span-2 space-y-1.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <label className="flex items-center gap-1.5 flex-wrap text-[13px] font-medium text-slate-700 dark:text-slate-200">
+            <label htmlFor={fieldId} className="flex items-center gap-1.5 flex-wrap text-[13px] font-medium text-slate-700 dark:text-slate-200">
               {isSecret && <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
               <span>{label}</span>
               <span className="text-[11px] font-mono text-slate-400">({key})</span>
@@ -358,14 +378,14 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
               value={typeof rawVal === 'string' ? rawVal : ''}
               onChange={(e) => updateField(key, e.target.value)}
               placeholder={isSecret ? '-----BEGIN CERTIFICATE----- / Base64...' : key}
-              data-testid={`${testIdPrefix}-${key}`}
+              id={fieldId} aria-label={label} data-testid={fieldId}
               className="w-full p-3 rounded-xl bg-white dark:bg-slate-950/75 border border-slate-300/80 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
             />
           )}
 
-          {prop.description && (
+          {help && (
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug break-words">
-              {prop.description}
+              {help}
             </p>
           )}
         </div>
@@ -379,7 +399,7 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
 
     return (
       <div key={key} className="space-y-1">
-        <label className="flex items-center gap-1.5 flex-wrap text-[13px] font-medium text-slate-700 dark:text-slate-200">
+        <label htmlFor={fieldId} className="flex items-center gap-1.5 flex-wrap text-[13px] font-medium text-slate-700 dark:text-slate-200">
           {isSecret && <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
           <span>{label}</span>
           {isRequired ? (
@@ -403,9 +423,9 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
             value={strVal}
             onChange={(e) => updateField(key, e.target.value)}
             placeholder={
-              prop.default !== undefined ? String(prop.default) : isSecret ? SECRET_MASK : key
+              prop.default !== undefined ? String(prop.default) : isSecret ? SECRET_MASK : translation ? undefined : key
             }
-            data-testid={`${testIdPrefix}-${key}`}
+            id={fieldId} aria-label={label} data-testid={fieldId}
             className={`${inputClass} font-mono ${isPasswordInput ? 'pr-10' : ''}`}
           />
           {isPasswordInput && (
@@ -424,23 +444,44 @@ export const DynamicSchemaForm: React.FC<DynamicSchemaFormProps> = ({
             {t('admin.secretPreservedHint')}
           </p>
         )}
-        {prop.description && (
+        {help && (
           <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug break-words">
-            {prop.description}
+            {help}
           </p>
         )}
       </div>
     );
   };
 
+  const primaryKeys = ['zkQuorum','zkPort','znodeParent','authMode'];
+  const basic = entries.filter(([key]) => !hbase || isSecret || requiredSet.has(key) || primaryKeys.includes(key));
+  if (clusterKind) basic.sort(([a],[b]) => Number(requiredSet.has(b)) - Number(requiredSet.has(a))
+    || (hbase ? primaryKeys.indexOf(a) - primaryKeys.indexOf(b) : 0));
+  const advanced = entries.filter(entry => !basic.includes(entry));
+
   return (
     <div className="space-y-3">
-      {schema?.description && (
+      {!hbase && schema?.description && (
         <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{schema.description}</p>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        {entries.map(([key, prop]) => renderField(key, prop))}
+        {basic.map(([key, prop]) => renderField(key, prop))}
       </div>
+      {!!advanced.length && <details className="cluster-options" open={values.authMode === 'KERBEROS' || undefined}
+        onInvalidCapture={event=>{event.currentTarget.open=true}}>
+        <summary>{t('ux.moreConnection')} · {t('badge.experimental')} Kerberos</summary>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {advanced.map(([key,prop]) => renderField(key,prop))}
+        </div>
+      </details>}
+      {hbase && <details className="cluster-options" data-testid={testIdPrefix+'-reference'}>
+        <summary>{t('ux.fieldDocs')}</summary>
+        <p>{schema?.description}</p>
+        <dl>{entries.map(([key, prop]) => <div key={key}>
+          <dt>{key} · {prop.title}</dt>
+          <dd>{prop.description} {prop.pattern && <code>{prop.pattern}</code>}</dd>
+        </div>)}</dl>
+      </details>}
     </div>
   );
 };

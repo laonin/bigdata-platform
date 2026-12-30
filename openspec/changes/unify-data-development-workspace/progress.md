@@ -565,3 +565,14 @@ Edge 在 56472 用 #85，輸入 INSERT 至 bdp_demo.qa49_sales_total，點用寫
 [七模組操作矩陣](../../../docs/ux-review/r53/matrix.md) · [1366-before](../../../docs/ux-review/r53/r53-1366-before.png) · [1366-after](../../../docs/ux-review/r53/r53-1366-after.png) · [1440-before](../../../docs/ux-review/r53/r53-1440-before.png) · [1440-after](../../../docs/ux-review/r53/r53-1440-after.png) · [1280-before](../../../docs/ux-review/r53/r53-1280-before.png) · [1280-after](../../../docs/ux-review/r53/r53-1280-after.png) · [1920-after](../../../docs/ux-review/r53/r53-1920-after.png) · [resized](../../../docs/ux-review/r53/r53-resized.png) · [max](../../../docs/ux-review/r53/r53-max.png) · [sides](../../../docs/ux-review/r53/r53-sides.png) · [phone](../../../docs/ux-review/r53/r53-phone.png)
 
 18080 2026-12-30 15:59:15 +08:00 R53 54136 -> 26728 assets/index-usWVGBKb.js assets/index-DDkohZiS.css jar=B719D0F917293651F58643E47F9F0CF7F8C3E2E783FD762073FB00D5F85CEBD1 catalog=85,89 gapMs=1004 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 54 輪
+
+HBase 註冊保留原資料契約、授權、密鑰處理與驗證，環境與身份、主機清單優先。長版技術資料可展開，Kerberos 單獨標記為實驗性。註冊對話框先聚焦代碼，Esc 返回註冊，管理與瀏覽可雙向回焦。四語按鍵操作、未配置與已配置、兩種主題、超限提示均已驗。#520 為 R52 合成登錄，保持原狀。瀏覽端受控空清單與實際 QA 清單分開測試，不聲稱完成叢集實際連線。未註冊或更動真實集群。字體預覽跨斷點取消由 BODY 修為可見入口，還原 UI 與程式碼字體。前端 81 項、建置、Java 調度 129 項通過。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。合計 91。其他插件仍保留各自描述，未實測實體行動鍵盤、KDC、註冊寫入或探測。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r54/matrix.md) · [375-before](../../../docs/ux-review/r54/r54-375-before.png) · [375-after](../../../docs/ux-review/r54/r54-375-after.png) · [390-after](../../../docs/ux-review/r54/r54-390-after.png) · [ja-after](../../../docs/ux-review/r54/r54-ja-after.png) · [1366-before](../../../docs/ux-review/r54/r54-1366-before.png) · [desktop-after](../../../docs/ux-review/r54/r54-desktop-after.png) · [1366-after](../../../docs/ux-review/r54/r54-1366-after.png) · [arrival-before](../../../docs/ux-review/r54/r54-arrival-before.png) · [arrival-after](../../../docs/ux-review/r54/r54-arrival-after.png) · [return](../../../docs/ux-review/r54/r54-return.png) · [advanced](../../../docs/ux-review/r54/r54-advanced.png)
+
+18080 2026-12-30 16:09:32 +08:00 R54 26728 -> 125052 assets/index-DnsYnjKJ.js assets/index-CWHeUOnX.css jar=B719D0F917293651F58643E47F9F0CF7F8C3E2E783FD762073FB00D5F85CEBD1 catalog=85,89 gapMs=1073 /ops JS CSS hashes health csrf auth rbac jobs OK

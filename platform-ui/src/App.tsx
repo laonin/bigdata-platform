@@ -1141,7 +1141,8 @@ export default function App() {
           {activeNav === 'admin' && (
             <AdminPage
               key={`admin-${activeEnvCode}`}
-              registryType={registryTarget?.scope===queryScope?registryTarget.type:undefined}
+              registryType={registryTarget?.scope===queryScope && mayOpen(grants,'explorer') && canAct(grants,'admin:cluster:manage')
+                ? registryTarget.type : undefined}
               clusterState={clusterState}
               onRefreshUsage={()=>Promise.all([mayOpen(grants,'datasources')&&refreshDatasources(),mayOpen(grants,'jobs')&&refreshJobs()])}
               assetError={!!loadState.datasources.error} jobError={!!loadState.jobs.error}

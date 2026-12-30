@@ -37,6 +37,8 @@ function HeldQuery({note,switchRef,active}:{note:QueryNote;switchRef:DataExplore
 export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = 'ADMIN', onNotify, active, switchRef,openRegistry }) => {
   const { t } = useI18n();
   const note=React.useRef<QueryNote>();
+  const registryLink = React.useRef<HTMLButtonElement>(null);
+  const registryTrip = React.useRef(false);
   const switchView: SwitchQuery = apply => {
     const change=()=>{note.current=undefined;apply();};
     if (switchRef.current) switchRef.current(change);
@@ -117,7 +119,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
   );
 
   // Keep one SQL session in this page only. Stop non-SQL subscribers while hidden.
-  if (!active && tab !== 'sql' && tab !== 'doris') return null;
+
   const activeClusterId = isKafka ? selectedKafkaId : isDoris ? selectedDorisId : selectedHBaseId;
 
   const choices=isKafka?kafkaClusters:isDoris?dorisClusters:hbaseClusters;
@@ -126,6 +128,19 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
   const ready=permitted && !missing && !loading && !error;
   const held=permitted && note.current?.clusterId===activeClusterId && note.current.engine===tab?note.current:undefined;
   const engine=isKafka?'KAFKA':isDoris?'DORIS':'HBASE';
+  useEffect(() => {
+    if (!active || !registryTrip.current || loading) return;
+    const frame = requestAnimationFrame(() => {
+      registryTrip.current = false;
+      (registryLink.current ?? document.querySelector<HTMLButtonElement>('[data-testid=reload-clusters]'))?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, loading]);
+  if (!active && tab !== 'sql' && tab !== 'doris') return null;
+  const manageLink = openRegistry && <button type="button" className="ops-link min-h-[38px]" ref={registryLink}
+    data-testid="open-registry" onClick={() => { registryTrip.current = true; openRegistry(engine); }}>
+    {t('ux.engineRegistry',{engine})}
+  </button>;
   const placeholder=missing?<option disabled value={activeClusterId}>{t('ux.missingTarget')}</option>:null;
   return (
     <div className="space-y-4 md:space-y-5" data-testid="data-explorer-page">
@@ -230,10 +245,11 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
         <span>{t(error?'ux.clusterLoadError':'ux.targetGone')}</span>
         <button className="bd-btn" onClick={()=>{document.querySelector<HTMLButtonElement>('[data-testid=reload-clusters]')?.focus();void loadClusters();}}>{t('ux.retryClusters')}</button>
       </div>}
+      {ready && activeClusterId && tab === 'hbase' && manageLink}
       {ready && !activeClusterId && <section className="hb-setup" data-testid="explorer-setup">
         <h2>{engine} · {t('exp.noCluster')}</h2>
         <p>{t(openRegistry?'ux.engineSetup':'ux.engineOwner')}</p>
-        {openRegistry&&<button type="button" className="bd-btn" data-testid="open-registry" onClick={()=>openRegistry(engine)}>{t('ux.engineRegistry',{engine})}</button>}
+        {manageLink}
       </section>}
       {!ready && held && <HeldQuery note={held} active={active} switchRef={switchRef}/>}
 

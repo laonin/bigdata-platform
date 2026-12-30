@@ -128,7 +128,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [verifyingClusterId, setVerifyingClusterId] = useState<number | null>(null);
   const [deleteClusterTarget, setDeleteClusterTarget] = useState<ClusterItem | null>(null);
   const [clusterDeleting, setClusterDeleting] = useState(false);
-  const clusterModalRef = useModalBehavior(clusterModalOpen, () => setClusterModalOpen(false));
+  const codeField = React.useRef<HTMLInputElement>(null);
+  const nameField = React.useRef<HTMLInputElement>(null);
+  const backToExplorer = React.useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!registryType) return;
+    const frame = requestAnimationFrame(() => backToExplorer.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [registryType]);
+  const clusterModalRef = useModalBehavior(clusterModalOpen, () => setClusterModalOpen(false),
+    { initialFocusRef: editingCluster ? nameField : codeField });
 
   // ==================== 3. Users Tab State ====================
   const [users, setUsers] = useState<UserItem[]>([]);
@@ -327,6 +336,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   // ==================== Cluster Handlers ====================
   const applyPluginTypeDefaults = (typeCode: string) => {
+    if (clusterType === typeCode) return;
+    const oldName = plugins.find(p => p.typeCode === clusterType)?.displayName || clusterType;
+    const env = activeEnvCode || 'default';
+    if (clusterCode === clusterType.toLowerCase() + '-' + env + '-1') setClusterCode(typeCode.toLowerCase() + '-' + env + '-1');
+    if (clusterName === oldName + ' (' + env + ')') setClusterName((plugins.find(p => p.typeCode === typeCode)?.displayName || typeCode) + ' (' + env + ')');
     setClusterType(typeCode);
     const desc = plugins.find((p) => p.typeCode === typeCode);
     setClusterVersion(desc?.defaultVersion || '');
@@ -735,6 +749,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {/* ==================== TAB 2: CLUSTERS & DYNAMIC SCHEMA ==================== */}
       {tab === 'clusters' && (
         <div className="space-y-4" data-testid="admin-clusters-panel">
+          {registryType && <button type="button" ref={backToExplorer} className="ops-link inline-flex items-center gap-2 min-h-[38px]"
+            data-testid="back-to-explorer" onClick={() => window.history.back()}>
+            <ArrowLeft size={16}/>{t('ux.backExplorer')} · {registryType}
+          </button>}
           <ClusterRegistry initialType={registryType} clusters={clusters} env={activeEnvCode} plugins={plugins}
             assetUsage={assetUsage} jobUsage={jobUsage} clusterState={clusterState} assetError={assetError} jobError={jobError}
             loading={pluginsLoading} checking={verifyingClusterId}
@@ -1113,7 +1131,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             className="fixed inset-0 !mt-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
             role="dialog"
             aria-modal="true"
-            data-testid="admin-cluster-modal"
+            data-testid="admin-cluster-modal" aria-labelledby="registry-form-title"
             onClick={() => setClusterModalOpen(false)}
           >
             <div
@@ -1121,10 +1139,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               onClick={(e) => e.stopPropagation()}
               className="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 w-full sm:max-w-3xl h-[94dvh] sm:h-auto sm:max-h-[90vh] rounded-t-3xl sm:rounded-2xl flex flex-col shadow-2xl overflow-hidden"
             >
-              <div className="h-1 bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-400 shrink-0" />
-              <div className="px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+              <div className="cluster-heading">
                 <div>
-                  <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                  <h2 id="registry-form-title">
                     {editingCluster
                       ? t('admin.clusterEditTitle', {
                           code: editingCluster.clusterCode,
@@ -1132,26 +1149,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         })
                       : t('admin.clusterCreateTitle')}
                   </h2>
-                  <p className="text-xs font-mono text-sky-600 dark:text-cyan-300 mt-0.5">
-                    X-BDP-Environment: {activeEnvCode}
+                  <p>
+                    {t('env.label')} · {activeEnvCode} · {clusterType}
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setClusterModalOpen(false)}
+                  aria-label={t('common.close')} onClick={() => setClusterModalOpen(false)}
                   className="min-w-[40px] min-h-[40px] rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <form onSubmit={handleSaveCluster} className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+              <form onSubmit={handleSaveCluster} className="cluster-form">
                 {/* Component Plugin Type Selector */}
                 <div>
                   <label className="block text-[13px] font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
-                    {t('admin.clusterType')}
+                    {t('ux.componentType')}
                   </label>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2" role="group" aria-label={t('ux.componentType')}>
                     {(plugins.length > 0
                       ? plugins
                       : [{ typeCode: clusterType, displayName: clusterType, experimental: false }]
@@ -1161,7 +1178,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         <button
                           key={p.typeCode}
                           type="button"
-                          disabled={Boolean(editingCluster)}
+                          disabled={Boolean(editingCluster)} aria-pressed={active}
                           onClick={() => applyPluginTypeDefaults(p.typeCode)}
                           data-testid={`cluster-type-btn-${p.typeCode}`}
                           className={`min-h-[38px] px-3 rounded-xl text-xs font-mono font-semibold border inline-flex items-center gap-1.5 transition disabled:opacity-60 ${
@@ -1173,7 +1190,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <span>{p.typeCode}</span>
                           {p.experimental && (
                             <span className="px-1.5 py-0.2 rounded text-[10px] bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-                              EXP
+                              {t('badge.experimental')}
                             </span>
                           )}
                         </button>
@@ -1183,38 +1200,38 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
 
                 {/* Core Cluster Identity */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="cluster-identity">
                   <div>
-                    <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
+                    <label htmlFor="registry-Code" className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
                       {t('admin.clusterCode')} *
                     </label>
                     <input
                       required
                       disabled={Boolean(editingCluster)}
-                      value={clusterCode}
+                      id="registry-Code" ref={codeField} value={clusterCode}
                       onChange={(e) => setClusterCode(e.target.value)}
                       data-testid="cluster-code-input"
                       className={`${inputClass} font-mono disabled:opacity-60`}
                     />
                   </div>
                   <div>
-                    <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
+                    <label htmlFor="registry-Name" className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
                       {t('admin.clusterName')} *
                     </label>
                     <input
                       required
-                      value={clusterName}
+                      id="registry-Name" ref={nameField} value={clusterName}
                       onChange={(e) => setClusterName(e.target.value)}
                       data-testid="cluster-name-input"
                       className={inputClass}
                     />
                   </div>
                   <div>
-                    <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
+                    <label htmlFor="registry-Version" className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
                       {t('admin.clusterVersion')}
                     </label>
                     <input
-                      value={clusterVersion}
+                      id="registry-Version" value={clusterVersion}
                       onChange={(e) => setClusterVersion(e.target.value)}
                       placeholder={selectedDescriptor?.defaultVersion || ''}
                       className={`${inputClass} font-mono`}
@@ -1222,11 +1239,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </div>
                   {selectedDescriptor && selectedDescriptor.supportedDeploymentModes.length > 0 && (
                     <div>
-                      <label className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
+                      <label htmlFor="registry-DeploymentMode" className="block text-[13px] text-slate-600 dark:text-slate-300 mb-1">
                         {t('admin.clusterDeploymentMode')}
                       </label>
                       <select
-                        value={deploymentMode}
+                        id="registry-DeploymentMode" value={deploymentMode}
                         onChange={(e) => syncDeploymentModeChange(e.target.value)}
                         className={`${inputClass} font-mono`}
                       >
@@ -1243,9 +1260,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 {/* Dynamic Connection Schema Form */}
                 {selectedDescriptor?.connectionSchema && (
-                  <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3">
-                    <div className="text-xs font-bold uppercase tracking-wider text-sky-700 dark:text-cyan-300">
-                      {t('admin.clusterConnSection')}
+                  <div className="cluster-fields">
+                    <div className="font-medium">
+                      {t('ux.connectFields')}
                     </div>
                     <DynamicSchemaForm
                       schema={clusterType === 'FLINK'
@@ -1257,6 +1274,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           key => next[key] !== connValues[key])) next.providedConnectorsVerified = false;
                         setConnValues(next);
                       }}
+                      clusterKind={clusterType} key={clusterType}
                       testIdPrefix="cluster-conn"
                     />
                   </div>
@@ -1268,7 +1286,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
                       <button
                         type="button"
-                        onClick={() => setSecretExpanded((v) => !v)}
+                        aria-expanded={secretExpanded} onClick={() => setSecretExpanded((v) => !v)}
                         className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-100/70 dark:hover:bg-slate-900 transition"
                       >
                         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
@@ -1289,6 +1307,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             onChange={setSecretValues}
                             isSecret
                             existingSecretKeys={editingCluster?.secretKeys || []}
+                            clusterKind={clusterType} key={clusterType}
                             testIdPrefix="cluster-secret"
                           />
                         </div>
@@ -1314,7 +1333,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       onChange={(e) => setVerifyNow(e.target.checked)}
                       className="w-4 h-4 rounded accent-sky-500"
                     />
-                    <span>{t('admin.clusterVerifyNow')}</span>
+                    <span>{t('ux.verifySave')}</span>
                   </label>
                 </div>
 
@@ -1349,7 +1368,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 safe-bottom">
+                <div className="cluster-actions">
                   {act('admin:cluster:test') && (<button
                     type="button"
                     disabled={clusterTesting}
@@ -1372,7 +1391,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       type="submit"
                       disabled={clusterSaving}
                       data-testid="cluster-modal-save-btn"
-                      className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-white text-sm font-semibold shadow-md shadow-sky-500/20 disabled:opacity-60"
+                      className="min-h-[42px] px-5 bg-blue-700 text-white text-sm font-medium disabled:opacity-60"
                     >
                       {clusterSaving ? t('common.saving') : t('common.save')}
                     </button>
