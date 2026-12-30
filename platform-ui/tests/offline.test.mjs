@@ -696,3 +696,29 @@ test('cluster probes stay separate from asset registration in both job and inven
   assert.deepEqual(['ACTIVE','DISABLED','FENCED_COLLISION','PENDING_VERIFICATION','UP'].map(registrationKey),
     ['ops.spiActive','badge.disabled','ux.assetFenced','ux.assetPending','ops.statusUnknown']);
 });
+
+
+test('manual feature lookup follows engine hints after editing in all locales', async()=>{
+  const {lookupMissing}=await import('../src/utils/featureLookups.ts');
+  for(const lang of ['zhTW','zhCN','en','ja']){
+    const dict=(await import('../src/i18n/locales/'+lang+'.ts'))[lang];
+    for(const key of ['feat.presetUsdPrompt','feat.presetStdPrompt']){
+      assert.equal(lookupMissing(dict[key]+' · QA44',[],[]),true);
+    }
+    assert.equal(lookupMissing(dict['feat.presetDodPrompt'],[],[]),false);
+  }
+  for(const word of ['Usd','美金','美元','匯率','汇率','幣價','币价','HBase','FX'])assert.ok(lookupMissing(word,[],[]));
+  assert.equal(lookupMissing('count events by currency and channel',[],[]),false);
+});
+
+test('manual feature accepts a single active verified lookup with registered qualifiers',async()=>{
+  const {lookupMissing}=await import('../src/utils/featureLookups.ts');
+  const entry={id:9,datasourceType:'HBASE_LOOKUP',physicalVerified:true,status:'ACTIVE',schemaMetadata:{qualifiers:['usd_rate']}};
+  for(const changed of [{status:'PENDING_VERIFICATION'},{physicalVerified:false},{datasourceType:'HBASE_SINK'},{schemaMetadata:{qualifiers:['-']}}]){
+    assert.ok(lookupMissing('USD',[9],[{...entry,...changed}]));
+  }
+  assert.ok(lookupMissing('USD',[8],[entry]));
+  assert.ok(lookupMissing('USD',[8,9],[entry,{...entry,id:8}]));
+  assert.equal(lookupMissing('USD',[9],[entry]),false);
+  assert.equal(lookupMissing('USD',[9],[{...entry,schemaMetadata:{},connectionConfig:{qualifiers:'rate, usd'}}]),false);
+});

@@ -46,6 +46,7 @@ interface DatasourcesPageProps {
   environment?:string;
   develop?:(source:Source)=>void;
   target?:{code:string;id?:number};
+  returnToRule?:()=>void;
   returnToOps?:()=>void;
   returnToJobs?:()=>void;
   datasources: DatasourceAsset[];
@@ -115,7 +116,7 @@ function requiredClusterTypeForDatasource(dsType: DatasourceType): string {
 
 export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   datasources,
-  clusters: propClusters,target,filters,environment='',develop,returnToOps,returnToJobs,
+  clusters: propClusters,target,filters,environment='',develop,returnToOps,returnToJobs,returnToRule,
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
@@ -168,10 +169,14 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   const [category,setCategory]=useState<'ALL' | DatasourceType>(filters.current?.type??'ALL');
   const [typed,setTyped]=useState(filters.current?.search??'');
   const [released,setReleased]=useState<typeof target>();
-  const pin=target!==released?target:undefined;
+  const lookup=!!target&&!!returnToRule&&target!==released;
+  const [lookupQuery,setLookupQuery]=useState('');
+  const originLink=React.useRef<HTMLButtonElement>(null);
+  useEffect(()=>{if(lookup){setLookupQuery('');originLink.current?.focus()}},[lookup,target]);
+  const pin=!lookup&&target!==released?target:undefined;
   const match=pin&&datasources.find(d=>d.datasourceCode===pin.code&&(pin.id==null||d.id===pin.id));
-  const filterType=pin?'ALL':category;
-  const search=pin?'':typed;
+  const filterType=lookup?'HBASE_LOOKUP':pin?'ALL':category;
+  const search=lookup?lookupQuery:pin?'':typed;
   const searchBox=React.useRef<HTMLInputElement>(null);
   const [detail,setDetail]=useState(filters.current?.detail);
   const aimed=React.useRef<typeof target>();
@@ -184,9 +189,9 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
     return ()=>cancelAnimationFrame(frame);
   },[pin,match,initialized,returnToJobs]);
   useEffect(()=>{
-    if(!pin)filters.current={type:category,search:typed,detail};
-  },[category,typed,detail,filters,pin]);
-  const changeSearch=(value:string)=>{setReleased(target);setTyped(value);setDetail(undefined);};
+    if(!pin&&!lookup)filters.current={type:category,search:typed,detail};
+  },[category,typed,detail,filters,pin,lookup]);
+  const changeSearch=(value:string)=>{if(lookup){setLookupQuery(value);return}setReleased(target);setTyped(value);setDetail(undefined);};
   const changeType=(type:'ALL'|DatasourceType)=>{setReleased(target);setCategory(type);setDetail(undefined);};
   const restoreList=()=>{
     setReleased(target);setDetail(filters.current?.detail);
@@ -663,7 +668,10 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         )}
       </div>
 
-      {(pin||returnToOps||returnToJobs)&&<div className="asset-origin">
+      {(pin||returnToOps||returnToJobs||returnToRule)&&<div className="asset-origin">
+        {returnToRule&&<button ref={originLink} type="button" className="ops-link" onClick={returnToRule} data-testid="return-rule">← {t('ux.backRule')}</button>}
+        {lookup&&<><span>{t('ux.lookupPurpose')}</span>
+          <button type="button" className="ops-link" onClick={restoreList}>{t('ux.backInventory')}</button></>}
         {returnToJobs&&<button type="button" className="ops-link" onClick={returnToJobs} data-testid="return-job">← {t('ux.backJob')}</button>}
         {returnToOps&&<button type="button" className="ops-link" onClick={returnToOps} data-testid="return-inspection">← {t('ux.backInspect')}</button>}
         {pin&&<><span>{t('ux.specifiedAsset')} · {match?'#'+match.id+' · '+match.datasourceCode:initialized && !loadError?t('ux.bindingUnavailable'):t('ux.regUnavailable')}</span>
@@ -757,13 +765,15 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
       ) : filtered.length === 0 ? (
         <div className="surface-card rounded-2xl p-10 text-center space-y-2">
           <Database className="w-9 h-9 text-slate-400 mx-auto" />
-          <div className="text-base font-semibold text-slate-900 dark:text-white">{t(datasources.length?'ux.noAssetsFound':'ds.emptyTitle')}</div>
-          {datasources.length ? <button className="bd-btn" onClick={()=>{
+          {lookup&&!search?<><h2>{t('ux.noLookupAssets')}</h2>
+            <p>{t(create?'ux.registerLookup':'ux.requestLookup')}</p></>:<>
+          <div className="text-base font-semibold text-slate-900 dark:text-white">{t(datasources.length||search?'ux.noAssetsFound':'ds.emptyTitle')}</div>
+          {datasources.length||search ? <button className="bd-btn" onClick={()=>{
             if(pin){restoreList();return}
             if(search)changeSearch('');else changeType('ALL');
             searchBox.current?.focus();
           }}>{t(pin?'ux.backInventory':search?'ux.clearSearchOnly':'ux.resetAssets')}</button> :
-          <p className="text-sm text-slate-500 dark:text-slate-400">{t('ds.emptyHint')}</p>}
+          <p className="text-sm text-slate-500 dark:text-slate-400">{t('ds.emptyHint')}</p>}</>}
         </div>
       ) : (
         <section className="asset-list" data-development={!!develop} aria-label={t('ds.title')}>

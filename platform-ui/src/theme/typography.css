@@ -108,3 +108,14 @@ div:has(> .cluster-evidence){flex-wrap:wrap}
 @media(max-width:620px){.rule-gates{grid-template-columns:1fr}.rule-gates section+section{border:0;border-top:1px solid var(--ws-stroke)}}
 .cluster-usage summary{color:var(--ws-accent);cursor:pointer;padding:7px 0}
 .cluster-usage p{font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+
+.app-canvas .rule-footer .bd-btn.primary:disabled {
+  background:var(--ws-stroke);
+  border:1px solid var(--ws-stroke);
+  color:var(--ws-muted);
+  cursor:not-allowed;
+  box-shadow:none;
+  opacity:1;
+}
+.rule-gates [role=status] {font-weight:500}
+.rule-gates .ops-link {min-height:36px}

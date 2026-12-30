@@ -152,7 +152,7 @@ export default function App() {
   });
   // 工作區只在同一環境世代保留。登出、撤權及環境切換都會卸載內容。
   const assetFilters=useRef<import('./pages/DatasourcesPage').AssetFilters>();
-  const [assetTarget,setAssetTarget]=useState<{code:string;generation:number;id?:number;origin?:'ops'|'jobs';scope?:string}>();
+  const [assetTarget,setAssetTarget]=useState<{code:string;generation:number;id?:number;origin?:'ops'|'jobs'|'lookup';scope?:string}>();
   // App 分頁內記憶體。主動離開時清空，只有重新授權後的 Studio 可讀。
   const unsaved=useRef<import('./pages/offline/Studio').Recovery>();
   const [target,setTarget]=useState<{id:number;generation:number;source?:import('./pages/offline/model').Source}>();
@@ -1052,6 +1052,7 @@ export default function App() {
               develop={mayOpen(grants,'scheduler') && grants.has('tab:scheduler:task') && grants.has('scheduler:task:view') && canAct(grants,'scheduler:task:create')
                 ? source=>{setTarget({id:0,generation:envGeneration,source});navigate('scheduler');} : undefined}
               target={assetTarget?.generation===envGeneration&&(!assetTarget.scope||assetTarget.scope===queryScope)?assetTarget:undefined}
+              returnToRule={assetTarget?.origin==='lookup'&&assetTarget.scope===queryScope&&mayOpen(grants,'features')?()=>navigate('features'):undefined}
               returnToJobs={assetTarget?.origin==='jobs'&&assetTarget.scope===queryScope&&mayOpen(grants,'jobs')?()=>navigate('jobs'):undefined}
               returnToOps={assetTarget?.origin==='ops'&&assetTarget.scope===queryScope&&mayOpen(grants,'ops')?()=>navigate('ops'):undefined}
               key={`ds-${activeEnvCode}`}
@@ -1090,6 +1091,10 @@ export default function App() {
             <FeatureStudioPage
               key={queryScope}
               notes={requirements} clusters={clusters}
+              lookupPage={mayOpen(grants,'datasources')?()=>{
+                setAssetTarget({code:'',generation:envGeneration,origin:'lookup',scope:queryScope});
+                navigate('datasources');
+              }:undefined}
               sourcesPage={mayOpen(grants,'datasources')?()=>navigate('datasources'):undefined}
               jobsPage={mayOpen(grants,'jobs')?()=>navigate('jobs'):undefined}
               datasources={datasources}

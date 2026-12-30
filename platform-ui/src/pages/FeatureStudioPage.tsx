@@ -1,4 +1,6 @@
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import {assetProbeKey} from '../utils/assetStatus';
+import {usableLookup, lookupMissing} from '../utils/featureLookups';
 import {hasScriptEdits} from '../utils/featureConfirmation';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -83,7 +85,8 @@ interface RuleMemory {
 }
 interface FeatureStudioPageProps {
   clusters?: import('../types/api').ClusterItem[];
-  notes?: {manual?:string;chat?:string;review?:RuleMemory;resumeManual?:boolean};
+  notes?: {manual?:string;chat?:string;review?:RuleMemory;resumeManual?:boolean;returnToLookup?:boolean};
+  lookupPage?:()=>void;
   sourcesPage?:()=>void;
   jobsPage?:()=>void;
   datasources: DatasourceAsset[];
@@ -157,7 +160,7 @@ const AI_QUICK_PROMPTS: TranslationKey[] = [
 const AI_LAST_SESSION_KEY = 'bdp_ai_last_session_id';
 
 export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
-  clusters=[],notes,sourcesPage,jobsPage,
+  clusters=[],notes,sourcesPage,lookupPage,jobsPage,
   datasources,
   jobs,
   features,
@@ -183,13 +186,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       d.status !== 'FENCED_COLLISION' &&
       d.status !== 'DISABLED',
   );
-  const hbaseLookups = datasources.filter(
-    (d) =>
-      d.datasourceType === 'HBASE_LOOKUP' &&
-      d.status !== 'PENDING_VERIFICATION' &&
-      d.status !== 'FENCED_COLLISION' &&
-      d.status !== 'DISABLED',
-  );
+  const hbaseLookups = datasources.filter(usableLookup);
   const verifiedSinks = datasources.filter(
     (d) =>
       (d.datasourceType === 'HBASE_SINK' || d.datasourceType === 'DORIS_SINK') &&
@@ -260,7 +257,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [selectedKafkaId, setSelectedKafkaId] = useState<number | undefined>(saved?.selectedKafkaId ?? kafkaSources[0]?.id);
   const [selectedSinkId, setSelectedSinkId] = useState<number | undefined>(saved?.selectedSinkId ?? verifiedSinks[0]?.id);
   const [selectedDims, setSelectedDims] = useState<string[]>(saved?.selectedDims ?? ['user_id', 'currency']);
-  const [selectedLookups, setSelectedLookups] = useState<number[]>(saved?.selectedLookups ?? hbaseLookups.map((h) => h.id));
+  const [selectedLookups, setSelectedLookups] = useState<number[]>(saved?.selectedLookups ?? []);
   const [selectedJobId, setSelectedJobId] = useState<number|undefined>(saved?.selectedJobId);
   const [metricOverride, setMetricOverride] = useState(saved?.metricOverride ?? '');
   const [windowOverride, setWindowOverride] = useState(saved?.windowOverride ?? '');
@@ -312,11 +309,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   }, [verifiedSinks, selectedSinkId]);
 
-  useEffect(() => {
-    if (selectedLookups.length === 0 && hbaseLookups.length > 0) {
-      setSelectedLookups([hbaseLookups[0].id]);
-    }
-  }, [hbaseLookups.length]);
+  const lookupLink = useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    if (!notes?.returnToLookup || subTab!=='studio') return;
+    const frame=requestAnimationFrame(()=>{
+      (lookupLink.current ?? document.getElementById('rule-prompt'))?.focus();
+      notes.returnToLookup=false;
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[notes,subTab]);
 
   const activeSink = verifiedSinks.find((s) => s.id === selectedSinkId) || verifiedSinks[0];
   const derivedStorageType: 'HBASE' | 'DORIS' =
@@ -600,10 +601,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const template = TEMPLATE_PRESETS.find(p => t(p.promptKey) === prompt);
   const templateDims = template?.dimensions;
   const missingDims=templateDims?.filter(d=>!candidateDimensions.includes(d)||!selectedDims.includes(d))??[];
-  const missingFx=(template?.id==='usd_lifetime'||template?.id==='welford_stddev') &&
-    hbaseLookups.filter(h=>selectedLookups.includes(h.id)).length!==1;
-  const draftIssue=!activeKafka?t('ux.noStream'):!activeSink?t('feat.formNoVerifiedSinks'):
-    missingFx?t('ux.fxGate'):missingDims.length?t('ux.missingDims')+' · '+missingDims.join(', '):'';
+  const missingFx=lookupMissing(prompt,selectedLookups,hbaseLookups);
+  const sourceIssue=!activeKafka?t('ux.noStream'):!activeSink?t('feat.formNoVerifiedSinks'):'';
+  const draftIssue=sourceIssue || (missingFx ? t(hbaseLookups.length?'ux.fxChoose':'ux.fxMissing')
+    : missingDims.length ? t('ux.missingDims')+' · '+missingDims.join(', ') : '');
   const sinkHealth=(id?:number|null)=>{
     const asset=verifiedSinks.find(s=>s.id===id);
     return clusters.find(c=>c.id===asset?.clusterId)?.healthStatus||'UNKNOWN';
@@ -858,11 +859,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const toggleLookup = (id: number) => {
-    setSelectedLookups((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setSelectedLookups(prev=>prev.includes(id)?[]:[id]);
   };
 
   const applyPreset = (preset: (typeof TEMPLATE_PRESETS)[number]) => {
     setPrompt(t(preset.promptKey));
+    setSelectedLookups([]);
     setPromptDirty(true);
     const validDims = preset.dimensions.filter((d) => candidateDimensions.includes(d));
     setSelectedDims(validDims.length > 0 ? validDims : candidateDimensions.slice(0, 1));
@@ -1128,7 +1130,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               <div role="alert" className="text-sm text-rose-700 dark:text-rose-300">{t('feat.draftJobMismatch')}</div>
             )}
 
-            <p className="bd-muted">{t('ux.sinkCheck')} · {sinkHealth(opts.activeDraft.sinkDatasourceId)}{boundJob && ' · '+boundJob.status}</p>
+            <p className="bd-muted">{t('ux.sinkCheck')} · {t(assetProbeKey(sinkHealth(opts.activeDraft.sinkDatasourceId)))}{boundJob && ' · '+boundJob.status}</p>
             {/* Model & Skill Traceability Strip */}
             {isAiCompiled && (
               <div
@@ -2372,7 +2374,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     </label>
                     {hbaseLookups.length === 0 ? (
                       <div className="text-[13px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5">
-                        {t('feat.formNoLookups')}
+                        {t('ux.fxNone')}
                       </div>
                     ) : (
                       <div className="flex flex-wrap gap-2">
@@ -2382,7 +2384,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                             <button
                               key={h.id}
                               type="button"
-                              onClick={() => toggleLookup(h.id)}
+                              aria-pressed={active} onClick={() => toggleLookup(h.id)}
                               className={`min-h-[40px] px-3 rounded-xl text-xs font-mono font-medium border transition ${
                                 active
                                   ? 'bg-emerald-50 text-emerald-700 border-emerald-400 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/45'
@@ -2453,11 +2455,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
                 <div className="rule-gates" data-testid="rule-checks">
                   <section><h3>{t('ux.reviewStep')}</h3>
-                    <p>{draftIssue || t('ux.previewRules')}</p>
-                    {draftIssue && sourcesPage && <button type="button" className="ops-link" onClick={sourcesPage}>{t('nav.datasourcesFull')}</button>}
+                    <p role="status" id="draft-requirements">{draftIssue || t('ux.previewRules')}</p>
+                    {!sourceIssue && missingFx && lookupPage && <button ref={lookupLink} type="button" className="ops-link" data-testid="check-lookups" onClick={()=>{
+                      if(notes){notes.resumeManual=true;notes.returnToLookup=true}
+                      lookupPage();
+                    }}>{t('ux.fxInspect')}</button>}
+                    {sourceIssue && sourcesPage && <button type="button" className="ops-link" onClick={sourcesPage}>{t('nav.datasourcesFull')}</button>}
                   </section>
                   <section><h3>{t('ux.deployStep')}</h3>
-                    <p>{t('ux.sinkCheck')} · {sinkHealth(activeSink?.id)}</p>
+                    <p>{t('ux.sinkCheck')} · {activeSink?t(assetProbeKey(sinkHealth(activeSink.id))):'—'}</p>
                     <p>{targetJob?.status==='RUNNING' && activeSink && targetJob.sinkIds.includes(activeSink.id) ?
                       '#'+targetJob.id+' · '+targetJob.status:t('ux.needRun')}</p>
                     {jobsPage && <button type="button" className="ops-link" onClick={jobsPage}>{t('nav.jobsFull')}</button>}
@@ -2469,7 +2475,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   type="button"
                     onClick={()=>codeEdited?setReplaceCode(true):void handleGenerateDraft()}
                   disabled={generating || confirming || validating || isViewer || !!draftIssue}
-                  data-testid="studio-generate-btn"
+                  aria-describedby="draft-requirements" data-testid="studio-generate-btn"
                     className="bd-btn primary"
                 >
                   <SlidersHorizontal className="w-4 h-4" />

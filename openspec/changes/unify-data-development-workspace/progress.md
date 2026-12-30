@@ -466,3 +466,14 @@ R43 的日文來源需 75 px、只有 67 px，切換模組會替換第五項。R
 [七模組操作矩陣](../../../docs/ux-review/r44/matrix.md) · [ja-before](../../../docs/ux-review/r44/r44-ja-before.png) · [ja-after](../../../docs/ux-review/r44/r44-ja-after.png) · [admin-before](../../../docs/ux-review/r44/r44-admin-before.png) · [admin-after](../../../docs/ux-review/r44/r44-admin-after.png) · [menu-after](../../../docs/ux-review/r44/r44-menu-after.png) · [wide-before](../../../docs/ux-review/r44/r44-wide-before.png) · [wide-after](../../../docs/ux-review/r44/r44-wide-after.png) · [en-before](../../../docs/ux-review/r44/r44-en-before.png) · [explorer-after](../../../docs/ux-review/r44/r44-explorer-after.png) · [zh-CN-after](../../../docs/ux-review/r44/r44-zh-CN-after.png) · [zh-TW-after](../../../docs/ux-review/r44/r44-zh-TW-after.png) · [more-current](../../../docs/ux-review/r44/r44-more-current.png)
 
 18080 2026-12-30 15:00:17 +08:00 R44 116964 -> 125392 assets/index-Cy9GRADK.js assets/index-ClQIMbHd.css jar=811B1B0FFEBAF2367944CCC1A20C710FDF82987E4431ED5751F237935070F2C9 catalog=85,89 gapMs=1045 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 45 輪
+
+對照 FeatureScriptGeneratorService 與 CrossSourceMetadataRetriever，精確模板全文比對改為引擎的匯率關鍵字，不再預綁全部維表。明確選取時檢查啟用、實體驗證及欄位。產稿和部署分開，探測未知已翻譯。重看手機截圖後補上停用按鈕及輔助說明。前端四語及回歸 79 項通過並建置，調度 129、特徵 92 通過，AiModelRuntimeConfigTest 的 2 項獨立 MySQL 測試因未提供測試 URL 跳過。重啟沿用 R44 後端，#13、#14 正常。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。缺真實匯率表新增與正式部署驗收，沒有實測模型切換，字串比對仍受引擎限制。下一步修正唯讀與模型缺件時的動線。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r45/matrix.md) · [gate-before](../../../docs/ux-review/r45/r45-gate-before.png) · [gate-after](../../../docs/ux-review/r45/r45-gate-after.png) · [edit-before](../../../docs/ux-review/r45/r45-edit-before.png) · [edit-after](../../../docs/ux-review/r45/r45-edit-after.png) · [assets-before](../../../docs/ux-review/r45/r45-assets-before.png) · [assets-after](../../../docs/ux-review/r45/r45-assets-after.png) · [gate-phone](../../../docs/ux-review/r45/r45-gate-phone.png) · [assets-phone](../../../docs/ux-review/r45/r45-assets-phone.png) · [prefill](../../../docs/ux-review/r45/r45-prefill.png) · [restore](../../../docs/ux-review/r45/r45-restore.png)
+
+18080 2026-12-30 15:08:46 +08:00 R45 125392 -> 68748 assets/index-MCVJ31sZ.js assets/index-DrFy44Dj.css jar=811B1B0FFEBAF2367944CCC1A20C710FDF82987E4431ED5751F237935070F2C9 catalog=85,89 gapMs=1170 /ops JS CSS hashes health csrf auth rbac jobs OK
