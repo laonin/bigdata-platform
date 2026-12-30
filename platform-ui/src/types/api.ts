@@ -321,6 +321,7 @@ export interface CoreLogicSummary {
   dimensions: string[];
   filterConditions: string[];
   hbaseLookups: string[];
+  fxQualifier?: string | null;
   metricType: string;
   accumulatorType: string;
   windowType: string;
@@ -369,6 +370,7 @@ export interface FeatureDraftRequest {
   sourceTable?: string;
   dimensions?: string[];
   lookupDatasourceIds?: number[];
+  fxQualifier?: string;
   metricType?: string;
   windowType?: string;
   windowSizeSeconds?: number;

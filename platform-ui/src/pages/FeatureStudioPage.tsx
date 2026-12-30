@@ -1,6 +1,6 @@
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import {assetProbeKey} from '../utils/assetStatus';
-import {usableLookup, lookupMissing} from '../utils/featureLookups';
+import {usableLookup, lookupMissing, lookupFields, selectRate, selectedRate, type RateSelection} from '../utils/featureLookups';
 import {hasScriptEdits} from '../utils/featureConfirmation';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -75,6 +75,7 @@ interface RuleMemory {
   selectedJobId?:number;
   selectedDims:string[];
   selectedLookups:number[];
+  rate?: RateSelection;
   metricOverride:string;
   windowOverride:string;
   editedGroovy:string;
@@ -259,6 +260,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [selectedSinkId, setSelectedSinkId] = useState<number | undefined>(saved?.selectedSinkId ?? verifiedSinks[0]?.id);
   const [selectedDims, setSelectedDims] = useState<string[]>(saved?.selectedDims ?? ['user_id', 'currency']);
   const [selectedLookups, setSelectedLookups] = useState<number[]>(saved?.selectedLookups ?? []);
+  const [rate, setRate] = useState<RateSelection | undefined>(saved?.rate);
+  const [rateError, setRateError] = useState(false);
   const [selectedJobId, setSelectedJobId] = useState<number|undefined>(saved?.selectedJobId);
   const [metricOverride, setMetricOverride] = useState(saved?.metricOverride ?? '');
   const [windowOverride, setWindowOverride] = useState(saved?.windowOverride ?? '');
@@ -280,11 +283,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const codeEdited=hasScriptEdits(draft,editedGroovy,editedPython);
   useEffect(()=>{
     if(!notes||subTab!=='studio')return;
-    notes.resumeManual=!!draft||promptDirty;
+    notes.resumeManual=!!draft||promptDirty||!!selectedLookups.length;
     notes.review={prompt, draft, reviewedRequest, reviewing, selectedKafkaId, selectedSinkId, selectedJobId,
-      selectedDims, selectedLookups, metricOverride, windowOverride, editedGroovy, editedPython, codeTab, validation, dryRunBackfill};
+      selectedDims, selectedLookups, rate, metricOverride, windowOverride, editedGroovy, editedPython, codeTab, validation, dryRunBackfill};
   },[notes,subTab,prompt,promptDirty,draft,reviewedRequest,reviewing,selectedKafkaId,selectedSinkId,selectedJobId,
-    selectedDims,selectedLookups,metricOverride,windowOverride,editedGroovy,editedPython,codeTab,validation,dryRunBackfill]);
+    selectedDims,selectedLookups,rate,metricOverride,windowOverride,editedGroovy,editedPython,codeTab,validation,dryRunBackfill]);
   const returnToInputs=()=>{
     setReviewing(false);
     requestAnimationFrame(()=>document.getElementById('rule-prompt')?.focus());
@@ -603,9 +606,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const template = TEMPLATE_PRESETS.find(p => t(p.promptKey) === prompt);
   const templateDims = template?.dimensions;
   const missingDims=templateDims?.filter(d=>!candidateDimensions.includes(d)||!selectedDims.includes(d))??[];
+  const lookup = hbaseLookups.find(asset => asset.id === selectedLookups[0]);
+  const fxQualifier = selectedRate(lookup, rate);
+  useEffect(() => {
+    if (rate && !fxQualifier) setRate(undefined);
+  }, [rate, fxQualifier]);
   const missingFx=lookupMissing(prompt,selectedLookups,hbaseLookups);
   const sourceIssue=!activeKafka?t('ux.noStream'):!activeSink?t('feat.formNoVerifiedSinks'):'';
   const draftIssue=sourceIssue || (missingFx ? t(hbaseLookups.length?'ux.fxChoose':'ux.fxMissing')
+    : lookup && !fxQualifier ? t('ux.selectRate')
     : missingDims.length ? t('ux.missingDims')+' · '+missingDims.join(', ') : '');
   const sinkHealth=(id?:number|null)=>{
     const asset=verifiedSinks.find(s=>s.id===id);
@@ -617,11 +626,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const manualRequest={
     prompt:prompt.trim(),datasourceId:activeKafka?.id,sinkDatasourceId:activeSink?.id,
     jobId:targetJob?.id,dimensions:selectedDims.filter(d=>candidateDimensions.includes(d)),
-    lookupDatasourceIds:selectedLookups,metricType:metricOverride||undefined,windowType:windowOverride||undefined,
+    lookupDatasourceIds:selectedLookups,fxQualifier,metricType:metricOverride||undefined,windowType:windowOverride||undefined,
     storageType:derivedStorageType,targetTable:derivedTargetTable||undefined,
   } as const;
   const requestKey=JSON.stringify(manualRequest);
-  const staleDraft=!!draft && requestKey!==reviewedRequest;
+  const rateMismatch = !!draft && !!fxQualifier &&
+    (draft.coreLogicSummary.fxQualifier !== fxQualifier || draft.lookupDatasourceIds?.[0] !== lookup?.id);
+  const staleDraft = !!draft && (requestKey !== reviewedRequest || rateMismatch || missingFx);
   useEffect(()=>{
     if(!draft||!reviewing||subTab!=='studio')return;
     const review=document.getElementById('manual-review');
@@ -861,12 +872,17 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const toggleLookup = (id: number) => {
-    setSelectedLookups(prev=>prev.includes(id)?[]:[id]);
+    const next = selectedLookups.includes(id) ? undefined : hbaseLookups.find(h => h.id === id);
+    setSelectedLookups(next ? [id] : []);
+    setRate(next && selectRate(next));
+    setRateError(false);
   };
 
   const applyPreset = (preset: (typeof TEMPLATE_PRESETS)[number]) => {
     setPrompt(t(preset.promptKey));
     setSelectedLookups([]);
+    setRate(undefined);
+    setRateError(false);
     setPromptDirty(true);
     const validDims = preset.dimensions.filter((d) => candidateDimensions.includes(d));
     setSelectedDims(validDims.length > 0 ? validDims : candidateDimensions.slice(0, 1));
@@ -897,6 +913,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     setPreflight(undefined);
     setGenerating(true);
     try {
+      setRateError(false);
       const res = await bdpApi.createDraft(manualRequest);
       setReviewedRequest(requestKey);
       setDraft(res);
@@ -907,6 +924,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     } catch (err) {
       if (err instanceof ApiError && err.code === 'UPGRADE_MAINTENANCE_LOCKED') {
         setDraftLocked(true);
+      } else if (err instanceof ApiError && ['FX_QUALIFIER_REQUIRED','INVALID_FX_QUALIFIER','INVALID_FX_LOOKUP'].includes(err.code ?? '')) {
+        setRate(undefined);
+        setRateError(true);
+        document.getElementById('fx-qualifier')?.focus();
       } else if (err instanceof ApiError && err.code==='SCRIPT_PREFLIGHT_FAILED') {
         setPreflight(pythonCheckUnavailable(err.details)?'ux.pythonCheck':'ux.preflight');
       } else {
@@ -1094,7 +1115,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const isAiCompiled = sum.generationMode === 'AI_STRUCTURED_COMPILER';
     const flowNodes = [
       [t('feat.reviewStep1'), [sum.sourceDatasourceCode,sum.sourceTable].filter(Boolean).join(' · '),sum.filterConditions.join(' && ')],
-      [t('feat.reviewStep2'), sum.hbaseLookups.join(', ')||t('feat.reviewNoLookup')],
+      [t('feat.reviewStep2'), sum.hbaseLookups.join(', ')||t('feat.reviewNoLookup'),
+        sum.fxQualifier ? t('ux.rateField') + ' · ' + sum.fxQualifier : ''],
       [t('feat.reviewStep3'), sum.dimensions.join(' + ')+' · '+sum.accumulatorType,sum.formulaDescription],
       [t('feat.reviewStep4'), sum.targetStorage+' → '+sum.targetTable,sum.cutoffStrategy],
     ];
@@ -2403,6 +2425,21 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                         })}
                       </div>
                     )}
+                    {lookup && <div className="mt-2 space-y-1.5">
+                      <label htmlFor="fx-qualifier" className="block font-medium">{t('ux.rateField')}</label>
+                      <select id="fx-qualifier" data-testid="fx-qualifier" className="bd-input w-full min-w-0"
+                        required aria-describedby="fx-notice" value={fxQualifier ?? ''}
+                        aria-invalid={rateError}
+                        onChange={e => {
+                          setRate(selectRate(lookup, e.target.value));
+                          setRateError(false);
+                        }}>
+                        <option value="">{t('ux.selectRate')}</option>
+                        {lookupFields(lookup).map(field => <option key={field} value={field}>{field}</option>)}
+                      </select>
+                      {rateError && <p role="alert" className="bd-error">{t('ux.rateChanged')}</p>}
+                      <p id="fx-notice" className="bd-muted">{t('ux.rateNote')}</p>
+                    </div>}
                   </div>
 
                   {/* Authoritative Target Sink Datasource Selector (sinkDatasourceId) + Read-Only Derived Storage/Table */}

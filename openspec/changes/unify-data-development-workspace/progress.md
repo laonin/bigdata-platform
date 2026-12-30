@@ -543,3 +543,14 @@ HBase 工作區改為分欄與窄屏折疊，修正綠色懸停、桌面跨欄�
 [七模組操作矩陣](../../../docs/ux-review/r51/matrix.md) · [1366-before](../../../docs/ux-review/r51/r51-1366-before.png) · [1366-after](../../../docs/ux-review/r51/r51-1366-after.png) · [1366-error-before](../../../docs/ux-review/r51/r51-1366-error-before.png) · [1366-error-after](../../../docs/ux-review/r51/r51-1366-error-after.png) · [375-before](../../../docs/ux-review/r51/r51-375-before.png) · [375-after](../../../docs/ux-review/r51/r51-375-after.png) · [375-error-before](../../../docs/ux-review/r51/r51-375-error-before.png) · [375-error-after](../../../docs/ux-review/r51/r51-375-error-after.png) · [empty](../../../docs/ux-review/r51/r51-empty.png) · [headers](../../../docs/ux-review/r51/r51-headers.png) · [groups](../../../docs/ux-review/r51/r51-groups.png)
 
 18080 2026-12-30 15:47:40 +08:00 R51 117344 -> 125928 assets/index-BV_uNNiD.js assets/index-DDkohZiS.css jar=ADBF94B0F423F141C057CEBDDB3C9B3738A465F5AF29C06C14D99C21C4A5ADCA catalog=85,89 gapMs=1077 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 52 輪
+
+整合 570d786，B719D0F9 內嵌的 5 個變更主類逐檔核對，前端 81/81、建置及 Java 328 通過、3 跳過。真實隔離站 56472 新增合成元資料 #520 及 #521–523，模擬已登記欄位，回環位址無 HBase 服務。首次 503 由缺失的測試儲存座標造成，補足合成登錄後平台自行檢查 READY，未直接改維護閘。接著 400 OFFLINE_DATASOURCE_REQUIRED，為合成 #92 設定 #85 歷史來源後，產稿成功一次，尚無正式特徵，12 筆既有合成作業。多欄必選，單欄預填，換表及欄位失效不沿用。請求及摘要快照均為 usd_rate，Groovy、Python 同欄，改選後舊稿不可確認。已揭示即時缺值增量 0 與快取可能滯後。獨立實驗 [HBase 與 H2](../../../docs/ux-review/lab-lookup52/R52.md) 驗證欄位對調曾造成 39 變 130，修訂後四組均 39，沒有重算歷史資料。下一輪驗證工作區高度。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。合計 91。欄位名稱仍需人工確認業務含義，未對實際業務介接部署或線上重算。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r52/matrix.md) · [1366-before](../../../docs/ux-review/r52/r52-1366-before.png) · [1366-after](../../../docs/ux-review/r52/r52-1366-after.png) · [375-before](../../../docs/ux-review/r52/r52-375-before.png) · [375-after](../../../docs/ux-review/r52/r52-375-after.png) · [review-phone](../../../docs/ux-review/r52/r52-review-phone.png) · [review](../../../docs/ux-review/r52/r52-review.png) · [stale](../../../docs/ux-review/r52/r52-stale.png)
+
+18080 2026-12-30 15:54:44 +08:00 R52 125928 -> 54136 assets/index-eHUazs-j.js assets/index-DDkohZiS.css jar=B719D0F917293651F58643E47F9F0CF7F8C3E2E783FD762073FB00D5F85CEBD1 catalog=85,89 gapMs=1021 /ops JS CSS hashes health csrf auth rbac jobs OK

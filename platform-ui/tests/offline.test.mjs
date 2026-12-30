@@ -722,3 +722,22 @@ test('manual feature accepts a single active verified lookup with registered qua
   assert.equal(lookupMissing('USD',[9],[entry]),false);
   assert.equal(lookupMissing('USD',[9],[{...entry,schemaMetadata:{},connectionConfig:{qualifiers:'rate, usd'}}]),false);
 });
+
+
+test('FX column selection is explicit, case sensitive and scoped to the lookup revision',async()=>{
+  const {lookupFields,selectRate,selectedRate}=await import('../src/utils/featureLookups.ts');
+  const lookup={id:521,version:1,datasourceType:'HBASE_LOOKUP',physicalVerified:true,status:'ACTIVE',
+    schemaMetadata:{qualifiers:['points','usd_rate','usd_rate',' amount ','-',null]},connectionConfig:{qualifiers:'wrong'}};
+  assert.deepEqual(lookupFields(lookup),['points','usd_rate']);
+  assert.equal(selectRate(lookup),undefined);
+  assert.equal(selectRate(lookup,'USD_RATE'),undefined);
+  const rate=selectRate(lookup,'usd_rate');
+  assert.equal(selectedRate(lookup,rate),'usd_rate');
+  for(const change of [{id:523},{version:2},{status:'DISABLED'},{schemaMetadata:{qualifiers:['points']}}]){
+    assert.equal(selectedRate({...lookup,...change},rate),undefined);
+  }
+  const single={...lookup,schemaMetadata:{},connectionConfig:{qualifiers:'usd_rate, usd_rate'}};
+  assert.equal(selectRate(single).qualifier,'usd_rate');
+  assert.equal(selectedRate(single,undefined),undefined);
+  assert.equal(selectRate({...single,schemaMetadata:{qualifiers:[]}}),undefined);
+});
