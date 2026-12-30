@@ -1,3 +1,4 @@
+import {useQueryDraft} from './useQueryDraft';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Play,
@@ -15,7 +16,6 @@ import { useI18n } from '../../i18n/I18nContext';
 import { ResultGrid } from '../../components/explorer/ResultGrid';
 import { resolveTargetSql } from '../../utils/dorisSqlEditor';
 
-const HISTORY_KEY = 'bdp-hbase-sql-history';
 const MAX_HISTORY = 20;
 
 interface HistoryEntry {
@@ -37,30 +37,22 @@ const EXAMPLES = [
   "SELECT * FROM dim_fx_rate WHERE rowkey = 'BTC'",
 ];
 
-function loadHistory(): HistoryEntry[] {
-  try {
-    const raw = window.localStorage.getItem(HISTORY_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as HistoryEntry[];
-    return Array.isArray(parsed) ? parsed.slice(0, MAX_HISTORY) : [];
-  } catch {
-    return [];
-  }
-}
-
 export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, seed, onNotify }) => {
   const { t } = useI18n();
+  const authored=useQueryDraft();
   const [sql, setSql] = useState(EXAMPLES[2]);
   const [selectionRange, setSelectionRange] = useState<[number, number]>([EXAMPLES[2].length, EXAMPLES[2].length]);
   const [running, setRunning] = useState(false);
 
   const replaceEditorSql = useCallback((nextSql: string) => {
+    if(authored.current && !window.confirm(t('ux.replaceQuery')))return;
+    authored.current=false;
     setSql(nextSql);
     setSelectionRange([nextSql.length, nextSql.length]);
-  }, []);
+  }, [t,authored]);
   const [result, setResult] = useState<HBaseSqlQueryResponse | null>(null);
   const [sqlError, setSqlError] = useState<{ code?: string; message: string } | null>(null);
-  const [history, setHistory] = useState<HistoryEntry[]>(loadHistory);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [copiedJson, setCopiedJson] = useState(false);
 
   const runQuery = useCallback(
@@ -68,17 +60,13 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
       const trimmed = queryText.trim();
       if (!trimmed) return;
       setRunning(true);
+      setResult(null);
       setSqlError(null);
       try {
         const res = await bdpApi.hbaseExecuteSql(clusterId, trimmed);
         setResult(res);
         setHistory((prev) => {
           const next = [{ sql: trimmed, at: Date.now() }, ...prev.filter((h) => h.sql !== trimmed)].slice(0, MAX_HISTORY);
-          try {
-            window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
-          } catch {
-            // ignore storage errors
-          }
           return next;
         });
       } catch (err) {
@@ -99,7 +87,7 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
   useEffect(() => {
     if (seed?.sql) {
       replaceEditorSql(seed.sql);
-      runQuery(seed.sql);
+      // Opening a table prepares SQL only. Execution requires an explicit action.
     }
   }, [seed?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -115,14 +103,7 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
     }
   };
 
-  const clearHistory = () => {
-    setHistory([]);
-    try {
-      window.localStorage.removeItem(HISTORY_KEY);
-    } catch {
-      // ignore
-    }
-  };
+  const clearHistory = () => setHistory([]);
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
@@ -161,6 +142,7 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
             onChange={(e) => {
               const next = e.target.value;
               const pos = e.target.selectionStart ?? next.length;
+              authored.current=!!next.trim();
               setSql(next);
               setSelectionRange([pos, pos]);
             }}
@@ -289,7 +271,7 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
         <div className="flex items-center justify-between">
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
             <History className="w-3.5 h-3.5 text-indigo-500" />
-            {t('exp.s.history')}
+            {t('ux.pageHistory')}
           </div>
           {history.length > 0 && (
             <button

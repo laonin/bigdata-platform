@@ -407,3 +407,48 @@
  .ops-table .truncate {white-space:normal;overflow-wrap:anywhere}
  .ops-search {padding-block:8px}
 }
+
+
+.asset-head,.explorer-head {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.asset-head h1 span {color:var(--ws-muted);font-size:14px}
+.asset-head button {box-shadow:none;min-height:34px;border-radius:5px;font-size:13px}
+.asset-head button:first-child {border:0;color:var(--ws-muted);background:transparent}
+.asset-head button:first-child svg {display:none}
+.asset-workspace .asset-list {border-inline:none;border-radius:0;--asset-grid:minmax(0,1.3fr) minmax(94px,.7fr) minmax(0,1.4fr) minmax(0,.93fr) minmax(0,1fr) minmax(126px,auto)}
+.asset-list[data-development=false] {--asset-grid:minmax(0,1.3fr) minmax(100px,.7fr) minmax(0,1.4fr) minmax(0,.95fr) 96px}
+.asset-list .asset-row {grid-template-columns:var(--asset-grid);gap:0 15px;min-height:48px;padding:5px 12px}
+.asset-list .asset-columns {border-radius:0;min-height:40px}
+.asset-title {display:flex;text-align:left;gap:6px;align-items:center;line-height:18px;min-height:36px}
+.asset-title b {font-weight:600;font-size:14px}
+.asset-title svg {flex-shrink:0;color:var(--ws-muted)}
+.asset-title:hover,.asset-eligibility button {color:var(--ws-accent)}
+.asset-eligibility button {text-align:left;min-height:34px}
+.asset-eligibility button:hover {text-decoration:underline}
+.asset-detail {grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto;gap:20px;padding:14px 8px 12px 20px;border-top:1px solid var(--ws-stroke);margin-top:6px}
+.asset-detail h3 {font-size:13px;margin-bottom:6px}
+.asset-detail p {color:var(--ws-muted);margin-top:5px}
+.asset-actions button {display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.asset-actions button.asset-start {background:transparent;margin:0}
+.asset-row[data-expanded=true] {background:var(--shell-rail)}
+.explorer-head {flex-direction:row-reverse;border-bottom:1px solid var(--ws-stroke);padding-bottom:5px}
+.explorer-head [role=tablist] {margin:0;padding:0;gap:12px;border:none}
+.app-canvas .explorer-head button[role=tab] {color:var(--ws-muted);background:transparent;border-radius:0;box-shadow:none;border-bottom:2px solid transparent;padding:6px 3px;margin-bottom:-6px}
+.app-canvas .explorer-head [role=tab][aria-selected=true] {color:var(--ws-text);border-color:var(--ws-accent);font-weight:600}
+.query-switch,.query-scope {display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere;font-size:13px}
+.query-switch {padding:8px 12px;border-left:3px solid var(--ws-accent);background:var(--ws-hover)}
+.app-canvas [data-testid=doris-sql-explorer]>div{border-radius:5px;box-shadow:none;background:var(--ws-paper)}
+.app-canvas [data-testid=doris-sql-explorer] [role=alert] {overflow-wrap:anywhere;word-break:normal}
+@media(max-width:1023px){
+ .asset-list .asset-row:not(.asset-columns){grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;padding:10px 8px}
+ .asset-list .asset-detail {grid-template-columns:minmax(0,1fr);gap:10px;padding:12px}
+ .asset-list .asset-actions {flex-wrap:wrap}
+ .asset-list .asset-eligibility {grid-column:1/-1}
+ .asset-eligibility button {min-height:36px}
+ .explorer-head {justify-content:flex-end}
+}
+@media(max-width:640px){
+ .explorer-head [role=tablist]{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .explorer-head [role=tab] {font-size:13px}
+ .asset-head h1 {font-size:16px}
+ .asset-head button {padding:6px 8px}
+}

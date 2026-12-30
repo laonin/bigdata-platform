@@ -1,3 +1,4 @@
+import {allowSwitch} from './useQueryDraft';
 import { usePermission } from '../../security/PermissionGate';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Compass, Radio, HardDrive, TerminalSquare, Database, RefreshCw, AlertTriangle } from 'lucide-react';
@@ -94,21 +95,8 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
 
   return (
     <div className="space-y-4 md:space-y-5" data-testid="data-explorer-page">
-      {/* Header & Controls */}
-      <div className="rounded-3xl border border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-slate-900/75 backdrop-blur-xl p-4 sm:p-5 shadow-sm">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3 min-w-0">
-            <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-cyan-500 via-sky-500 to-indigo-500 text-white flex items-center justify-center shadow-md shadow-sky-500/20 shrink-0">
-              <Compass className="w-5 h-5" />
-            </span>
-            <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-                {t('exp.title')}
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">{t('exp.subtitle')}</p>
-            </div>
-          </div>
-
+      <div className="explorer-head">
+        <div className="flex items-center gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             {/* Cluster Selector */}
             <label className="inline-flex items-center gap-2 min-w-0 max-w-full text-xs text-slate-500 dark:text-slate-400">
@@ -131,7 +119,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
                 <select
                   aria-label={t('exp.cluster')}
                   value={selectedDorisId}
-                  onChange={(e) => setSelectedDorisId(e.target.value)}
+                  onChange={(e) => {if(allowSwitch())setSelectedDorisId(e.target.value);}}
                   data-testid="explorer-doris-cluster-select"
                   className="min-h-[38px] max-w-full px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                 >
@@ -145,7 +133,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
                 <select
                   aria-label={t('exp.cluster')}
                   value={selectedHBaseId}
-                  onChange={(e) => setSelectedHBaseId(e.target.value)}
+                  onChange={(e) => {if(!allowSwitch())return;setSqlSeed(null);setSelectedHBaseId(e.target.value);}}
                   data-testid="explorer-hbase-cluster-select"
                   className="min-h-[38px] max-w-full px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                 >
@@ -182,7 +170,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
                 role="tab"
                 aria-selected={active}
                 data-testid={`explorer-tab-${item.id}`}
-                onClick={() => setTab(item.id)}
+                onClick={() => {if(tab!==item.id && !allowSwitch())return;if(item.id!=='sql')setSqlSeed(null);setTab(item.id);}}
                 className={`min-h-[40px] px-4 rounded-xl inline-flex items-center gap-2 text-sm font-medium transition-all ${
                   active
                     ? `bg-gradient-to-r ${item.accent} text-white shadow-sm`
@@ -224,7 +212,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
         <HBaseExplorer clusterId={selectedHBaseId} onOpenInSql={handleOpenInSql} onNotify={onNotify} />
       )}
       {tab === 'sql' && selectedHBaseId && (
-        <HBaseSqlConsole clusterId={selectedHBaseId} seed={sqlSeed} onNotify={onNotify} />
+        <HBaseSqlConsole key={selectedHBaseId} clusterId={selectedHBaseId} seed={sqlSeed} onNotify={onNotify} />
       )}
       {tab === 'doris' && selectedDorisId && (
         <DorisSqlExplorer

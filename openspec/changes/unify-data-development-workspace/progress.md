@@ -121,3 +121,16 @@ QA 巡檢時間追查：以 MySQL 本地預設值直接新增的合成紀錄，�
 [七模組操作矩陣](../../../docs/ux-review/r19/matrix.md) · [before](../../../docs/ux-review/r19/r19-before.png) · [after](../../../docs/ux-review/r19/r19-after.png) · [warn](../../../docs/ux-review/r19/r19-warn.png) · [back](../../../docs/ux-review/r19/r19-back.png) · [subview](../../../docs/ux-review/r19/r19-subview.png) · [phone](../../../docs/ux-review/r19/r19-phone.png) · [clock](../../../docs/ux-review/r19/r19-clock.png)
 
 18080 2026-12-30 10:48:49 +08:00 R19 117128 -> 121772 assets/index-CejirA1G.js assets/index-DQXUgPbv.css jar=29DDB5EE3E17783B3F43A0515186CC9260295A6B004E201D42A5EF63969350BB catalog=85,89 gapMs=1276 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 20 輪
+
+R18 同名來源、瀏覽圖為改前基準。資產列表改為等高欄位、開發資格與健康分欄、就地展開與鍵盤返回，危險操作保留確認。瀏覽區收斂頁首與重試，Doris/HBase SQL 歷史改為元件記憶體，舊持久資料不讀不刪。HBase 從表進入只帶入 SQL，需明確執行。Doris 讀表快捷操作不替換手稿，範例及歷史可取消。舊分包已跨真實版本複驗。
+
+R19→R20 另用獨立臨時瀏覽器在 18080 驗收，僅允許已註冊 WSL Doris 的內建版本與當前庫查詢和 fin_ledger 表定義。bdp_demo → onchain_analytics 兩次 current_db 均匹配，舊結果已清。舊表篩選由殘留變清除，本地歷史鍵從存在變無新增；保留手寫多行文字，DDL 回報實際查詢，切庫未確認時 Ctrl Enter 不執行。HBase 取消替換保留手寫稿，未操作真庫資料。前端 56、後端定向 60、建置和七模組通過。
+
+量表 14/10/14/15/9/9/5/4/5/9＝94。外部引擎 9.4、HBase 真查詢、跨頁表單及獨立評估待驗。保留 R20 三個頁面同主題、尺寸供 R21 比較。
+
+[七模組操作矩陣](../../../docs/ux-review/r20/matrix.md) · [existing](../../../docs/ux-review/r20/r20-existing.png) · [switch](../../../docs/ux-review/r20/r20-switch.png) · [retained](../../../docs/ux-review/r20/r20-retained.png) · [detail](../../../docs/ux-review/r20/r20-detail.png) · [phone](../../../docs/ux-review/r20/r20-phone.png) · [confirm](../../../docs/ux-review/r20/r20-confirm.png) · [doris](../../../docs/ux-review/r20/r20-doris.png) · [dorisphone](../../../docs/ux-review/r20/r20-dorisphone.png) · [preserve](../../../docs/ux-review/r20/r20-preserve.png) · [dark-datasources](../../../docs/ux-review/r20/r20-dark-datasources.png) · [dark-datasources-phone](../../../docs/ux-review/r20/r20-dark-datasources-phone.png) · [light-datasources](../../../docs/ux-review/r20/r20-light-datasources.png) · [light-datasources-phone](../../../docs/ux-review/r20/r20-light-datasources-phone.png) · [dark-features](../../../docs/ux-review/r20/r20-dark-features.png) · [dark-features-phone](../../../docs/ux-review/r20/r20-dark-features-phone.png) · [light-features](../../../docs/ux-review/r20/r20-light-features.png) · [light-features-phone](../../../docs/ux-review/r20/r20-light-features-phone.png) · [dark-jobs](../../../docs/ux-review/r20/r20-dark-jobs.png) · [dark-jobs-phone](../../../docs/ux-review/r20/r20-dark-jobs-phone.png) · [light-jobs](../../../docs/ux-review/r20/r20-light-jobs.png) · [light-jobs-phone](../../../docs/ux-review/r20/r20-light-jobs-phone.png) · [dark-admin](../../../docs/ux-review/r20/r20-dark-admin.png) · [dark-admin-phone](../../../docs/ux-review/r20/r20-dark-admin-phone.png) · [light-admin](../../../docs/ux-review/r20/r20-light-admin.png) · [light-admin-phone](../../../docs/ux-review/r20/r20-light-admin-phone.png)
+
+18080 2026-12-30 10:57:22 +08:00 R20 121772 -> 127216 assets/index-BSSwDzUZ.js assets/index-CkBXU1tk.css jar=29DDB5EE3E17783B3F43A0515186CC9260295A6B004E201D42A5EF63969350BB catalog=85,89 gapMs=820 /ops JS CSS hashes health csrf auth rbac jobs OK

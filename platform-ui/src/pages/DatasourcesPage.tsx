@@ -39,7 +39,7 @@ import { useI18n, type TranslationKey } from '../i18n/I18nContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
-export interface AssetFilters {type:'ALL'|DatasourceType; search:string}
+export interface AssetFilters {detail?:number;type:'ALL'|DatasourceType; search:string}
 interface DatasourcesPageProps {
   filters:React.MutableRefObject<AssetFilters|undefined>;
   environment?:string;
@@ -150,22 +150,25 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   const clusterById = useMemo(() => new Map(clusters.map((c) => [c.id, c])), [clusters]);
 
   const [options,setOptions]=useState<Source[]>([]);
+  const [pending,setPending]=useState(!!develop);
   const [optionsFailed,setOptionsFailed]=useState(false);
   const [retry,requestOptions]=useState(0);
   const canDevelop=!!develop;
   useEffect(()=>{
     let live=true;
-    setOptions([]);setOptionsFailed(false);
+    setOptions([]);setOptionsFailed(false);setPending(canDevelop);
     if(canDevelop)void offlineApi.sources().then(list=>{if(live)setOptions(list);})
-      .catch(()=>{if(live)setOptionsFailed(true);});
+      .catch(()=>{if(live)setOptionsFailed(true);}).finally(()=>{if(live)setPending(false);});
     return ()=>{live=false;};
   },[canDevelop,environment,datasources,retry]);
 
   const [filterType, setFilterType] = useState<'ALL' | DatasourceType>(filters.current?.type??'ALL');
   const [search, setSearch] = useState(filters.current?.search??'');
   const searchBox=React.useRef<HTMLInputElement>(null);
-  useEffect(()=>{filters.current={type:filterType,search};},[filterType,search,filters]);
-  useEffect(()=>{if(target){setFilterType('ALL');setSearch(target.code);}},[target]);
+  const [detail,setDetail]=useState(filters.current?.detail);
+  useEffect(()=>{filters.current={type:filterType,search,detail};},[filterType,search,detail,filters]);
+  const changeSearch=(value:string)=>{setSearch(value);setDetail(undefined);};
+  useEffect(()=>{if(target){setFilterType('ALL');setSearch(target.code);setDetail(undefined);}},[target]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAsset, setEditingAsset] = useState<DatasourceAsset | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DatasourceAsset | null>(null);
@@ -614,23 +617,9 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
 
   return (
     <div className="asset-workspace space-y-4">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {t('ds.title')}
-            </h1>
-            {!canMutate && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>{t('rbac.viewerReadOnly')}</span>
-              </span>
-            )}
-          </div>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t('ds.subtitle')}</p>
-        </div>
-
+      <div className="asset-head">
+        <h1>{t('ux.inventory')} <span>{datasources.length}</span></h1>
+        {!canMutate && <span>{t('rbac.viewerReadOnly')}</span>}
         {create && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
@@ -659,7 +648,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         <select
           aria-label={t('ds.formType')}
           value={filterType}
-          onChange={(e) => setFilterType(e.target.value as 'ALL' | DatasourceType)}
+          onChange={(e) => {setFilterType(e.target.value as 'ALL' | DatasourceType);setDetail(undefined);}}
           className="md:hidden min-h-[44px] w-full px-3.5 rounded-xl bg-white/90 dark:bg-slate-900/85 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
         >
           {TYPE_FILTERS.map((f) => (
@@ -676,7 +665,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
               <button
                 key={f.key}
                 type="button"
-                aria-pressed={active} onClick={() => setFilterType(f.key)}
+                aria-pressed={active} onClick={() => {setFilterType(f.key);setDetail(undefined);}}
                 className={`min-h-[38px] px-3.5 rounded-xl text-[13px] font-medium border transition ${
                   active
                     ? 'bg-sky-50 text-sky-700 border-sky-300 dark:bg-sky-500/20 dark:text-cyan-300 dark:border-sky-500/40 shadow-sm'
@@ -694,7 +683,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
           <input
             type="text"
             ref={searchBox} value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => changeSearch(e.target.value)}
             aria-label={t('ds.searchPlaceholder')} placeholder={t('ux.assetFind')}
             className="min-h-[42px] w-full pl-10 pr-3.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700/80 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500"
           />
@@ -741,44 +730,65 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         <div className="surface-card rounded-2xl p-10 text-center space-y-2">
           <Database className="w-9 h-9 text-slate-400 mx-auto" />
           <div className="text-base font-semibold text-slate-900 dark:text-white">{t(datasources.length?'ux.noAssetsFound':'ds.emptyTitle')}</div>
-          {datasources.length ? <button className="bd-btn" onClick={()=>{setSearch('');setFilterType('ALL');searchBox.current?.focus();}}>{t('ux.resetAssets')}</button> :
+          {datasources.length ? <button className="bd-btn" onClick={()=>{setSearch('');setFilterType('ALL');setDetail(undefined);searchBox.current?.focus();}}>{t('ux.resetAssets')}</button> :
           <p className="text-sm text-slate-500 dark:text-slate-400">{t('ds.emptyHint')}</p>}
         </div>
       ) : (
-        <section className="asset-list" aria-label={t('ds.title')}>
+        <section className="asset-list" data-development={!!develop} aria-label={t('ds.title')}>
           <div className="asset-row asset-columns">
             <span>{t('ds.colName')} · {filtered.length}</span>
-            <span>{t('ds.colType')}</span><span>{t('ds.colPurpose')}</span>
-            <span>{t('ds.formCluster')}</span><span>{t('ds.colActions')}</span>
+            <span>{t('ds.formType')}</span><span>{t('ux.objectPath')}</span>
+            <span>{t('ds.formCluster')} · {t('ux.health')}</span>
+            {develop && <span>{t('ux.eligibility')}</span>}
+            <span>{t('ds.colActions')}</span>
           </div>
           {filtered.map(ds=>{
             const cluster=clusterById.get(ds.clusterId??0);
             const source=develop && developmentSource(ds,environment,cluster,options);
-            const Icon=(DS_THEME[ds.datasourceType]??DS_THEME.KAFKA).icon;
-            return <article className="asset-row" data-testid={'asset-row-'+ds.id} key={ds.id}>
-              <div className="flex items-start gap-3">
-                <Icon className="size-4 mt-1 shrink-0 text-slate-500"/>
-                <div><h3>{ds.datasourceName}</h3><code>#{ds.id} · {ds.datasourceCode}</code></div>
-              </div>
-              <div><span>{typeLabel(ds.datasourceType)}</span>
-                <small>v{ds.version} · {ds.status}{ds.physicalVerified?' · '+t('badge.physicalVerified'):''}</small>
-              </div>
-              <div className="asset-purpose">{renderPurposeSummary(ds)}</div>
+            const isDoris=ds.datasourceType==='DORIS';
+            const db=ds.datasourceType.startsWith('DORIS')?String(ds.connectionConfig?.database||''):'';
+            const object=String(ds.tableName||ds.connectionConfig?.topic||ds.connectionConfig?.tableName||ds.connectionConfig?.table||'—');
+            const state=source?t(source.availability==='UNMAPPED'?'ux.designOnly':'ux.probeAtRun'):
+              !isDoris?'—':pending?t('common.loading'):optionsFailed?t('common.loadFailed'):
+              !ds.physicalVerified||(cluster && !cluster.physicalClusterId)?t('ux.notVerified'):t('ux.noDev');
+            const expanded=detail===ds.id;
+            const toggle=()=>setDetail(expanded?undefined:ds.id);
+            return <article className="asset-row" data-testid={'asset-row-'+ds.id} key={ds.id}
+              data-expanded={expanded} onKeyDown={e=>{if(e.key==='Escape' && expanded){
+                setDetail(undefined);e.currentTarget.querySelector('button')?.focus();
+              }}}>
+              <button id={'asset-name-'+ds.id} onClick={toggle} aria-expanded={expanded} className="asset-title">
+                {expanded?<ChevronDown size={15}/>:<ChevronRight size={15}/>}
+                <span><b>{ds.datasourceName}</b><code>#{ds.id} · {ds.datasourceCode}</code></span>
+              </button>
+              <span>{typeLabel(ds.datasourceType)}</span>
+              <code className="asset-purpose">{db && <>{db}.<wbr/></>}{object}</code>
               <div><code>{ds.clusterCode||cluster?.clusterCode||'—'}</code>
-                {cluster && <small className="asset-health" data-state={cluster.healthStatus}>{t('ux.health')} · {cluster.healthStatus||'—'}</small>}
+                <small className="asset-health" data-state={cluster?.healthStatus}>{cluster?.healthStatus||t('ops.statusUnknown')}</small>
               </div>
+              {develop && <div className="asset-eligibility">
+                {isDoris?<button type="button" onClick={toggle} aria-expanded={expanded}>{state}</button>:state}
+              </div>}
               <div className="asset-actions">
                 {source && <button type="button" className="asset-start" onClick={()=>develop?.(source)}>{t('ux.startSql')}</button>}
-                {edit && <button type="button" title={t('common.edit')} aria-label={t('common.edit')+' · '+ds.datasourceName} onClick={()=>openEditModal(ds)}><Edit3 size={15}/></button>}
-                {remove && <button type="button" title={t('common.delete')} aria-label={t('common.delete')+' · '+ds.datasourceName} onClick={()=>setDeleteTarget(ds)}><Trash2 size={15}/></button>}
+                {(edit||remove) && <button type="button" aria-label={t('common.more')+' · '+ds.datasourceName} aria-expanded={expanded} onClick={toggle}>•••</button>}
               </div>
-              {source && source.availability==='UNMAPPED' && <details className="asset-help">
-                <summary>{t('ux.mappingHelp')}</summary>
-                <p>{t('ux.handoff')}</p>
-                <code>{environment} / #{source.id} / {source.type} / {source.physicalClusterId} / {source.database}</code>
-              </details>}
-              {!source && develop && ds.datasourceType==='DORIS' && !optionsFailed && options.length>0 &&
-                <small className="asset-help">{t(ds.physicalVerified?'ux.srcConflict':'ux.srcInvalid')}</small>}
+              {expanded && <section className="asset-detail" aria-label={ds.datasourceName}>
+                <div><h3>{t('ds.colPurpose')}</h3>{renderPurposeSummary(ds)}</div>
+                <div><h3>v{ds.version} · {ds.status}{ds.physicalVerified?' · '+t('badge.physicalVerified'):''}</h3>
+                  {source && <>
+                    <code>{environment} / #{source.id} / {source.type} / {source.physicalClusterId} / {source.database}</code>
+                    {source.availability==='UNMAPPED' && <p>{t('ux.handoff')}</p>}
+                  </>}
+                  {develop && isDoris && !source && !pending && !optionsFailed &&
+                    <p>{t(!ds.physicalVerified||(cluster && !cluster.physicalClusterId)?'ux.srcInvalid':options.length?'ux.srcConflict':'ux.noDev')}</p>}
+                </div>
+                <div className="asset-actions">
+                  {edit && <button type="button" onClick={()=>openEditModal(ds)}><Edit3 size={14}/>{t('common.edit')}</button>}
+                  {remove && <button type="button" onClick={()=>setDeleteTarget(ds)}><Trash2 size={14}/>{t('common.delete')}</button>}
+                  <button onClick={()=>{toggle();document.getElementById('asset-name-'+ds.id)?.focus();}} aria-label={t('common.close')}><X size={15}/></button>
+                </div>
+              </section>}
             </article>;
           })}
         </section>

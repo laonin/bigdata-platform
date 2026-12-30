@@ -385,3 +385,17 @@ test('chunk failures are distinct from ordinary rendering errors',async()=>{
   assert.equal(moduleFailure(new Error('Unable to preload CSS for /assets/View.css')),'asset');
   assert.equal(moduleFailure(new Error('error in component')),'render');
 });
+
+
+test('SQL consoles keep history in component memory only; table shortcuts preserve drafts',()=>{
+  for(const page of ['HBaseSqlConsole','DorisSqlExplorer']){
+    const code=readFileSync(new URL('../src/pages/explorer/'+page+'.tsx',import.meta.url),'utf8');
+    assert.doesNotMatch(code,/localStorage\.[a-zA-Z]+\([^)]*[Hh]istory|bdp-.*sql-history|loadHistory\(/);
+    assert.match(code,/useState<HistoryEntry\[\]>\(\[\]\)/);
+    if(page==='DorisSqlExplorer'){
+      const shortcuts=code.slice(code.indexOf('const handlePreviewTable'),code.indexOf('const toggleAutocomplete'));
+      assert.equal(shortcuts.match(/runDirectSql\(q, dbName, true\)/g)?.length,3);
+      assert.doesNotMatch(shortcuts,/replaceEditorSql|setSql\(/);
+    }
+  }
+});
