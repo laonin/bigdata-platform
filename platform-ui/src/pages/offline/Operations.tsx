@@ -207,6 +207,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
       {run && <>
         <h3 className="bd-caption">#{run.id} · {run.state} · {run.versionNo?'v'+run.versionNo:t('off.run')}</h3>
         <RunClock run={run} zone={latestVersion?.snapshot.zone}/>
+        {run.state==='SUCCESS' && !act('scheduler:instance:log') && <RunSummary run={run}/>}
         <RunRecovery key={run.id} run={run} version={latestVersion} data={data}/>
         {!act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&
           <ReplayRisk run={run}/>}

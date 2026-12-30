@@ -182,6 +182,7 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
         if(!alive.current)return;
         if(bound.current!==review.target||!source||response?.database!==source.database||!Array.isArray(response.columns)||
           !Array.isArray(response.rows)||response.rows.length>200||response.rowCount!==response.rows.length||
+          (response.columns.length===0 && response.rowCount>0)||
           typeof response.truncated!=='boolean'||(response.truncated&&response.rowCount!==200)){
           setRejected(true);setError(c.failure);return;
         }
