@@ -1,6 +1,9 @@
 package com.bdp.feature.service;
 
 import com.bdp.common.domain.UnifiedEvent;
+import com.bdp.common.spi.accumulator.AccumulatorState;
+import com.bdp.flink.accumulator.BuiltInAccumulators;
+import com.bdp.flink.accumulator.TimeBucketWindowView;
 import com.bdp.common.dto.flink.ResolvedStorageSpecDto;
 import com.bdp.flink.script.GroovySandboxEngine;
 import com.bdp.flink.script.UnifiedEventRow;
@@ -271,6 +274,63 @@ class FxParityTest {
                     assertFalse(rs.next());
                 }
             }
+        }
+    }
+
+    @Test void withdrawalDaysEndAtEachKeysLatestEligibleEvent() throws Exception {
+        long day = 86_400_000L, midnight = Math.floorDiv(T0, day) * day;
+        var bundle = generate("MAX", "ROLLING", List.of("user_id"), "WITHDRAW", 259200L);
+        record Tx(String user, long time, int amount, String currency, String type) {}
+        var rows = new ArrayList<Tx>();
+        // Same first three eligible events. "idle" has no eligible withdrawal on the query date.
+        for (String user : List.of("active", "idle")) {
+            rows.add(new Tx(user, midnight-3*day, 777, "USD", "WITHDRAW"));
+            rows.add(new Tx(user, midnight-2*day, 20, "EUR", "WITHDRAW"));
+            rows.add(new Tx(user, midnight-1, 30, "USD", "WITHDRAW"));
+        }
+        rows.add(new Tx("active", midnight, 1000, "USD", "WITHDRAW"));
+        rows.add(new Tx("idle", midnight, 1000, "USD", "DEPOSIT"));
+        rows.add(new Tx("idle", T0, 0, "USD", "WITHDRAW"));
+        // An out-of-order event inside 72 hours but one millisecond outside the three UTC buckets.
+        rows.add(new Tx("edge", midnight, 1, "USD", "WITHDRAW"));
+        rows.add(new Tx("edge", midnight-2*day, 7, "USD", "WITHDRAW"));
+        rows.add(new Tx("edge", midnight-2*day-1, 999, "USD", "WITHDRAW"));
+
+        var plugin = new BuiltInAccumulators.MaxPlugin();
+        var ends = new HashMap<String,Long>();
+        var buckets = new HashMap<String,Map<Long,AccumulatorState>>();
+        var stream = new TreeMap<String,String>();
+        try (var script = new GroovySandboxEngine().compile(bundle.summary().getFeatureCode(),1,bundle.groovyScript());
+             var db = DriverManager.getConnection("jdbc:h2:mem:;MODE=MySQL"); var sql = db.createStatement()) {
+            sql.execute("CREATE DOMAIN STRING AS VARCHAR");
+            sql.execute("CREATE SCHEMA lab");
+            sql.execute("CREATE TABLE lab.dwd_orders(user_id varchar,currency varchar,amount decimal(38,8),event_time bigint,biz_type varchar)");
+            sql.execute("CREATE TABLE lab.rates(currency varchar,usd_rate decimal(38,8))");
+            sql.execute("INSERT INTO lab.rates VALUES ('EUR',2)");
+            for (var tx : rows) {
+                sql.execute("INSERT INTO lab.dwd_orders VALUES ('"+tx.user()+"','"+tx.currency()+"',"+tx.amount()+","+tx.time()+",'"+tx.type()+"')");
+                var event = new UnifiedEvent();
+                event.setTableName("orders");
+                event.setEventTimeMs(tx.time());
+                event.setFields(Map.of("user_id",tx.user(),"currency",tx.currency(),"amount",tx.amount(),"biz_type",tx.type()));
+                var row = new UnifiedEventRow(event);
+                if (!script.filter(row)) continue;
+                var enriched = script.lookup(row,(table,key)->Map.of("usd_rate","2"));
+                var value = script.extractMetric(row,enriched);
+                // Model the operator's monotone per-key event-time upper bound. Use the runtime's actual bucket merge.
+                long end = ends.merge(tx.user(),tx.time(),Math::max);
+                var state = buckets.computeIfAbsent(tx.user(),ignored->new HashMap<>());
+                long epoch = TimeBucketWindowView.computeBucketEpoch(tx.time(),day);
+                state.put(epoch,plugin.add(state.getOrDefault(epoch,plugin.createInitial()),value,tx.time()));
+                var view = TimeBucketWindowView.build("ROLLING","MAX",259200L,BigDecimal.ZERO,state,end);
+                stream.put(tx.user(),script.postCompute(view).setScale(8).toPlainString());
+            }
+            assertEquals(midnight-1,ends.get("idle"));
+            assertEquals(midnight,ends.get("edge"));
+            assertEquals(Map.of("idle","777.00000000","active","1000.00000000","edge","7.00000000"),stream);
+            assertEquals(stream,decimalResults(sql,inspect(bundle),"expected_val"));
+            assertEquals(Map.of("idle","40.00000000","active","1000.00000000","edge","7.00000000"),
+                    decimalResults(sql,preview(bundle),"base_val"));
         }
     }
 

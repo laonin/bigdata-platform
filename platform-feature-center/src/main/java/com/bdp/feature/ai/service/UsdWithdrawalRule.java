@@ -128,11 +128,7 @@ final class UsdWithdrawalRule {
                 && source.getTableSchemas().get("fields") instanceof Map<?,?> fields
                 && StructuredIntentValidator.hasStatusColumn(fields.keySet().stream().map(Object::toString)
                         .collect(java.util.stream.Collectors.toSet()));
-        String scope = AiLocalizedTextBuilder.msg(locale,
-                "原需求為近 " + days + " 個 UTC 日，每筆正額出金折 U（USD）後按用戶取最大值。",
-                "原需求为近 " + days + " 个 UTC 日，每笔正额出金折 U（USD）后按用户取最大值。",
-                "元の条件は直近 " + days + " 日（UTC）の正の出金を1件ずつ USD に換算し、ユーザー別に最大値を集計することです。",
-                "Original request for " + days + " UTC days. Convert each positive withdrawal to USD and take the maximum per user.");
+        String scope = description(locale, days);
         String label = requestedSuccess ? AiLocalizedTextBuilder.msg(locale,
                 "「只看成功」尚未套用。", "“只看成功”尚未应用。", "「成功のみ」は未適用です。", "Success only is not applied.")
                 : AiLocalizedTextBuilder.msg(locale, "狀態限制尚未套用。", "状态限制尚未应用。",
@@ -168,28 +164,46 @@ final class UsdWithdrawalRule {
         return out;
     }
 
-    static String scope(String locale, int days) {
+    private static String description(String locale, int days) {
         return AiLocalizedTextBuilder.msg(locale,
-                "每位用戶 · 近 " + days + " 個 UTC 日 · 出金逐筆折算後取最大值",
-                "每位用户 · 近 " + days + " 个 UTC 日 · 出金逐笔折算后取最大值",
-                "ユーザー別 · 直近 " + days + " 日（UTC） · 出金ごとに換算後、最大値を集計",
-                "Per user · last " + days + " UTC days · convert each withdrawal before taking the maximum")
-                + " · user_id / WITHDRAW / MAX";
+                "從每位用戶最近合格出金日往前共 " + days + " 個 UTC 日，正額出金逐筆折 USD 後取最大值。",
+                "从每位用户最近合格出金日往前共 " + days + " 个 UTC 日，正额出金逐笔折 USD 后取最大值。",
+                "各ユーザーの最終対象出金日までの " + days + " 日間（UTC）。正の出金を個別に USD 換算し、最大値を集計。",
+                "For each user, take " + days + " UTC days ending on their latest eligible withdrawal day. Convert each positive withdrawal to USD before taking the maximum.");
+    }
+
+    static String scope(String locale, int days) {
+        return description(locale,days) + " · user_id / WITHDRAW / MAX";
     }
 
     static String review(String locale, StructuredFeatureIntent intent) {
-        int days = intent.getWindowValue();
         String rate = intent.getFxLookupCode()+".usd_rate";
-        return AiLocalizedTextBuilder.msg(locale,
-                "近 "+days+" 個 UTC 日，每筆出金先換算為美元，再按用戶取最大值。USD、USDT 按 1，其他幣別查 "+rate+"，缺匯率計 0。草稿尚未發佈。",
-                "近 "+days+" 个 UTC 日，每笔出金先换算为美元，再按用户取最大值。USD、USDT 按 1，其他币种查 "+rate+"，缺汇率计 0。草稿尚未发布。",
-                "過去 "+days+" 日（UTC）の出金を取引ごとに米ドル換算し、ユーザー別に最大値を求めます。USD と USDT は 1、他の通貨は "+rate+"、レートがない場合は 0 です。下書きは未公開です。",
-                "For "+days+" UTC days, convert each withdrawal to USD before taking the maximum per user. USD and USDT use 1. Other currencies use "+rate+" or 0 if missing. This draft is unpublished.");
+        return description(locale,intent.getWindowValue()) + " " + AiLocalizedTextBuilder.msg(locale,
+                "不篩交易狀態。USD、USDT 按 1，其他幣別查 "+rate+"，缺率計 0，可能低估。未核實幣價，草稿尚未發佈。",
+                "不筛交易状态。USD、USDT 按 1，其他币种查 "+rate+"，缺率计 0，可能低估。未核实币价，草稿尚未发布。",
+                "ステータス不問。USD と USDT は 1、他は "+rate+"、欠損時は 0 で過小評価の恐れがあります。価格未確認、下書きは未公開です。",
+                "No status filter. USD and USDT use 1. Others use "+rate+" or 0 if missing. Prices are unverified and may understate the maximum. Draft unpublished.");
+    }
+
+    private static final Pattern CLOCK = Pattern.compile(
+            "截至|截止|迄今|至今|當下|当下|目前為止|目前为止|現在|现在|今日|今天|本日|現時点|今まで|今から"
+            + "|(?:asof|through|until|upto|ending|from|right|till|to)now|today|currenttime|querytime"
+            + "|(?:2[5-9]|[3-9][0-9]|[1-9][0-9]{2,})(?:小[時时]|時間|h(?:ours?|rs?)?)");
+
+    private static boolean unsupportedClock(String message, StructuredFeatureIntent prior) {
+        String text = compact(message);
+        return CLOCK.matcher(text).find() && (sameMetric(prior) || text.contains("出金")
+                || text.contains("withdraw") || MONEY.matcher(text).find());
     }
 
     // null delegates an unrelated request to the existing dialogue route.
     static LlmDialogueOutput parse(String message, String locale, CrossSourceMetadataContext metadata,
                                    Long preferred, StructuredFeatureIntent prior, boolean rulesOnly) {
+        if (unsupportedClock(message,prior)) return clarify(AiLocalizedTextBuilder.msg(locale,
+                "無法以查詢時間截止或精確回推小時。此規則從各用戶最近合格出金日往前按 UTC 劃日。未產稿，若接受此時間基準，請重新描述完整需求。",
+                "无法以查询时间截止或精确回推小时。此规则从各用户最近合格出金日往前按 UTC 划日。未生成草稿，如接受此时间基准，请重新描述完整需求。",
+                "照会時点や厳密な時間幅は指定できません。各ユーザーの最終対象出金日を基準に UTC 日単位で集計します。下書きはありません。この基準でよければ依頼全体を再入力してください。",
+                "Query-time cutoffs and exact elapsed hours are unsupported. UTC days end on each user’s latest eligible withdrawal day. No draft. Restate the full request if this works for you."));
         if (splitNumber(message)) return clarify(AiLocalizedTextBuilder.msg(locale,
                 "請確認期間。天數的數字之間不可有空格或換行。",
                 "请确认期间。天数的数字之间不能有空格或换行。",

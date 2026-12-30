@@ -146,6 +146,13 @@ public final class AiLocalizedTextBuilder {
         long sec = intent.getWindowSizeSeconds() == null ? 0L : intent.getWindowSizeSeconds();
         if (sec > 0 && sec % 86400L == 0) {
             long days = sec / 86400L;
+            if (days > 1 && "ROLLING".equalsIgnoreCase(intent.getWindowType())) {
+                return msg(locale,
+                        "每組從最近合格事件日往前共 " + days + " 個 UTC 日",
+                        "每组从最近合格事件日往前共 " + days + " 个 UTC 日",
+                        "グループごとの最終対象イベント日までの " + days + " 日間（UTC）",
+                        days + " UTC days ending on each group’s latest eligible event day");
+            }
             return msg(locale,
                     "近 " + days + " 天滾動窗（按日桶對齊）",
                     "近 " + days + " 天滚动窗（按日桶对齐）",

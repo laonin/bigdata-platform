@@ -103,6 +103,19 @@ class UsdWithdrawalRuleTest {
         assertNull(UsdWithdrawalRule.parse("改為近12天","en",ctx,86L,first,true).getIntent());
     }
 
+    @ParameterizedTest @ValueSource(strings={"截至當下", "要含今天", "改为截至当前", "精確72小時",
+            "as of now", "last 72 hours", "including today", "今日の現時点まで", "直近72時間"})
+    void unsupportedCutoffIsNotAValidWindowEdit(String change) {
+        var ctx=context(rates);
+        var prior=UsdWithdrawalRule.parse(FULL,"en",ctx,86L,null,false).getIntent();
+        for(String request:List.of(change,FULL+"，"+change)){
+            var out=UsdWithdrawalRule.parse(request,"en",ctx,86L,request.equals(change)?prior:null,false);
+            assertEquals("CLARIFY",out.getAction());
+            assertTrue(out.getClarificationQuestions().get(0).contains("latest eligible withdrawal day"));
+            assertNull(out.getIntent());
+        }
+    }
+
     @Test void aColumnNameDoesNotProveItsSuccessCode() {
         var ctx=context(rates);
         var prior=UsdWithdrawalRule.parse(FULL,"en",ctx,86L,null,false).getIntent();
