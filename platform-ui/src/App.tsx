@@ -211,6 +211,8 @@ export default function App() {
   const navigate = useCallback((id: NavModule,stream=false) => {
     // 只有使用者主動導航才可取消。撤權及會話失效不能被未儲存提示攔截。
     // 同環境切頁會保留 Studio。登出與切換環境仍由各自的離開檢查保護。
+    if (activeNav === 'admin' && id !== 'admin' &&
+        !window.dispatchEvent(new Event('bdp-cluster-navigation', {cancelable:true}))) return;
     if(id!=='admin')setRegistryTarget(undefined);
     if(id!=='datasources') setAssetTarget(undefined);
     setActiveNav(id);
@@ -316,6 +318,8 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
+      // The cluster editor must be able to keep its draft before route state unmounts it.
+      if (!window.dispatchEvent(new Event('bdp-cluster-history', {cancelable:true}))) return;
       setDesign(currentPath()===integrationPath);
       returnPathRef.current=currentPath();
       setMobileDrawerOpen(false);
