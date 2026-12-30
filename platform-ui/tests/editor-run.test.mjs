@@ -80,7 +80,6 @@ test('lost acknowledgement preserves request ID when retrying in the same review
   const u=setup(t,{getSql:()=>'SELECT 42'});
   const requests=[];
   globalThis.submit=async(_url,options)=>{
-    if(_url.endsWith('/editor-preview'))return {script:sql,write:true,limited:false,otherDatabase:'lab',mysqlCast:false};
     requests.push(JSON.parse(options.body));
     if(requests.length===1)throw new Error('transport');
     return 42;
@@ -96,7 +95,6 @@ test('reopening an uncertain write renews confirmation, reuses its ID only until
   const u=setup(t,{uncertain:pending});
   const requests=[];
   globalThis.submit=async(_url,options)=>{
-    if(_url.endsWith('/editor-preview'))return {script:sql,write:true,limited:false,otherDatabase:'lab',mysqlCast:false};
     requests.push(JSON.parse(options.body));
     if(requests.length===1)throw new Error('transport');
     return 42;
