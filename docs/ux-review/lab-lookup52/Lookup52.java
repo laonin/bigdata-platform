@@ -88,8 +88,12 @@ public final class Lookup52 {
     }
 
     static FeatureScriptGeneratorService.GeneratedFeatureBundle generate(int n, List<String> columns) throws Exception {
+        return generate(n, columns, List.of("user_id","currency"));
+    }
+
+    static FeatureScriptGeneratorService.GeneratedFeatureBundle generate(int n, List<String> columns, List<String> dims) throws Exception {
         var kafka = asset(521L, DatasourceType.KAFKA, "orders52_source", "orders52");
-        kafka.setCandidateDimensions(List.of("user_id","currency"));
+        kafka.setCandidateDimensions(dims.contains("channel") ? List.of("user_id","currency","channel") : List.of("user_id","currency"));
         kafka.setSchemaMetadata(Map.of("tableName","orders52"));
         var history = asset(524L, DatasourceType.DORIS, "fixture_history", "dwd_orders52");
         history.setConnectionConfig(Map.of("database","lab52"));
@@ -110,7 +114,7 @@ public final class Lookup52 {
         req.setEnvironmentId(52L);
         req.setDatasourceId(521L);
         req.setSourceTable("orders52");
-        req.setDimensions(List.of("user_id","currency"));
+        req.setDimensions(dims);
         req.setMetricType("SUM");
         req.setWindowType("LIFETIME");
         req.setAmountField("amount");
@@ -286,6 +290,15 @@ public final class Lookup52 {
     }
 
     public static void main(String[] args) throws Exception {
+        isolated(Lookup52::run);
+    }
+
+    @FunctionalInterface
+    interface Exercise {
+        void run(Table t) throws Exception;
+    }
+
+    static void isolated(Exercise exercise) throws Exception {
         check(ProcessHandle.current().parent().orElseThrow().pid()==1
             && Files.isDirectory(Path.of("server/zk")) && Files.isDirectory(Path.of("server/data"))
             && NetworkInterface.networkInterfaces().allMatch(n->n.getName().equals("lo")), "requires run.sh");
@@ -301,7 +314,7 @@ public final class Lookup52 {
                 admin.createTable(TableDescriptorBuilder.newBuilder(FX)
                     .setColumnFamily(ColumnFamilyDescriptorBuilder.of("cf")).build());
                 try (var t = con.getTable(FX)) {
-                    run(t);
+                    exercise.run(t);
                 } finally {
                     admin.disableTable(FX);
                     admin.deleteTable(FX);

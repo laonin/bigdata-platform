@@ -2,7 +2,7 @@
 # Run under WSL as a normal user. Only the installed server libraries are on the server classpath.
 set -euo pipefail
 umask 077
-[[ $# -le 1 && ${1:---current} =~ ^--(original|current|compile)$ ]] || exit 64
+[[ $# -le 1 && ${1:---current} =~ ^--(original|current|compile|parity|parity-check)$ ]] || exit 64
 ulimit -c 0
 here=$(cd "$(dirname "$0")" && pwd -P)
 R=$(cd "$here/../../.." && pwd -P)
@@ -102,6 +102,11 @@ echo mock-maker-subclass > deps/mockito-extensions/org.mockito.plugins.MockMaker
 
 sources=("$F"/service/{FeatureScriptGeneratorService,FeatureOnboardingService,FeatureInspectionService,FeatureBindings,CrossSourceMetadataRetriever}.java
  "$F"/dto/FeatureDraftRequest.java "$F"/ai/service/StructuredIntentValidator.java "$here/$entry.java")
+if [[ $mode == --parity || $mode == --parity-check ]]; then
+  entry=LookupParity
+  sources+=("$here/$entry.java")
+fi
+if [[ $mode == --parity-check ]]; then export JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTIONS -Dlab.enforce=true"; fi
 if [[ $fixed == true ]]; then
 cat > RunFxTests.java <<'JUNIT'
 import org.junit.platform.launcher.core.*;
