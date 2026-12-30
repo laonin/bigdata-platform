@@ -594,3 +594,16 @@ R55 已完成。隔離服務層先重現 3 個拒絕失效，修正後 7 組回�
 [七模組操作矩陣](../../../docs/ux-review/r55/matrix.md) · [375-before](../../../docs/ux-review/r55/r55-375-before.png) · [1366-before](../../../docs/ux-review/r55/r55-1366-before.png) · [375-after](../../../docs/ux-review/r55/r55-375-after.png) · [1366-after](../../../docs/ux-review/r55/r55-1366-after.png) · [zh-CN](../../../docs/ux-review/r55/r55-zh-CN.png) · [en](../../../docs/ux-review/r55/r55-en.png) · [ja](../../../docs/ux-review/r55/r55-ja.png) · [blocked](../../../docs/ux-review/r55/r55-blocked.png) · [legacy](../../../docs/ux-review/r55/r55-legacy.png) · [reselect](../../../docs/ux-review/r55/r55-reselect.png) · [regenerated](../../../docs/ux-review/r55/r55-regenerated.png)
 
 18080 2026-12-30 16:31:35 +08:00 R55 125052 -> 87476 assets/index-C_bpXavs.js assets/index-B4A0VfDZ.css jar=C6CFD87ED016F9B22F23D43B09BE8EA96DE78DB91D18A2549D8ED43C1B8162EE catalog=85,89 gapMs=1028 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 56 輪
+
+R56 已完成。525a83d 合入四個 Java 檔案，匯率比對先整理幣別、合併相同匯率，交易本身保留。缺幣別依分組處理，COUNT 按有效事件計數，遇到匹配匯率衝突停止。c64efc4 四語確認單依模板和分組顯示影響，舊版或已編輯腳本請使用者核對。對帳 409 顯示可追查欄位及腳本，與先前結果分列。Edge 實際產生 6 份合成草稿，375 寬四語衝突規則底緣 386–475 px。對帳介面用受控回應，沒有呼叫正式執行。另測負責人必填與未啟用調度空態。
+
+前端 82 通過。後端 340 通過、3 跳過，FxParityTest 和 FxQualifierTest 共 10 項通過。已核對[獨立實驗紀錄](../../../docs/ux-review/lab-lookup52/R56.md)，整合後 24 例差異為 0，隔離 Doris 4.2.0 另驗 12 條查詢。新 JAR 內 3 個變更類別逐位元一致，主站 38 份資產符合建置，V4 保留、V6 健康 UP，#13、#14 持續 RUNNING。保留 56472 等候獨立覆核與回收通知。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。多語介面仍有中文產生名稱和技術欄位，確認單較長。未驗真實模型、多版本切換、高負載與端到端正式回補，不以此分數取代驗收。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r56/matrix.md) · [before](../../../docs/ux-review/r56/r56-before.png) · [desktop-before](../../../docs/ux-review/r56/r56-desktop-before.png) · [desktop](../../../docs/ux-review/r56/r56-desktop.png) · [zh-TW](../../../docs/ux-review/r56/r56-zh-TW.png) · [zh-CN](../../../docs/ux-review/r56/r56-zh-CN.png) · [en](../../../docs/ux-review/r56/r56-en.png) · [ja](../../../docs/ux-review/r56/r56-ja.png) · [count](../../../docs/ux-review/r56/r56-count.png) · [channel](../../../docs/ux-review/r56/r56-channel.png) · [conflict-zh-TW](../../../docs/ux-review/r56/r56-conflict-zh-TW.png) · [conflict-zh-CN](../../../docs/ux-review/r56/r56-conflict-zh-CN.png) · [conflict-en](../../../docs/ux-review/r56/r56-conflict-en.png) · [conflict-ja](../../../docs/ux-review/r56/r56-conflict-ja.png) · [scripts](../../../docs/ux-review/r56/r56-scripts.png) · [owner](../../../docs/ux-review/r56/r56-owner.png) · [empty](../../../docs/ux-review/r56/r56-empty.png)
+
+18080 2026-12-30 16:43:42 +08:00 R56 87476 -> 99324 assets/index-DBCrwDSe.js assets/index-DU2PzOlI.css jar=FA9FE82507BFB58990A1CF2559DB784B505CED108CA112C46A670F5DF817CB69 catalog=85,89 gapMs=1025 /ops JS CSS hashes health csrf auth rbac jobs OK

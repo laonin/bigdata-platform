@@ -437,3 +437,15 @@ Draft revision and confirmation SHALL reject ambiguous or drifted FX bindings wi
 #### Scenario: Reordered lookup
 - **WHEN** a pinned column still matches the reviewed table and column after reordering
 - **THEN** preserve that selection and show its impact without substituting a different column
+
+
+### Requirement: Distinguish missing and conflicting exchange rates
+Generated templates SHALL preserve transaction multiplicity, exclude missing currency groups and distinguish absent rates from conflicts. The review and verification UI SHALL identify applicable rules and avoid presenting older verification results as current.
+
+#### Scenario: Matched conflicting rates
+- **WHEN** a matched currency has contradictory rates or both null and populated rates
+- **THEN** baseline and verification stop and verification offers the reviewed binding and previous evidence
+
+#### Scenario: Count and missing currency
+- **WHEN** counting qualifying events or grouping by currency
+- **THEN** count each retained event once and exclude blank currency groups without implying that an excluded row contributes zero

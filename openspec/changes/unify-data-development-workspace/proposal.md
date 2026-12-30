@@ -97,3 +97,7 @@ R44 從 R43 的行動端實測出發。375px 日文數據源寬度需求 75px，
 
 ## R55 Review the actual FX conversion before accepting a draft
 舊稿的首欄推定不能充當人工選擇。讓複查者先看到換算影響，再核對公式。
+
+
+## R56 Distinguish missing and conflicting exchange rates
+分開處理幣別缺失、匯率缺失和同一幣別多個不同匯率，避免重複維表列擴大交易金額。
