@@ -42,3 +42,25 @@ pwsh -NoProfile -File (Join-Path $release 'roll.ps1') -Round 2
 |12|[集成與搜尋](r12/matrix.md)|[來源預填](r12/r12-type-before.png) → [依類型顯示](r12/r12-type.png)|
 |13|[實例健康、血緣與切庫](r13/matrix.md)|[原血緣](r13/r13-read-before.png) → [上游說明](r13/r13-read-after.png)|
 |14|[跨裝置、容量與復原](r14/matrix.md)|[桌面](r14/r14-desk-before.png) → [新版](r14/r14-desk-after.png) · [手機](r14/r14-phone-before.png) → [新版](r14/r14-phone-after.png)|
+
+
+## 第 15 至 28 輪
+
+[逐輪交付記錄](../../openspec/changes/unify-data-development-workspace/progress.md)列出前後版本、驗收範圍和未通過項目。每輪連結包含當次七模組操作矩陣。截圖使用隔離資料。正式叢集的外部驗收仍依[原調度規格第 9.4 項](../../openspec/changes/offline-task-scheduler-and-fine-grained-rbac/tasks.md)追蹤。
+
+|輪次與操作矩陣|複驗重點|畫面證據|
+|---|---|---|
+|[15](r15/matrix.md)|雙分頁衝突與安全另存|[比較](r15/r15-compare.png) · [手機副本](r15/r15-mobile-copy.png)|
+|[16](r16/matrix.md)|資料源開稿與撤權|[指定來源](r16/r16-task85.png) · [受限環境](r16/r16-restricted.png)|
+|[17](r17/matrix.md)|編輯面積與輸出歷史|[改前](r17/r17-before-final.png) · [改後](r17/r17-after-final.png)|
+|[18](r18/matrix.md)|元件、作業巡檢和拓撲|[概覽](r18/r18-light-ops.png) · [手機](r18/r18-watchphone.png)|
+|[19](r19/matrix.md)|換版失效的恢復路徑|[提示](r19/r19-warn.png) · [返回](r19/r19-back.png)|
+|[20](r20/matrix.md)|資料庫選擇與手稿保護|[切換](r20/r20-switch.png) · [保留](r20/r20-retained.png)|
+|[21](r21/matrix.md)|手動規則、計算作業、權限|[模板](r21/r21-preset.png) · [焦點](r21/r21-focus.png)|
+|[22](r22/matrix.md)|瀏覽與跨頁保稿|[改前](r22/r22-nav-before.png) · [改後](r22/r22-nav-after.png)|
+|[23](r23/matrix.md)|字體偏好、登入排版|[改前](r23/r23-login-before.png) · [改後](r23/r23-login-after.png)|
+|[24](r24/matrix.md)|503 筆任務無匹配時清空舊圖|[改前](r24/r24-none-before.png) · [改後](r24/r24-none-after.png)|
+|[25](r25/matrix.md)|1366px 下 Doris 編輯器寬 585 → 903px|[改前](r25/r25-doris-before.png) · [改後](r25/r25-doris-after.png)|
+|[26](r26/matrix.md)|歷史返回不殘留血緣抽屜|[改前](r26/r26-back-before.png) · [改後](r26/r26-back-after.png)|
+|[27](r27/matrix.md)|作業更新時間與合成資料修正|[原值警示](r27/r27-incident-clock.png) · [同一時刻](r27/r27-time-after.png)|
+|[28](r28/matrix.md)|手動日環比產稿與全域權限確認|[預檢失敗](r28/r28-draft-unavailable.png) · [複查](r28/r28-review.png) · [取消停用](r28/r28-global-phone.png)|
