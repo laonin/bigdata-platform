@@ -1,0 +1,327 @@
+{
+  "boots": [
+    {
+      "width": 1366,
+      "files": 133,
+      "stopped": true,
+      "port": 49312
+    },
+    {
+      "width": 375,
+      "files": 133,
+      "stopped": true,
+      "port": 60499
+    }
+  ],
+  "cases": [
+    {
+      "width": 1366,
+      "path": "/ops",
+      "locale": "zh-TW",
+      "test": "race",
+      "requests": 54,
+      "failures": 3,
+      "passed": true,
+      "newer": {
+        "row": "test-a\na\n離線\n5 ms\n08:02:00\n0\nKafka 探測失敗，請核對 Broker 位址與網路",
+        "read": "頁面資料更新 23:26:00",
+        "counts": [
+          "1",
+          "1",
+          "0",
+          "0"
+        ]
+      }
+    },
+    {
+      "width": 1366,
+      "path": "/admin",
+      "locale": "zh-TW",
+      "test": "registry",
+      "requests": 14,
+      "failures": 1,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/ops",
+      "locale": "zh-TW",
+      "test": "dependencies",
+      "requests": 9,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/ops",
+      "locale": "zh-TW",
+      "test": "associations",
+      "requests": 19,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/jobs",
+      "locale": "zh-TW",
+      "test": "states",
+      "requests": 21,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/datasources",
+      "locale": "zh-TW",
+      "test": "states",
+      "requests": 26,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/ops",
+      "locale": "zh-TW",
+      "test": "states",
+      "requests": 11,
+      "failures": 1,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/jobs",
+      "locale": "zh-CN",
+      "test": "states",
+      "requests": 21,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/datasources",
+      "locale": "zh-CN",
+      "test": "states",
+      "requests": 26,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/ops",
+      "locale": "zh-CN",
+      "test": "states",
+      "requests": 11,
+      "failures": 1,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/jobs",
+      "locale": "en",
+      "test": "states",
+      "requests": 21,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/datasources",
+      "locale": "en",
+      "test": "states",
+      "requests": 26,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/ops",
+      "locale": "en",
+      "test": "states",
+      "requests": 11,
+      "failures": 1,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/jobs",
+      "locale": "ja",
+      "test": "states",
+      "requests": 21,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/datasources",
+      "locale": "ja",
+      "test": "states",
+      "requests": 26,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "path": "/ops",
+      "locale": "ja",
+      "test": "states",
+      "requests": 11,
+      "failures": 1,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/ops",
+      "locale": "zh-TW",
+      "test": "race",
+      "requests": 54,
+      "failures": 3,
+      "passed": true,
+      "newer": {
+        "row": "test-a\na\n離線\n探測耗時 5 ms\n最近探測 08:02:00\n關聯作業 0\nKafka 探測失敗，請核對 Broker 位址與網路",
+        "read": "頁面資料更新 23:26:19",
+        "counts": [
+          "1",
+          "1",
+          "0",
+          "0"
+        ]
+      }
+    },
+    {
+      "width": 375,
+      "path": "/admin",
+      "locale": "zh-TW",
+      "test": "registry",
+      "requests": 14,
+      "failures": 1,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/ops",
+      "locale": "zh-TW",
+      "test": "dependencies",
+      "requests": 9,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/ops",
+      "locale": "zh-TW",
+      "test": "associations",
+      "requests": 19,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/jobs",
+      "locale": "zh-TW",
+      "test": "states",
+      "requests": 21,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/datasources",
+      "locale": "zh-TW",
+      "test": "states",
+      "requests": 26,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/ops",
+      "locale": "zh-TW",
+      "test": "states",
+      "requests": 11,
+      "failures": 1,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/jobs",
+      "locale": "zh-CN",
+      "test": "states",
+      "requests": 21,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/datasources",
+      "locale": "zh-CN",
+      "test": "states",
+      "requests": 26,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/ops",
+      "locale": "zh-CN",
+      "test": "states",
+      "requests": 11,
+      "failures": 1,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/jobs",
+      "locale": "en",
+      "test": "states",
+      "requests": 21,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/datasources",
+      "locale": "en",
+      "test": "states",
+      "requests": 26,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/ops",
+      "locale": "en",
+      "test": "states",
+      "requests": 11,
+      "failures": 1,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/jobs",
+      "locale": "ja",
+      "test": "states",
+      "requests": 21,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/datasources",
+      "locale": "ja",
+      "test": "states",
+      "requests": 26,
+      "failures": 2,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "path": "/ops",
+      "locale": "ja",
+      "test": "states",
+      "requests": 11,
+      "failures": 1,
+      "passed": true
+    }
+  ],
+  "errors": []
+}

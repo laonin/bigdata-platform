@@ -595,9 +595,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const inputClass =
     'min-h-[42px] w-full px-3 rounded-xl bg-white dark:bg-slate-950/75 border border-slate-300/80 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500';
 
-  const adminTabs: Array<{ id: AdminTab; label: string; icon: React.FC<{ className?: string }>; count?: number }> = [
+  const adminTabs: Array<{ id: AdminTab; label: string; icon: React.FC<{ className?: string }>; count?: number | '—' }> = [
     { id: 'environments', label: t('admin.tabEnvironments'), icon: Globe2, count: environments.length },
-    { id: 'clusters', label: t('admin.tabClusters'), icon: Server, count: clusters.length },
+    { id: 'clusters', label: t('admin.tabClusters'), icon: Server, count: clusterState === 'ready' ? clusters.length : '—' },
     { id: 'users', label: t('admin.tabUsers'), icon: Users, count: users.length || undefined },
     { id: 'rbac', label: t('perm.title'), icon: KeyRound },
     { id: 'audit', label: t('admin.tabAudit'), icon: FileSearch },

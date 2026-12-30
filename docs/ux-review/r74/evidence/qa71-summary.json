@@ -1,0 +1,445 @@
+{
+  "baseline": {
+    "time": "2026-12-30T15:22:12.739Z",
+    "node": "v24.21.0",
+    "playwright": "1.51.1",
+    "chrome": "159.0.8154.113",
+    "sha256": {
+      "index-9H3SZ3qG.js": "756ed02d1b0822bf571914fbc1c8fc5e444485659a376efc9a832d14cd931b7b",
+      "index-BoaxHwu0.css": "caef49e2ab59dc3a27a9d49804607fc819371380bba287682f1084e60d9468c4"
+    },
+    "complete": true,
+    "flows": 14,
+    "defects": [
+      "J-loading-zero",
+      "J-false-empty",
+      "D-false-empty",
+      "D-no-create",
+      "O-probe-message",
+      "O-false-zero",
+      "O-stale",
+      "C-false-zero"
+    ],
+    "get": 248,
+    "unavailable": 14,
+    "observations": 64,
+    "maxOverflow": 0,
+    "detail": {
+      "J-1366": {
+        "503": {
+          "ms": 1100,
+          "counter": "0 / 0",
+          "empty": true,
+          "card": "目前沒有已納管的計算作業\n\n點擊「新建作業」綁定 Kafka 數據源並啟動常駐計算引擎。",
+          "add": true
+        },
+        "findings": [
+          "J-loading-zero",
+          "J-false-empty"
+        ],
+        "loading": {
+          "ms": 941,
+          "counter": "0 / 0"
+        },
+        "empty": {
+          "ms": 1274,
+          "counter": "0 / 0",
+          "card": "目前沒有已納管的計算作業\n\n點擊「新建作業」綁定 Kafka 數據源並啟動常駐計算引擎。"
+        },
+        "cancel": {
+          "ms": 1876
+        }
+      },
+      "D-1366": {
+        "503": {
+          "ms": 367,
+          "counter": "—",
+          "empty": true,
+          "card": "查無符合條件的數據源資產\n\n可調整篩選條件，或點擊「新增數據源」建立第一筆資產。",
+          "add": false
+        },
+        "findings": [
+          "D-false-empty",
+          "D-no-create"
+        ],
+        "empty": {
+          "ms": 481,
+          "counter": "符合 0 / 0",
+          "card": "查無符合條件的數據源資產\n\n可調整篩選條件，或點擊「新增數據源」建立第一筆資產。"
+        },
+        "no-match": {
+          "ms": 618,
+          "counter": "符合 0 / 3"
+        }
+      },
+      "O-1366": {
+        "503": {
+          "ms": 263,
+          "summary": "全部\n0\n已確認異常\n0\n未知\n0\n正常\n0",
+          "toast": "組件健康探測失敗\nQA71 unavailable"
+        },
+        "findings": [
+          "O-probe-message",
+          "O-false-zero",
+          "O-stale"
+        ],
+        "loading": {
+          "ms": 238,
+          "summary": "全部\n—\n已確認異常\n—\n未知\n—\n正常\n—"
+        },
+        "newer": {
+          "ms": 843,
+          "summary": "全部\n3\n已確認異常\n1\n未知\n0\n正常\n2\n平均探測耗時\n7 ms",
+          "row": "QA stream71\nstream71\n離線\n7 ms\n08:02:00\n關聯 1 · 失敗 1\nKafka 探測失敗，請核對 Broker 位址與網路"
+        },
+        "late": {
+          "ms": 1418,
+          "summary": "全部\n3\n已確認異常\n0\n未知\n0\n正常\n3\n平均探測耗時\n7 ms",
+          "row": "QA stream71\nstream71\n正常\n7 ms\n08:01:00\n關聯 1 · 失敗 1"
+        },
+        "samples": [
+          {
+            "ms": 707,
+            "reply": 900,
+            "status": "UP",
+            "checkedAt": "2026-09-01T00:01:00Z"
+          },
+          {
+            "ms": 806,
+            "reply": 806,
+            "status": "DOWN",
+            "checkedAt": "2026-09-01T00:02:00Z"
+          }
+        ]
+      },
+      "I-1366": {
+        "findings": []
+      },
+      "E-1366": {
+        "findings": []
+      },
+      "A-1366": {
+        "findings": []
+      },
+      "C-1366": {
+        "503": {
+          "ms": 302,
+          "tab": "集群註冊中心\n0"
+        },
+        "findings": [
+          "C-false-zero"
+        ]
+      },
+      "J-375": {
+        "503": {
+          "ms": 475,
+          "counter": "0 / 0",
+          "empty": true,
+          "card": "目前沒有已納管的計算作業\n\n點擊「新建作業」綁定 Kafka 數據源並啟動常駐計算引擎。",
+          "add": true
+        },
+        "findings": [
+          "J-loading-zero",
+          "J-false-empty"
+        ],
+        "loading": {
+          "ms": 375,
+          "counter": "0 / 0"
+        },
+        "empty": {
+          "ms": 585,
+          "counter": "0 / 0",
+          "card": "目前沒有已納管的計算作業\n\n點擊「新建作業」綁定 Kafka 數據源並啟動常駐計算引擎。"
+        },
+        "cancel": {
+          "ms": 1077
+        }
+      },
+      "D-375": {
+        "503": {
+          "ms": 415,
+          "counter": "—",
+          "empty": true,
+          "card": "查無符合條件的數據源資產\n\n可調整篩選條件，或點擊「新增數據源」建立第一筆資產。",
+          "add": false
+        },
+        "findings": [
+          "D-false-empty",
+          "D-no-create"
+        ],
+        "empty": {
+          "ms": 526,
+          "counter": "符合 0 / 0",
+          "card": "查無符合條件的數據源資產\n\n可調整篩選條件，或點擊「新增數據源」建立第一筆資產。"
+        },
+        "no-match": {
+          "ms": 684,
+          "counter": "符合 0 / 3"
+        }
+      },
+      "O-375": {
+        "503": {
+          "ms": 297,
+          "summary": "全部\n0\n已確認異常\n0\n未知\n0\n正常\n0",
+          "toast": "組件健康探測失敗\nQA71 unavailable"
+        },
+        "findings": [
+          "O-probe-message",
+          "O-false-zero",
+          "O-stale"
+        ],
+        "loading": {
+          "ms": 261,
+          "summary": "全部\n—\n已確認異常\n—\n未知\n—\n正常\n—"
+        },
+        "newer": {
+          "ms": 1041,
+          "summary": "全部\n3\n已確認異常\n1\n未知\n0\n正常\n2\n平均探測耗時\n7 ms",
+          "row": "QA stream71\nstream71\n離線\n探測耗時 7 ms\n最近探測 08:02:00\n關聯 1 · 失敗 1\nKafka 探測失敗，請核對 Broker 位址與網路"
+        },
+        "late": {
+          "ms": 1598,
+          "summary": "全部\n3\n已確認異常\n0\n未知\n0\n正常\n3\n平均探測耗時\n7 ms",
+          "row": "QA stream71\nstream71\n正常\n探測耗時 7 ms\n最近探測 08:01:00\n關聯 1 · 失敗 1"
+        },
+        "samples": [
+          {
+            "ms": 875,
+            "reply": 1088,
+            "status": "UP",
+            "checkedAt": "2026-09-01T00:01:00Z"
+          },
+          {
+            "ms": 993,
+            "reply": 993,
+            "status": "DOWN",
+            "checkedAt": "2026-09-01T00:02:00Z"
+          }
+        ]
+      },
+      "I-375": {
+        "findings": []
+      },
+      "E-375": {
+        "findings": []
+      },
+      "A-375": {
+        "findings": []
+      },
+      "C-375": {
+        "503": {
+          "ms": 550,
+          "tab": "集群註冊中心\n0"
+        },
+        "findings": [
+          "C-false-zero"
+        ]
+      }
+    }
+  },
+  "r74": {
+    "time": "2026-12-30T15:25:40.732Z",
+    "node": "v24.21.0",
+    "playwright": "1.51.1",
+    "chrome": "159.0.8154.113",
+    "sha256": {
+      "index-BoaxHwu0.css": "caef49e2ab59dc3a27a9d49804607fc819371380bba287682f1084e60d9468c4",
+      "index-Kx_v4TQO.js": "b2637fdb6c4ad726489acdd5d9f7f0efaab30dd847358c21ff3b38d54c561f62"
+    },
+    "complete": true,
+    "flows": 14,
+    "defects": [],
+    "get": 248,
+    "unavailable": 14,
+    "observations": 64,
+    "maxOverflow": 0,
+    "detail": {
+      "J-1366": {
+        "503": {
+          "ms": 750,
+          "counter": "—",
+          "empty": false,
+          "card": "資料載入失敗\n\n無法連線控制面 API，請確認服務狀態後重試。\n\nQA71 unavailable\n重試",
+          "add": true
+        },
+        "findings": [],
+        "loading": {
+          "ms": 579,
+          "counter": "—"
+        },
+        "empty": {
+          "ms": 886,
+          "counter": "0 / 0",
+          "card": "目前沒有已納管的計算作業\n\n點擊「新建作業」設定來源與輸出。作業建立後需另行部署。"
+        },
+        "cancel": {
+          "ms": 1251
+        }
+      },
+      "D-1366": {
+        "503": {
+          "ms": 320,
+          "counter": "—",
+          "empty": false,
+          "card": "資料載入失敗\n\n無法連線控制面 API，請確認服務狀態後重試。\n\nQA71 unavailable\n重試",
+          "add": false
+        },
+        "findings": [],
+        "empty": {
+          "ms": 456,
+          "counter": "符合 0 / 0",
+          "card": "查無符合條件的數據源資產\n\n請聯絡管理員登記數據源或開通新增權限。"
+        },
+        "no-match": {
+          "ms": 635,
+          "counter": "符合 0 / 3"
+        }
+      },
+      "O-1366": {
+        "503": {
+          "ms": 300,
+          "summary": "全部\n—\n已確認異常\n—\n未知\n—\n正常\n—",
+          "toast": "讀取組件狀態失敗\nQA71 unavailable"
+        },
+        "findings": [],
+        "loading": {
+          "ms": 262,
+          "summary": "全部\n—\n已確認異常\n—\n未知\n—\n正常\n—"
+        },
+        "newer": {
+          "ms": 992,
+          "summary": "全部\n3\n已確認異常\n1\n未知\n0\n正常\n2\n平均探測耗時\n7 ms",
+          "row": "QA stream71\nstream71\n離線\n7 ms\n08:02:00\n關聯 1 · 失敗 1\nKafka 探測失敗，請核對 Broker 位址與網路"
+        },
+        "late": {
+          "ms": 1567,
+          "summary": "全部\n3\n已確認異常\n1\n未知\n0\n正常\n2\n平均探測耗時\n7 ms",
+          "row": "QA stream71\nstream71\n離線\n7 ms\n08:02:00\n關聯 1 · 失敗 1\nKafka 探測失敗，請核對 Broker 位址與網路"
+        },
+        "samples": [
+          {
+            "ms": 805,
+            "reply": 1060,
+            "status": "UP",
+            "checkedAt": "2026-09-01T00:01:00Z"
+          },
+          {
+            "ms": 948,
+            "reply": 948,
+            "status": "DOWN",
+            "checkedAt": "2026-09-01T00:02:00Z"
+          }
+        ]
+      },
+      "I-1366": {
+        "findings": []
+      },
+      "E-1366": {
+        "findings": []
+      },
+      "A-1366": {
+        "findings": []
+      },
+      "C-1366": {
+        "503": {
+          "ms": 312,
+          "tab": "集群註冊中心\n—"
+        },
+        "findings": []
+      },
+      "J-375": {
+        "503": {
+          "ms": 356,
+          "counter": "—",
+          "empty": false,
+          "card": "資料載入失敗\n\n無法連線控制面 API，請確認服務狀態後重試。\n\nQA71 unavailable\n重試",
+          "add": true
+        },
+        "findings": [],
+        "loading": {
+          "ms": 270,
+          "counter": "—"
+        },
+        "empty": {
+          "ms": 449,
+          "counter": "0 / 0",
+          "card": "目前沒有已納管的計算作業\n\n點擊「新建作業」設定來源與輸出。作業建立後需另行部署。"
+        },
+        "cancel": {
+          "ms": 782
+        }
+      },
+      "D-375": {
+        "503": {
+          "ms": 246,
+          "counter": "—",
+          "empty": false,
+          "card": "資料載入失敗\n\n無法連線控制面 API，請確認服務狀態後重試。\n\nQA71 unavailable\n重試",
+          "add": false
+        },
+        "findings": [],
+        "empty": {
+          "ms": 364,
+          "counter": "符合 0 / 0",
+          "card": "查無符合條件的數據源資產\n\n請聯絡管理員登記數據源或開通新增權限。"
+        },
+        "no-match": {
+          "ms": 491,
+          "counter": "符合 0 / 3"
+        }
+      },
+      "O-375": {
+        "503": {
+          "ms": 242,
+          "summary": "全部\n—\n已確認異常\n—\n未知\n—\n正常\n—",
+          "toast": "讀取組件狀態失敗\nQA71 unavailable"
+        },
+        "findings": [],
+        "loading": {
+          "ms": 212,
+          "summary": "全部\n—\n已確認異常\n—\n未知\n—\n正常\n—"
+        },
+        "newer": {
+          "ms": 817,
+          "summary": "全部\n3\n已確認異常\n1\n未知\n0\n正常\n2\n平均探測耗時\n7 ms",
+          "row": "QA stream71\nstream71\n離線\n探測耗時 7 ms\n最近探測 08:02:00\n關聯 1 · 失敗 1\nKafka 探測失敗，請核對 Broker 位址與網路"
+        },
+        "late": {
+          "ms": 1370,
+          "summary": "全部\n3\n已確認異常\n1\n未知\n0\n正常\n2\n平均探測耗時\n7 ms",
+          "row": "QA stream71\nstream71\n離線\n探測耗時 7 ms\n最近探測 08:02:00\n關聯 1 · 失敗 1\nKafka 探測失敗，請核對 Broker 位址與網路"
+        },
+        "samples": [
+          {
+            "ms": 706,
+            "reply": 854,
+            "status": "UP",
+            "checkedAt": "2026-09-01T00:01:00Z"
+          },
+          {
+            "ms": 787,
+            "reply": 787,
+            "status": "DOWN",
+            "checkedAt": "2026-09-01T00:02:00Z"
+          }
+        ]
+      },
+      "I-375": {
+        "findings": []
+      },
+      "E-375": {
+        "findings": []
+      },
+      "A-375": {
+        "findings": []
+      },
+      "C-375": {
+        "503": {
+          "ms": 312,
+          "tab": "集群註冊中心\n—"
+        },
+        "findings": []
+      }
+    }
+  }
+}

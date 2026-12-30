@@ -480,27 +480,30 @@ export default function App() {
   );
 
   // Pure Read-Only Ops Refresh (safe for VIEWER & Auto-Refresh)
+  const opsSequence = useRef(0);
   const refreshOps = useCallback(async () => {
     if (!grants.has('ops:components:view')) return;
     const epoch = envEpochRef.current;
+    const sequence = ++opsSequence.current;
+    const isCurrent = () => epoch === envEpochRef.current && sequence === opsSequence.current;
     setLoadingOps(true);
     try {
       const [comps, provs] = await Promise.all([
         bdpApi.inspectAllComponents(),
         bdpApi.listOpsProviders(),
       ]);
-      if (epoch !== envEpochRef.current) return;
+      if (!isCurrent()) return;
       setComponents(comps);
       setProviders(provs);
       setOpsError(null);
       setLastOpsUpdatedAt(Date.now());
     } catch (err) {
-      if (isAbortError(err) || epoch !== envEpochRef.current) return;
+      if (isAbortError(err) || !isCurrent()) return;
       const msg = err instanceof Error ? err.message : String(err);
       setOpsError(msg);
-      notify('error', t('ops.toastProbeFailed'), msg);
+      notify('error', t('ops.loadErrorTitle'), msg);
     } finally {
-      if (epoch === envEpochRef.current) {
+      if (isCurrent()) {
         setOpsInitialized(true);
         setLoadingOps(false);
       }
@@ -1080,7 +1083,10 @@ export default function App() {
           {(activeNav==='ops'||overview===envGeneration) && mayOpen(grants,'ops') && (
             <div hidden={activeNav!=='ops'}>
             <ClusterOpsPage active={activeNav==='ops'}
-              associationsReady={mayOpen(grants,'datasources') && loadState.datasources.initialized && !loadState.datasources.error && loadState.jobs.initialized && !loadState.jobs.error}
+              jobsState={loadState.jobs}
+              clustersReady={clusterState === 'ready'}
+              associationsReady={mayOpen(grants,'datasources') &&
+                loadState.datasources.initialized && !loadState.datasources.error && loadState.jobs.initialized && !loadState.jobs.error}
               assets={mayOpen(grants,'datasources')?datasources:[]}
               onAsset={(code,id)=>{setAssetTarget({code,id,generation:envGeneration,origin:'ops',scope:queryScope});navigate('datasources');}}
               develop={mayOpen(grants,'scheduler') && grants.has('scheduler:task:view')?()=>navigate('scheduler'):undefined}
@@ -1090,9 +1096,9 @@ export default function App() {
               clusters={clusters}
               jobs={jobs}
               stats={{
-                datasources: datasources.length,
+                datasources: loadState.datasources.initialized && !loadState.datasources.error ? datasources.length : undefined,
                 runningJobs,
-                onlineFeatures,
+                onlineFeatures: loadState.features.initialized && !loadState.features.error ? onlineFeatures : undefined,
               }}
               canProbe={canProbe}
               loading={loadingOps}

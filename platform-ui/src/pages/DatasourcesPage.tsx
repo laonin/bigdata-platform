@@ -129,6 +129,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   const edit = act('datasources:datasource:edit');
   const remove = act('datasources:datasource:delete');
   const canMutate = create || edit || remove;
+  const ready = initialized && !loadError;
 
   const [fetchedClusters, setFetchedClusters] = useState<ClusterItem[]>([]);
   const clusters = propClusters && propClusters.length > 0 ? propClusters : fetchedClusters;
@@ -706,7 +707,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                     : 'bg-white/80 text-slate-600 border-slate-200/80 hover:text-slate-900 dark:bg-slate-900/60 dark:text-slate-400 dark:border-slate-800 dark:hover:text-slate-100'
                 }`}
               >
-                {t(f.labelKey)} <span aria-hidden="true">{f.key==='ALL'?datasources.length:datasources.filter(x=>x.datasourceType===f.key).length}</span>
+                {t(f.labelKey)} <span aria-hidden="true">{!ready?'—':f.key==='ALL'?datasources.length:datasources.filter(x=>x.datasourceType===f.key).length}</span>
               </button>
             );
           })}
@@ -726,11 +727,12 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         </div>
       </div>
 
-      {/* Error Banner */}
-      {loadError && (
+      {ready && optionsFailed && <p className="text-sm" role="alert">{t('ux.srcError')} <button className="underline" onClick={()=>requestOptions(n=>n+1)}>{t('common.retry')}</button></p>}
+      {/* Content */}
+      {loadError ? (
         <div
           role="alert"
-          className="rounded-2xl border border-amber-300/70 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="surface-card rounded-2xl border border-amber-300/70 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="flex items-start gap-3 min-w-0">
             <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
@@ -748,11 +750,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
             {t('common.retry')}
           </button>
         </div>
-      )}
-
-      {optionsFailed && <p className="text-sm" role="alert">{t('ux.srcError')} <button className="underline" onClick={()=>requestOptions(n=>n+1)}>{t('common.retry')}</button></p>}
-      {/* Content */}
-      {!initialized ? (
+      ) : !initialized ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[0, 1, 2].map((idx) => (
             <div key={idx} className="surface-card rounded-2xl p-5 animate-pulse space-y-3">
@@ -773,7 +771,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
             if(search)changeSearch('');else changeType('ALL');
             searchBox.current?.focus();
           }}>{t(pin?'ux.backInventory':search?'ux.clearSearchOnly':'ux.resetAssets')}</button> :
-          <p className="text-sm text-slate-500 dark:text-slate-400">{t('ds.emptyHint')}</p>}</>}
+          <p className="text-sm text-slate-500 dark:text-slate-400">{t(create ? 'ds.emptyHint' : 'ds.emptyReadOnly')}</p>}</>}
         </div>
       ) : (
         <section className="asset-list" data-development={!!develop} aria-label={t('ds.title')}>

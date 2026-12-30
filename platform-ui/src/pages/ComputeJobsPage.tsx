@@ -296,14 +296,14 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
             <option value="time">{t('jobs.metaUpdated')}</option>
             <option value="name">{t('jobs.formJobName')}</option>
           </select>
-          <span role="status">{listing.length} / {jobs.length}</span>
+          <span role="status">{initialized && !loadError ? `${listing.length} / ${jobs.length}` : '—'}</span>
           {(term||statusFilter)&&<button className="ops-link" onClick={clearJobs}>{t('ux.clearFilter')}</button>}
         </div>
 
-        {loadError && (
+        {loadError ? (
           <div
             role="alert"
-            className="rounded-2xl border border-amber-300/70 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            className="surface-card rounded-2xl border border-amber-300/70 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
           >
             <div className="flex items-start gap-3 min-w-0">
               <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
@@ -321,9 +321,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
               {t('common.retry')}
             </button>
           </div>
-        )}
-
-        {!initialized ? (
+        ) : !initialized ? (
           <div className="space-y-3.5">
             {[0, 1, 2].map((idx) => (
               <div key={idx} className="surface-card rounded-2xl p-5 animate-pulse space-y-3">
