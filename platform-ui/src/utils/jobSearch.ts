@@ -9,6 +9,11 @@ export function matchesJob(job:ComputeJob,term:string,assets?:Map<number,Datasou
 }
 
 
+// Legacy rows may lack an attempt. A referenced attempt must supply its own state.
+export function jobState(job:ComputeJob) {
+  return job.attemptStatus || (job.activeAttemptId!=null?'UNKNOWN':job.status||'UNKNOWN');
+}
+
 export function jobStateKey(status:string){
   switch(status){
     case 'SUBMITTING':return 'jobs.statusSubmitting';

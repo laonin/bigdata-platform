@@ -261,7 +261,7 @@ export const bdpApi = {
   refreshCsrf: refreshCsrfCookie,
   // 首次只取身份，避免已被停用的本地環境妨礙登入後重新選擇。
   session: () => request<AuthUser>('/api/v1/auth/me?identity', { cache: 'no-store' }),
-  getMe: () => request<AuthUser>('/api/v1/auth/me', { cache: 'no-store' }),
+  getMe: (signal?: AbortSignal) => request<AuthUser>('/api/v1/auth/me', { cache: 'no-store', signal }),
   login: async (body: LoginRequest): Promise<AuthUser> => {
     if (!readCookie('XSRF-TOKEN')) {
       await refreshCsrfCookie();

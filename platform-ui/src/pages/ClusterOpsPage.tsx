@@ -1,4 +1,5 @@
-import {matchesJob,jobStateKey} from '../utils/jobSearch';
+import {JobDiagnostic} from './JobDiagnostic';
+import {matchesJob,jobState,jobStateKey} from '../utils/jobSearch';
 import {JobTime} from '../components/JobTime';
 import {capacity,collect,sample,probeSignals,healthGroup,type Sample} from './measurements';
 import React,{useEffect,useMemo,useState} from 'react';
@@ -20,6 +21,9 @@ interface ClusterOpsPageProps {
   clusters?: ClusterItem[];
   clustersReady: boolean;
   jobs: ComputeJob[];
+  environment:string;
+  reduced:boolean;
+  reviewJobs:()=>Promise<ComputeJob[]|undefined>;
   jobsState: { initialized: boolean; error: string | null };
   associationsReady?:boolean;
   stats: {
@@ -113,7 +117,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   providers,
   clusters = [],clustersReady,assets=[],onAsset,develop,
   jobs,
-  jobsState,
+  jobsState,environment,reduced,reviewJobs,
   stats,
   canProbe = true,
   loading,
@@ -177,7 +181,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
     const related=assets.filter(d=>d.clusterId!=null?d.clusterId===group?.id:d.clusterCode===comp.instanceCode);
     const links=showImpact?jobs.filter(j=>(comp.componentType==='FLINK' && (j.flinkClusterId!=null?j.flinkClusterId===group?.id:j.flinkClusterCode===comp.instanceCode))||
       related.some(d=>j.datasourceIds?.includes(d.id)||j.sinkIds?.includes(d.id))):[];
-    return [comp.instanceCode,{related,links,failures:links.filter(j=>(j.attemptStatus||j.status)==='FAILED').length}];
+    return [comp.instanceCode,{related,links,failures:links.filter(j=>jobState(j)==='FAILED').length}];
   })),[components,clusters,assets,jobs,showImpact]);
   const matches=sortedComponents.filter(c=>{
     const {links,failures}=associations.get(c.instanceCode)!;
@@ -192,7 +196,6 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   const observation=useMemo(()=>sample(components.filter(c=>c.latencyMs>0)),[components]);
   useEffect(()=>{setLatencyHistory(prev=>collect(prev,observation));},[observation]);
   const slotInfo=capacity(components.filter(c=>c.componentType==='FLINK'));
-  const jobState=(job: ComputeJob)=>job.attemptStatus || job.status;
   const byFailure=(a:ComputeJob,b:ComputeJob)=>Number(jobState(b)==='FAILED')-Number(jobState(a)==='FAILED');
   const scopeReady = jobsReady && (!jobScope || (countsReady && showImpact && associations.has(jobScope)));
   const scoped = !scopeReady ? [] : jobScope ? associations.get(jobScope)!.links : jobs;
@@ -201,7 +204,40 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   const linkedAssets=(ids:number[])=>assets.filter(d=>ids.includes(d.id));
   const assetLink=(d:typeof assets[number],origin:string)=><button key={d.id} className="ops-link" onClick={()=>{setBack(origin);onAsset?.(d.datasourceCode,d.id);}}>#{d.id} · {d.datasourceType} · {d.datasourceCode}</button>;
   function reset(){setBinding('');setFilter('all');setQuery('');setJobQuery('');setJobStatus('');setJobScope('');setOrder('incident');}
-  function inspectJob(id:number,scope=''){setJobScope(scope);setJobQuery('');setJobStatus('');selectJob(id);setView('jobs');requestAnimationFrame(()=>document.getElementById('job-'+id)?.focus());}
+  const [originView,setOriginView]=useState<{
+    view:'flow'|'components';focus:string;scroll:number;jobQuery:string;jobStatus:string;jobScope:string;jobId?:number;
+  }>();
+  useEffect(()=>{
+    if(jobId!=null && (jobsState.error || (jobsReady && !listed.some(j=>j.id===jobId))))selectJob(undefined);
+  },[jobsReady,jobsState.error,jobId,listed]);
+  const navigation=React.useRef(0);
+  useEffect(()=>()=>{navigation.current++},[]);
+  async function inspectJob(id?:number,scope='',failed=false){
+    if(view==='jobs')return;
+    const seq=++navigation.current;
+    const focus=scope?'instance-'+scope:view==='flow'?'flow-'+id:failed?'ops-failed':'ops-total';
+    setOriginView({view,focus,scroll:window.scrollY,jobQuery,jobStatus,jobScope,jobId});
+    setJobScope(scope);setJobQuery('');setJobStatus(failed?'FAILED':'');selectJob(id);setView('jobs');
+    await reviewJobs();
+    requestAnimationFrame(()=>{
+      if(navigation.current===seq)(document.getElementById('job-'+id)??document.getElementById('ops-return'))?.focus();
+    });
+  }
+  async function switchView(next:typeof view){
+    const seq=++navigation.current;
+    if(originView){
+      setJobQuery(originView.jobQuery);setJobStatus(originView.jobStatus);setJobScope(originView.jobScope);
+      selectJob(originView.jobId);setOriginView(undefined);
+    }
+    setView(next);
+    if(!originView)return;
+    await reviewJobs();
+    requestAnimationFrame(()=>{
+      if(navigation.current!==seq || next!==originView.view)return;
+      window.scrollTo(0,originView.scroll);
+      (document.getElementById(originView.focus)??document.querySelector<HTMLElement>('.ops-switch [aria-pressed=true]'))?.focus({preventScroll:true});
+    });
+  }
   const handleSingleProbe = async (code: string) => {
     if (!canProbe) return;
     setProbingCode(code);
@@ -265,9 +301,9 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   return <div className="ops-desk">
     <div className="ops-tools">
       <div className="ops-switch">
-        <button aria-pressed={view==='components'} onClick={()=>{setJobScope('');setView('components')}}>{t('ops.sectionComponents')}</button>
-        <button aria-pressed={view==='flow'} onClick={()=>setView('flow')}>{t('ux.flowView')}</button>
-        {showJobs && <button aria-pressed={view==='jobs'} onClick={()=>{setJobScope('');setView('jobs')}}>{t('ux.watch')}</button>}
+        <button aria-pressed={view==='components'} onClick={()=>switchView('components')}>{t('ops.sectionComponents')}</button>
+        <button aria-pressed={view==='flow'} onClick={()=>switchView('flow')}>{t('ux.flowView')}</button>
+        {showJobs && <button aria-pressed={view==='jobs'} onClick={()=>switchView('jobs')}>{t('ux.watch')}</button>}
       </div>
       <span role="status">{lastUpdatedAt?t('ux.pageRead',{time:formatTime(lastUpdatedAt)}):'—'}</span>
       <label title={t('ops.cachedReadOnlyHint')}><input type="checkbox" checked={autoRefresh} onChange={onToggleAutoRefresh}/> {t('ux.autoCheck')}</label>
@@ -275,7 +311,15 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
         onClick={onProbeAll}><RefreshCw size={14}/>{t(probingAll?'ops.probing':'ops.activeProbeAll')}</button>}
     </div>
     {loadError && <div role="alert" className="bd-error">{t('ops.loadErrorTitle')} · {t('ops.loadErrorHint')} <button onClick={onRefreshAll}>{t('common.retry')}</button></div>}
+    {reduced && <p role="status" data-testid="ops-access-change">{t('ux.jobReduced')}</p>}
     {view==='components' && <>
+      {showJobs && <div className="flex flex-wrap items-center gap-2">
+        <button className="ops-link min-h-[42px]" id="ops-total" data-testid="ops-total" disabled={!jobsReady}
+          onClick={()=>inspectJob()}>{t('ops.allJobs')} · {jobsReady?jobs.length:'—'}</button>
+        <button className="ops-link min-h-[42px]" id="ops-failed" data-testid="ops-failed" disabled={!jobsReady}
+          onClick={()=>inspectJob(undefined,'',true)}>{t('jobs.statusFailed')} · {jobsReady?jobs.filter(j=>jobState(j)==='FAILED').length:'—'}</button>
+        {jobsState.error && <button className="ops-link" onClick={()=>reviewJobs()}>{t('common.loadFailed')} · {t('common.retry')}</button>}
+      </div>}
       <div className="ops-summary" data-samples={Number(!!slotInfo)+Number(!!observation)}>
         {groups.map(([key,label])=><button key={key} data-alert={key==='incident' && matches.some(c=>healthGroup(c.status)==='incident')} aria-pressed={filter===key} data-group={key} onClick={()=>setFilter(key)}>
           <span>{t(key==='unknown'?'ops.statusUnknown':label)}</span><strong data-testid={key==='all'?'ops-stat-components-value':undefined}>{!countsReady?'—':
@@ -446,10 +490,13 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
       )}
     </>}
     {view==='jobs' && showJobs && <>
+      {originView && <button id="ops-return" data-testid="ops-return" className="ops-link min-h-[42px]"
+        onClick={()=>switchView(originView.view)}>← {t(originView.view==='flow'?'ux.flowView':'ops.sectionComponents')}</button>}
+      {jobsState.error && <button className="ops-link" onClick={()=>reviewJobs()}>{t('common.retry')}</button>}
       <div className="ops-search"><Search size={15}/><input type="search" value={jobQuery} aria-label={t('ux.lookup')} placeholder={t('ux.lookup')} onChange={e=>setJobQuery(e.target.value)}/>
         <select aria-label={t('ux.watch')} value={jobStatus} onChange={e=>setJobStatus(e.target.value)}>
           <option value="">{t('off.all')}</option>
-          {[...new Set(jobs.map(jobState))].map(status=><option key={status} value={status}>{t(jobStateKey(status))}</option>)}
+          {[...new Set([...(jobStatus?[jobStatus]:[]),...(jobsReady?jobs.map(jobState):[])])].map(status=><option key={status} value={status}>{t(jobStateKey(status))}</option>)}
         </select>
         {jobScope&&<button className="ops-link" onClick={()=>setJobScope('')}>{t('ux.jobScopeTitle')} · {jobScope} ×</button>}
         <span role="status" data-testid="inspection-scope">{scopeReady ? t('ux.jobScope',{count:listed.length,total:scoped.length}) : '—'}</span>
@@ -465,10 +512,12 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
             <b>{j.jobName}</b><code>{j.jobCode}</code><span>{t(jobStateKey(jobState(j)))}</span><span>{j.flinkClusterCode||'—'}</span><JobTime value={j.updatedAt}/>
           </button>
           {jobId===j.id && <div className="ops-context">
-            {expandedCode && <button className="ops-link" onClick={()=>{setView('components');requestAnimationFrame(()=>document.getElementById('instance-'+expandedCode)?.focus());}}>← {t('ops.sectionComponents')}</button>}
+            <JobDiagnostic job={j} environment={environment} back={()=>{
+              selectJob(undefined);
+              document.getElementById('job-'+j.id)?.focus();
+            }}/>
             {j.flinkJobId?<code>{j.flinkJobId}</code>:<span>{t('ux.noJobId')}</span>}
             {j.attemptStatus&&<span>{t('ux.attemptState')} · {t(jobStateKey(j.attemptStatus))}</span>}<span>{t('jobs.metaParallelism')} {j.parallelism}</span>
-            {j.errorMessage && <p className="bd-error">{j.errorMessage}</p>}
             {linkedAssets([...(j.datasourceIds??[]),...(j.sinkIds??[])]).map(d=>assetLink(d,'job-'+j.id))}
           </div>}
         </article>)}

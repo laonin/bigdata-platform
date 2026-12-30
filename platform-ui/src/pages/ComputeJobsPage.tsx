@@ -1,4 +1,5 @@
-import {matchesJob,jobStateKey,jobGuidance} from '../utils/jobSearch';
+import {JobDiagnostic} from './JobDiagnostic';
+import {jobState as stateOf,matchesJob,jobStateKey,jobGuidance} from '../utils/jobSearch';
 import {JobBindings} from './JobBindings';
 import {JobTime} from '../components/JobTime';
 import {featureJobSeed,type FeatureJobSeed} from '../utils/jobContracts';
@@ -40,6 +41,7 @@ export interface JobView {
 interface ComputeJobsPageProps {
   view?:JobView;
   environmentId?:number|null;
+  environment:string;
   inspectAsset?:(code:string,id:number)=>void;
   goStudio?:()=>void;
   goFeatures?:()=>void;
@@ -59,7 +61,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   jobs,
   datasources,
   clusters: propClusters,
-  goStudio, goFeatures, returnToFeature, view, inspectAsset, environmentId,
+  goStudio, goFeatures, returnToFeature, view, inspectAsset, environmentId, environment,
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
@@ -124,8 +126,8 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
 
   const sortedJobs = useMemo(() => {
     return [...jobs].sort((a, b) => {
-      const aActive = ACTIVE_JOB_STATES.has(a.attemptStatus || a.status);
-      const bActive = ACTIVE_JOB_STATES.has(b.attemptStatus || b.status);
+      const aActive = ACTIVE_JOB_STATES.has(stateOf(a));
+      const bActive = ACTIVE_JOB_STATES.has(stateOf(b));
       if (aActive && !bActive) return -1;
       if (!aActive && bActive) return 1;
       return b.id - a.id;
@@ -153,10 +155,22 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
     });
     return ()=>cancelAnimationFrame(frame);
   },[view,initialized,selected]);
-  const stateOf=(j:ComputeJob)=>j.attemptStatus||j.status;
   const severity=(job:ComputeJob)=>['FAILED','UNKNOWN'].includes(stateOf(job))?0:ACTIVE_JOB_STATES.has(stateOf(job))?1:2;
   const listing=sortedJobs.filter(job=>(!statusFilter||stateOf(job)===statusFilter)&&matchesJob(job,term,dsMap)).sort((a,b)=>order==='name'?a.jobName.localeCompare(b.jobName):
       (order==='incident'?severity(a)-severity(b):0)||String(b.updatedAt).localeCompare(String(a.updatedAt))||b.id-a.id);
+  useEffect(()=>{
+    if(selected!=null && initialized && (loadError || !listing.some(j=>j.id===selected))){
+      setSelected(undefined);
+      setOpenMenuJobId(null);
+    }
+  },[initialized,loadError,listing,selected]);
+  function closeDetail(id:number){
+    setOpenMenuJobId(null);
+    setSelected(undefined);
+    const row=document.getElementById('job-ref-'+id);
+    row?.focus({preventScroll:true});
+    row?.scrollIntoView({block:'center'});
+  }
   const clearJobs=()=>{setTerm('');setStatusFilter('');setSelected(undefined);input.current?.focus()};
 
   function openCreateDrawer(){
@@ -189,7 +203,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
         : await bdpApi.syncJob(id);
       onNotify(
         'info',
-        t('jobs.toastSyncOk', { status: formatJobStatus(updated.attemptStatus || updated.status).text }),
+        t('jobs.toastSyncOk', { status: formatJobStatus(stateOf(updated)).text }),
         updated.flinkJobId || updated.jobCode,
       );
       await onRefresh();
@@ -200,8 +214,11 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
     }
   };
 
+  // A list replacement must invalidate a confirmation opened on the old snapshot.
+  const stopCurrent=!!stopTarget && cancel && initialized && !loadError && jobs.includes(stopTarget);
+  useEffect(()=>{if(!stopCurrent)setStopTarget(null)},[stopCurrent]);
   const handleConfirmStop = async () => {
-    if (!stopTarget || !cancel) return;
+    if (!stopTarget || !stopCurrent) return;
     const targetId = stopTarget.id;
     setBusyJobId(targetId);
     try {
@@ -290,7 +307,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
             onChange={e=>{setTerm(e.target.value);setSelected(undefined)}}/>
           <select aria-label={t('off.status')} value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setSelected(undefined)}}>
             <option value="">{t('off.status')} · {t('off.all')}</option>
-            {[...new Set(jobs.map(stateOf))].map(s=><option key={s} value={s}>{formatJobStatus(s).text}</option>)}
+            {[...new Set([...(statusFilter?[statusFilter]:[]),...(initialized && !loadError?jobs.map(stateOf):[])])].map(s=><option key={s} value={s}>{formatJobStatus(s).text}</option>)}
           </select>
           <select aria-label={t('ux.orderBy')} value={order} onChange={e=>setOrder(e.target.value)}>
             <option value="incident">{t('ux.incidentFirst')}</option>
@@ -311,7 +328,6 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
               <div className="min-w-0">
                 <div className="text-sm font-semibold">{t('common.loadFailed')}</div>
                 <p className="text-xs opacity-90 mt-0.5">{t('common.loadFailedHint')}</p>
-                <div className="font-mono text-xs opacity-75 mt-1 break-all">{loadError}</div>
               </div>
             </div>
             <button
@@ -345,10 +361,11 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
             <th>{t('ux.routeCounts')}</th><th>{t('jobs.metaUpdated')}</th>
           </tr></thead><tbody>
             {listing.map((job) => {
-              const effectiveStatus = job.attemptStatus || job.status;
+              const effectiveStatus = stateOf(job);
               const isActive = ACTIVE_JOB_STATES.has(effectiveStatus);
               const isStoppable =
-                isActive || effectiveStatus === 'UNKNOWN' || effectiveStatus === 'CANCEL_REQUESTED';
+                !(job.activeAttemptId!=null && !job.attemptStatus) &&
+                (isActive || effectiveStatus === 'UNKNOWN' || effectiveStatus === 'CANCEL_REQUESTED');
               const isRealFlinkJob = Boolean(job.flinkJobId && !job.flinkJobId.startsWith('bdp-flink-'));
               const statusMeta = formatJobStatus(effectiveStatus);
               const guidance=jobGuidance(effectiveStatus,job.errorMessage);
@@ -387,12 +404,13 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                   {selected===job.id&&<tr><td colSpan={6}>
                     <div className="job-inspect" onKeyDown={e=>{if(e.key==='Escape'){
                       if(menuOpen)setOpenMenuJobId(null);
-                      else{setSelected(undefined);document.getElementById('job-ref-'+job.id)?.focus()}
+                      else closeDetail(job.id);
                     }}}>
+                    <JobDiagnostic job={job} environment={environment} back={()=>closeDetail(job.id)}/>
                     <div className="flex gap-2 items-center flex-wrap justify-between">
                       <b>{mode} {mode&&EXPERIMENTAL_FLINK_MODES.has(mode)&&t('badge.experimental')}</b>
                       {/* Action Bar */}
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 flex-wrap max-w-full">
                         {sync && (
                           <button
                             type="button"
@@ -485,13 +503,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                     {effectiveStatus === 'UNKNOWN' && (
                       <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/35 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
                         <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                        <span>{t('jobs.statusUnknownHint')}</span>
-                      </div>
-                    )}
-
-                    {job.errorMessage && (
-                      <div className="rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/35 px-3.5 py-2 text-xs font-mono text-rose-800 dark:text-rose-200 break-words">
-                        {job.errorMessage}
+                        <span>{t(job.activeAttemptId!=null && !job.attemptStatus?'ux.jobAttemptMissing':'jobs.statusUnknownHint')}</span>
                       </div>
                     )}
 
@@ -546,7 +558,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
         close={()=>{if(!gate.pending)delete gate.draft;setCreateDrawerOpen(false)}} inspect={inspectSubmission} refresh={onRefresh}/>}
       {/* Mandatory Two-Step Stop Confirmation Dialog */}
       <ConfirmDialog
-        open={Boolean(stopTarget)}
+        open={stopCurrent}
         title={t('jobs.stopConfirmTitle')}
         description={
           stopTarget ? t('jobs.stopConfirmDesc', { name: stopTarget.jobName, code: stopTarget.jobCode }) : ''

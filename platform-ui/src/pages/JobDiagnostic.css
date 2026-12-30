@@ -1,0 +1,12 @@
+.job-diagnostic {width:100%;min-width:0;flex-basis:100%;color:var(--ws-text);overflow-wrap:anywhere}
+.job-diagnostic header,.job-diagnostic .excerpt-tools {display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.job-diagnostic header {position:sticky;top:56px;z-index:1;background:var(--ws-paper);padding:4px 8px;border-bottom:1px solid var(--ws-stroke)}
+.job-diagnostic header strong {flex:1;min-width:0}
+.job-diagnostic button {min-height:42px;padding:4px 8px;color:var(--ws-accent);font-size:13px}
+.job-diagnostic button:disabled {color:var(--ws-muted);opacity:.65}
+.job-diagnostic .job-excerpt {padding:6px 0;font-size:13px}
+.job-diagnostic .excerpt-lines {max-height:30dvh;overflow:auto;position:relative;border:1px solid var(--ws-stroke);background:var(--ws-paper)}
+.job-diagnostic [data-line] {display:grid;grid-template-columns:4ch minmax(0,1fr);gap:8px;padding:2px 6px;line-height:1.6}
+.job-diagnostic [data-line] span {text-align:right;opacity:.8;font-variant-numeric:tabular-nums}
+.job-diagnostic code {white-space:pre-wrap;overflow-wrap:anywhere}
+.job-diagnostic mark {color:#301c02;background:#ffe3a0;outline-offset:-2px}
