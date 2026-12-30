@@ -52,17 +52,18 @@ export async function isolatedReview(round,entry,exercise) {
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
     console.log('Edge',browser.version());
     async function visit(width,permissions,api,actions,locale='zh-TW',
-      environments=[{id:1,envCode:'lab',envName:'Lab',defaultEnv:true,status:'ACTIVE'}]) {
-      const mobile=width===375;
-      const ctx=await browser.newContext({viewport:{width,height:mobile?812:850},
+      environments=[{id:1,envCode:'lab',envName:'Lab',defaultEnv:true,status:'ACTIVE'}],
+      {theme='light',setup}={}) {
+      const mobile=width<=375;
+      const ctx=await browser.newContext({viewport:{width,height:width===320?568:mobile?812:850},
         isMobile:mobile,hasTouch:mobile,serviceWorkers:'block'});
       ctx.setDefaultTimeout(12000);
-      await ctx.addInitScript(lang=>{
+      await ctx.addInitScript(({lang,theme})=>{
         if(location.protocol==='http:'){
           localStorage.setItem('bdp.console.locale',lang);
-          localStorage.setItem('bdp-theme','light');
+          localStorage.setItem('bdp-theme',theme);
         }
-      },locale);
+      },{lang:locale,theme});
       await ctx.route('**/*',async route=>{
         const req=route.request(),url=new URL(req.url());
         if(url.origin!==origin) { errors.push('Blocked non-fixture site');return route.abort(); }
@@ -94,6 +95,7 @@ export async function isolatedReview(round,entry,exercise) {
         if(!before) assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');
       };
       try {
+        if(setup) await setup(p);
         await p.goto(origin+entry);
         await actions({p,id,click,center,shot,mobile});
         assert.deepEqual(errors,[]);
