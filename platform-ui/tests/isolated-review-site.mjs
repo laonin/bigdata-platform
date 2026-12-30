@@ -9,9 +9,12 @@ const {chromium} = createRequire(import.meta.url)(process.env.BDP_PW || 'playwri
 export const before = process.argv.includes('--before');
 export async function isolatedReview(round,entry,exercise) {
   const phase=before?'before':'after';
-  const dist = new URL('../../target/'+round+'/'+phase+'/',import.meta.url);
+  // Explicit integration replay uses the caller's UI build and leaves tracked evidence intact.
+  const integration = !before && process.argv[2] === 'after';
+  const dist = new URL(integration ? '../dist/' : '../../target/'+round+'/'+phase+'/',import.meta.url);
   readFileSync(new URL('index.html',dist));
-  const shots = fileURLToPath(new URL('../../docs/ux-review/'+round+'/', import.meta.url));
+  const shots = fileURLToPath(new URL(integration && !process.argv.includes('--record')
+    ? '../../target/'+round+'/replay/' : '../../docs/ux-review/'+round+'/', import.meta.url));
   mkdirSync(shots, {recursive:true});
   const errors = [];
   const server = createServer((req,res) => {
