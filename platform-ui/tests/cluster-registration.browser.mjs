@@ -75,7 +75,15 @@ export async function checkRegistry(page,shot) {
     await notes.locator('summary').press('Enter');
     assert.match(await notes.innerText(),/zkQuorum/);
     if(locale==='en')await shot('r54-advanced');
-    await page.keyboard.press('Escape');await modal.waitFor({state:'hidden'});await wait(180);
+    await page.keyboard.press('Escape');
+    await get('confirm-dialog-cancel').press('Enter');
+    assert.equal(await zk.inputValue(),'test.invalid');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>document.activeElement?.dataset?.testid==='confirm-dialog-cancel');
+    await page.keyboard.press('Tab');
+    assert.equal(await active(),'confirm-dialog-confirm');
+    await page.keyboard.press('Enter');
+    await modal.waitFor({state:'hidden'});await wait(180);
     assert.equal(await active(),'admin-cluster-create-btn');
     if(locale==='zh-TW'||locale==='en')await page.goBack({waitUntil:'domcontentloaded'});
     else await back.press('Enter');

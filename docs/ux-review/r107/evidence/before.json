@@ -1,0 +1,118 @@
+{
+  "phase": "before",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [
+        {
+          "name": "/clusters/test-connection",
+          "environmentCode": "a",
+          "clusterCode": "kafka-a-1"
+        },
+        {
+          "name": "/clusters/test-connection",
+          "environmentCode": "a",
+          "clusterCode": "kafka-a-1"
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": false,
+          "status": "ACTIVE",
+          "optVersion": 7,
+          "defaultCluster": false
+        }
+      ],
+      "reads": [
+        "/auth/me",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/clusters",
+        "/ops/components",
+        "/ops/providers"
+      ],
+      "shots": [
+        "before-1366-changed.png",
+        "before-1366-late.png",
+        "before-1366-edit.png"
+      ],
+      "verifyDefault": true,
+      "reproduced": [
+        "verify preselected",
+        "stale result",
+        "late result",
+        "dirty Escape lost draft",
+        "direct PUT without review"
+      ],
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [
+        {
+          "name": "/clusters/test-connection",
+          "environmentCode": "a",
+          "clusterCode": "kafka-a-1"
+        },
+        {
+          "name": "/clusters/test-connection",
+          "environmentCode": "a",
+          "clusterCode": "kafka-a-1"
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": false,
+          "status": "ACTIVE",
+          "optVersion": 7,
+          "defaultCluster": false
+        }
+      ],
+      "reads": [
+        "/auth/me",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/clusters",
+        "/ops/components",
+        "/ops/providers"
+      ],
+      "shots": [
+        "before-375-changed.png",
+        "before-375-late.png",
+        "before-375-edit.png"
+      ],
+      "verifyDefault": true,
+      "reproduced": [
+        "verify preselected",
+        "stale result",
+        "late result",
+        "dirty Escape lost draft",
+        "direct PUT without review"
+      ],
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "precheck": "free",
+  "port": 18183,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}
