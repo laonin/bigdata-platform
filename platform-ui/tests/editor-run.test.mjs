@@ -1,0 +1,119 @@
+import {after,test} from 'node:test';
+import assert from 'node:assert/strict';
+import {existsSync,readFileSync} from 'node:fs';
+import {registerHooks} from 'node:module';
+import ts from 'typescript';
+import {createElement as h} from 'react';
+import renderer from 'react-test-renderer';
+const {create,act}=renderer;
+const hooks=registerHooks({
+  resolve(name,ctx,next) {
+    if(name.startsWith('.')) for(const ext of ['.ts','.tsx']){
+      const url=new URL(name+ext,ctx.parentURL);
+      if(existsSync(url))return next(url.href,ctx);
+    }
+    return next(name,ctx);
+  },
+  load(url,ctx,next){
+    const mock=source=>({format:'module',source,shortCircuit:true});
+    if(url.endsWith('/WorkbenchDrawer.tsx'))return mock('export function WorkbenchDrawer({children}){return children}');
+    if(url.endsWith('/I18nContext.tsx'))return mock("export const useI18n=()=>({locale:'en',t:x=>x})");
+    if(url.endsWith('/api/client.ts'))return mock('export class ApiError extends Error{}; export const isAbortError=()=>false;export const request=(...args)=>globalThis.submit(...args)');
+    if(!url.endsWith('.tsx'))return next(url,ctx);
+    return mock(ts.transpileModule(readFileSync(new URL(url),'utf8'),{compilerOptions:{
+      jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2020,
+    }}).outputText);
+  },
+});
+after(()=>{hooks.deregister();delete globalThis.submit;});
+const {EditorRun}=await import('../src/pages/offline/EditorRun.tsx');
+const {executionTarget,requestKey}=await import('../src/pages/offline/editorRunPolicy.ts');
+const source={id:19,name:'synthetic',database:'lab',type:'MYSQL_SQL',physicalClusterId:'unique',availability:'MAPPED'};
+const saved={id:8,code:'test',revision:9,draft:{type:source.type,datasourceId:19,script:'SELECT 1'}};
+const sql='INSERT INTO lab.sales(id) VALUES (65)';
+const task={...saved,draft:{...saved.draft,script:sql+'; SELECT 1'}};
+function setup(t,changes={}){
+  const calls=[],done=[];
+  globalThis.submit=async(...args)=>{calls.push(args);return 29;};
+  const props={task,saved,source,getSql:()=>sql,selected:true,busy:false,blocked:false,onSubmitted:id=>done.push(id),...changes};
+  let tree;
+  act(()=>{tree=create(h(EditorRun,props));});
+  t.after(()=>act(()=>tree.unmount()));
+  const buttons=()=>tree.root.findAllByType('button');
+  const open=()=>act(()=>buttons()[0].props.onClick());
+  const confirm=()=>buttons().at(-1).props;
+  const check=()=>act(()=>tree.root.findByType('input').props.onChange({target:{checked:true}}));
+  const update=extra=>act(()=>tree.update(h(EditorRun,{...props,...extra})));
+  return {open,confirm,check,update,calls,done,buttons};
+}
+
+test('DML review freezes just the selection, suppresses double submit and leaves the saved draft alone',async t=>{
+  const u=setup(t);
+  u.open();
+  assert.equal(u.confirm().disabled,true);
+  u.check();assert.equal(u.confirm().disabled,false);
+  const send=u.confirm().onClick;
+  await act(async()=>{send();send();});
+  assert.equal(u.calls.length,1);
+  assert.equal(u.calls[0][0],'/api/v1/offline-tasks/8/editor-runs');
+  const body=JSON.parse(u.calls[0][1].body);
+  assert.equal(body.script,sql);
+  assert.equal(body.confirmWrite,true);
+  assert.equal(body.revision,9);
+  assert.deepEqual(u.done,[29]);
+  assert.equal(saved.draft.script,'SELECT 1');
+});
+
+test('no request after cancel, scope change, missing selection or blocked worker',t=>{
+  const u=setup(t);
+  u.open();u.check();act(()=>u.buttons()[1].props.onClick());
+  assert.equal(u.calls.length,0);
+  u.open();assert.equal(u.confirm().disabled,true);u.check();
+  for(const update of [{source:{...source,physicalClusterId:'second'}},{blocked:true},{task:{...task,revision:10}}]){
+    u.update(update);assert.equal(u.confirm().disabled,true);
+  }
+  u.update({getSql:()=>undefined});act(()=>u.buttons()[1].props.onClick());u.open();
+  assert.equal(u.confirm().disabled,true);assert.equal(u.calls.length,0);
+});
+
+test('lost acknowledgement preserves request ID when retrying in the same review',async t=>{
+  const u=setup(t,{getSql:()=>'SELECT 42'});
+  const requests=[];
+  globalThis.submit=async(_url,options)=>{
+    requests.push(JSON.parse(options.body));
+    if(requests.length===1)throw new Error('transport');
+    return 42;
+  };
+  u.open();await act(async()=>{u.confirm().onClick();});
+  await act(async()=>{u.confirm().onClick();});
+  assert.equal(requests.length,2);assert.deepEqual(requests[0],requests[1]);
+  assert.equal(requests[1].confirmWrite,false);assert.deepEqual(u.done,[42]);
+});
+
+test('reopening an uncertain write renews confirmation, reuses its ID only until success',async t=>{
+  const pending=new Map();
+  const u=setup(t,{uncertain:pending});
+  const requests=[];
+  globalThis.submit=async(_url,options)=>{
+    requests.push(JSON.parse(options.body));
+    if(requests.length===1)throw new Error('transport');
+    return 42;
+  };
+  u.open();u.check();await act(async()=>{u.confirm().onClick();});
+  assert.equal(pending.size,1);
+  act(()=>u.buttons()[1].props.onClick());u.open();
+  assert.equal(u.confirm().disabled,true);
+  u.check();await act(async()=>{u.confirm().onClick();});
+  assert.deepEqual(requests[0],requests[1]);assert.equal(pending.size,0);
+  u.open();u.check();await act(async()=>{u.confirm().onClick();});
+  assert.notEqual(requests[1].requestId,requests[2].requestId);
+});
+
+test('source and revision must both match, current task must exist and use a mapped source',()=>{
+  assert.ok(executionTarget(task,saved,source));
+  for(const draft of [{...task,id:0},{...task,revision:10},{...task,draft:{...task.draft,datasourceId:42}}]){
+    assert.equal(executionTarget(draft,saved,source),false);
+  }
+  for(const availability of ['UNMAPPED','CONFLICT','UNVERIFIED',undefined])assert.equal(executionTarget(task,saved,{...source,availability}),false);
+  assert.match(requestKey(),/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});

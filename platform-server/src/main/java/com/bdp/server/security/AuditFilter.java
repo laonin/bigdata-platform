@@ -119,7 +119,7 @@ public class AuditFilter extends OncePerRequestFilter {
         row.action = switch (last) {
             case "login", "logout", "probe", "sync", "cancel", "reconcile", "confirm", "rebackfill",
                     "verify", "test-connection", "claim", "archive-unclaimed", "rebuild", "acks", "turns",
-                    "publish", "pause", "resume", "kill", "retry", "testrun", "reset", "validate", "test" -> last.toUpperCase(Locale.ROOT).replace('-', '_');
+                    "publish", "pause", "resume", "kill", "retry", "testrun", "editor-runs", "script-assistant", "reset", "validate", "test" -> last.toUpperCase(Locale.ROOT).replace('-', '_');
             case "topics" -> "CREATE_TOPIC";
             case "messages" -> "PRODUCE_MESSAGE";
             case "jobs" -> "POST".equals(req.getMethod()) ? "LAUNCH" : req.getMethod();

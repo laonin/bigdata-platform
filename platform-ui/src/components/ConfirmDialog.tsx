@@ -13,6 +13,7 @@ interface ConfirmDialogProps {
   closeLabel?: string;
   destructive?: boolean;
   busy?: boolean;
+  confirmDisabled?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -30,6 +31,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   closeLabel,
   destructive = true,
   busy = false,
+  confirmDisabled = false,
   onCancel,
   onConfirm,
 }) => {
@@ -101,7 +103,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || confirmDisabled}
             onClick={onConfirm}
             data-testid="confirm-dialog-confirm"
             className={`min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold transition disabled:opacity-60 shadow-sm ${

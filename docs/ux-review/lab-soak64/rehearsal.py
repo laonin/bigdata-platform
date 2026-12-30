@@ -117,10 +117,10 @@ def exercise(c, control, mart):
     print("Rehearsal OK, three published versions paused")
 
 
-def main():
+def main(*, bundle_name=None, acceptance=None):
     assert __debug__
     root = w.REPO / "target/qa"
-    name = (root / "bundle").read_text().strip()
+    name = bundle_name or (root / "bundle").read_text().strip()
     assert re.fullmatch("bundle-[a-f0-9]+", name)
     bundle = (root / name).resolve(strict=True)
     assert bundle.parent == root
@@ -201,6 +201,13 @@ def main():
                     BDP_SERVER_PORT=str(p),
                     BDP_PYTHON_EXE=sys.executable,
                 )
+                if acceptance:
+                    env.update(
+                        BDP_AI_PROVIDER="ollama",
+                        BDP_AI_OLLAMA_BASE_URL="http://127.0.0.1:11434",
+                        BDP_AI_OLLAMA_ALLOWED_HOSTS="127.0.0.1",
+                        BDP_AI_OLLAMA_MODEL="qwen3.5:9b",
+                    )
                 ui = bundle / "ui"
                 output = home / "platform.log"
                 with output.open("wb") as log:
@@ -242,7 +249,10 @@ def main():
                         )
                         c.login(user, pwd)
                         try:
-                            exercise(c, control, mart)
+                            if acceptance:
+                                acceptance(c, control, mart)
+                            else:
+                                exercise(c, control, mart)
                         finally:
                             c.logout()
                     finally:

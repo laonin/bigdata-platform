@@ -774,3 +774,81 @@ test('unknown and empty heartbeats do not suggest a count or render stale rows',
     assert.equal(panel.root.findAllByType('table').length,0);
   }
 });
+
+test('logs never poll the moving latest alias, even if the parent lags behind',async t=>{
+  const logs=t.mock.method(offlineApi,'logs',async(_id,after,n)=>{
+    if(after>0)return n===1 ? [] : [{seq:2,message:'mixed'}];
+    return [{seq:1,message:'first'}];
+  });
+  const tree=await render(t,RunLogs,{run:{id:64,state:'RUNNING',attemptNo:1}});
+  assert.deepEqual(logs.mock.calls[0].arguments,[64,0,1]);
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,310))});
+  assert.deepEqual(logs.mock.calls[1].arguments,[64,1,1]);
+  assert.equal(content(tree.root.findByType('pre')),'first');
+});
+
+test('unassigned runs wait for a positive attempt and late pages cannot cross boundaries',async t=>{
+  const late=Promise.withResolvers();
+  const logs=t.mock.method(offlineApi,'logs',async(id,after,n)=>
+    id===9&&n===1?late.promise:[{seq:1,message:'event '+id+'/'+n}]);
+  const props=(id,n)=>({run:{id,state:n?'RUNNING':'QUEUED',attemptNo:n}});
+  const root=await render(t,RunLogs,props(9,0));
+  const update=(id,n)=>act(async()=>root.update(h(I18nProvider,null,h(PermissionContext.Provider,
+    {value:new Set(grants)},h(RunLogs,props(id,n))))));
+  assert.equal(logs.mock.callCount(),0);
+  await update(9,1);
+  await update(9,2);
+  await act(async()=>late.resolve([{seq:1,message:'from stale attempt'}]));
+  assert.equal(content(root.root.findByType('pre')),'event 9/2');
+  await act(async()=>root.root.findByType('select').props.onChange({target:{value:'1'}}));
+  assert.equal(content(root.root.findByType('pre')),'from stale attempt');
+  await update(10,3);
+  assert.equal(content(root.root.findByType('pre')),'event 10/3');
+  assert.deepEqual(logs.mock.calls.map(c=>c.arguments),[[9,0,1],[9,0,2],[9,0,1],[10,0,3]]);
+});
+
+test('Execution summaries distinguish affected rows and worker phases',async t=>{
+  const {RunSummary}=await import('../src/pages/offline/RunSummary.tsx');
+  for (const [state,reason,expected] of [['SUCCESS','affectedRows=2','Affected rows 2'],['QUEUED',null,'Queued'],['DISPATCHED',null,'Dispatched'],['RUNNING',null,'Running'],['FAILED','SQL_EXECUTION_FAILED','SQL_EXECUTION_FAILED']]){
+    const root=await render(t,RunSummary,{run:{state,reason}});
+    assert.ok(content(root.root).includes(expected),content(root.root));
+  }
+});
+
+test('Publication preview binds both tables, labels device time, never runs or bypasses lineage access',async t=>{
+  const {PublishReview}=await import('../src/pages/offline/PublishReview.tsx');
+  const item=task(3);item.draft.datasourceId=85;item.draft.zone='UTC';
+  const props={task:item,sources:[{id:85,type:item.draft.type,name:'QA',database:'db'}]};
+  const inspect=t.mock.method(offlineApi,'lineage',async()=>({inputs:[{table:'from_log'}],outputs:[{table:'to_daily'}],warnings:[]}));
+  t.mock.method(offlineApi,'preview',async()=>({fires:[Date.UTC(2026,10,1,5,30)],script:'DO_NOT_DISPLAY'}));
+  const action=t.mock.method(offlineApi,'action',async()=>{});
+  const hidden=await render(t,PublishReview,{...props,lineage:false});
+  assert.equal(inspect.mock.callCount(),0);
+  assert.doesNotMatch(content(hidden.root),/from_log|DO_NOT_DISPLAY/);
+  const open=await render(t,PublishReview,{...props,lineage:true});
+  assert.match(content(open.root),/#85 QA.*from_log.*to_daily.*device time.*2026.* · GMT/);
+  assert.equal(action.mock.callCount(),0);
+});
+
+test('Only rejected publish POSTs have a sanitized task-specific receipt, no automatic replay',async t=>{
+  const {PublishDenied}=await import('../src/api/offline.ts');
+  globalThis.document={cookie:''};
+  globalThis.window=new EventTarget();
+  t.after(()=>{delete globalThis.document;delete globalThis.window});
+  const id='00000000-0000-4000-8000-000000000123';
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async()=>++calls===1?new Response(JSON.stringify({code:'WORKER_FORBIDDEN',message:'private-driver',details:{sql:'private-sql'}}),{status:403,headers:{'X-Request-Id':id}}):new Response('private-page',{status:403,headers:{'X-Request-Id':'private-name'}}));
+  const item=task(6);
+  await assert.rejects(offlineApi.action(item,'publish'),err=>{
+    assert.ok(err instanceof PublishDenied);
+    assert.equal(err.code,'WORKER_FORBIDDEN');
+    assert.equal(err.taskId,6);
+    assert.equal(err.requestId,id);
+    assert.doesNotMatch(JSON.stringify(err)+err.message,/private/);
+    return true;
+  });
+  assert.equal(calls,1);
+  await assert.rejects(offlineApi.action(item,'publish'),err=>err instanceof PublishDenied && err.code==='FORBIDDEN' && !err.requestId && !err.message.includes('private'));
+  await assert.rejects(offlineApi.tasks(),err=>!(err instanceof PublishDenied));
+  assert.equal(calls,3);
+});

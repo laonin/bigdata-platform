@@ -62,14 +62,21 @@ export async function identity(page,shot){
   });
   for(const spec of variants){
     await open(page,spec,base);
-    const [,locale,,tag,run,expected]=spec;
+    const [,locale,,tag,,expected]=spec;
+    const run={'zh-TW':'執行已存全稿','zh-CN':'执行已存全稿',en:'Run saved script',ja:'保存済み全文を実行'}[locale];
     await page.getByRole('button',{name:/qa62_identity #6209/}).first().click();
     const button=page.getByRole('button',{name:run,exact:true}).first();
     const editor=page.locator('.cm-content').first();
     await editor.waitFor();
     assert.equal(await editor.innerText(),script);
     assert.ok(await button.isEnabled());
+    await editor.press('Control+a');
     await button.focus();await button.press('Enter');
+    const submit=page.getByTestId('confirm-dialog-confirm');
+    await submit.waitFor();
+    assert.ok(await submit.isDisabled());
+    await page.getByTestId('confirm-dialog-overlay').getByRole('checkbox').check();
+    await submit.click();
     const alert=page.getByTestId('offline-action-error');
     await alert.waitFor();
     await focused(button);

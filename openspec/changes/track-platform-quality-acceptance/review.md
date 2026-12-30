@@ -193,3 +193,9 @@ Carbon High 第三次文字評審比較固定工作台與按任務逐步展開�
 - [同模型對照與七模組](../../../docs/ux-review/independent-review-r64.md) 記錄折 U、日期續改、手機寬度及 Doris 合成對帳。保留缺匯率和跨引擎精度風險。
 - [測試計畫](../../../docs/ux-review/independent-qa64/test-plan.md) 及 [發現報告](../../../docs/ux-review/independent-qa64/findings.md) 將功能、交互、異常、重試與穩定性分開判定。S1、S2、S3 及主站一次發布 403 待後續修復與回歸，不能以回歸總數代替驗收。
 - [合成指標](../../../docs/ux-review/lab-soak64/README.md) 已在主站發布 #4–6，排程窗口為台北 12-30 21:00 至 12-31 01:00。保留原草稿，凍結版本。既有 4.3／9.4 仍需完整證據。
+
+## R65–67 候選複核
+
+- [R65](../../../docs/ux-review/r65/matrix.md) 已有串讀、佇列飢餓、依賴順序的修補與隔離回歸。一次 403 的原始原因仍待查。
+- [R66](../../../docs/ux-review/r66/matrix.md) 記錄四語畫面。[R67](../../../docs/ux-review/independent-review-r67.md) 補入真實控制服務的格式錯配、模型選區、單句寫入和歷史定位。測試資料與主站分離。
+- 現有主站仍為 R64，四小時觀測完成前不得以候選測試取代主站結論。

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { offlineApi as api } from '../../api/offline';
+import { offlineApi as api, PublishDenied } from '../../api/offline';
 import { isAbortError, ApiError } from '../../api/client';
 import { usePermission } from '../../security/PermissionGate';
 import { type Catalog, type Activity, cyclePath, errorText } from './model';
@@ -11,6 +11,7 @@ export function useOffline() {
   const { grants } = usePermission();
   const [catalog,setCatalog] = useState<Catalog>({tasks:[],folders:[],sources:[]});
   const [activity,setActivity] = useState<Activity>({runs:[],workers:[],batches:[],workerState:'loading',runtimeState:'loading'});
+  const [rejection,setRejection]=useState<PublishDenied>();
   const [busy,setBusy] = useState(false);
   const [loading,setLoading] = useState(true);
   const [error,changeError] = useState('');
@@ -100,7 +101,8 @@ export function useOffline() {
         await refresh();
       }
     } catch (e) {
-      report(e);
+      if(e instanceof PublishDenied && live.current)setRejection(e);
+      else report(e);
       if (e instanceof ApiError && e.status===403 && e.code==='CLUSTER_IDENTITY_UNAVAILABLE') {
         requestAnimationFrame(()=>{
           if (!live.current || document.activeElement!==document.body) return;
@@ -112,6 +114,6 @@ export function useOffline() {
     }
     finally { if (live.current) setBusy(false); }
   }
-  return {...catalog,...activity,auto,setAuto,refresh,execute,loading,busy,message,error,cycle,setError,report};
+  return {rejection,clearRejection:()=>setRejection(undefined),...catalog,...activity,auto,setAuto,refresh,execute,loading,busy,message,error,cycle,setError,report};
 }
 export type Workspace = ReturnType<typeof useOffline>;

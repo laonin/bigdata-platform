@@ -145,3 +145,9 @@ pwsh -NoProfile -File (Join-Path $release 'roll.ps1') -Round 2
 [獨立驗收](independent-review-r64.md) · [七模組矩陣](r64/matrix.md) · [測試計畫](independent-qa64/test-plan.md) · [缺陷清單](independent-qa64/findings.md) · [合成指標與時段驗證](lab-soak64/README.md)
 
 原句與修改為近 30 日均可直接產稿。主站 #4–6 已按五分鐘週期排程。保留日誌串讀、排隊飢餓與依賴順序三項阻斷，以及一次發布失敗的診斷缺口。
+
+## R65–67 數據開發
+
+[產品與同業工作流程](development-workflow-review.md) · [R65 運維與發布](r65/matrix.md) · [R66 集成設計](r66/matrix.md) · [R67 瀏覽器與資料庫驗收](independent-review-r67.md) · [專案產品審查技能](../../.agents/skills/bdp-product-review/SKILL.md)
+
+候選版按同一批次驗收，主站仍按 R64 的連續觀測計畫核對。

@@ -29,32 +29,112 @@ public class DispatchLedger {
         this.db=runs.store().db;
     }
 
+    private static final int PAGE = 256;
+    private static final String QUEUE = """
+            select i.id, i.task_id, i.version_no, i.slot, i.batch_id, i.biz_time,
+                   i.state, i.attempt_no, i.created_at, i.updated_at, i.reason, i.priority,
+                   t.environment_id, case when i.batch_id is null then 0 else 1 end as lane
+            from bdp_offline_task_instance i
+            join bdp_offline_task t on t.id=i.task_id
+            join bdp_environment e on t.environment_id=e.id
+            where i.state='QUEUED' and e.status='ACTIVE' and i.ready_at<=?
+              and t.state<>'DELETED' and (i.slot<>'CRON' or t.state='ACTIVE')
+            """;
+    private static final String AFTER = """
+              and (case when i.batch_id is null then 0 else 1 end > ?
+                 or (case when i.batch_id is null then 0 else 1 end = ?
+                     and (i.priority < ? or (i.priority = ? and i.id > ?))))
+            """;
+    private static final String ORDER = " order by lane,i.priority desc,i.id limit " + PAGE;
+    private record Position(int lane, int priority, long id) {
+        boolean after(Position other) {
+            if (lane != other.lane) return lane > other.lane;
+            if (priority != other.priority) return priority < other.priority;
+            return id > other.id;
+        }
+    }
+    private record Candidate(Run run, Position position) {}
+    private record Version(long task, int version) {}
+
+    // 只是一個續查位置，不能代表派發狀態。接管後從頭開始，仍由資料庫狀態及租約防止重複。
+    private Position continuation;
+
+    private List<Candidate> candidates(long now, Position after, Version saturated) {
+        var args = new ArrayList<Object>();
+        args.add(now);
+        String sql = QUEUE;
+        if (after!=null) {
+            sql += AFTER;
+            Collections.addAll(args,after.lane(),after.lane(),after.priority(),after.priority(),after.id());
+        }
+        // 限定同任務的同一發佈快照，避免將試跑或其他版本的上限混為一談。
+        if (saturated!=null) {
+            sql += " and not (i.task_id=? and i.version_no=?)";
+            Collections.addAll(args,saturated.task(),saturated.version());
+        }
+        return db.query(sql + ORDER, (row,index) -> {
+            var run = runs.map(row,index);
+            return new Candidate(run,new Position(row.getInt("lane"),row.getInt("priority"),run.id()));
+        },args.toArray());
+    }
+
     void claim(String worker,int capacity,long now) {
         if (db.update("update bdp_scheduler_worker set heartbeat=?,capacity=? where worker_id=?",now,capacity,worker)==0 &&
                 db.queryForObject("select count(*) from bdp_scheduler_worker where worker_id=?",Integer.class,worker)==0)
             db.update("insert into bdp_scheduler_worker(worker_id,heartbeat,capacity) values(?,?,?)",worker,now,capacity);
         int used=db.queryForObject("select count(*) from bdp_offline_task_instance where state in "+ACTIVE,Integer.class);
         if (used>=capacity) return;
-        var pending=db.query(SELECT+"""
-                join bdp_environment e on t.environment_id=e.id
-                where i.state='QUEUED' and e.status='ACTIVE' and i.ready_at<=?
-                and t.state<>'DELETED' and (i.slot<>'CRON' or t.state='ACTIVE')
-                order by case when i.batch_id is null then 0 else 1 end,i.priority desc,i.id limit 256
-                """,runs::map,now);
-        for (Run run:pending) {
-            if (used>=capacity) break;
-            // 容量允許時保留一個正式週期名額，同一批次另以批次列鎖計算。
-            if (run.batchId()!=null && (used>=Math.max(1,capacity-1) || !batches.available(run.batchId()))) continue;
-            int parallel=db.queryForObject("select count(*) from bdp_offline_task_instance where task_id=? and state in "+
-                    ACTIVE,Integer.class,run.taskId());
-            if (parallel>=runs.draft(run).maxParallel() || !runs.move(run,DISPATCHED,null,now,now)) continue;
-            String dispatch=UUID.randomUUID().toString();
-            db.update("""
-                insert into bdp_offline_task_attempt(dispatch_id,instance_id,attempt_no,worker_id,started_at,heartbeat)
-                values(?,?,?,?,?,?)
-                """,dispatch,run.id(),run.attemptNo()+1,worker,now,now);
-            RunTelemetry.attempt(run,run.attemptNo()+1,dispatch,worker,DISPATCHED,0);
-            used++;
+
+        // 每輪先檢查最高優先級，再找一頁深層候選。兩頁共用本交易內已核對的上限。
+        var active = new HashMap<Long,Integer>();
+        var limits = new HashMap<Version,Integer>();
+        var blockedBatches = new HashSet<Long>();
+        Version saturated = null;
+        Position after = null;
+        for (int page=0; page<2; page++) {
+            var pending = candidates(now,after,saturated);
+            for (var candidate : pending) {
+                if (used>=capacity) return;
+                var run = candidate.run();
+                if (run.batchId()!=null) {
+                    if (used>=Math.max(1,capacity-1)) {
+                        continuation=null;
+                        return;
+                    }
+                    if (blockedBatches.contains(run.batchId())) continue;
+                    if (!batches.available(run.batchId())) {
+                        blockedBatches.add(run.batchId());
+                        continue;
+                    }
+                }
+                int parallel=active.computeIfAbsent(run.taskId(),id -> db.queryForObject(
+                        "select count(*) from bdp_offline_task_instance where task_id=? and state in "+ACTIVE,
+                        Integer.class,id));
+                // 試跑沒有版本號，各自使用獨立快照。
+                int limit=run.versionNo()==0 ? runs.draft(run).maxParallel()
+                        : limits.computeIfAbsent(new Version(run.taskId(),run.versionNo()),key -> runs.draft(run).maxParallel());
+                if (parallel>=limit) {
+                    if (run.versionNo()>0) saturated = new Version(run.taskId(),run.versionNo());
+                    continue;
+                }
+                if (!runs.move(run,DISPATCHED,null,now,now)) continue;
+                String dispatch=UUID.randomUUID().toString();
+                db.update("""
+                    insert into bdp_offline_task_attempt(dispatch_id,instance_id,attempt_no,worker_id,started_at,heartbeat)
+                    values(?,?,?,?,?,?)
+                    """,dispatch,run.id(),run.attemptNo()+1,worker,now,now);
+                RunTelemetry.attempt(run,run.attemptNo()+1,dispatch,worker,DISPATCHED,0);
+                active.put(run.taskId(),parallel+1);
+                used++;
+            }
+            if (pending.size()<PAGE) {
+                continuation=null;
+                return;
+            }
+            if (used>=capacity) return;
+            var tail=pending.get(PAGE-1).position();
+            if (page==0) after=continuation!=null && continuation.after(tail) ? continuation : tail;
+            else continuation=tail;
         }
     }
 

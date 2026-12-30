@@ -1,14 +1,16 @@
+import {RunSummary} from './RunSummary';
 import { useEffect, useRef, useState } from 'react';
 import { usePermission } from '../../security/PermissionGate';
 import { mayOpen } from '../../security/policy';
 import { offlineApi } from '../../api/offline';
 import { isAbortError } from '../../api/client';
 import { useI18n } from '../../i18n/I18nContext';
+import { runText } from './editorRunPolicy';
 import { ended, errorText, failed, type Run, type Engine } from './model';
 
 /** 畫面與一次嘗試綁定，重試時從序號零重新追趕。每輪只在上一輪結束後排程。 */
 export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engine?:Engine}) {
-  const { t } = useI18n();
+  const { t,locale } = useI18n();
   const { grants,has,act }=usePermission();
   // Only a verified run snapshot can identify the engine. The open draft is mutable.
   const browseDoris=engine==='DORIS_SQL' && mayOpen(grants,'explorer') &&
@@ -17,37 +19,53 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
   const search=useRef<HTMLInputElement>(null);
   const attemptLabel=(n:number)=>n>0?t('ux.attemptLabel',{count:n}):'—';
   const [retry,setRetry]=useState(0);
-  const [loading,setLoading]=useState(true);
   const [choice,setChoice] = useState<{run:number;attempt:number}>();
-  const attempt = choice?.run === run.id ? choice.attempt : 0;
-  const [chunks,setChunks] = useState<{seq:number;message:string}[]>([]);
-  const [error,setError] = useState('');
+  // Zero in the selector means "follow the displayed attempt". In the API zero
+  // resolves at request time and can advance before the parent refreshes.
+  const attempt = choice?.run === run.id && choice.attempt < run.attemptNo ? choice.attempt : 0;
+  const displayed = attempt || run.attemptNo;
+  const scope = run.id + '/' + displayed;
+  const [page,setPage] = useState<{scope:string;chunks:{seq:number;message:string}[];loading:boolean;error:string}>();
+  const current = page?.scope===scope ? page : undefined;
+  const chunks = current?.chunks ?? [];
+  const loading = current?.loading ?? displayed>0;
+  const error = current?.error ?? '';
   useEffect(() => {
+    if (!Number.isSafeInteger(displayed) || displayed<=0) {
+      setPage(undefined);
+      return;
+    }
     let stale = false;
     let cursor = 0;
-    let timer:number;
-    setChunks([]);
-    setLoading(true);
-    setError('');
+    let timer:number|undefined;
+    const timers=window;
+    setPage({scope,chunks:[],loading:true,error:''});
     async function poll() {
+      if (stale) return;
       try {
-        const records = await offlineApi.logs(run.id,cursor,attempt);
+        const records = await offlineApi.logs(run.id,cursor,displayed);
         if (stale) return;
-        setLoading(false);
-        setError('');
-        const page = records.filter(x => x.seq > cursor);
-        if (page.length) {
-          cursor = page[page.length-1].seq;
-          setChunks(prev => [...prev,...page].slice(-500));
+        const next = records.filter(x => x.seq > cursor);
+        if (next.length) cursor = next[next.length-1].seq;
+        setPage(prev => prev?.scope!==scope ? prev : {
+          scope, chunks: next.length ? [...prev.chunks,...next].slice(-500) : prev.chunks,
+          loading:false,error:'',
+        });
+        if ((!attempt && !ended(run.state)) || next.length) {
+          timer = timers.setTimeout(poll,next.length ? 250 : 2000);
         }
-        if ((!attempt && !ended(run.state)) || page.length) timer = window.setTimeout(poll,page.length ? 250 : 2000);
       } catch (e) {
-        if (!stale && !isAbortError(e)) {setLoading(false);setError(errorText(e));}
+        if (!stale && !isAbortError(e)) {
+          setPage(prev => prev?.scope!==scope ? prev : {...prev,loading:false,error:errorText(e)});
+        }
       }
     }
     void poll();
-    return () => { stale=true;window.clearTimeout(timer); };
-  },[run.id,run.attemptNo,run.state,attempt,retry]);
+    return () => {
+      stale=true;
+      if (timer!==undefined) timers.clearTimeout(timer);
+    };
+  },[scope,run.id,displayed,run.state,attempt,retry]);
   const matches=chunks.filter(c=>c.message.toLowerCase().includes(query.toLowerCase()));
   const latest=!attempt||attempt===run.attemptNo;
   const reason=latest?run.reason:undefined;
@@ -61,18 +79,18 @@ export function RunLogs({run,locate=false,engine}:{run:Run;locate?:boolean;engin
   return <div className="space-y-2">
     {line && <button className="bd-btn" onClick={()=>window.dispatchEvent(new CustomEvent('bdp-studio-line',{detail:line[1]}))}>
       {t('ux.line')} {line[1]}</button>}
-    <div className="bd-muted">#{run.id} · {run.versionNo?'v'+run.versionNo:t('ux.trialSnapshot')} · {run.state} · {t('off.logsLimit')}</div>
+    <div className="bd-muted">#{run.id} · {run.versionNo?'v'+run.versionNo:run.slot?.startsWith('E')?runText[locale].snapshot:t('ux.trialSnapshot')} · {run.state} · {t('off.logsLimit')}</div>
     {run.attemptNo>1 && <select value={attempt} aria-label={t('off.history')} onChange={e => setChoice({run:run.id,attempt:Number(e.target.value)})}>
       <option value={0}>{t('off.logs')} · {attemptLabel(run.attemptNo)}</option>
       {Array.from({length:run.attemptNo-1},(_,i) => <option key={i} value={i+1}>{attemptLabel(i+1)}</option>)}
     </select>}
-    {changes && <p>{t('ux.affected',{count:changes[1]})} · {t('ux.noResultSet')}</p>}
+    {changes && <p>{t('ux.runBrief')} · {t('ux.affected',{count:changes[1]})} · {t('ux.noResultSet')}</p>}
     {changes && <p className="bd-muted">{browseDoris?'Doris SQL · '+t('ux.browseHint'):t('ux.queryTool')}</p>}
     {partial && <p className="bd-error">{t('ux.partialSql')}</p>}
     {uncertain ? <p role="alert" className="bd-error">{t('ux.sqlUnconfirmed')}</p>
       : cancelled && <p role="status" className="bd-muted">{t('ux.sqlInterrupted')}</p>}
     {hint && <p role="alert" className="bd-error">{t(hint)}</p>}
-    {!changes && reason && <p className={failed(run.state) ? 'bd-error' : 'bd-muted'}>{reason}</p>}
+    {latest && !changes && <RunSummary run={run}/>}
     {error && <p role="alert" className="bd-error">{error} <button className="ops-link" onClick={()=>setRetry(x=>x+1)}>{t('common.retry')}</button></p>}
     <details open={!changes || undefined}>
       <summary className="cursor-pointer">{t('off.logs')} · {attemptLabel(attempt||run.attemptNo)} · {matches.length} / {chunks.length}</summary>

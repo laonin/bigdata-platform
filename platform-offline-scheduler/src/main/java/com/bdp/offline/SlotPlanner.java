@@ -74,6 +74,7 @@ public class SlotPlanner {
     }
 
     private InstanceState dependencies(Run run,Draft draft) {
+        boolean waiting=false;
         for (var edge:draft.edges()) {
             if (!edge.active()) continue;
             long business=run.bizTime();
@@ -93,13 +94,18 @@ public class SlotPlanner {
                 select state from bdp_offline_task_instance where task_id=? and biz_time=?
                 and slot=? and version_no>0
                 """,String.class,edge.upstreamId(),business,slot);
-            if (states.isEmpty()) return WAITING_DEPENDENCY;
+            // 先記錄未齊的槽位，避免遮蔽後續上游已知的失敗。
+            if (states.isEmpty()) {
+                waiting=true;
+                continue;
+            }
             switch (valueOf(states.get(0))) {
                 case SUCCESS -> { /* 所有上游都成功才可釋放 */ }
                 case FAILED,KILLED,TIMEOUT,LOST,SKIPPED -> { return SKIPPED; }
-                default -> { return WAITING_DEPENDENCY; }
+                default -> waiting=true;
             }
         }
+        if (waiting) return WAITING_DEPENDENCY;
         for (BaseTableProbe probe : probes) {
             if (!probe.ready(run.environmentId(), run.taskId(), run.versionNo(), run.bizTime())) {
                 return WAITING_DEPENDENCY;

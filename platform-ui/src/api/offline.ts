@@ -1,5 +1,18 @@
-import { request } from './client';
+import { request, ApiError } from './client';
 import type { Task, Draft, Version, FeatureLink, Watermark, Source, Folder, Lineage, Run, Batch, Worker, Plan, Impact } from '../pages/offline/model';
+
+// Keep only a bounded, non-sensitive receipt for the rejected POST, never a failed follow-up read.
+export class PublishDenied extends ApiError {
+  taskId:number;
+  revision:number;
+  occurredAt=Date.now();
+  constructor(task:Task,error:ApiError) {
+    const code=error.code==='WORKER_FORBIDDEN'||error.code==='CLUSTER_IDENTITY_UNAVAILABLE'?error.code:'FORBIDDEN';
+    super('HTTP 403',code,undefined,403,error.requestId);
+    this.taskId=task.id;
+    this.revision=task.revision;
+  }
+}
 
 const base = '/api/v1/offline-tasks';
 const get = <T>(path:string) => request<T>(base + path,{cache:'no-store'});
@@ -17,7 +30,10 @@ export const offlineApi = {
   }),
   remove: (task:Task) => request(base + '/' + task.id + '?revision=' + task.revision, {method:'DELETE'}),
   action: (task:Task, action:'publish'|'pause'|'resume'|'testrun') =>
-    post('/' + task.id + '/' + action + '?revision=' + task.revision),
+    post('/' + task.id + '/' + action + '?revision=' + task.revision).catch(error=>{
+      if(action==='publish' && error instanceof ApiError && error.status===403)throw new PublishDenied(task,error);
+      throw error;
+    }),
   versions: (id:number) => get<Version[]>('/' + id + '/versions'),
   preview: (draft:Draft,bizTime:number) => post<{script:string; fires:number[]}>('/preview',{draft,bizTime}),
   lineage: ({id,draft}:Task) => post<Lineage>('/lineage',{id,draft}),

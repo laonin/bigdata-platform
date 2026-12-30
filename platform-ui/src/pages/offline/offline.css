@@ -38,7 +38,7 @@ main:has(> div:not([hidden]) > [data-testid=offline-page]) { padding: 10px 12px 
   main:has(> div:not([hidden]) > [data-testid=offline-page]) { padding:8px; }
   [data-testid=offline-page] > header {gap:4px}
   [data-testid=offline-page] > header > .bd-btn {padding:4px 7px;}
-  [data-testid=offline-page] > header > .bd-btn:last-child {font-size:0;gap:0;}
+  [data-testid=offline-page] > header > .bd-btn:not([aria-pressed]):last-child {font-size:0;gap:0;}
   [data-testid=offline-page] > header label {font-size:11px;}
   .bd-studio .bd-actions {gap:5px;}
   .bd-studio .bd-btn { min-height:34px; }
@@ -158,7 +158,7 @@ main:has(> div:not([hidden]) > [data-testid=offline-page]) { padding: 10px 12px 
 
 /* SQL workbench */
 .bd-work[data-testid=offline-page] > header {border-bottom:1px solid var(--ws-stroke);gap:6px}
-.bd-work[data-testid=offline-page] > header > .bd-btn:not(:last-child),
+.bd-work[data-testid=offline-page] > header > .bd-btn[aria-pressed],
 .bd-work .bd-studio :is(.bd-tree-head,.bd-editor,.bd-actions) .bd-btn:not(.primary){
   background:transparent;border-color:transparent;box-shadow:none;color:inherit;border-radius:4px
 }

@@ -1,3 +1,4 @@
+import {RunSummary} from './RunSummary';
 import {ReplayRisk} from './ReplayRisk';
 import {Neighbors} from './Neighbors';
 import {ModuleBoundary} from '../../components/ModuleBoundary';
@@ -124,12 +125,12 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
     {(view==='instances' || view==='failed') && <>
       <p className="bd-muted">{t('ux.runRange')} · {selected.length} / {(scope?.items??all).length}</p>
       <div className="bd-scroll bd-runs"><table>
-        <thead><tr><th>ID</th>{(['task','status','version','biz','created','duration','reason'] as const).map(k => <th key={k}>{t(`off.${k}`)}</th>)}</tr></thead>
+        <thead><tr><th>ID</th>{(['task','status','version','biz','created','updated'] as const).map(k => <th key={k}>{t(`off.${k}`)}</th>)}<th>{t('ux.runBrief')}</th></tr></thead>
         <tbody>{selected.map(r => <tr key={r.id}>
           <td><button className="bd-btn" onClick={() => {setDetail({taskId:r.taskId,runId:r.id});setVersions(undefined);}}>#{r.id}</button></td>
           <td title={label(r.taskId)}>{label(r.taskId)}</td><td><span className={'bd-badge '+tone(r.state)}>{r.state}</span></td>
           <td>{r.versionNo || t('off.run')}</td><td>{formatDateTime(r.bizTime)}</td><td>{formatDateTime(r.createdAt)}</td>
-          <td>{(r.updatedAt-r.createdAt)/1000}s</td><td className="max-w-44 truncate" title={r.reason??''}>{r.state==='SUCCESS' && /^affectedRows=\d+$/.test(r.reason||'') ? t('ux.affected',{count:r.reason!.split('=')[1]}) : r.reason || '—'}</td>
+          <td>{formatDateTime(r.updatedAt)}</td><td><RunSummary run={r} compact/></td>
         </tr>)}</tbody>
       </table>{!selected.length && empty}</div>
       {!scope && !end && data.runs.length===500 && <button className="bd-btn" disabled={data.busy} onClick={() => data.execute(async () => {

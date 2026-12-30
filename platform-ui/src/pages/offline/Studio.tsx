@@ -8,7 +8,11 @@ import { usePermission } from '../../security/PermissionGate';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
 import { SettingsDiff } from './ReviewDetails';
-import { ScriptDiff, ScriptEditor } from './ScriptEditor';
+import { ScriptDiff, ScriptEditor, type EditorRangeReader } from './ScriptEditor';
+import { PublishReview } from './PublishReview';
+import { ScriptAssistant } from './ScriptAssistant';
+import { EditorRun } from './EditorRun';
+import { executionTarget, runText } from './editorRunPolicy';
 import { Properties } from './Properties';
 import { TaskTree } from './TaskTree';
 import { RunLogs } from './RunLogs';
@@ -46,7 +50,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   target?:{id:number;source?:import('./model').Source};
   data:Workspace; actor:string; storageKey:string; datasources:DatasourceAsset[];
 }) {
-  const { t,formatDateTime } = useI18n();
+  const { t,formatDateTime,locale } = useI18n();
+  const runLabels=runText[locale];
   const { act,has } = usePermission();
   const sequence=useRef(0);
   const [buffers,setBuffers] = useState<Buffer[]>([]);
@@ -115,9 +120,11 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [business,setBusiness] = useState(() => utcInput(Date.now()));
   const [review,setReview] = useState<Review>();
   const [version,setVersion] = useState(0);
-  const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>}>();
+  const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>; trial?:boolean; wholeAck?:boolean; publish?:boolean}>();
   const [newFolder,setNewFolder] = useState<{parentId:number;name:string}>();
   const [runId,setRunId] = useState(0);
+  const rangeReader=useRef<EditorRangeReader|null>(null);
+  const uncertainRuns=useRef(new Map<string,string>());
   function tabLabel({task,key}:Buffer) {
     const source=data.sources.find(s=>s.id===task.draft.datasourceId && s.type===task.draft.type);
     const title=task.draft.name || t('off.new')+' '+Math.abs(key);
@@ -129,9 +136,23 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [compareId,setCompareId]=useState<number>();
   const latest=task?.id ? data.tasks.find(item=>item.id===task.id && item.revision>task.revision) : undefined;
   const dirty = buffers.some(item => item.dirty);
-  const runs=useMemo(()=>data.runs.filter(r=>r.taskId===task?.id).sort((a,b)=>b.createdAt-a.createdAt || b.id-a.id),[data.runs,task?.id]);
-  const run=runs.find(r=>r.id===runId)??runs[0];
   const historyAllowed=has('scheduler:instance:view');
+  const [pinned,setPinned]=useState<Workspace['runs'][number]>();
+  const latestRuns=useMemo(()=>data.runs.filter(r=>r.taskId===task?.id).sort((a,b)=>b.createdAt-a.createdAt || b.id-a.id),[data.runs,task?.id]);
+  const missing=!!runId && !latestRuns.some(r=>r.id===runId);
+  // Other tasks may have filled all 500 slots since submission. Locate the requested ID using the existing cursor.
+  useEffect(()=>{
+    if(!historyAllowed || !missing || !task?.id || !Number.isSafeInteger(runId+1)){
+      setPinned(undefined);return;
+    }
+    let cancelled=false;
+    void api.runs(runId+1).then(rows=>{
+      if(!cancelled)setPinned(rows.find(r=>r.id===runId && r.taskId===task.id));
+    },e=>{if(!cancelled)data.report(e);});
+    return ()=>{cancelled=true;};
+  },[historyAllowed,missing,task?.id,runId,data.runs,data.report]);
+  const runs=missing && historyAllowed && pinned && pinned.id===runId && pinned.taskId===task?.id ? [pinned,...latestRuns] : latestRuns;
+  const run=runId ? runs.find(r=>r.id===runId) : runs[0];
   const visiblePanel=panel??(run && historyAllowed?'history':undefined);
   const expanded=showResults && (visiblePanel==='preview'||(visiblePanel==='history' && historyAllowed && !!run));
   function togglePanel(next:'preview'|'history') {
@@ -254,8 +275,16 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         if (saved) setBuffers(prev => prev.map(b => b.task.id===task.id && !b.dirty ? {...b,task:saved} : b));
       } else setRunId(0);
     };
-    if (type === 'testrun') {setPanel('history');setFocused(false);setSizes(prev=>({...prev,output:true}));void data.execute(ok);}
-    else setConfirm({title:t(`off.${type}`),task,ok});
+    if (type === 'testrun') {
+      const launch = async () => {
+        setPanel('history');setFocused(false);setSizes(prev=>({...prev,output:true}));
+        return ok();
+      };
+      if (task.draft.type.endsWith('_SQL')) setConfirm({title:runLabels.whole,task,ok:launch,trial:true,
+        wholeAck:rangeReader.current?.()===undefined?undefined:false});
+      else void data.execute(launch);
+    }
+    else setConfirm({title:t(`off.${type}`),task,ok,publish:type==='publish'});
   }
   function remove(task:Task) {
     setConfirm({title:t('common.delete'),task,ok:async () => {
@@ -303,6 +332,9 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   }
   const unavailable=invalidSource || source?.availability==='UNMAPPED';
   const persisted = !!task?.id && !current?.dirty && !latest;
+  const savedTask=data.tasks.find(item=>item.id===task?.id);
+  const offerRun=!!task && editable && historyAllowed && act('scheduler:task:testrun') && task.draft.type.endsWith('_SQL');
+  const noWorker=data.enabled===false && !data.workers.some(w=>Math.abs(Date.now()-w.heartbeat)<=60000);
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
   return <>
     {restored && dirty && <div className="bd-row text-xs py-1" role="status">{t('ux.recovered')}<button className="bd-btn" onClick={()=>setRestored(false)}>{t('common.close')}</button></div>}
@@ -374,8 +406,11 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             </button>
             {editable && <button className="bd-btn primary" title="Ctrl+S" disabled={data.busy || !current?.dirty} onClick={save}>
               <Save size={14}/>{t('common.save')}</button>}
-            {act('scheduler:task:testrun') && <button className="bd-btn" title={invalidSource?t('ux.noSource'):unavailable?t('ux.unmapped'):!persisted?t('off.saveFirst'):''}
-              disabled={!persisted || data.busy || unavailable} onClick={() => action(task,'testrun')}><Play size={14}/>{t('off.run')}</button>}
+            {editable && act('features:ai:dialogue') && <ScriptAssistant key={selected} task={task} source={source}
+              readRange={()=>rangeReader.current ? rangeReader.current() : null}
+              disabled={data.busy} onApply={script=>patch({script,confirmed:false})}/>}
+            {act('scheduler:task:testrun') && <button className="bd-btn" title={invalidSource?t('ux.noSource'):unavailable?t('ux.unmapped'):!persisted?t('off.saveFirst'):runLabels.savedTrial}
+              disabled={!persisted || data.busy || unavailable} onClick={() => action(task,'testrun')}><Play size={14}/>{task.draft.type.endsWith('_SQL')?runLabels.whole:t('off.run')}</button>}
             {act('scheduler:lineage:view') && <button className="bd-btn" disabled={data.busy} onClick={() => inspect(task,'lineage')}>
               <GitBranch size={14}/>{t('off.lineage')}</button>}
             {act('scheduler:task:publish') && <button className="bd-btn" disabled={!persisted || data.busy || unavailable}
@@ -397,12 +432,20 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
                   const node=document.getElementById('source-handoff') as HTMLDetailsElement|null;
                   if(node){node.open=true;node.querySelector('summary')?.focus();node.scrollIntoView({block:'nearest'})}
                 });
-              }}>{t('ux.executionHelp')}</button>:<span className="bd-muted">{invalidSource?t('ux.noSource'):t('off.saveFirst')}</span>)}
+              }}>{t('ux.executionHelp')}</button>:<span className="bd-muted">{invalidSource?t('ux.noSource'):offerRun && !noWorker && executionTarget(task,savedTask,source)?runLabels.unsaved:t('off.saveFirst')}</span>)}
             {current?.dirty && <span className="bd-muted">{!task.id && task.draft.type.endsWith('_SQL') && act('scheduler:lineage:view') && (!task.code.trim() || !task.draft.name.trim()) &&
               <button className="font-semibold underline mr-3 underline-offset-2" disabled={data.busy || !task.draft.script.trim()} onClick={()=>inspect(task,'lineage')}>{t('ux.nameFrom')}</button>}
             {current.checked && errors.script?<span className="bd-error" role="alert">{errors.script}</span>:null}</span>}
           </div>
-          <ScriptEditor key={selected} cursorKey={selected} cursors={cursors.current} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
+          <ScriptEditor key={selected} cursorKey={selected} rangeReader={rangeReader} cursors={cursors.current} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
+            actions={offerRun ?
+              (hasSelection,getSql)=><EditorRun task={task} saved={savedTask}
+                source={source} selected={hasSelection} getSql={getSql} busy={data.busy} uncertain={uncertainRuns.current}
+                blocked={noWorker}
+                onSubmitted={id=>{
+                  setRunId(id);setPanel('history');setFocused(false);maximize(false);
+                  setSizes(prev=>({...prev,output:true}));void data.refresh();
+                }}/> : undefined}
             readOnly={!editable || data.busy} schema={schema} report={data.report}/>
           {expanded && !maximized && <div className="bd-split" role="separator" aria-orientation="horizontal" tabIndex={0}
             aria-label={t('ux.results')} aria-valuemin={105} aria-valuemax={450} aria-valuenow={sizes.result}
@@ -413,7 +456,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             <div className="bd-console-tabs">
               {!!runs.length && historyAllowed && <button aria-expanded={expanded && visiblePanel==='history'} onClick={()=>togglePanel('history')}>{t('off.history')} ({runs.length})</button>}
               <button aria-expanded={expanded && visiblePanel==='preview'} onClick={()=>togglePanel('preview')}>{t('off.preview')}</button>
-              {!runs.length && historyAllowed && <span className="bd-muted">{t('ux.noRuns')}</span>}
+              {runId>0 && !run && historyAllowed && <span role="status" className="bd-muted">#{runId} · {runLabels.pending}</span>}
+              {!runId && !runs.length && historyAllowed && <span className="bd-muted">{t('ux.noRuns')}</span>}
               {expanded && <button className="ml-auto" aria-label={t(maximized?'ux.restoreEditor':'ux.maxOutput')} title={t(maximized?'ux.restoreEditor':'ux.maxOutput')}
                 onClick={()=>maximize(v=>!v)}>{maximized?<Minimize size={15}/>:<Maximize size={15}/>}</button>}
             </div>
@@ -431,7 +475,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
                   #{r.id} · {r.state} · {formatDateTime(r.createdAt)} · {(r.updatedAt-r.createdAt)/1000}s</option>)}
               </select>
             </label>
-            {run && act('scheduler:instance:log') && <RunLogs key={run.id} run={run} locate={!current?.dirty && !run.versionNo}/>}
+            {run && act('scheduler:instance:log') && <RunLogs key={run.id} run={run} locate={!current?.dirty && !run.versionNo && !run.slot?.startsWith('E')}/>}
           </div>}
           </div>}</div>}
         </> : <div className="grid place-items-center min-h-80 p-6">
@@ -492,9 +536,20 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         setDiscard(undefined);
         if(discard) removeTab(discard);
       }}/>
-    <ConfirmDialog open={!!confirm} title={confirm?.title ?? ''} description={confirm ? confirm.task.code + ' · ' + confirm.task.draft.name +
+    <ConfirmDialog open={!!confirm} title={confirm?.title ?? ''} description={confirm?.publish ?
+      <PublishReview key={confirm.task.id+':'+confirm.task.revision} task={confirm.task} sources={data.sources} lineage={has('scheduler:lineage:view')}/> :
+      confirm?.trial ?
+      <><strong className="block">{runLabels.trial}</strong>
+        <span className="block my-2">{confirm.task.code} · r{confirm.task.revision} · #{confirm.task.draft.datasourceId} / {source?.database}</span>
+        <code className="block max-h-[35dvh] overflow-auto whitespace-pre-wrap break-all text-xs">{confirm.task.draft.script}</code>
+        {confirm.wholeAck!==undefined && <label className="mt-3 flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={confirm.wholeAck} onChange={e=>setConfirm({...confirm,wholeAck:e.target.checked})}/>
+          {runLabels.ignoreSelection}
+        </label>}</> :
+      confirm ? confirm.task.code + ' · ' + confirm.task.draft.name +
       ' · ' + confirm.task.draft.type + ' · ' + confirm.task.draft.cron + ' · ' + confirm.task.draft.zone : ''}
-      confirmLabel={t('common.confirm')} cancelLabel={t('common.cancel')} busy={data.busy}
-      onCancel={() => setConfirm(undefined)} onConfirm={() => {if (confirm) void data.execute(confirm.ok);setConfirm(undefined);}}/>
+      confirmLabel={confirm?.trial?runLabels.whole:t('common.confirm')} confirmDisabled={confirm?.wholeAck===false}
+      cancelLabel={t('common.cancel')} busy={data.busy}
+      onCancel={() => setConfirm(undefined)} onConfirm={() => {if (confirm && confirm.wholeAck!==false) void data.execute(confirm.ok);setConfirm(undefined);}}/>
   </>;
 }

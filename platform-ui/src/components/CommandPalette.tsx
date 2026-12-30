@@ -47,6 +47,7 @@ interface CommandPaletteProps {
   autoRefresh: boolean;
   assets?:DatasourceAsset[];
   onAsset?:(code:string)=>void;
+  onDesign?:()=>void;
   onTask?: (id:number) => void;
   onNavigate: (target: NavModule) => void;
   onSwitchEnvironment?: (envCode: string) => void;
@@ -63,7 +64,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   features,
   autoRefresh,
   onNavigate,
-  onTask,assets=[],onAsset,
+  onDesign,onTask,assets=[],onAsset,
   onSwitchEnvironment,
   onRefreshAll,
   onToggleAutoRefresh,
@@ -120,7 +121,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'nav',
         label: t('nav.jobsFull'),
         hint: '/jobs',
-        keywords: `jobs compute flink kafka 作業 任務 實時集成 实时集成 實時數據集成 实时数据集成 streaming integration リアルタイム連携`,
+        keywords: `jobs compute flink kafka 作業 任務`,
         icon: Activity,
         action: () => onNavigate('jobs'),
       },
@@ -147,6 +148,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         hint: '/offline-tasks', keywords: 'DataStudio SQL DAG 離線任務 离线任务 Offline tasks バッチ処理 数據開發 數據開發 数据开发 Data development データ開発', icon: Layers,
         action: () => onNavigate('scheduler'),
       },
+      ...(onDesign?[{id:'nav-integration',group:'nav' as const,label:t('ux.integrate'),
+        hint:'/offline-tasks?view=integration',icon:Layers,action:onDesign,
+        keywords:'Kafka Flink 實時集成 实时集成 實時數據集成 实时数据集成 streaming integration リアルタイム連携'}]:[]),
       ...(isAdmin
         ? [
             {
@@ -226,10 +230,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       })),
     ];
     return items.filter(item => item.group === 'nav'
-      ? mayOpen(grants, item.id.slice(4))
+      ? mayOpen(grants, item.id==='nav-integration'?'scheduler':item.id.slice(4))
       : item.group !== 'features' || mayOpen(grants, 'features'));
   }, [
-    grants,tasks,canSearch,onTask,assets,onAsset,
+    grants,onDesign,tasks,canSearch,onTask,assets,onAsset,
     t,
     isAdmin,
     environments,

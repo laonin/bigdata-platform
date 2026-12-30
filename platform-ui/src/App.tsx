@@ -77,7 +77,7 @@ const PATH_TO_NAV: Array<{ prefix: string; nav: NavModule }> = [
 ];
 
 function resolveNavFromPathname(pathname: string): NavModule {
-  const clean = pathname || '/';
+  const clean = pathname.split('?')[0] || '/';
   for (const entry of PATH_TO_NAV) {
     if (clean === entry.prefix || clean.startsWith(`${entry.prefix}/`)) {
       return entry.nav;
@@ -102,6 +102,9 @@ type NavItemMeta = {
 /**
  * Strictly 5 primary items in the mobile floating bottom bar so 390x844 mobile layout NEVER overflows.
  */
+const integrationPath='/offline-tasks?view=integration';
+const currentPath=()=>window.location.pathname==='/offline-tasks' && new URLSearchParams(window.location.search).get('view')==='integration'
+  ? integrationPath : window.location.pathname;
 const navPath = (id: NavModule) => id === 'scheduler' ? '/offline-tasks' : '/' + id;
 const NAV_ITEMS: NavItemMeta[] = [
   { id: 'ops', shortKey: 'nav.ops', fullKey: 'nav.opsFull', icon: LayoutGrid, accent: 'from-sky-500 to-cyan-400' },
@@ -130,7 +133,7 @@ export default function App() {
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState<boolean>(false);
   const [userMenuOpen, setUserMenuOpen] = useState<boolean>(false);
   const returnPathRef = useRef<string>(
-    window.location.pathname && window.location.pathname !== '/login' ? window.location.pathname : '',
+    window.location.pathname && window.location.pathname !== '/login' ? currentPath() : '',
   );
   const hadAuthenticatedUserRef = useRef<boolean>(false);
   const lastActor = useRef<number>();
@@ -144,6 +147,7 @@ export default function App() {
   const activeEnvId = useRef<number | null>(null);
   const [envGeneration, setEnvGeneration] = useState(0);
 
+  const [design,setDesign]=useState(()=>currentPath()===integrationPath);
   const [activeNav, setActiveNav] = useState<NavModule>(() => resolveNavFromPathname(window.location.pathname));
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -202,16 +206,17 @@ export default function App() {
     }, duration);
   }, []);
 
-  const navigate = useCallback((id: NavModule) => {
+  const navigate = useCallback((id: NavModule,stream=false) => {
     // 只有使用者主動導航才可取消。撤權及會話失效不能被未儲存提示攔截。
     // 同環境切頁會保留 Studio。登出與切換環境仍由各自的離開檢查保護。
     if(id!=='admin')setRegistryTarget(undefined);
     if(id!=='datasources') setAssetTarget(undefined);
     setActiveNav(id);
     setIsLoginRoute(false);
-    const targetPath = navPath(id);
+    const targetPath = id==='scheduler' && stream ? integrationPath : navPath(id);
+    setDesign(targetPath===integrationPath);
     returnPathRef.current = targetPath;
-    if (window.location.pathname !== targetPath) {
+    if (currentPath() !== targetPath) {
       window.history.pushState({ nav: id }, '', targetPath);
     }
   }, [activeNav]);
@@ -219,7 +224,8 @@ export default function App() {
   const transitionToLogin = useCallback((expired = false, signedOut = false) => {
     setExplorerScope(undefined);
     if(!expired) unsaved.current=undefined;
-    const curPath = window.location.pathname;
+    const curPath = currentPath();
+    setDesign(false);
     if(signedOut){
       lastActor.current=undefined;
       returnPathRef.current='';
@@ -271,7 +277,8 @@ export default function App() {
           const restored = resolveNavFromPathname(returnPathRef.current);
           setActiveNav(restored);
           setIsLoginRoute(false);
-          window.history.replaceState({ nav: restored }, '', navPath(restored));
+          setDesign(returnPathRef.current===integrationPath);
+          window.history.replaceState({ nav: restored }, '', returnPathRef.current===integrationPath?integrationPath:navPath(restored));
         } else {
           setIsLoginRoute(false);
         }
@@ -307,6 +314,8 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
+      setDesign(currentPath()===integrationPath);
+      returnPathRef.current=currentPath();
       setMobileDrawerOpen(false);
       setRegistryTarget(undefined);
       if(resolveNavFromPathname(window.location.pathname)!=='datasources')setAssetTarget(undefined);
@@ -403,8 +412,15 @@ export default function App() {
       unsaved.current=undefined;
   },[policy,currentUser,envReady,draftScope]);
   const queryScope = envGeneration + ':' + draftScope;
+  const canDesign=mayOpen(grants,'scheduler') && mayOpen(grants,'jobs') && mayOpen(grants,'datasources');
   const jobView=React.useMemo<import('./pages/ComputeJobsPage').JobView>(()=>({}),[queryScope]);
-  const requirements = React.useMemo<{manual?:string;chat?:string;returnToJob?:boolean;resumeManual?:boolean}>(()=>({}),[queryScope]);
+  const designOrigin=React.useMemo(()=>crypto.getRandomValues(new Uint32Array(4)).join('-'),[queryScope]);
+  const fromDesign=canDesign && window.history.state?.designOrigin===designOrigin;
+  const leaveDesign=(target:'jobs'|'features'|'datasources')=>{
+    navigate(target);
+    window.history.replaceState({...window.history.state,designOrigin},'');
+  };
+  const requirements = React.useMemo<NonNullable<React.ComponentProps<typeof FeatureStudioPage>['notes']>>(()=>({}),[queryScope]);
   useEffect(() => {
     if (activeNav === 'explorer' && currentUser && envReady && mayOpen(grants, 'explorer')) {
       setExplorerScope(queryScope);
@@ -506,18 +522,20 @@ export default function App() {
     }
   }, [grants]);
 
+  const catalogSequence=useRef(0);
   const refreshDatasources = useCallback(async () => {
     if (!grants.has('datasources:datasource:view')) return;
+    const sequence=++catalogSequence.current;
     const epoch = envEpochRef.current;
     try {
       const list = await bdpApi.listDatasources();
-      if (epoch !== envEpochRef.current) return;
+      if (epoch !== envEpochRef.current || sequence!==catalogSequence.current) return;
       setDatasources(list);
       setLoadState((prev) => ({ ...prev, datasources: { initialized: true, error: null } }));
     } catch (err) {
       if (isAbortError(err) || epoch !== envEpochRef.current) return;
       const msg = err instanceof Error ? err.message : String(err);
-      setLoadState((prev) => ({ ...prev, datasources: { initialized: true, error: msg } }));
+      if(sequence===catalogSequence.current)setLoadState((prev) => ({ ...prev, datasources: { initialized: true, error: msg } }));
     }
   }, [grants]);
 
@@ -663,7 +681,8 @@ export default function App() {
     defaultLanding.current=!destination;
     const restoredNav = resolveNavFromPathname(destination??'/ops');
     setActiveNav(restoredNav);
-    const restoredPath = navPath(restoredNav);
+    setDesign(destination===integrationPath);
+    const restoredPath = destination===integrationPath?integrationPath:navPath(restoredNav);
     if (window.location.pathname !== restoredPath) {
       window.history.replaceState({ nav: restoredNav }, '', restoredPath);
     }
@@ -1030,7 +1049,30 @@ export default function App() {
           {(activeNav === 'scheduler' || visited===envGeneration) && mayOpen(grants,'scheduler') && (
             <div hidden={activeNav!=='scheduler'}>
               <ModuleBoundary>
-                <OfflinePage active={activeNav==='scheduler'} recovery={unsaved} scope={draftScope} integrate={mayOpen(grants,'jobs')?()=>navigate('jobs'):undefined} find={()=>setCommandOpen(true)} user={currentUser} env={activeEnvCode} datasources={datasources}
+                <OfflinePage active={activeNav==='scheduler'} recovery={unsaved} scope={draftScope} changeView={open=>navigate('scheduler',open)}
+                  integration={canDesign && activeEnvId.current ? {
+                    actor:currentUser.id,environment:activeEnvId.current,visible:design,
+                    assets:datasources,initialized:loadState.datasources.initialized,error:!!loadState.datasources.error,
+                    refresh:refreshDatasources,manage:()=>leaveDesign('datasources'),
+                    observe:()=>leaveDesign('jobs'),
+                    launch:!canAct(grants,'jobs:job:launch')?undefined:jobView.gate?.draft||jobView.gate?.sending?false:
+                      (source,sink)=>{
+                        const seed=featureJobSeed(source,sink,activeEnvId.current);
+                        if(!seed||jobView.gate?.draft||jobView.gate?.sending)return;
+                        jobView.seed=seed;
+                        leaveDesign('jobs');
+                      },
+                    rule:!mayOpen(grants,'features')||!canAct(grants,'features:feature:draft')?undefined:
+                      requirements.review||requirements.manual!==undefined?false:(source,sink,dimensions)=>{
+                        if(requirements.review||requirements.manual!==undefined||!featureJobSeed(source,sink,activeEnvId.current))return;
+                        requirements.resumeManual=true;
+                        requirements.manual='';
+                        requirements.review={prompt:'',draft:null,reviewing:false,selectedKafkaId:source.id,
+                          selectedSinkId:sink.id,selectedDims:[...dimensions],selectedLookups:[],metricOverride:'',
+                          windowOverride:'',editedGroovy:'',editedPython:'',codeTab:'groovy',validation:null,dryRunBackfill:true};
+                        leaveDesign('features');
+                      }
+                  }:undefined} find={()=>setCommandOpen(true)} user={currentUser} env={activeEnvCode} datasources={datasources}
                   target={target?.generation===envGeneration?target:undefined} />
               </ModuleBoundary>
             </div>
@@ -1077,6 +1119,8 @@ export default function App() {
               </ModuleBoundary>
             </div>
           )}
+          {fromDesign && ['features','jobs','datasources'].includes(activeNav) &&
+            <button type="button" className="ops-link mb-2" data-testid="return-design" onClick={()=>navigate('scheduler',true)}>← {t('ux.integrate')}</button>}
           <ModuleBoundary key={activeNav} back={visited===envGeneration && mayOpen(grants,'scheduler') ? ()=>navigate('scheduler'):undefined}>
           {activeNav === 'datasources' && (
             <DatasourcesPage filters={assetFilters}
@@ -1253,6 +1297,7 @@ export default function App() {
       <CommandPalette
         key={envGeneration}
         open={commandOpen}
+        onDesign={canDesign?()=>navigate('scheduler',true):undefined}
         assets={datasources} onAsset={code=>{setAssetTarget({code,generation:envGeneration});navigate('datasources');}}
         onTask={id=>{setTarget({id,generation:envGeneration});navigate('scheduler');}}
         onClose={() => setCommandOpen(false)}

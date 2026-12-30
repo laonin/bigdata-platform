@@ -65,12 +65,15 @@ export class ApiError extends Error {
   code?: string;
   details?: unknown;
   status?: number;
+  requestId?: string;
 
-  constructor(message: string, code?: string, details?: unknown, status?: number) {
+  constructor(message: string, code?: string, details?: unknown, status?: number, requestId?:string) {
+
     super(message);
     this.code = code;
     this.details = details;
     this.status = status;
+    if(requestId && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)) this.requestId=requestId;
   }
 }
 
@@ -230,11 +233,12 @@ export async function request<T>(url: string, options?: RequestInit, onHeaders?:
     return undefined as T;
   }
 
+  const requestId=res.headers?.get?.('X-Request-Id')??undefined;
   let parsed: ApiResponse<T> | null = null;
   try {
     parsed = text ? (JSON.parse(text) as ApiResponse<T>) : null;
   } catch {
-    throw new ApiError(`HTTP ${res.status}: ${text || res.statusText}`, 'HTTP_ERROR', undefined, res.status);
+    throw new ApiError(`HTTP ${res.status}: ${text || res.statusText}`, 'HTTP_ERROR', undefined, res.status, requestId);
   }
 
   if (res.status === 403 && url !== '/api/v1/auth/me' && typeof window !== 'undefined') {
@@ -245,7 +249,7 @@ export async function request<T>(url: string, options?: RequestInit, onHeaders?:
       parsed?.message || `HTTP ${res.status} ${res.statusText}`,
       parsed?.code,
       parsed?.details ?? parsed?.data,
-      res.status,
+      res.status, requestId,
     );
   }
   onHeaders?.(res.headers);

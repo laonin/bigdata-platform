@@ -1,0 +1,4 @@
+interface:
+  display_name: "BDP 產品與流程驗收"
+  short_description: "以實際工作流程核對資料平台的設計、操作結果、可恢復性與放行條件"
+  default_prompt: "使用 $bdp-product-review 重新審查這一輪的數據開發體驗，以實際操作、狀態回讀與同類產品證據列出改造優先級。"

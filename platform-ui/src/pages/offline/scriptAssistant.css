@@ -1,0 +1,114 @@
+.sql-assistant {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  color: var(--ws-text);
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.sql-assistant :is(.sa-welcome, .sa-preview, .sa-compose, article) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.sql-assistant .sa-meta {
+  gap: 6px 16px;
+  color: var(--ws-muted);
+  font-size: 12px;
+  border-bottom: 1px solid var(--ws-stroke);
+  padding-bottom: 12px;
+}
+.sql-assistant :is(.sa-meta > span, .sa-ready, .sa-status) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sql-assistant .sa-meta strong { color: var(--ws-text); font-weight: 600; }
+.sql-assistant .sa-target {
+  flex-basis: 100%;
+  border-inline-start: 3px solid var(--ws-accent);
+  padding-inline-start: 8px;
+  flex-wrap: wrap;
+}
+.sql-assistant .sa-target strong { color: var(--ws-accent); }
+.sql-assistant svg { flex-shrink: 0; }
+.sql-assistant .sa-local {
+  color: var(--ws-accent);
+  background: var(--ws-hover);
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-weight: 600;
+}
+.sql-assistant :is(h3, label[for]) { font-weight: 600; font-size: 14px; }
+.sql-assistant .sa-welcome { gap: 6px; padding-block: 8px; }
+.sql-assistant .sa-welcome h3 { font-size: 17px; }
+.sql-assistant .sa-welcome .bd-row { margin-top: 6px; }
+.sql-assistant .bd-btn { min-height: 32px; white-space: normal; }
+.sql-assistant :is(.sa-ready, .sa-status, summary) { color: var(--ws-accent); }
+.sql-assistant :is(summary, pre, textarea, h3) { scroll-margin-block: 88px; }
+.sql-assistant summary { cursor: pointer; padding-block: 6px; }
+.sql-assistant .sa-question {
+  justify-self: end;
+  max-width: 92%;
+  white-space: pre-wrap;
+  border-radius: 10px 10px 2px 10px;
+  padding: 9px 13px;
+  background: var(--ws-hover);
+}
+.sql-assistant .sa-question small {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 12px;
+  color: var(--ws-accent);
+}
+.sql-assistant .sa-history article { padding: 12px 0; border-bottom: 1px solid var(--ws-stroke); }
+.sql-assistant pre {
+  min-height: 3rem;
+  max-height: 36vh;
+  max-height: clamp(8rem, 36dvh, 30rem);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+  line-height: 1.6;
+  background: var(--ws-bg);
+  color: var(--ws-text);
+}
+.sql-assistant .sa-compare { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.sql-assistant .sa-compare h4 { font-size: 12px; color: var(--ws-muted); margin-bottom: 4px; }
+.sql-assistant .sa-compare mark { color: inherit; background: rgb(233 73 85 / 22%); text-decoration: line-through; }
+.sql-assistant .sa-compare > :last-child mark {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: rgb(26 185 120 / 24%);
+}
+.sql-assistant .sa-apply p { flex: 1 1 220px; }
+.sql-assistant .sa-compose { border-top: 1px solid var(--ws-stroke); padding-top: 14px; gap: 8px; }
+.bd-work .sql-assistant textarea {
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+  min-height: 4rem;
+  max-height: 40vh;
+  background: var(--ws-paper);
+  color: var(--ws-text);
+  border-color: var(--ws-stroke);
+}
+.sql-assistant textarea::placeholder { color: var(--ws-muted); }
+.sql-assistant .sa-context { font-size: 12px; min-height: 28px; }
+.sql-assistant .sa-context label { cursor: pointer; }
+.sql-assistant .sa-status { flex: 1 1 125px; }
+
+@container (min-width: 580px) {
+  .sql-assistant .sa-compare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 440px) {
+  .sql-assistant .bd-btn { min-height: 40px; padding-inline: 10px; }
+  .sql-assistant .sa-apply .bd-btn { width: 100%; }
+  .sql-assistant .sa-context label { min-height: 36px; }
+  .bd-work .sql-assistant textarea { font-size: 16px; }
+  .sql-assistant .sa-question { max-width: 100%; }
+  .sql-assistant .sa-compare pre { max-height: max(8rem, 25dvh); }
+}

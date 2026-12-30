@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { basicSetup } from 'codemirror';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -19,13 +19,25 @@ const words:Record<string,string>={
 };
 
 /** 只在頁籤、方言或主題變更時重建編輯器，外部回填內容時保持游標與歷史可用。 */
-export function ScriptEditor({value,type,change,schema,readOnly,report,cursorKey,cursors}: {
+export type EditorRangeReader=()=>{from:number;to:number;text:string}|null|undefined;
+export function ScriptEditor({value,type,change,schema,readOnly,report,cursorKey,cursors,actions,rangeReader}: {
+  rangeReader?:{current:EditorRangeReader|null};
+  actions?:(selected:boolean,getSql:()=>string|undefined)=>ReactNode;
   cursorKey:number; cursors:Map<number,{anchor:number;head:number}>;
   value:string; type:Engine; change:(text:string)=>void; schema:Record<string,string[]>;
   readOnly:boolean; report:(e:unknown)=>void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>();
+  const [selected,setSelected] = useState(false);
+  // Read the live primary selection at review time. Never execute the full buffer on a stale selection.
+  const readSql = () => {
+    const state = view.current?.state;
+    if (!state || state.doc.toString() !== value || state.selection.ranges.length !== 1) return;
+    const {empty,from,to} = state.selection.main;
+    if (selected !== !empty) return;
+    return empty ? value : state.sliceDoc(from,to);
+  };
   const listener = useRef(change);
   listener.current = change;
   const { isDark } = useTheme();
@@ -37,12 +49,20 @@ export function ScriptEditor({value,type,change,schema,readOnly,report,cursorKey
       EditorState.phrases.of(Object.fromEntries(Object.entries(words).map(([key,id])=>[key,t(('ux.'+id) as Parameters<typeof t>[0])]))),
       basicSetup,language,isDark ? oneDark : [],EditorState.readOnly.of(readOnly),
       EditorView.updateListener.of(update => {
+        if (update.selectionSet || update.docChanged) setSelected(!update.state.selection.main.empty);
         if (!readOnly && update.docChanged) listener.current(update.state.doc.toString());
       }),
     ]});
     const caret=cursors.get(cursorKey);
     if(caret && Math.max(caret.anchor,caret.head)<=value.length)editor.dispatch({selection:caret,scrollIntoView:true});
+    setSelected(!editor.state.selection.main.empty);
     view.current = editor;
+    if (rangeReader) rangeReader.current=()=>{
+      const state=editor.state;
+      if (view.current!==editor || state.selection.ranges.length!==1) return null;
+      const {from,to,empty}=state.selection.main;
+      return empty?undefined:{from,to,text:state.sliceDoc(from,to)};
+    };
     // 只接受目前編輯器中可定位的行號，不從失敗訊息猜測缺失的來源位置。
     const jump=(event:Event)=>{
       const n=Number((event as CustomEvent).detail);
@@ -57,6 +77,7 @@ export function ScriptEditor({value,type,change,schema,readOnly,report,cursorKey
     return () => {
       const {anchor,head}=editor.state.selection.main;
       cursors.set(cursorKey,{anchor,head});
+      if(rangeReader)rangeReader.current=null;
       window.removeEventListener('bdp-fonts',measure);
       window.removeEventListener('bdp-studio-line',jump); editor.destroy(); view.current = undefined; };
   },[type,isDark,schema,readOnly,locale]);
@@ -82,6 +103,7 @@ export function ScriptEditor({value,type,change,schema,readOnly,report,cursorKey
   return <div className="bd-editor">
     <div ref={root}/>
     <div className="bd-row px-2 py-1 border-y border-slate-200 dark:border-slate-800">
+      {actions?.(selected,readSql)}
       <span className="mr-auto"/>
       {type.endsWith('_SQL') && !readOnly && <button className="bd-btn" onClick={formatDocument}>
         <WandSparkles size={13}/>{t('off.format')}</button>}
