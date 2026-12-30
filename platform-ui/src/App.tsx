@@ -763,45 +763,35 @@ export default function App() {
     <div className="min-h-screen flex app-canvas text-slate-900 dark:text-slate-100 overflow-x-clip">
       {/* Tablet & Desktop Frosted Glass Sidebar (hidden on mobile < 768px) */}
       <aside
+        aria-label={t('app.title')}
         className={`hidden md:flex shrink-0 flex-col justify-between border-r border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[#0a101e]/85 backdrop-blur-xl transition-all duration-200 sticky top-0 h-screen overflow-y-auto z-30 ${
           sidebarCollapsed ? 'w-[64px]' : 'w-[216px]'
         }`}
       >
         <div>
-          {/* Brand Header */}
-          <div
-            className={`h-16 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center ${
-              sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-4'
-            }`}
-          >
+          <div className="rail-heading">
             {!sidebarCollapsed && (
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 via-indigo-500 to-cyan-400 flex items-center justify-center text-white shadow-md shadow-sky-500/25 shrink-0">
-                  <Layers className="w-5 h-5" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white truncate">
-                    {t('app.title')}
-                  </div>
-                  <div className="text-[9.5px] font-mono uppercase tracking-[0.04em] text-sky-600 dark:text-cyan-400 truncate">
-                    {t('app.subtitle')}
-                  </div>
-                </div>
+              <div role="img" className="rail-brand" aria-label={t('app.title')} title={t('app.title')}>
+                <span className="sign-brand"><Layers size={21} aria-hidden/>BDP</span>
+                <span>{t('app.title').replace(/^BDP\s+/,'')}</span>
               </div>
             )}
             <button
               type="button"
+              data-testid="sidebar-toggle"
+              aria-controls="primary-sidebar-nav"
+              aria-expanded={!sidebarCollapsed}
               onClick={toggleSidebar}
               aria-label={sidebarCollapsed ? t('app.expandSidebar') : t('app.collapseSidebar')}
               title={sidebarCollapsed ? t('app.expandSidebar') : t('app.collapseSidebar')}
-              className="w-9 h-9 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/80 flex items-center justify-center transition shrink-0"
+              className="w-9 h-9 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/80 flex items-center justify-center transition shrink-0"
             >
-              {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+              {sidebarCollapsed ? <PanelLeftOpen size={18}/> : <PanelLeftClose size={18}/>}
             </button>
           </div>
 
           {/* Primary + Admin Nav */}
-          <nav className="p-3 space-y-1.5" aria-label={t('ux.primaryNav')}>
+          <nav id="primary-sidebar-nav" className="p-3 space-y-1.5" aria-label={t('ux.primaryNav')}>
             {sidebarNavItems.map((item) => {
               const Icon = item.icon;
               const active = activeNav === item.id;
@@ -819,7 +809,7 @@ export default function App() {
                   aria-label={t(item.fullKey)}
                 >
                   <Icon className="size-[18px] shrink-0"/>
-                  {!sidebarCollapsed && <span className="truncate">{t(item.fullKey)}</span>}
+                  {!sidebarCollapsed && <span>{t(item.fullKey)}</span>}
                 </button>
               );
             })}
