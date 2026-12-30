@@ -12,6 +12,11 @@ export async function ruleFlow(round,run,configure=()=>({})){
     const {open,activate,get,send,input}=ui;
     const turns=[],requests=[];
     const fixtures=configure(ui,source,sink);
+    // Prove the rule is selected even when a non-loopback adapter is available.
+    if(process.env.AI_TEST_BUILD==='r106'){
+      fixtures.model=({ok})=>ok({environmentId:1,optVersion:0,enabled:true,reachable:true,modelAvailable:true,
+        providerId:'ollama',modelName:'fixture',localOnly:false,modelDestination:'MAY_LEAVE'});
+    }
     await open(async({path,req,route,ok})=>{
       if(req.method()==='GET')return ok([]);
       assert.match(path,/^\/ai\/sessions(\/[\w-]+\/turns)?$/);
@@ -28,6 +33,11 @@ export async function ruleFlow(round,run,configure=()=>({})){
     await activate(send);
     await get('usd-scope').waitFor({timeout:20000});
     assert.equal(turns.length,1);
+    if(process.env.AI_TEST_BUILD==='r106'){
+      assert.equal(requests.at(-1).modelConsent,undefined);
+      assert.equal(requests.at(-1).rulesOnly,false);
+      assert.equal(turns[0].providerId,'platform-rule');
+    }
     assert.equal(turns[0].status,'READY_FOR_DRAFT');
     assert.equal(turns[0].draft.coreLogicSummary.windowSizeSeconds,259200);
     await run({...ui,turns,requests,before,source,fixtures});

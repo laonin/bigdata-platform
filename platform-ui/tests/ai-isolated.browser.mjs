@@ -60,10 +60,12 @@ export async function isolated(round,phase,test){
           if(url.pathname==='/features'||url.pathname.startsWith('/assets/'))return route.continue();
           const ok=data=>route.fulfill({json:{success:true,data}});
           if(fixtures.catalog && (path==='/features' || path.startsWith('/features/')))return fixtures.catalog({path,req,route,ok});
+          if(fixtures.model && ['/ai/config','/ai/status','/ai/models','/ai/config/test'].includes(path))
+            return fixtures.model({path,req,route,ok});
           if(path.startsWith('/ai/sessions'))return api({route,req,path,ok});
           if(req.method()!=='GET')return route.abort();
           return ok(({'/auth/me':{id:1,username:round,role:'ADMIN',permissions:fixtures.permissions?.(permissions)??permissions},'/environments':[{id:1,envCode:'default',envName:'QA',status:'ACTIVE'}],
-            '/datasources':items,'/ai/status':{environmentId:1,enabled,reachable:enabled,modelAvailable:enabled,modelName:'fixture'}})[path]??[]);
+            '/datasources':items,'/ai/status':{environmentId:1,enabled,reachable:enabled,modelAvailable:enabled,modelName:'fixture',localOnly:true,modelDestination:'LOCAL_ONLY'}})[path]??[]);
         });
         await page.addInitScript(l=>localStorage.setItem('bdp.console.locale',l),lang);
         await page.goto(origin+'/features');

@@ -79,7 +79,7 @@ export async function controlled(page,shot){
   const {get,snap,writes,open}=await setup(page,shot,async(path,route,req)=>{
     const post=req.method()==='POST';
     if(path==='/ai/status'){
-      await fake(route,{enabled:true,reachable:true,modelAvailable:true,providerId:'ollama',modelName:'Controlled QA',skillVersion:'qa',installedModels:[]});
+      await fake(route,{enabled:true,reachable:true,modelAvailable:true,modelDestination:'LOOPBACK',localOnly:true,providerId:'ollama',modelName:'Controlled QA',skillVersion:'qa',installedModels:[]});
     }else if(path==='/datasources'&&mode!=='ready'){
       const res=await route.fetch(),json=await res.json(),items=json.data;
       const source=items.find(x=>x.id===92),sink=items.find(x=>x.id===5);

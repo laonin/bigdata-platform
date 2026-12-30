@@ -501,6 +501,7 @@ export interface AiStatusResponse {
   reachable: boolean;
   modelAvailable: boolean;
   localOnly: boolean;
+  modelDestination?: 'LOOPBACK' | 'LOCAL_ONLY' | 'MAY_LEAVE' | 'UNKNOWN' | 'DISABLED';
   providerId: string;
   availableProviders: string[];
   modelName: string;

@@ -21,9 +21,11 @@ import type {
   AiStatusResponse,
 } from '../types/api';
 import { useI18n } from '../i18n/I18nContext';
+import {disclosure,modelDestination} from './AiModelConsent';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
 interface AiModelConfigModalProps {
+  activeStatus?: AiStatusResponse | null;
   open: boolean;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
@@ -69,11 +71,13 @@ function buildCatalogEndpointSignature(
 
 export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
   open,
+  activeStatus,
   onClose,
   onSaved,
   onNotify,
 }) => {
-  const { t } = useI18n();
+  const { t,locale } = useI18n();
+  const notice=disclosure[locale];
   const modalRef = useModalBehavior(open, onClose);
 
   // Separate session epoch (rotates on open/close) from per-operation sequence so close -> reopen
@@ -208,6 +212,7 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
     };
   }, [open]);
 
+  useEffect(()=>setProbeStatus(null),[provider,ollamaBaseUrl,openaiBaseUrl,ollamaModel,openaiModel,openaiKeyMode,openaiApiKeyInput]);
   if (!open) return null;
 
   const savedOrigin = normalizeOriginKey(loadedConfig?.openai.baseUrl || '');
@@ -322,6 +327,13 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
       : provider === 'openai-compatible'
         ? buildCatalogEndpointSignature('openai-compatible', openaiBaseUrl, openaiKeyMode, openaiApiKeyInput)
         : '';
+
+  const activeUnchanged=loadedConfig && activeStatus && activeStatus.environmentId!=null &&
+    loadedConfig.environmentId===activeStatus.environmentId && loadedConfig.optVersion===activeStatus.optVersion &&
+    provider===loadedConfig.provider && provider===activeStatus.providerId &&
+    (provider==='ollama' ? ollamaBaseUrl===loadedConfig.ollama.baseUrl && ollamaModel===activeStatus.modelName :
+      openaiBaseUrl===loadedConfig.openai.baseUrl && openaiModel===activeStatus.modelName);
+  const destination=provider==='disabled'?'DISABLED':modelDestination(probeStatus??(activeUnchanged?activeStatus:null));
 
   const probeCandidateAndRefreshCatalog = async (updateBanner: boolean) => {
     if (!loadedConfig || (provider !== 'ollama' && provider !== 'openai-compatible')) return;
@@ -507,6 +519,12 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
 
         {/* Body */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+          <section className="text-sm leading-5 space-y-1" data-testid="ai-config-destination" data-route={destination} aria-live="polite">
+            <strong>{notice[destination]} {loadedConfig?.environmentCode&&' · '+loadedConfig.environmentCode}</strong>
+            {destination==='LOOPBACK'&&<p>{notice.route}</p>}
+            <p>{notice.settings}</p>
+            <p>{notice.rule}</p>
+          </section>
           {errorMsg && (
             <div
               data-testid="ai-config-error-banner"
@@ -683,7 +701,7 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
                 </div>
               </div>
 
-              {/* Auto-discovered installed local Ollama models */}
+              {/* Discovered Ollama models */}
               <div className="space-y-1.5">
                 <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                   {t('ai.cfgInstalledModels')}

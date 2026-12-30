@@ -67,6 +67,7 @@ import { FeatureJob, lifecycleHint } from '../components/FeatureJob';
 import { CodeViewer } from '../components/CodeViewer';
 import { FeatureBackfillNotice } from '../components/FeatureBackfillNotice';
 import { FeatureInspectDrawer, type InspectTab } from '../components/FeatureInspectDrawer';
+import {disclosure,ModelConsent,modelDestination} from '../components/AiModelConsent';
 import { AiModelConfigModal } from '../components/AiModelConfigModal';
 import { useI18n, type TranslationKey } from '../i18n/I18nContext';
 import { KnowledgePanel } from '../components/KnowledgePanel';
@@ -231,6 +232,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   // ==================== AI Multi-Turn Dialogue State (MySQL Persisted) ====================
   const [aiStatus, setAiStatus] = useState<AiStatusResponse | null>(null);
+  const [reviewSend,setReviewSend]=useState<string>();
+  const [modelRequired,setModelRequired]=useState<string>();
   const [aiStatusLoading, setAiStatusLoading] = useState(false);
   const [aiModelConfigOpen, setAiModelConfigOpen] = useState(false);
   const [aiModelSwitching, setAiModelSwitching] = useState(false);
@@ -807,7 +810,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     applyAiDraftState(null);
   };
 
-  const handleSendAiTurn = async () => {
+  const handleSendAiTurn = async (approval?:string) => {
     if ((!canChat && !localUsd) || pending || edited || sendingRef.current) return;
     const trimmed = aiInput.trim();
     if (!trimmed) {
@@ -818,6 +821,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       openBindings();return;
     }
     if(reply&&!reply.checked)return;
+    // Hints only skip the prompt, never authorize a provider. The API checks the pinned route.
+    const tryRule=(usdHint || trimmed===t('ai.quickKbList')) && modelRequired!==trimmed;
+    const ask=canChat && !tryRule && (destination==='MAY_LEAVE'||destination==='UNKNOWN');
+    if(approval!==undefined && (approval!==sendScope || !ask))return;
+    if(ask && !approval){setReviewSend(sendScope);return}
+    setReviewSend(undefined);
     cancelDetail();
     const request=new AbortController();
     turnRequest.current=request;
@@ -840,7 +849,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       const resp = await bdpApi.sendAiTurn(sid, {
         message: trimmed,
         ...aiBindings(),
-        rulesOnly: !canChat,
+        rulesOnly: !canChat || (tryRule && !aiStatus?.modelDestination),
+        modelConsent: approval && aiStatus ? {
+          confirmed:true, environmentId:aiStatus.environmentId, optVersion:aiStatus.optVersion,
+          providerId:aiStatus.providerId, modelName:aiStatus.modelName, destination,
+          sessionId:sid, turnCount:count, datasourceId:aiSource?.id, sinkDatasourceId:aiOutput?.id, jobId:aiJob?.id,
+        } : undefined,
         expectedTurnCount:count,
       },request.signal);
       request.signal.throwIfAborted();
@@ -869,6 +883,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         withdrawalDays(aiDraft,aiEditedGroovy,aiEditedPython)!=null;
       setUndoText(canRestore?latestTurn.userMessage:undefined);
       lastLiveDraft.current=resp.draft?.draftId;
+      setModelRequired(undefined);
       setAiTurns((prev) => [...prev, turnRec]);
       setAiInput('');
       setConversationJob(aiJob?.id);
@@ -885,6 +900,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     } catch (err) {
       if(turnRequest.current!==request)return;
       const code=err instanceof ApiError?err.code:undefined;
+      if(code==='AI_MODEL_CONFIRMATION_REQUIRED'||code==='AI_MODEL_ROUTE_CHANGED'){
+        setReply(undefined);
+        setModelRequired(trimmed);
+        setAiError({code,message:disclosure[locale].changed});
+        void loadAiStatus();
+        return;
+      }
       const reason=timedOut?'ux.aiTimeout':request.signal.aborted?'ux.aiStopped':'ux.aiInterrupted';
       if(posted && (!(err instanceof ApiError) || !err.status || err.status>=500 || [408,409].includes(err.status))){
         setReply({message:trimmed,count,reason});
@@ -1282,6 +1304,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const aiReady = Boolean(aiStatus && aiStatus.enabled && aiStatus.reachable && aiStatus.modelAvailable);
+  const notice=disclosure[locale];
+  const destination=modelDestination(aiStatus);
   const canChat = dialogue && aiReady && !aiStatusLoading && !aiModelSwitching;
   const allowLocal = dialogue && !isViewer;
   // Only route the offline request. The server verifies the entire instruction and every binding.
@@ -1342,6 +1366,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     storageType:aiOutput ? aiStorage as 'DORIS'|'HBASE' : undefined, targetTable:aiTable || undefined, locale,
   });
   const requestScope = JSON.stringify([aiInput.trim(),aiScope]);
+  const sendScope=JSON.stringify([aiInput,aiScope,aiSessionId,aiTurns.length,needsFreshSession,locale,subTab,
+    aiStatus?.environmentId,aiStatus?.optVersion,aiStatus?.providerId,aiStatus?.modelName,destination,canChat,catalogReady]);
+  useEffect(()=>{
+    if(reviewSend && reviewSend!==sendScope)setReviewSend(undefined);
+    if(modelRequired && modelRequired!==aiInput.trim())setModelRequired(undefined);
+  },[reviewSend,sendScope,modelRequired,aiInput]);
   const checked = localCheck===requestScope;
   const exampleRule = localRule(aiInput);
   const originalAmount=originalCurrencyOption(aiTurns);
@@ -1987,14 +2017,14 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         </div>
       )}
 
-      {/* ==================== SUB-TAB 2: LOCAL MULTI-TURN AI DIALOGUE STUDIO ==================== */}
+      {/* ==================== SUB-TAB 2: MULTI-TURN AI DIALOGUE STUDIO ==================== */}
       {subTab === 'ai' && ai && (
         <div className={'ai-workspace'+(aiDraft?' has-review':'')}>
           <section className="ai-session" aria-label={t('ux.aiChat')}>
             <div className="ai-bar" data-testid="ai-status-bar">
               <button type="button" disabled={aiSending} aria-expanded={aiDetailsOpen} data-testid="ai-details-toggle"
                 onClick={()=>{setAiDetailsOpen(!aiDetailsOpen);setAiOptionsOpen(false)}}>
-                <span>{aiStatusLoading?t('common.loading'):aiReady?aiStatus?.modelName||t('ux.aiChat'):
+                <span>{aiStatusLoading?t('common.loading'):aiReady?notice[destination]+' · '+aiStatus?.modelName:
                   t(aiStatus && !aiStatus.enabled?'ux.aiDisabled':'ux.aiOffline')}</span>
                 <ChevronDown size={15}/>
               </button>
@@ -2023,6 +2053,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             </button>}
             <div className="ai-stream" ref={transcript} role="region" aria-label={t('ux.aiChat')} tabIndex={0}>
               <div hidden={!aiDetailsOpen} className="ai-settings">
+                {aiStatus&&<div className="space-y-1 text-sm [overflow-wrap:anywhere]" data-testid="ai-model-destination" data-route={destination}>
+                  <strong>{notice[destination]} · {aiStatus.modelName}</strong>
+                  {destination==='LOOPBACK'&&<p>{notice.route}</p>}
+                  <p>{notice.rule}</p>
+                  {configure&&<p>{notice.settings}</p>}
+                </div>}
                 <div className="ai-tools">
                 {aiStatus &&
                   (configure && (aiStatus.installedModels?.length ?? 0) > 0 ? (
@@ -2066,7 +2102,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                               if (!useGroups) {
                                 return all.map((m) => (
                                   <option key={`${m.providerId}::${m.name}`} value={optionVal(m)}>
-                                    {formatUsableModelOptionLabel(m)}
+                                    {formatUsableModelOptionLabel(m)} · {m.providerId===aiStatus.providerId?notice[destination]:notice.UNKNOWN}
                                   </option>
                                 ));
                               }
@@ -2076,7 +2112,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                                     <optgroup label={t('ai.cfgGroupOllama')}>
                                       {ollamaGroup.map((m) => (
                                         <option key={`ollama::${m.name}`} value={optionVal(m)}>
-                                          {formatUsableModelOptionLabel(m)}
+                                          {formatUsableModelOptionLabel(m)} · {m.providerId===aiStatus.providerId?notice[destination]:notice.UNKNOWN}
                                         </option>
                                       ))}
                                     </optgroup>
@@ -2085,7 +2121,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                                     <optgroup label={t('ai.cfgGroupOpenai')}>
                                       {openaiGroup.map((m) => (
                                         <option key={`openai-compatible::${m.name}`} value={optionVal(m)}>
-                                          {formatUsableModelOptionLabel(m)}
+                                          {formatUsableModelOptionLabel(m)} · {m.providerId===aiStatus.providerId?notice[destination]:notice.UNKNOWN}
                                         </option>
                                       ))}
                                     </optgroup>
@@ -2810,9 +2846,14 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           document.body,
         )}
 
+      {reviewSend && reviewSend===sendScope && aiStatus && canChat &&
+        <ModelConsent status={aiStatus} source={aiSource?.datasourceCode} onCancel={()=>setReviewSend(undefined)}
+          onAllow={()=>void handleSendAiTurn(reviewSend)}/>}
+
       {/* AI Feature Model & Provider Runtime Configuration Modal */}
       {configure && (
         <AiModelConfigModal
+          activeStatus={aiStatus}
           open={aiModelConfigOpen}
           onClose={() => setAiModelConfigOpen(false)}
           onSaved={loadAiStatus}
