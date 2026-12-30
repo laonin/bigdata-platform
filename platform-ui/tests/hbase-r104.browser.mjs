@@ -60,7 +60,53 @@ function fixture(){
   }};
 }
 
-await isolatedReview('r104','/explorer',async visit=>{
+// Hold a single paint while the second page arrives. The user revisits the same
+// Next button before that paint. Deliver the key to the actual focus owner.
+if(process.argv.includes('--focus-probe')) {
+  await isolatedReview('r110','/explorer', async visit=>{
+    for(const width of [1366,375]) for(const locale of ['zh-TW','ja']) {
+      const f=fixture();
+      await visit(width,grants,f.api,async({p,id,click,shot})=>{
+        const next=id('hbase-next'), prev=id('hbase-prev');
+        await next.waitFor();
+        await next.focus();
+        const wait=f.pause();
+        await p.keyboard.press('Enter');
+        await wait.started;
+        await p.evaluate(()=>{
+          const callbacks=[], raf=window.requestAnimationFrame;
+          window.requestAnimationFrame=cb=>callbacks.push(cb);
+          window.flushPaint=()=>{
+            window.requestAnimationFrame=raf;
+            for(const cb of callbacks)cb(performance.now());
+          };
+        });
+        await wait.release();
+        await prev.waitFor();
+        assert.equal(f.calls.length,2);
+        assert.equal(f.calls[1].params.cursor,cursor2);
+        await prev.focus();
+        await next.focus();
+        assert.ok(await next.evaluate(el=>el===document.activeElement));
+        await p.evaluate(()=>window.flushPaint());
+        const retained=await next.evaluate(el=>el===document.activeElement);
+        assert.equal(retained,!before);
+        await p.keyboard.press('Enter');
+        if(before) {
+          assert.equal(f.calls.length,2);
+          assert.ok(await p.locator('.hb-pager [role=status]').evaluate(el=>el===document.activeElement));
+        } else {
+          await next.waitFor({state:'detached'});
+          assert.equal(f.calls.length,3);
+          assert.equal(f.calls[2].params.cursor,cursor3);
+          assert.equal(await id('hbase-rows-grid').locator('td').first().getAttribute('title'),json);
+        }
+        await shot('focus-'+locale,p.locator('.hb-pager'));
+        console.log(width,locale,'Next retained',retained,'row GETs',f.calls.length);
+      },locale);
+    }
+  });
+} else await isolatedReview('r104','/explorer',async visit=>{
   for(const width of [1366,375])for(const locale of before?['zh-TW']:['zh-TW','zh-CN','ja','en']){
     const f=fixture();
     await visit(width,grants,f.api,async({p,id,shot,click,mobile})=>{

@@ -57,6 +57,18 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
   const inventorySeq = React.useRef(0);
   const request = React.useRef<AbortController>();
   const pageStatus=React.useRef<HTMLSpanElement>(null);
+  // Focus the new page when it commits, never on a later animation frame.
+  // A user may already have moved back to Next by the time that frame runs.
+  const pageFocus=React.useRef<{page:HBaseRowPageResponse; trigger:Element|null; signal:AbortSignal}>();
+  React.useLayoutEffect(()=>{
+    const pending=pageFocus.current;
+    if(!pending || pending.page!==rowPage)return;
+    pageFocus.current=undefined;
+    const focused=document.activeElement;
+    if(!pending.signal.aborted && (focused===document.body || focused===pending.trigger)){
+      pageStatus.current?.focus();
+    }
+  },[rowPage]);
   const [catalog,setCatalog]=useState(false);
   const [trail,setTrail]=useState<string[]>([]);
   const pageNumber=trail.length+1;
@@ -67,6 +79,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
   const resetRows = () => {
     request.current?.abort();
     setCellModal(null);
+    pageFocus.current=undefined;
     setRowPage(null);
     setTrail([]);
     setRowError(undefined);
@@ -127,13 +140,9 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
       }
       // A user can reopen the previous page's cell while awaiting the response.
       setCellModal(null);
+      pageFocus.current=paging ? {page,trigger,signal:ctrl.signal} : undefined;
       setRowPage(page);
       setTrail(pages);
-      if(paging)requestAnimationFrame(()=>{
-        if(!ctrl.signal.aborted&&(document.activeElement===document.body||document.activeElement===trigger)){
-          pageStatus.current?.focus();
-        }
-      });
     } catch(err) {
       if(ctrl.signal.aborted||isAbortError(err))return;
       setRowError('scan');
