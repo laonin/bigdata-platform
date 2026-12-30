@@ -908,3 +908,11 @@
   .fx-impact > :not(button) {grid-column:1}
   .fx-impact .bd-btn {grid-column:2;grid-row:1/3;align-self:center}
 }
+
+
+.fx-impact .fx-review-conflict {margin-top:6px;font-weight:500}
+.fx-conflict {padding:14px 16px;border-inline-start:3px solid #c16a11;line-height:1.6;font-size:14px;overflow-wrap:anywhere;background:rgba(214,131,12,.08)}
+.fx-conflict h3 {font-weight:600}
+.fx-conflict p {margin-block:5px}
+.fx-conflict > code {display:block;font-size:13px}
+.fx-conflict .bd-btn {margin-top:10px;min-height:42px;white-space:normal}

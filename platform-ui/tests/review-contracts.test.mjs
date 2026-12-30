@@ -1571,11 +1571,21 @@ test('review warns only for the applicable conversion and distinguishes amount f
   const { fxReviewImpact } = await import('../src/utils/featureConfirmation.ts');
   const summary = {fxTable:'rates', fxQualifier:'usd_rate', amountField:'amount', metricType:'SUM',
     formulaDescription:'SUM(BigDecimal(amount) * HBase[rates].usd_rate) [USD/USDT=1; missing non-USD FX rate=0]'};
-  const draft = {groovyScript:'groovy', pythonScript:'python', coreLogicSummary:summary};
-  const impact = (overrides, fields) => fxReviewImpact({...draft,...overrides,coreLogicSummary:{...summary,...fields}},'groovy','python');
+  const groovy = 'if (currency.isEmpty())', python = '"fx_qualifier": "usd_rate"\n'+"raise ValueError('FX_RATE_CONFLICT')";
+  const draft = {groovyScript:groovy, pythonScript:python, revision:1,scriptOrigin:'COMPILER_TEMPLATE'};
+  const impact = (overrides, fields) => fxReviewImpact({...draft,...overrides,
+    coreLogicSummary:{...summary,dimensions:['user_id'],...fields}},groovy,python);
   assert.equal(impact(), 'sum');
   assert.equal(impact({}, {metricType:'MIN'}), 'metric');
-  assert.equal(impact({}, {metricType:'COUNT'}), null);
+  assert.equal(impact({}, {metricType:'COUNT',formulaDescription:'COUNT(BigDecimal(amount) * HBase[rates].usd_rate)'}), 'count');
+  assert.equal(impact({revision:2}), 'unverified');
+  assert.equal(impact({}, {dimensions:null}), 'unverified');
+  const legacy={...draft,groovyScript:'legacy',pythonScript:'before',coreLogicSummary:summary};
+  assert.equal(fxReviewImpact(legacy,'legacy','before'), 'unverified');
+  const { fxOfflineBinding } = await import('../src/utils/featureConfirmation.ts');
+  assert.equal(fxOfflineBinding(null),null);
+  assert.equal(fxOfflineBinding(summary),null);
+  assert.equal(fxOfflineBinding({...summary,offlineDatabase:'lab',offlineFxTable:'fx'}),'lab.fx.usd_rate');
   assert.equal(impact({}, {fxQualifier:'points'}), null);
   assert.equal(impact({}, {fxTable:undefined}), null);
   assert.equal(impact({}, {formulaDescription:'unrecognized'}), null);

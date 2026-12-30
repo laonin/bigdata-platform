@@ -62,13 +62,24 @@ export function hasScriptEdits(draft:{groovyScript:string;pythonScript:string}|n
   return !!draft && (draft.groovyScript!==groovy || draft.pythonScript!==python);
 }
 
-/** Describe only the template whose conversion policy is explicitly recorded in the review. */
+/** R55 used the same formula text but different generated code. Only explain the new
+ *  policy for an intact first-generation template carrying both compiler checks. */
 export function fxReviewImpact(draft: FeatureDraftResponse, groovy: string, python: string) {
   const s = draft.coreLogicSummary;
   if (draft.fxReviewRequired) return 'blocked';
-  if (!s.fxQualifier || !s.fxTable || !s.amountField || s.metricType === 'COUNT' ||
-      !s.formulaDescription?.includes('[USD/USDT=1; missing non-USD FX rate=0]') ||
-      !s.formulaDescription.includes('].' + s.fxQualifier + ')')) return null;
+  if (!s?.fxQualifier?.trim() || !s.fxTable?.trim() || !s.amountField?.trim()) return null;
   if (draft.scriptOrigin === 'ADMIN_CUSTOM' || hasScriptEdits(draft, groovy, python)) return 'edited';
-  return s.metricType === 'SUM' ? 'sum' : 'metric';
+  const count = s.metricType === 'COUNT';
+  if (!s.formulaDescription?.includes('].' + s.fxQualifier + ')') ||
+      (!count && !s.formulaDescription.includes('[USD/USDT=1; missing non-USD FX rate=0]'))) return null;
+  if (draft.revision !== 1 || draft.scriptOrigin !== 'COMPILER_TEMPLATE' ||
+      !Array.isArray(s.dimensions) || !s.dimensions.length ||
+      !groovy?.includes('if (currency.isEmpty())') || !python?.includes("raise ValueError('FX_RATE_CONFLICT')") ||
+      !python.includes('"fx_qualifier": "' + s.fxQualifier + '"')) return 'unverified';
+  return count ? 'count' : s.metricType === 'SUM' ? 'sum' : 'metric';
+}
+
+export function fxOfflineBinding(summary?: FeatureDraftResponse['coreLogicSummary'] | null) {
+  if (!summary?.offlineFxTable?.trim() || !summary.fxQualifier?.trim()) return null;
+  return [summary.offlineDatabase, summary.offlineFxTable, summary.fxQualifier].filter(Boolean).join('.');
 }

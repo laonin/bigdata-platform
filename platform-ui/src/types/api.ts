@@ -321,6 +321,8 @@ export interface CoreLogicSummary {
   dimensions: string[];
   filterConditions: string[];
   hbaseLookups: string[];
+  offlineFxTable?: string | null;
+  offlineDatabase?: string | null;
   fxTable?: string | null;
   amountField?: string | null;
   fxQualifier?: string | null;

@@ -1141,10 +1141,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       });
     };
     const flowNodes = [
-      [t('feat.reviewStep1'), [sum.sourceDatasourceCode,sum.sourceTable].filter(Boolean).join(' · '),sum.filterConditions.join(' && ')],
+      [t('feat.reviewStep1'), [sum.sourceDatasourceCode,sum.sourceTable].filter(Boolean).join(' · '),(sum.filterConditions ?? []).join(' && ')],
       [t('feat.reviewStep2'), (sum.hbaseLookups ?? []).join(', ')||t('feat.reviewNoLookup'),
         sum.fxQualifier ? t('ux.rateField') + ' · ' + sum.fxQualifier : ''],
-      [t('feat.reviewStep3'), sum.dimensions.join(' + ')+' · '+sum.accumulatorType,impact ? '' : sum.formulaDescription],
+      [t('feat.reviewStep3'), (sum.dimensions ?? []).join(' + ')+' · '+sum.accumulatorType,impact ? '' : sum.formulaDescription],
       [t('feat.reviewStep4'), sum.targetStorage+' → '+sum.targetTable,sum.cutoffStrategy],
     ];
 
@@ -1176,11 +1176,17 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             {impact && <section className="fx-impact" data-testid="fx-impact">
               {blocked ? <p role="alert" tabIndex={-1} id={'fx-blocked-'+opts.activeDraft.draftId}>{t('ux.fxBlocked')}</p> :
                 <>
-                  <h3>{t('ux.fxReviewTitle')} · {sum.amountField} × <strong>{sum.fxTable}.{sum.fxQualifier}</strong></h3>
-                  {impact === 'edited' ? <p>{t('ux.fxCustom')}</p> : <>
-                    <p>{t('ux.fxConversion')}</p>
-                    <p className="fx-warning">{t(impact === 'sum' ? 'ux.fxZeroSum' : 'ux.fxZeroMetric')}</p>
-                  </>}
+                  {impact === 'edited' || impact === 'unverified' ?
+                    <p>{t(impact === 'edited' ? 'ux.fxCustom' : 'ux.fxUnverified')}</p> : <>
+                      {impact === 'count' ? <h3>{t('ux.fxCount')}</h3> : <>
+                        <h3>{t('ux.fxReviewTitle')} · {sum.amountField} × <strong>{sum.fxTable}.{sum.fxQualifier}</strong></h3>
+                        <p>{t('ux.fxConversion')}</p>
+                        <p className="fx-warning">{t(impact === 'sum' ? 'ux.fxZeroSum' : 'ux.fxZeroMetric')}</p>
+                      </>}
+                      {sum.dimensions.includes('currency') ? <p>{t('ux.fxExcluded')}</p> :
+                        impact !== 'count' && <p>{t('ux.fxNoCurrency')}</p>}
+                      <p className="fx-review-conflict">{t('ux.fxConflictRule')}</p>
+                    </>}
                 </>}
               {sum.formulaDescription && <details>
                 <summary>{t('ux.fxFormula')}</summary>
@@ -2707,7 +2713,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
       {/* Responsive Feature Inspection Drawer */}
       {inspectState && (
-        <FeatureInspectDrawer
+        <FeatureInspectDrawer key={inspectState.feature.id}
           feature={features.find(f => f.id === inspectState.feature.id && f.version >= inspectState.feature.version) ?? inspectState.feature}
           backfillActions={backfillActions}
           userRole={userRole}

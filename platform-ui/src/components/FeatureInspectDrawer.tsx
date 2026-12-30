@@ -13,7 +13,7 @@ import {
   Database,
   Sparkles,
 } from 'lucide-react';
-import { bdpApi } from '../api/client';
+import { ApiError, bdpApi } from '../api/client';
 import type {
   FeatureMeta,
   FeatureValueQueryResponse,
@@ -22,7 +22,7 @@ import type {
 } from '../types/api';
 import { CodeViewer } from './CodeViewer';
 import { FeatureBackfillNotice, type BackfillActions } from './FeatureBackfillNotice';
-import { hasFeatureFailure } from '../utils/featureConfirmation';
+import { fxOfflineBinding, hasFeatureFailure } from '../utils/featureConfirmation';
 import { useI18n } from '../i18n/I18nContext';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
@@ -67,6 +67,10 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
   const [querying, setQuerying] = useState(false);
   const [queryResult, setQueryResult] = useState<FeatureValueQueryResponse | null>(null);
 
+  const [fxConflict, setFxConflict] = useState(false);
+  const binding = fxOfflineBinding(feature.coreLogicSummary);
+  const conflictRef = React.useRef<HTMLDivElement>(null);
+  const scriptRef = React.useRef<HTMLButtonElement>(null);
   const [verifying, setVerifying] = useState(false);
   const [verifyResult, setVerifyResult] = useState<FeatureVerifyResponse | null>(null);
   const [verifyLogs, setVerifyLogs] = useState<FeatureVerifyResponse[]>([]);
@@ -139,13 +143,14 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
   };
 
   const handleVerify = async () => {
-    if (isViewer) return;
+    if (isViewer || verifying) return;
     setVerifying(true);
     try {
       const res = await bdpApi.verifyFeature(feature.id, {
         tolerance: 0,
         sampleLimit: 20,
       });
+      setFxConflict(false);
       setVerifyResult(res);
       const logs = await bdpApi.listVerifyLogs(feature.id);
       setVerifyLogs(logs);
@@ -162,6 +167,14 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
         }),
       );
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'FX_RATE_CONFLICT') {
+        setFxConflict(true);
+        requestAnimationFrame(() => {
+          conflictRef.current?.focus({preventScroll:true});
+          conflictRef.current?.scrollIntoView({block:'nearest'});
+        });
+        return;
+      }
       onNotify('error', t('inspect.toastVerifyFail'), err instanceof Error ? err.message : String(err));
     } finally {
       setVerifying(false);
@@ -472,6 +485,7 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
                     <button
                       type="button"
                       disabled={verifying}
+                      data-testid="inspect-verify-submit"
                       onClick={handleVerify}
                       className="min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white text-sm font-semibold inline-flex items-center gap-2 shadow-md shadow-sky-500/20 transition disabled:opacity-60"
                     >
@@ -482,7 +496,25 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
                 )}
               </div>
 
-              {!verifyResult ? (
+              {fxConflict && <div ref={conflictRef} tabIndex={-1} role="alert"
+                  className="fx-conflict" data-testid="inspect-fx-conflict">
+                <h3>{t('ux.fxConflictTitle')}</h3>
+                <p>{t('ux.fxConflictRule')}</p>
+                <p>{t('ux.fxConflictFix')}</p>
+                {binding && <p>{t('ux.fxDetails')} · <code>{binding}</code></p>}
+                <code>FX_RATE_CONFLICT</code>
+                {(feature.pythonScript || feature.groovyScript) && <button type="button" className="bd-btn"
+                  onClick={()=>{
+                    setScriptLang(feature.pythonScript ? 'python' : 'groovy');
+                    setActiveTab('scripts');
+                    requestAnimationFrame(()=>{
+                      scriptRef.current?.focus({preventScroll:true});
+                      scriptRef.current?.scrollIntoView({block:'center'});
+                    });
+                  }}>{t('ux.fxCheckScripts')}</button>}
+              </div>}
+              {fxConflict && verifyResult && <h3 className="font-semibold">{t('ux.fxPastResult')}</h3>}
+              {!verifyResult ? fxConflict ? null : (
                 <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
                   {t('inspect.verifyEmpty')}
                 </div>
@@ -782,6 +814,7 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    ref={scriptLang==='groovy' ? scriptRef : undefined}
                     onClick={() => setScriptLang('groovy')}
                     className={`min-h-[40px] px-3.5 rounded-xl text-sm font-medium border transition ${
                       scriptLang === 'groovy'
@@ -793,6 +826,7 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
                   </button>
                   <button
                     type="button"
+                    ref={scriptLang==='python' ? scriptRef : undefined}
                     onClick={() => setScriptLang('python')}
                     className={`min-h-[40px] px-3.5 rounded-xl text-sm font-medium border transition ${
                       scriptLang === 'python'
