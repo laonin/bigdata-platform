@@ -154,6 +154,7 @@ export default function App() {
   });
   // 工作區只在同一環境世代保留。登出、撤權及環境切換都會卸載內容。
   const assetFilters=useRef<import('./pages/DatasourcesPage').AssetFilters>();
+  const [registryTarget,setRegistryTarget]=useState<{type:string;scope:string}>();
   const [assetTarget,setAssetTarget]=useState<{code:string;generation:number;id?:number;origin?:'ops'|'jobs'|'lookup';scope?:string}>();
   // App 分頁內記憶體。主動離開時清空，只有重新授權後的 Studio 可讀。
   const unsaved=useRef<import('./pages/offline/Studio').Recovery>();
@@ -203,6 +204,7 @@ export default function App() {
   const navigate = useCallback((id: NavModule) => {
     // 只有使用者主動導航才可取消。撤權及會話失效不能被未儲存提示攔截。
     // 同環境切頁會保留 Studio。登出與切換環境仍由各自的離開檢查保護。
+    if(id!=='admin')setRegistryTarget(undefined);
     if(id!=='datasources') setAssetTarget(undefined);
     setActiveNav(id);
     setIsLoginRoute(false);
@@ -305,6 +307,7 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       setMobileDrawerOpen(false);
+      setRegistryTarget(undefined);
       if(resolveNavFromPathname(window.location.pathname)!=='datasources')setAssetTarget(undefined);
       if (window.location.pathname === '/login') {
         setIsLoginRoute(true);
@@ -357,6 +360,7 @@ export default function App() {
   const [autoRefresh, setAutoRefresh] = useState(true);
 
   const clearEnvironmentData = useCallback(() => {
+    setRegistryTarget(undefined);
     assetFilters.current=undefined;
     setAssetTarget(undefined);
     setTarget(undefined);
@@ -1064,7 +1068,9 @@ export default function App() {
           {(activeNav === 'explorer' || explorerScope === queryScope) && mayOpen(grants, 'explorer') && (
             <div hidden={activeNav !== 'explorer'} key={queryScope}>
               <ModuleBoundary back={visited===envGeneration && mayOpen(grants,'scheduler') ? ()=>navigate('scheduler'):undefined}>
-                <DataExplorerPage active={activeNav === 'explorer'} switchRef={queryGuard}
+                <DataExplorerPage openRegistry={isAdmin&&grants.has('tab:admin:cluster')&&grants.has('admin:cluster:view')&&canAct(grants,'admin:cluster:manage')
+                  ?type=>{setRegistryTarget({type,scope:queryScope});navigate('admin')}:undefined}
+                active={activeNav === 'explorer'} switchRef={queryGuard}
                   userRole={currentUser.role} onNotify={notify} />
               </ModuleBoundary>
             </div>
@@ -1135,6 +1141,7 @@ export default function App() {
           {activeNav === 'admin' && (
             <AdminPage
               key={`admin-${activeEnvCode}`}
+              registryType={registryTarget?.scope===queryScope?registryTarget.type:undefined}
               clusterState={clusterState}
               onRefreshUsage={()=>Promise.all([mayOpen(grants,'datasources')&&refreshDatasources(),mayOpen(grants,'jobs')&&refreshJobs()])}
               assetError={!!loadState.datasources.error} jobError={!!loadState.jobs.error}

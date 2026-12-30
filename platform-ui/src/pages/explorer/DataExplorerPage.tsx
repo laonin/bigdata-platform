@@ -18,6 +18,7 @@ import { DorisSqlExplorer } from './DorisSqlExplorer';
 type ExplorerTab = 'kafka' | 'hbase' | 'sql' | 'doris';
 
 interface DataExplorerPageProps {
+  openRegistry?:(type:string)=>void;
   active: boolean;
   switchRef: React.RefObject<SwitchQuery>;
   userRole?: UserRole;
@@ -33,7 +34,7 @@ function HeldQuery({note,switchRef,active}:{note:QueryNote;switchRef:DataExplore
   </label>;
 }
 
-export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = 'ADMIN', onNotify, active, switchRef }) => {
+export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = 'ADMIN', onNotify, active, switchRef,openRegistry }) => {
   const { t } = useI18n();
   const note=React.useRef<QueryNote>();
   const switchView: SwitchQuery = apply => {
@@ -124,6 +125,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
   const missing=!!activeClusterId && !choices.some(c=>c.id===activeClusterId);
   const ready=permitted && !missing && !loading && !error;
   const held=permitted && note.current?.clusterId===activeClusterId && note.current.engine===tab?note.current:undefined;
+  const engine=isKafka?'KAFKA':isDoris?'DORIS':'HBASE';
   const placeholder=missing?<option disabled value={activeClusterId}>{t('ux.missingTarget')}</option>:null;
   return (
     <div className="space-y-4 md:space-y-5" data-testid="data-explorer-page">
@@ -131,7 +133,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
         <div className="flex items-center gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             {/* Cluster Selector */}
-            <label className="inline-flex items-center gap-2 min-w-0 max-w-full text-xs text-slate-500 dark:text-slate-400">
+            {(choices.length>0||missing)&&<label className="inline-flex items-center gap-2 min-w-0 max-w-full text-xs text-slate-500 dark:text-slate-400">
               <span className="hidden sm:inline whitespace-nowrap shrink-0">{t('exp.cluster')}</span>
               {isKafka ? (
                 <select
@@ -179,7 +181,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
                   ))}
                 </select>
               )}
-            </label>
+            </label>}
 
             <button
               type="button"
@@ -228,7 +230,11 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
         <span>{t(error?'ux.clusterLoadError':'ux.targetGone')}</span>
         <button className="bd-btn" onClick={()=>{document.querySelector<HTMLButtonElement>('[data-testid=reload-clusters]')?.focus();void loadClusters();}}>{t('ux.retryClusters')}</button>
       </div>}
-      {!loading && !error && !activeClusterId && <p className="bd-muted">{t('exp.noCluster')}</p>}
+      {ready && !activeClusterId && <section className="hb-setup" data-testid="explorer-setup">
+        <h2>{engine} · {t('exp.noCluster')}</h2>
+        <p>{t(openRegistry?'ux.engineSetup':'ux.engineOwner')}</p>
+        {openRegistry&&<button type="button" className="bd-btn" data-testid="open-registry" onClick={()=>openRegistry(engine)}>{t('ux.engineRegistry',{engine})}</button>}
+      </section>}
       {!ready && held && <HeldQuery note={held} active={active} switchRef={switchRef}/>}
 
       {ready && tab === 'kafka' && selectedKafkaId && (

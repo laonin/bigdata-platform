@@ -56,6 +56,7 @@ const auditResourceTypes = ['AI_SESSION', 'API', 'AUDIT_LOG', 'AUTH', 'CLUSTER',
 import {ClusterRegistry,type UsageData} from './ClusterRegistry';
 
 interface AdminPageProps extends UsageData {
+  registryType?:string;
   onRefreshUsage?:()=>Promise<unknown>;
   currentUser: AuthUser | null;
   environments: EnvironmentItem[];
@@ -70,7 +71,7 @@ interface AdminPageProps extends UsageData {
 }
 
 export const AdminPage: React.FC<AdminPageProps> = ({
-  assetUsage,jobUsage,assetError,jobError,clusterState,onRefreshUsage,
+  registryType,assetUsage,jobUsage,assetError,jobError,clusterState,onRefreshUsage,
   currentUser,
   environments,
   activeEnvCode,
@@ -734,7 +735,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {/* ==================== TAB 2: CLUSTERS & DYNAMIC SCHEMA ==================== */}
       {tab === 'clusters' && (
         <div className="space-y-4" data-testid="admin-clusters-panel">
-          <ClusterRegistry clusters={clusters} env={activeEnvCode} plugins={plugins}
+          <ClusterRegistry initialType={registryType} clusters={clusters} env={activeEnvCode} plugins={plugins}
             assetUsage={assetUsage} jobUsage={jobUsage} clusterState={clusterState} assetError={assetError} jobError={jobError}
             loading={pluginsLoading} checking={verifyingClusterId}
             refresh={()=>Promise.all([onRefreshClusters(),loadPlugins(),onRefreshUsage?.()])}

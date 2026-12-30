@@ -50,7 +50,9 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
   const inventorySeq = React.useRef(0);
   const request = React.useRef<AbortController>();
   const pageStatus=React.useRef<HTMLSpanElement>(null);
-  const [pageNumber,setPageNumber] = useState(1);
+  const [catalog,setCatalog]=useState(false);
+  const [trail,setTrail]=useState<string[]>([]);
+  const pageNumber=trail.length+1;
   const [rowError,setRowError] = useState(false);
   const [inventoryError,setInventoryError] = useState(false);
   const [inventoryLoading,setInventoryLoading] = useState(false);
@@ -59,7 +61,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
     request.current?.abort();
     setCellModal(null);
     setRowPage(null);
-    setPageNumber(1);
+    setTrail([]);
     setRowError(false);
     setLoading(false);
   };
@@ -94,7 +96,8 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
   }, [loadNamespacesAndTables]);
 
   // A continuation belongs to one filter snapshot. Never parse a displayed row key.
-  const loadRows = async (cursor?:string, firstKey=startRow, scanPrefix=prefix) => {
+  const loadRows = async (pages:string[]=[], firstKey=startRow, scanPrefix=prefix) => {
+    const cursor=pages[pages.length-1];
     if (!selectedTable) return;
     const paging=cursor!==undefined||pageNumber>1;
     const trigger=document.activeElement;
@@ -104,7 +107,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
     setLoading(true);
     setRowError(false);
     setCellModal(null);
-    if(cursor===undefined){setPageNumber(1);setRowPage(null)}
+
     try {
       const range=cursor===undefined ? {startRow:firstKey||undefined} : {cursor};
       const page=await bdpApi.hbaseBrowseRows(clusterId,selectedTable,{
@@ -112,7 +115,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
       },ctrl.signal);
       if(ctrl.signal.aborted)return;
       setRowPage(page);
-      if(cursor!==undefined)setPageNumber(n=>n+1);
+      setTrail(pages);
       if(paging)requestAnimationFrame(()=>{
         if(!ctrl.signal.aborted&&(document.activeElement===document.body||document.activeElement===trigger)){
           pageStatus.current?.focus();
@@ -193,9 +196,12 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+    <div className="hb-workspace">
+      <button type="button" data-testid="hb-catalog" className="hb-toggle" aria-controls="hb-tables" aria-expanded={catalog||!selectedTable} disabled={!selectedTable}
+        onClick={()=>setCatalog(!catalog)}>{t('ux.tableList')} ({tables.length}) <span aria-hidden>{catalog?'−':'+'}</span></button>
       {/* Table Sidebar */}
-      <div className="lg:col-span-4 xl:col-span-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-3 space-y-2.5">
+      <div id="hb-tables" className="hb-directory" data-open={catalog||!selectedTable}
+        onKeyDown={e=>{if(e.key==='Escape'&&catalog){setCatalog(false);document.querySelector<HTMLButtonElement>('[data-testid=hb-catalog]')?.focus()}}}>
         <select
           aria-label={t('exp.h.namespaces')}
           value={selectedNs}
@@ -229,7 +235,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
           </button>
         </div>
 
-        <div className="max-h-[520px] overflow-y-auto space-y-1 pr-0.5">
+        <div className="hb-table-list">
           {inventoryError ? <p role="alert">{t('ux.hbaseCatalogError')}</p> : inventoryLoading ? <p role="status">{t('common.loading')}</p> : filteredTables.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">{t('exp.h.noTables')}</div>
           ) : (
@@ -239,7 +245,12 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                 <button
                   key={tb.name}
                   type="button"
-                  onClick={() => {if(selectedTable!==tb.name){resetRows();setSelectedTable(tb.name)}}}
+                  aria-pressed={active} title={tb.name}
+                  onClick={() => {
+                    if(selectedTable!==tb.name){resetRows();setSelectedTable(tb.name)}
+                    setSubTab('data');setCatalog(false);
+                    requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-testid=hbase-prefix]')?.focus());
+                  }}
                   data-testid={`hbase-table-${tb.name}`}
                   className={`w-full text-left px-3 py-2.5 rounded-xl border transition ${
                     active
@@ -269,12 +280,12 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
       </div>
 
       {/* Table Detail & Rows */}
-      <div className="lg:col-span-8 xl:col-span-9 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-4 space-y-4 min-w-0">
+      <div className="hb-data">
         {!selectedTable ? (
           <div className="py-16 text-center text-sm text-slate-500">{!inventoryError&&!inventoryLoading&&t('exp.h.selectTable')}</div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-slate-800">
+            <div className="hb-heading">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h2 className="text-base font-bold font-mono text-slate-900 dark:text-white truncate">
@@ -297,7 +308,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                 <button
                   type="button"
                   onClick={() => setSubTab('data')}
-                  data-testid="hbase-tab-data"
+                  aria-pressed={subTab==='data'} data-testid="hbase-tab-data"
                   className={`min-h-[34px] px-3 rounded-lg text-xs font-medium transition ${
                     subTab === 'data'
                       ? 'bg-emerald-600 text-white shadow-sm'
@@ -309,7 +320,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                 <button
                   type="button"
                   onClick={() => setSubTab('schema')}
-                  data-testid="hbase-tab-schema"
+                  aria-pressed={subTab==='schema'} data-testid="hbase-tab-schema"
                   className={`min-h-[34px] px-3 rounded-lg text-xs font-medium transition ${
                     subTab === 'schema'
                       ? 'bg-emerald-600 text-white shadow-sm'
@@ -332,8 +343,8 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
 
             {subTab === 'data' && (
               <div className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                  <label className="sm:col-span-4 block text-[11px] text-slate-500">
+                <div className="hb-filters">
+                  <label className="block text-[11px] text-slate-500">
                     {t('exp.h.prefix')}
                     <input
                       type="text"
@@ -343,7 +354,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                       className="mt-1 w-full min-h-[36px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs"
                     />
                   </label>
-                  <label className="sm:col-span-4 block text-[11px] text-slate-500">
+                  <label className="block text-[11px] text-slate-500">
                     {t('exp.h.startRow')}
                     <input
                       type="text"
@@ -353,7 +364,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                       className="mt-1 w-full min-h-[36px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs"
                     />
                   </label>
-                  <label className="sm:col-span-2 block text-[11px] text-slate-500">
+                  <label className="block text-[11px] text-slate-500">
                     {t('exp.k.limit')}
                     <input
                       type="number"
@@ -368,7 +379,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                     type="button"
                     data-testid="hbase-search" onClick={() => loadRows()}
                     disabled={loading}
-                    className="sm:col-span-2 min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    className="min-h-[36px] px-3 rounded-xl hover:brightness-95 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
                     {t('exp.k.fetch')}
@@ -387,7 +398,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                   testId="hbase-rows-grid"
                 />
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 font-mono">
+                <div className="hb-pager">
                   <span role="status" ref={pageStatus} tabIndex={-1}>
                     {rowPage ? t('ux.hbasePage',{page:pageNumber,count:rowPage.rows.length})+' · '+rowPage.elapsedMs+' ms' : ''}
                   </span>
@@ -401,11 +412,13 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
                       <RotateCcw className="w-3 h-3" />
                       {t('exp.h.firstPage')}
                     </button>
+                    {pageNumber>1&&<button type="button" disabled={loading} data-testid="hbase-prev"
+                      onClick={()=>loadRows(trail.slice(0,-1))}>{t('ux.previousRows')}</button>}
                     {rowPage?.hasMore && rowPage.nextCursor && (
                       <button
                         type="button"
                         data-testid="hbase-next" disabled={loading}
-                        onClick={() => {if(rowPage.nextCursor)void loadRows(rowPage.nextCursor)}}
+                        onClick={() => {if(rowPage.nextCursor)void loadRows([...trail,rowPage.nextCursor])}}
                         className="min-h-[40px] px-3 rounded-lg bg-emerald-600 text-white font-semibold inline-flex items-center gap-1"
                       >
                         {t('exp.h.nextPage')}
@@ -499,17 +512,18 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">{t('exp.h.cellDetail')}</h3>
-                <button type="button" onClick={() => setCellModal(null)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
+                <button type="button" aria-label={t('common.close')} onClick={() => setCellModal(null)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="text-xs font-mono space-y-1 text-slate-600 dark:text-slate-300">
+              <div className="text-xs font-mono space-y-1 text-slate-600 dark:text-slate-300 break-all">
                 <div><strong>{t('exp.h.rowkey')}:</strong> {cellModal.rowkey}</div>
                 <div><strong>Column:</strong> {cellModal.column}</div>
                 {cellModal.ts !== undefined && (
                   <div><strong>{t('exp.h.cellTs')}:</strong> {new Date(cellModal.ts).toISOString()} ({cellModal.ts})</div>
                 )}
               </div>
+              {cellModal.column==='rowkey'&&cellModal.binary&&<p className="bd-muted">{t('ux.binaryCopy')}</p>}
               <ValueViewer
                 text={cellModal.value}
                 format={cellModal.binary ? 'BINARY' : cellModal.value.trim().startsWith('{') ? 'JSON' : 'TEXT'}

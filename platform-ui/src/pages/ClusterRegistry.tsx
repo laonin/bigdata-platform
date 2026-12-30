@@ -13,6 +13,7 @@ export interface UsageData {
   jobError?: boolean;
 }
 interface Props extends UsageData {
+  initialType?:string;
   clusters:ClusterItem[];
   env:string;
   plugins:ComponentPluginDescriptor[];
@@ -60,7 +61,7 @@ export function ClusterRegistry(p:Props){
   const {t,formatDateTime}=useI18n();
   const {grants,act}=usePermission();
   const manage=act('admin:cluster:manage');
-  const [query,setQuery]=useState(''),[type,setType]=useState(''),[filter,setFilter]=useState('');
+  const [query,setQuery]=useState(''),[type,setType]=useState(p.initialType??''),[filter,setFilter]=useState('');
   const [id,setId]=useState<number>();
   const search=useRef<HTMLInputElement>(null);
   const assets=mayOpen(grants,'datasources'),jobs=mayOpen(grants,'jobs');
@@ -134,7 +135,7 @@ export function ClusterRegistry(p:Props){
       <input ref={search} type="search" value={query} aria-label={t('ux.regSearch')} placeholder={t('ux.regSearch')} onChange={e=>setQuery(e.target.value)}/>
       <select aria-label={t('ux.regType')} value={type} onChange={e=>setType(e.target.value)}>
         <option value="">{t('ux.regType')} · {t('off.all')}</option>
-        {[...new Set(rows.map(r=>r.c.clusterType))].map(k=><option key={k}>{k}</option>)}
+        {[...new Set([...rows.map(r=>r.c.clusterType),...(p.initialType?[p.initialType]:[])])].map(k=><option key={k}>{k}</option>)}
       </select>
       <select aria-label={t('ux.regInspect')} value={filter} onChange={e=>setFilter(e.target.value)}>
         <option value="">{t('off.status')} · {t('off.all')}</option>
@@ -145,7 +146,7 @@ export function ClusterRegistry(p:Props){
       <span role="status">{found.length} / {rows.length}</span>
       {(type||query||filter)&&<button className="ops-link" onClick={clear}>{t('ux.clearFilter')}</button>}
       {refresh}
-      {manage&&<button className="bd-btn primary" data-testid="admin-cluster-create-btn" onClick={()=>p.create()}>{t('admin.clusterCreateBtn')}</button>}
+      {manage&&<button className="bd-btn primary" data-testid="admin-cluster-create-btn" onClick={()=>p.create(type||undefined)}>{t('admin.clusterCreateBtn')}</button>}
     </div>
     <div className="reg-row reg-head"><span>{t('ux.clusterLabel')}</span><span>{t('ux.regType')}</span><span>{t('ux.registration')}</span>
       <span>{t('ux.regProbe')}</span><span>{t('ux.regBindings')}</span><span>{t('ux.regInspect')}</span></div>

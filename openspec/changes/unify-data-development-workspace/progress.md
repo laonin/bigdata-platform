@@ -521,3 +521,14 @@ R43 的日文來源需 75 px、只有 67 px，切換模組會替換第五項。R
 [七模組操作矩陣](../../../docs/ux-review/r49/matrix.md) · [home-before](../../../docs/ux-review/r49/r49-home-before.png) · [home-after](../../../docs/ux-review/r49/r49-home-after.png) · [deep](../../../docs/ux-review/r49/r49-deep.png) · [denied](../../../docs/ux-review/r49/r49-denied.png) · [phone](../../../docs/ux-review/r49/r49-phone.png)
 
 18080 2026-12-30 15:30:07 +08:00 R49 106608 -> 124900 assets/index-tJy2BUfl.js assets/index-BrPA1tuU.css jar=CA5301F71AB698F131E9D6F0534334DD68A8423A5322AA79077D6EBE20B67EDB catalog=85,89 gapMs=883 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 50 輪
+
+HBase 工作區改為分欄與窄屏折疊，修正綠色懸停、桌面跨欄與錯誤說明。頁碼、篩選標示、表頭、鍵值、查詢按鈕計算樣式對比暗色 8.52/8.52/10.33/13.64/8.17，亮色 7.14/7.14/13.58/15.39/6.24。沒有 HBase 的 QA 以兩種授權檢查註冊入口。三頁、二進位及複製以瀏覽器協議樣本與隔離剪貼簿檢驗，R47 十次請求回歸亦過。前端 80、建置、調度 129 通過，#13、#14 心跳正常。 部署後以獨立 Edge 操作 18080。使用 default 原有管理權限，只開啟組件詳情、#85 詳情、作業表單及取消、手動模板、角色矩陣入口、執行節點、Doris 與 HBase SQL。禁止除必要登入登出以外的非 GET，沒有送出業務操作。七模組均通過，使用中環境不截取敏感資訊，另在 56472 同版本操作並截圖。
+
+視覺／架構／交互／效率／功能／一致性／響應／效能／異常／工程 14/9/14/14/9/9/5/4/4/9。真機分層證據見 R47，本輪未接長期 HBase、未改系統剪貼簿或新增叢集。下一步 Kafka 主題及標頭。 原 9.4 維持開放。
+
+[七模組操作矩陣](../../../docs/ux-review/r50/matrix.md) · [none-before](../../../docs/ux-review/r50/r50-none-before.png) · [none-after](../../../docs/ux-review/r50/r50-none-after.png) · [view](../../../docs/ux-review/r50/r50-view.png) · [registry](../../../docs/ux-review/r50/r50-registry.png) · [work-before](../../../docs/ux-review/r50/r50-work-before.png) · [work-after](../../../docs/ux-review/r50/r50-work-after.png) · [phone-before](../../../docs/ux-review/r50/r50-phone-before.png) · [phone-after](../../../docs/ux-review/r50/r50-phone-after.png) · [page2](../../../docs/ux-review/r50/r50-page2.png) · [key](../../../docs/ux-review/r50/r50-key.png) · [failed](../../../docs/ux-review/r50/r50-failed.png) · [light](../../../docs/ux-review/r50/r50-light.png)
+
+18080 2026-12-30 15:37:45 +08:00 R50 124900 -> 117344 assets/index-DA7KnBOo.js assets/index-C3Zl4ZKJ.css jar=CA5301F71AB698F131E9D6F0534334DD68A8423A5322AA79077D6EBE20B67EDB catalog=85,89 gapMs=1003 /ops JS CSS hashes health csrf auth rbac jobs OK

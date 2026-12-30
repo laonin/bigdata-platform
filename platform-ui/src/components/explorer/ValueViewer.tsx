@@ -19,6 +19,7 @@ export const ValueViewer: React.FC<ValueViewerProps> = ({
 }) => {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [copyError,setCopyError]=useState(false);
 
   const formatted = useMemo(() => {
     if (text === null || text === undefined) return '';
@@ -43,12 +44,14 @@ export const ValueViewer: React.FC<ValueViewerProps> = ({
 
   const handleCopy = async () => {
     if (!formatted) return;
+    setCopyError(false);
     try {
       await navigator.clipboard.writeText(formatted);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      // ignore clipboard errors
+      setCopied(false);
+      setCopyError(true);
     }
   };
 
@@ -81,11 +84,11 @@ export const ValueViewer: React.FC<ValueViewerProps> = ({
         </div>
         <button
           type="button"
-          onClick={handleCopy}
+          onClick={handleCopy} disabled={!formatted}
           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 transition"
         >
           {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-          <span>{copied ? t('common.copied') : t('common.copy')}</span>
+          <span role="status">{copyError?t('exp.d.copyFailed'):copied?t('common.copied'):t('common.copy')}</span>
         </button>
       </div>
       <pre
