@@ -30,10 +30,17 @@ export async function startIsolatedUi(round,phase){
   return {origin,close(){server.close();server.closeAllConnections()}};
 }
 
-export async function isolated(round,phase,test){
+export async function isolated(round,phase,test,staticPort){
+  if(staticPort!==undefined){
+    assert.match(staticPort,/^[1-9][0-9]{0,4}$/);
+    assert.ok(+staticPort<=65535 && +staticPort!==18080);
+  }
   const out='../target/'+round+'/';
   await mkdir(out,{recursive:true});
-  const site=await startIsolatedUi(process.env.AI_TEST_BUILD||round,phase);
+  const site=staticPort
+    ? {origin:'http://127.0.0.1:'+staticPort,close(){}}
+    : await startIsolatedUi(process.env.AI_TEST_BUILD||round,phase);
+  if(staticPort)console.error(round,phase,'attached',site.origin);
   const {origin}=site;
   let browser;
   try{
@@ -57,7 +64,7 @@ export async function isolated(round,phase,test){
         await page.route('**/*',async route=>{
           const req=route.request(),url=new URL(req.url()),path=url.pathname.replace(/^\/api\/v1/,'');
           if(url.origin!==origin)return route.abort();
-          if(url.pathname==='/features'||url.pathname.startsWith('/assets/'))return route.continue();
+          if(req.method()==='GET'&&(url.pathname==='/features'||url.pathname.startsWith('/assets/')))return route.continue();
           const ok=data=>route.fulfill({json:{success:true,data}});
           if(fixtures.catalog && (path==='/features' || path.startsWith('/features/')))return fixtures.catalog({path,req,route,ok});
           if(fixtures.model && ['/ai/config','/ai/status','/ai/models','/ai/config/test'].includes(path))

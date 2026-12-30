@@ -283,6 +283,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [inFlight,setInFlight]=useState<{text:string;started:number}>();
   const [aiSending, setAiSending] = useState(false);
   const [aiError, setAiError] = useState<{ code?: string; message: string } | null>(null);
+  const [refreshingList,setRefreshingList]=useState(false);
   const [rejectedDraft,setRejectedDraft]=useState<{id:string;rows:FeatureMeta[]}>();
   const [aiDraft, setAiDraft] = useState<FeatureDraftResponse | null>(null);
   const [aiCodeTab, setAiCodeTab] = useState<'groovy' | 'python'>('groovy');
@@ -1022,7 +1023,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const confirmReviewedDraft = async (mode: 'ai' | 'manual') => {
     const ai = mode === 'ai';
     const review = ai ? aiDraft : draft;
-    if (ai && (codeConflict || outdated || (fxPreview && !aiDryRunBackfill && !fxAccepted)))return;
+    if (ai && (refreshingList || codeConflict || outdated || (fxPreview && !aiDryRunBackfill && !fxAccepted)))return;
     if ((!ai && (staleDraft || generating)) || !review || review.fxReviewRequired || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
     const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
     const boundJob = draftJob(review);
@@ -1338,6 +1339,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const canUndo=!!(undoText && statusPending && !needsFreshSession && aiScopeAtSend===aiScope &&
     !reply && !aiError && catalogReady && dialogue && !aiDraft);
   const resubmitting=canUndo && aiInput.trim()===undoText;
+  async function refreshReviewList(){
+    if(refreshingList)return;
+    setRefreshingList(true);
+    try{await onRefreshFeatures()}finally{setRefreshingList(false)}
+  }
   const canViewFeatures=!listForbidden && has('features:feature:view');
   const listCheck=React.useMemo(()=>aiDraft?checkVisibleFeatures({
     draft:aiDraft,rows:features,environmentId:listEnvironment,allowed:canViewFeatures,initialized,loadError,
@@ -1619,7 +1625,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
             {opts.confirmTestId==='ai-confirm-btn' && listCheck &&
               <AiFeatureCheck key={opts.activeDraft.draftId} check={listCheck} draft={opts.activeDraft}
-                reported={serverConflict} refresh={onRefreshFeatures}/>}
+                reported={serverConflict} busy={refreshingList} refresh={refreshReviewList}/>}
             <FeatureJob {...jobAccess} mode="review" source={reviewSource(opts.activeDraft)}
               sinkId={opts.activeDraft.sinkDatasourceId} bound={opts.activeDraft.jobId} selected={picks[opts.activeDraft.draftId]}
               change={id=>setPicks(prev=>({...prev,[opts.activeDraft.draftId]:id}))}
@@ -1755,7 +1761,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             violations={opts.activeViolations}
           />
 
-          {opts.confirmTestId==='ai-confirm-btn' && codeConflict && <AiConflictLink/>}
+          {opts.confirmTestId==='ai-confirm-btn' && !refreshingList && codeConflict && <AiConflictLink/>}
           {opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && canConfirm &&
             <label className="ai-fx-consent" data-testid="ai-fx-consent">
               <input type="checkbox" checked={fxAccepted} disabled={blocked||opts.disabled||opts.isConfirming}
@@ -1778,7 +1784,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               disabled={
                 isViewer || !act('features:feature:confirm') ||
                 (!opts.dryRun && (!canUseJob(boundJob) || checkingJobs || !availableSink(opts.activeDraft.sinkDatasourceId))) ||
-                (opts.confirmTestId==='ai-confirm-btn' && codeConflict) ||
+                (opts.confirmTestId==='ai-confirm-btn' && (refreshingList || codeConflict)) ||
                 (opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && !fxAccepted) ||
                 blocked || opts.disabled || opts.isValidating ||
                 opts.isConfirming ||
