@@ -463,6 +463,11 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
               const boundCluster =
                 job.flinkClusterCode ||
                 (job.flinkClusterId ? flinkClusterMap.get(job.flinkClusterId)?.clusterCode : null);
+              const flinkHealth=flinkClusterMap.get(job.flinkClusterId??-1)?.healthStatus||t('ops.statusUnknown');
+              const checkHealth=flinkHealth!=='UP'||[...(job.datasourceIds??[]),...(job.sinkIds??[])].some(id=>{
+                const source=dsMap.get(id);
+                return !source || propClusters?.find(c=>c.id===source.clusterId)?.healthStatus!=='UP';
+              });
               const mode =
                 job.submissionMode ||
                 job.deploymentMode ||
@@ -474,7 +479,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                   data-testid={`job-card-${job.id}`}
                   className="surface-card surface-interactive rounded-2xl overflow-hidden relative"
                 >
-                  <div className={`h-1 bg-gradient-to-r ${statusMeta.strip}`} />
+
                   <div className="p-4 sm:p-5 space-y-3.5">
                     {/* Top Row */}
                     <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
@@ -629,60 +634,24 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                       </div>
                     )}
 
-                    {/* Key Operational Metadata Grid */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2.5 border-t border-slate-200/80 dark:border-slate-800 text-sm">
-                      <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 px-3 py-2">
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">{t('jobs.metaParallelism')}</div>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
-                            {formatNumber(job.parallelism)}
-                          </span>
-                          <div className="flex gap-0.5">
-                            {Array.from({ length: Math.min(Math.max(job.parallelism, 1), 8) }).map((_, i) => (
-                              <span
-                                key={i}
-                                className={`w-1.5 h-3 rounded-sm ${
-                                  isActive ? 'bg-indigo-500 dark:bg-cyan-400' : 'bg-slate-300 dark:bg-slate-700'
-                                }`}
-                              />
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 px-3 py-2">
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">{t('jobs.metaCheckpoint')}</div>
-                        <div className="text-slate-900 dark:text-slate-100 font-medium mt-1 truncate">
-                          {formatCheckpointSummary(job)}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 px-3 py-2">
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">{t('jobs.metaEngine')}</div>
-                        <div className="font-mono text-indigo-700 dark:text-indigo-300 font-semibold mt-1">
-                          Flink {String(job.jobConfig?.clusterFlinkVersion || '2.3.1')}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 px-3 py-2">
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">{t('jobs.metaUpdated')}</div>
-                        <div className="text-xs font-mono tabular-nums text-slate-700 dark:text-slate-300 mt-1 truncate">
-                          {job.updatedAt ? formatDateTime(job.updatedAt) : t('common.unknown')}
-                        </div>
-                      </div>
+                    <dl className="job-facts">
+                      <div><dt>{t('jobs.metaParallelism')}</dt><dd>{formatNumber(job.parallelism)}</dd></div>
+                      <div><dt>{t('jobs.metaCheckpoint')}</dt><dd>{formatCheckpointSummary(job)}</dd></div>
+                      <div><dt>{t('jobs.metaEngine')}</dt><dd>Flink {String(job.jobConfig?.clusterFlinkVersion || '')}</dd></div>
+                      <div><dt>{t('jobs.metaUpdated')}</dt><dd>{job.updatedAt ? formatDateTime(job.updatedAt) : '—'}</dd></div>
+                    </dl>
+                    <div className="job-routes">
+                      <span>Flink · {boundCluster || t('common.unknown')} · {flinkHealth}</span>
+                      {[...(job.datasourceIds??[]),...(job.sinkIds??[])].map(id=>{
+                        const ds=dsMap.get(id);
+                        const cluster=ds && propClusters?.find(c=>c.id===ds.clusterId);
+                        return <span key={id}>{ds?.datasourceCode || 'DS#'+id} · {cluster?.healthStatus||t('ops.statusUnknown')}</span>
+                      })}
                     </div>
-
+                    {checkHealth && <p className="bd-muted">{t('ux.verifyBindings')}</p>}
                     {/* Bound Sources + Expandable ID Details */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-800">
-                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                        <span className="text-xs text-slate-500 dark:text-slate-400 mr-1">{t('jobs.metaSources')}:</span>
-                        {(job.datasourceIds || []).map((id) => (
-                          <span
-                            key={id}
-                            className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-sky-500/15 dark:text-cyan-300 dark:border-sky-500/30 font-mono text-xs"
-                          >
-                            {dsMap.get(id)?.datasourceCode || `DS#${id}`}
-                          </span>
-                        ))}
-                      </div>
-
+                      <span className="bd-muted">{t('jobs.metaJobId')} · {job.flinkJobId||t('ux.noJobId')}</span>
                       <button
                         type="button"
                         onClick={() => setExpandedJobId(isExpanded ? null : job.id)}

@@ -157,3 +157,30 @@ button:is(:focus,:hover) .bd-task-name {direction:inherit;white-space:normal;tex
 .bd-find-task input[type=search] {padding-right:30px}
 .bd-find-task input::-webkit-search-cancel-button {display:none}
 .bd-find-task button {position:absolute;right:0;top:0;width:32px;height:100%;font-size:18px}
+
+
+.dag-tools {display:grid;grid-template-columns:minmax(150px,1.3fr) 156px 168px minmax(218px,1fr) max-content max-content max-content;gap:8px;align-items:center}
+.dag-tools > * {min-width:0}
+.dag-tools label:last-of-type select {min-width:76px}
+.dag-tools :is(input,select) {height:38px}
+.bd-flow .react-flow__node button {line-height:1.65;font-size:13px}
+.bd-flow .react-flow__node button > * {white-space:nowrap}
+@media(max-width:1230px) {
+  .dag-tools {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .dag-tools > label:first-child {grid-column:span 2}
+}
+@media(max-width:810px) {
+  .dag-tools {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dag-tools > label:nth-of-type(2) {grid-column:span 2}
+  .dag-tools > button {justify-self:start}
+  .dag-tools > :is(label,select) {font-size:13px}
+}
+
+
+@media(max-width:540px) {
+  .dag-tools + div .ops-link {text-align:left}
+  .dag-tools ~ .bd-flow {height:clamp(276px,36dvh,384px)}
+  .dag-tools > button {grid-column:1/2;grid-row:5}
+  .dag-tools > span {justify-self:end}
+  .dag-tools > label:last-of-type {grid-column:1/3}
+}

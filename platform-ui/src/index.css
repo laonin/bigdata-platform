@@ -519,3 +519,16 @@
  .app-canvas > div > header select[data-testid=header-env-switcher]{min-width:124px;max-width:132px;padding:4px 6px}
 }
 .rule-editor .rule-form .rule-target label{overflow-wrap:anywhere}
+
+
+.ops-empty {padding:20px 16px;line-height:1.65;font-size:14px;color:var(--ws-muted);border-left:2px solid var(--ws-stroke)}
+.ops-empty button {margin-top:6px;min-height:34px}
+.ops-impact {font-weight:500}
+.ops-providers {font-size:13px;color:var(--ws-muted);margin-top:16px}
+.ops-providers button {display:flex;align-items:center;gap:6px;min-height:42px}
+.ops-providers li {display:grid;grid-template-columns:minmax(90px,1fr) 2fr 3fr;gap:8px;padding:8px 12px;border-top:1px solid var(--ws-stroke);overflow-wrap:anywhere}
+.ops-providers b {color:var(--ws-text);font-weight:500}
+.job-facts {display:grid;grid-template-columns:1fr 1.6fr 1fr 2fr;gap:12px;border-top:1px solid var(--ws-stroke);padding-top:12px;font-size:14px;overflow-wrap:anywhere}
+.job-facts dt {font-size:13px;color:var(--ws-muted);margin-bottom:3px}
+.job-routes {display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;overflow-wrap:anywhere}
+@media(max-width:700px){.job-facts{grid-template-columns:1fr 1fr}.ops-providers li{grid-template-columns:1fr}.job-routes{display:grid}}

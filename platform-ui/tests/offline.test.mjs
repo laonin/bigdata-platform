@@ -454,3 +454,16 @@ test('local font preferences reject arbitrary styles and keep language and monos
     assert.match(code,/ui-monospace.*DejaVu Sans Mono/);
   }
 });
+
+
+test('graph prioritizes linked tasks but locates isolated codes and drops stale matches',async()=>{
+  const {graphSelection,graphName}=await import('../src/pages/offline/graph.ts');
+  const rows=[task(1),task(2,[1]),task(3,[1]),task(4,[2,3]),task(5,[4]),task(500)];
+  const find=(term,mode='linked',focus=0)=>graphSelection(rows,t=>t.state,term,mode,'',focus,0);
+  assert.equal(find('').visible.length,5);
+  assert.equal(find('','isolated').matches[0].id,500);
+  assert.deepEqual(find('job_500','linked',500).visible.map(x=>x.id),[500]);
+  assert.equal(find('missing','linked',500).visible.length,0);
+  assert.deepEqual(find('job_4','linked',4).visible.map(t=>t.id),[1,2,3,4,5]);
+  assert.match(graphName('qa_daily_orders_east_region_0500'),/….*0500$/);
+});

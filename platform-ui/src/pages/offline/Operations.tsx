@@ -54,7 +54,16 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
   function switchView(next:View) {
     setView(next);setScope(undefined);setFilter('');setQuery('');setBatchId(0);
   }
-  const empty = <p className="p-4 bd-muted">{t('off.empty')}</p>;
+  const filtered=!!(scope || query || filter || batchId);
+  const showBackfill=view==='batch' || view==='instances';
+  const empty=<div className="ops-empty" role="status">
+    <p>{t(filtered?'ux.noMatch':view==='failed'?'ux.noFailedRuns':view==='instances'?'ux.noLoadedRuns':
+      view==='batch'?'ux.noBatches':'off.empty')}</p>
+    {filtered ? <button className="ops-link" onClick={()=>switchView(view)}>{t('ux.resetAssets')}</button>
+      : view==='failed' ? <button className="ops-link" onClick={()=>switchView('instances')}>{t('off.instances')}</button>
+      : (view==='instances'||view==='batch') && has('tab:scheduler:task') && has('scheduler:task:view') &&
+        <button className="ops-link" onClick={()=>switchView('tasks')}>{t('off.tasks')}</button>}
+  </div>;
   return <div className="space-y-3">
     <div className="bd-row">
       {views.filter(v => {
@@ -64,10 +73,10 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
         return true;
       }).map(v => <button className="bd-btn" key={v} aria-pressed={v===view} onClick={() => switchView(v)}>
         {t(`off.${v}`)}</button>)}
-      {canBackfill && !data.tasks.some(x=>x.publishedNo) && <span className="bd-muted ml-auto">{t('ux.noPublished')}</span>}
-      {canBackfill && data.tasks.some(x=>x.publishedNo) && <button className="bd-btn primary ml-auto" onClick={() => setWizard({taskId:0})}>+ {t('off.batch')}</button>}
+      {showBackfill && canBackfill && !data.tasks.some(x=>x.publishedNo) && <span className="bd-muted ml-auto">{t('ux.noPublished')}</span>}
+      {showBackfill && canBackfill && data.tasks.some(x=>x.publishedNo) && <button className="bd-btn primary ml-auto" onClick={() => setWizard({taskId:0})}>+ {t('off.batch')}</button>}
     </div>
-    {view==='overview' && <Overview {...data} drill={(label,items)=>{switchView('instances');setScope({label,items})}}
+    {view==='overview' && <Overview {...data} showRuns={()=>switchView('instances')} drill={(label,items)=>{switchView('instances');setScope({label,items})}}
       open={r=>{setVersions(undefined);setDetail({taskId:r.taskId,runId:r.id})}}/>}
     {view==='workers' && <WorkerList workers={data.workers} enabled={data.enabled}/>}
     {view==='dag' && (data.tasks.length ? <ModuleBoundary>
@@ -87,8 +96,9 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
         <td><button className="text-left text-sky-700 dark:text-sky-300" onClick={() => open(task)}>{task.draft.name} · {task.code}</button></td>
         <td>{task.state}</td><td>{task.draft.owner}</td><td>{task.publishedNo || '—'}</td><td>{formatDateTime(task.nextFire)}</td>
       </tr>)}</tbody>
-    </table>{!data.tasks.length && empty}</div>}
+    </table>{!data.tasks.some(task=>matches(task.code+' '+task.draft.name)) && empty}</div>}
     {(view==='instances' || view==='failed') && <>
+      <p className="bd-muted">{t('ux.runRange')} · {selected.length} / {(scope?.items??all).length}</p>
       <div className="bd-scroll bd-runs"><table>
         <thead><tr><th>ID</th>{(['task','status','version','biz','created','duration','reason'] as const).map(k => <th key={k}>{t(`off.${k}`)}</th>)}</tr></thead>
         <tbody>{selected.map(r => <tr key={r.id}>

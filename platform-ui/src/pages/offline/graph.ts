@@ -47,3 +47,22 @@ export function affectedTasks(tasks:Task[], root:number) {
   seen.delete(root);
   return [...seen];
 }
+
+
+export function graphSelection(tasks:Task[], stateOf:(task:Task)=>string, search:string,
+  mode:'linked'|'all'|'isolated', status:string, focus:number, depth:number) {
+  const graph=topology(tasks,0,0);
+  const connected=new Set(graph.links.flatMap(edge=>[edge.source,edge.target]));
+  const term=search.trim().toLowerCase();
+  const matches=tasks.filter(task=>(!status || stateOf(task)===status) &&
+    (term ? [task.code,task.draft.name,'#'+task.id].some(text=>text.toLowerCase().includes(term))
+      : mode==='all' || (mode==='linked' ? connected.has(task.id) : !connected.has(task.id))));
+  const current=matches.find(task=>task.id===focus);
+  const ids=current ? topology(tasks,focus,depth).path : new Set(matches.map(task=>task.id));
+  return {matches,connected,visible:tasks.filter(task=>ids.has(task.id)),current};
+}
+
+export function graphName(value:string, max=26) {
+  const chars=Array.from(value);
+  return chars.length<=max ? value : chars.slice(0,max-10).join('')+'…'+chars.slice(-9).join('');
+}
