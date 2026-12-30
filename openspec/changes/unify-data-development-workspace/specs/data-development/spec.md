@@ -788,3 +788,10 @@ The authenticated worker bridge SHALL preserve HTTP 403 and expose only the fixe
 #### Scenario: 過期發佈與草稿對照
 - **WHEN** 一個視窗打開發佈核對後，另一個視窗先保存新修訂
 - **THEN** 舊請求遇到 STALE_REVISION 時僅重新讀取清單，標明發佈未完成，呈現版本差異與另存途徑，不得以新修訂自動重送
+
+### Requirement: 補算重疊與取消核對
+系統 SHALL 避免同環境、同任務、同業務時刻的未完成補算再次入隊，區分批次取消與實際執行停止。
+
+#### Scenario: 補算重疊與取消核對
+- **WHEN** 預覽後另一批次佔用了部分時刻，或待處理的任務仍在暫停或取消中
+- **THEN** 重新核對已排與尚未物化的時刻，發現衝突時拒絕提交並保留修正入口。不得改寫完成狀態或將取消當作回滾

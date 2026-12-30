@@ -3,11 +3,12 @@ import { offlineApi as api, PublishDenied } from '../../api/offline';
 import { isAbortError, ApiError } from '../../api/client';
 import { usePermission } from '../../security/PermissionGate';
 import { type Catalog, type Activity, cyclePath, errorText } from './model';
+import { overlapMessage } from './batchReview';
 import { useI18n } from '../../i18n/I18nContext';
 
 /** 目錄與執行狀態分開讀取，週期輪詢不覆蓋開發中的草稿。 */
 export function useOffline() {
-  const { t } = useI18n();
+  const { t,locale } = useI18n();
   const { grants } = usePermission();
   const [catalog,setCatalog] = useState<Catalog>({tasks:[],folders:[],sources:[]});
   const [activity,setActivity] = useState<Activity>({runs:[],workers:[],batches:[],workerState:'loading',runtimeState:'loading'});
@@ -23,11 +24,13 @@ export function useOffline() {
   const live = useRef(true);
   const report = useCallback((e:unknown) => {
     if (isAbortError(e) || !live.current) return;
+    const overlap=overlapMessage(e,locale);
+    if(overlap){setError(overlap);return;}
     const hints={CLUSTER_IDENTITY_UNAVAILABLE:'ux.srIdentity',SOURCE_REQUIRED:'ux.noSource',SOURCE_NOT_VERIFIED:'ux.srcInvalid',SOURCE_UNMAPPED:'ux.unmapped',INVALID_SOURCE:'ux.noSource',SOURCE_CONFLICT:'ux.srcConflict'} as const;
     const hint=e instanceof ApiError && e.code ? hints[e.code as keyof typeof hints] : undefined;
     changeError(hint?t(hint):e instanceof ApiError ? [e.code,e.message].join(' ') : errorText(e));
     setCycle(e instanceof ApiError && e.code === 'DAG_CYCLE_DETECTED' ? cyclePath(e.details) : []);
-  },[t]);
+  },[t,locale,setError]);
   const polling = useRef(false);
   const refreshActivity = useCallback(async (manual = false) => {
     const seq = ++reads.current.activity;
