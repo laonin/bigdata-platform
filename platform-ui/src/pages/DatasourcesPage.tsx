@@ -749,7 +749,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
             const db=ds.datasourceType.startsWith('DORIS')?String(ds.connectionConfig?.database||''):'';
             const object=String(ds.tableName||ds.connectionConfig?.topic||ds.connectionConfig?.tableName||ds.connectionConfig?.table||'—');
             const state=source?t(source.availability==='UNMAPPED'?'ux.designOnly':'ux.probeAtRun'):
-              !isDoris?'—':pending?t('common.loading'):optionsFailed?t('common.loadFailed'):
+              ds.datasourceType.endsWith('_SINK')?t('ux.outputOnly'):!isDoris?'—':pending?t('common.loading'):optionsFailed?t('common.loadFailed'):
               !ds.physicalVerified||(cluster && !cluster.physicalClusterId)?t('ux.notVerified'):t('ux.noDev');
             const expanded=detail===ds.id;
             const toggle=()=>setDetail(expanded?undefined:ds.id);

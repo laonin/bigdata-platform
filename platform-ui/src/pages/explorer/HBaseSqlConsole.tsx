@@ -1,4 +1,4 @@
-import {useQueryDraft} from './useQueryDraft';
+import { useQueryDraft, type SwitchQuery } from './useQueryDraft';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Play,
@@ -24,6 +24,8 @@ interface HistoryEntry {
 }
 
 interface HBaseSqlConsoleProps {
+  active?: boolean;
+  switchRef?: React.Ref<SwitchQuery>;
   clusterId: string;
   seed: { sql: string; nonce: number } | null;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
@@ -37,19 +39,18 @@ const EXAMPLES = [
   "SELECT * FROM dim_fx_rate WHERE rowkey = 'BTC'",
 ];
 
-export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, seed, onNotify }) => {
+export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, seed, onNotify, switchRef, active = true }) => {
   const { t } = useI18n();
-  const authored=useQueryDraft();
+  const {authored, request, dialog} = useQueryDraft(switchRef, active);
   const [sql, setSql] = useState(EXAMPLES[2]);
   const [selectionRange, setSelectionRange] = useState<[number, number]>([EXAMPLES[2].length, EXAMPLES[2].length]);
   const [running, setRunning] = useState(false);
 
   const replaceEditorSql = useCallback((nextSql: string) => {
-    if(authored.current && !window.confirm(t('ux.replaceQuery')))return;
     authored.current=false;
     setSql(nextSql);
     setSelectionRange([nextSql.length, nextSql.length]);
-  }, [t,authored]);
+  }, [authored]);
   const [result, setResult] = useState<HBaseSqlQueryResponse | null>(null);
   const [sqlError, setSqlError] = useState<{ code?: string; message: string } | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -86,7 +87,7 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
 
   useEffect(() => {
     if (seed?.sql) {
-      replaceEditorSql(seed.sql);
+      request('table', () => replaceEditorSql(seed.sql));
       // Opening a table prepares SQL only. Execution requires an explicit action.
     }
   }, [seed?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -107,6 +108,7 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+      {dialog}
       {/* Main SQL Editor + Results */}
       <div className="xl:col-span-9 space-y-4 min-w-0">
         <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-4 space-y-3">
@@ -128,7 +130,7 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
               <button
                 key={ex}
                 type="button"
-                onClick={() => replaceEditorSql(ex)}
+                onClick={() => request('example', () => replaceEditorSql(ex))}
                 className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 dark:bg-slate-800 dark:hover:bg-indigo-500/20 dark:text-slate-300 dark:hover:text-indigo-200 text-[11px] font-mono transition"
               >
                 {ex}
@@ -292,7 +294,8 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
               <button
                 key={`${h.at}-${i}`}
                 type="button"
-                onClick={() => replaceEditorSql(h.sql)}
+                data-testid={'hbase-query-history-'+i}
+                onClick={() => request('history', () => replaceEditorSql(h.sql))}
                 className="w-full text-left p-2.5 rounded-xl bg-slate-50/80 hover:bg-indigo-50/70 dark:bg-slate-950/60 dark:hover:bg-indigo-500/15 border border-slate-200/60 dark:border-slate-800 transition"
               >
                 <div className="font-mono text-[11px] text-slate-700 dark:text-slate-200 line-clamp-2 break-all">

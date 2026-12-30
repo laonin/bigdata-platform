@@ -1,4 +1,4 @@
-import {allowSwitch} from './useQueryDraft';
+import type { SwitchQuery } from './useQueryDraft';
 import { usePermission } from '../../security/PermissionGate';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Compass, Radio, HardDrive, TerminalSquare, Database, RefreshCw, AlertTriangle } from 'lucide-react';
@@ -18,12 +18,18 @@ import { DorisSqlExplorer } from './DorisSqlExplorer';
 type ExplorerTab = 'kafka' | 'hbase' | 'sql' | 'doris';
 
 interface DataExplorerPageProps {
+  active: boolean;
+  switchRef: React.RefObject<SwitchQuery>;
   userRole?: UserRole;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }
 
-export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = 'ADMIN', onNotify }) => {
+export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = 'ADMIN', onNotify, active, switchRef }) => {
   const { t } = useI18n();
+  const switchView: SwitchQuery = apply => {
+    if (switchRef.current) switchRef.current(apply);
+    else apply();
+  };
   const { has, act } = usePermission();
   const canOpen = (tab: ExplorerTab) => tab === 'sql'
     ? has('tab:explorer:hbase') && act('explorer:hbase:sql')
@@ -91,6 +97,8 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
     [dorisClusters, selectedDorisId],
   );
 
+  // Keep one SQL session in this page only. Stop non-SQL subscribers while hidden.
+  if (!active && tab !== 'sql' && tab !== 'doris') return null;
   const activeClusterId = isKafka ? selectedKafkaId : isDoris ? selectedDorisId : selectedHBaseId;
 
   return (
@@ -119,7 +127,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
                 <select
                   aria-label={t('exp.cluster')}
                   value={selectedDorisId}
-                  onChange={(e) => {if(allowSwitch())setSelectedDorisId(e.target.value);}}
+                  onChange={(e) => {const id = e.target.value; switchView(() => setSelectedDorisId(id));}}
                   data-testid="explorer-doris-cluster-select"
                   className="min-h-[38px] max-w-full px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                 >
@@ -133,7 +141,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
                 <select
                   aria-label={t('exp.cluster')}
                   value={selectedHBaseId}
-                  onChange={(e) => {if(!allowSwitch())return;setSqlSeed(null);setSelectedHBaseId(e.target.value);}}
+                  onChange={(e) => {const id = e.target.value; switchView(() => {setSqlSeed(null); setSelectedHBaseId(id);});}}
                   data-testid="explorer-hbase-cluster-select"
                   className="min-h-[38px] max-w-full px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                 >
@@ -170,7 +178,10 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
                 role="tab"
                 aria-selected={active}
                 data-testid={`explorer-tab-${item.id}`}
-                onClick={() => {if(tab!==item.id && !allowSwitch())return;if(item.id!=='sql')setSqlSeed(null);setTab(item.id);}}
+                onClick={() => {if (tab !== item.id) switchView(() => {
+                  if (item.id !== 'sql') setSqlSeed(null);
+                  setTab(item.id);
+                });}}
                 className={`min-h-[40px] px-4 rounded-xl inline-flex items-center gap-2 text-sm font-medium transition-all ${
                   active
                     ? `bg-gradient-to-r ${item.accent} text-white shadow-sm`
@@ -212,10 +223,12 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
         <HBaseExplorer clusterId={selectedHBaseId} onOpenInSql={handleOpenInSql} onNotify={onNotify} />
       )}
       {tab === 'sql' && selectedHBaseId && (
-        <HBaseSqlConsole key={selectedHBaseId} clusterId={selectedHBaseId} seed={sqlSeed} onNotify={onNotify} />
+        <HBaseSqlConsole active={active} switchRef={switchRef} key={selectedHBaseId} clusterId={selectedHBaseId} seed={sqlSeed} onNotify={onNotify} />
       )}
       {tab === 'doris' && selectedDorisId && (
         <DorisSqlExplorer
+          active={active}
+          switchRef={switchRef}
           key={selectedDorisId}
           clusterId={selectedDorisId}
           defaultDatabase={selectedDorisCluster?.defaultDatabase}

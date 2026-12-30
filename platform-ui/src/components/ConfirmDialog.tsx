@@ -44,6 +44,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
+      aria-describedby="confirm-dialog-description"
       data-testid="confirm-dialog-overlay"
       onClick={() => {
         if (!busy) onCancel();
@@ -68,7 +69,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             <h2 id="confirm-dialog-title" className="text-base font-semibold text-slate-900 dark:text-slate-100">
               {title}
             </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed break-words">
+            <p id="confirm-dialog-description" className="text-sm text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed break-words">
               {description}
             </p>
           </div>

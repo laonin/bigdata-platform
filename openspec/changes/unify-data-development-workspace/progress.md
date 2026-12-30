@@ -147,3 +147,20 @@ R19→R20 另用獨立臨時瀏覽器在 18080 驗收，僅允許已註冊 WSL D
 [七模組操作矩陣](../../../docs/ux-review/r21/matrix.md) · [dark-features](../../../docs/ux-review/r21/r21-dark-features.png) · [dark-features-phone](../../../docs/ux-review/r21/r21-dark-features-phone.png) · [light-features](../../../docs/ux-review/r21/r21-light-features.png) · [light-features-phone](../../../docs/ux-review/r21/r21-light-features-phone.png) · [dark-jobs](../../../docs/ux-review/r21/r21-dark-jobs.png) · [dark-jobs-phone](../../../docs/ux-review/r21/r21-dark-jobs-phone.png) · [light-jobs](../../../docs/ux-review/r21/r21-light-jobs.png) · [light-jobs-phone](../../../docs/ux-review/r21/r21-light-jobs-phone.png) · [dark-admin](../../../docs/ux-review/r21/r21-dark-admin.png) · [dark-admin-phone](../../../docs/ux-review/r21/r21-dark-admin-phone.png) · [light-admin](../../../docs/ux-review/r21/r21-light-admin.png) · [light-admin-phone](../../../docs/ux-review/r21/r21-light-admin-phone.png) · [preset](../../../docs/ux-review/r21/r21-preset.png) · [review](../../../docs/ux-review/r21/r21-review.png) · [focus](../../../docs/ux-review/r21/r21-focus.png) · [sticky](../../../docs/ux-review/r21/r21-sticky.png) · [mobileperm](../../../docs/ux-review/r21/r21-mobileperm.png)
 
 18080 2026-12-30 11:11:30 +08:00 R21 127216 -> 128812 assets/index-BkEO3PJ3.js assets/index-C4GUMjAX.css jar=29DDB5EE3E17783B3F43A0515186CC9260295A6B004E201D42A5EF63969350BB catalog=85,89 gapMs=1015 /ops JS CSS hashes health csrf auth rbac jobs OK
+
+
+## 第 22 輪
+
+複現編輯 Doris SQL → 概覽 → 瀏覽後，手寫查詢變回 SELECT @@version_comment。已將正在使用的 SQL 元件限制在本頁同帳戶、環境代次與完整授權集合內，切模組保留狀態，非 SQL 訂閱在離開頁面時卸載。兩個編輯器以同一個確認框區分範例、歷史、資料表、切換與退出，移除全域切換事件，保留瀏覽器 beforeunload 保護。手機 #5 明示僅供輸出，沒有開稿鍵。
+
+56472 獨立 Edge 實際切換概覽後返回、上／下一頁、取消及確認登出、切入受限環境。停留概覽至返回取樣約 3.8 秒，新增 explorer 請求 0。手寫查詢沒有進入 localStorage 或 sessionStorage。隔離角色降為 VIEWER，原對話框與 SQL 元件卸載，再授權不復現。390×844、768×1024、1280×720、1366×768、1440×900、1920×1080 各測繁中深色、簡中亮色、英文深色及日文亮色，共 24 組可 Escape 保稿，確認鍵皆在視窗內。Maven package 與 60 項排程、血緣、任務測試通過，前端 58 項、TypeScript、Vite 通過。
+
+18080 新 PID 119376 的 40 份資產逐位元組匹配，健康 UP、授權和兩個作業心跳通過。獨立 Edge 在既有 WSL Doris 僅核對目前庫與表結構，跨庫清舊結果、保留多行手寫稿、快捷鍵阻擋及承認新庫通過。歷史取消保稿與原焦點、確認還原原庫，Doris 和 HBase 兩端均驗證概覽返回、上一頁、範例取消及焦點。替換流程 SQL POST 為 0，HBase 未執行真實查詢。獨立 Chrome 複驗同版跨七模組、環境與 #5 通過。
+
+複驗結束依指示使用原 fixture 入口停止 56472，程序退出碼 0。確認 Java 73460、測試 Worker 25108 及 56472、62283 監聽均結束，專屬暫存 schema 剩餘數 0，合成身分隨之清除，臨時登入說明已刪。18080 保留，同一 V6 維護狀態 READY，原 V4 未升級，清理後再次核對 15 秒內活躍心跳 2。
+
+量表 14/10/14/15/9/10/5/4/5/9＝95。長清單視覺、瀏覽器離頁仍受系統提示限制、HBase 歷史與帶表未走實機、未做長時並發測試及外部叢集 9.4 各保留 1 分。原任務 9.4 仍缺授權可拋棄的 TLS Doris、StarRocks、Hive 和 Linux Podman 執行環境。未以唯讀瀏覽、前端測試或內部評分替代獨立驗收。
+
+[七模組操作矩陣](../../../docs/ux-review/r22/matrix.md) · [before](../../../docs/ux-review/r22/r22-before.png) · [after](../../../docs/ux-review/r22/r22-after.png) · [phone-before](../../../docs/ux-review/r22/r22-phone-before.png) · [phone-after](../../../docs/ux-review/r22/r22-phone-after.png) · [switch](../../../docs/ux-review/r22/r22-switch.png) · [sink-before](../../../docs/ux-review/r22/r22-sink-before.png) · [sink-after](../../../docs/ux-review/r22/r22-sink-after.png) · [nav-start](../../../docs/ux-review/r22/r22-nav-start.png) · [nav-before](../../../docs/ux-review/r22/r22-nav-before.png) · [nav-after](../../../docs/ux-review/r22/r22-nav-after.png) · [exit](../../../docs/ux-review/r22/r22-exit.png) · [revoked](../../../docs/ux-review/r22/r22-revoked.png) · [zh-TW](../../../docs/ux-review/r22/r22-zh-TW.png) · [zh-CN](../../../docs/ux-review/r22/r22-zh-CN.png) · [ja](../../../docs/ux-review/r22/r22-ja.png) · [en](../../../docs/ux-review/r22/r22-en.png)
+
+18080 2026-12-30 11:19:19 +08:00 R22 128812 -> 119376 assets/index-BNf7MINC.js assets/index-C4GUMjAX.css jar=29DDB5EE3E17783B3F43A0515186CC9260295A6B004E201D42A5EF63969350BB catalog=85,89 gapMs=1063 /ops JS CSS hashes health csrf auth rbac jobs OK

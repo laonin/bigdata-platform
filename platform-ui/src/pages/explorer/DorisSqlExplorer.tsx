@@ -16,7 +16,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import {useQueryDraft} from './useQueryDraft';
+import { useQueryDraft, type SwitchQuery } from './useQueryDraft';
 import { ApiError, bdpApi, getActiveEnvironment, isAbortError } from '../../api/client';
 import type {
   DorisColumnInfo,
@@ -48,6 +48,8 @@ interface AtomicQueryOutcome {
 }
 
 interface DorisSqlExplorerProps {
+  active?: boolean;
+  switchRef?: React.Ref<SwitchQuery>;
   clusterId: string;
   defaultDatabase?: string;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
@@ -78,6 +80,8 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   clusterId,
   defaultDatabase,
   onNotify,
+  active = true,
+  switchRef,
 }) => {
   const { t } = useI18n();
   const activeEnv = getActiveEnvironment() || 'default';
@@ -89,7 +93,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   const [tables, setTables] = useState<DorisTableSummary[]>([]);
   const [previousDb,setPreviousDb]=useState<string>();
   const [interrupted,setInterrupted]=useState(false);
-  const authored=useQueryDraft();
+  const {authored, request, dialog} = useQueryDraft(switchRef, active);
   const executing=useRef(false);
   const [tableFilter, setTableFilter] = useState('');
   const [loadingDbs, setLoadingDbs] = useState(false);
@@ -173,6 +177,10 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
 
   // Accessibility: Escape key, Tab focus containment, and focus restoration for cell preview dialog
   useEffect(() => {
+    if (!active) {
+      setInspectedCell(null);
+      return;
+    }
     if (!inspectedCell) return;
     modalCloseBtnRef.current?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
@@ -201,7 +209,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inspectedCell]);
+  }, [inspectedCell, active]);
 
   const handleSelectionChange = useCallback((start: number, end: number) => {
     selectionRef.current = [start, end];
@@ -209,7 +217,6 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   }, []);
 
   const replaceEditorSql = useCallback((nextSql: string) => {
-    if(authored.current && sqlRef.current!==nextSql && !window.confirm(t('ux.replaceQuery'))) return false;
     sqlRef.current = nextSql;
     authored.current=false;
     setPreviousDb(undefined);
@@ -217,8 +224,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
     const endPos: [number, number] = [nextSql.length, nextSql.length];
     selectionRef.current = endPos;
     setSelectionRange(endPos);
-    return true;
-  }, [t]);
+  }, [authored]);
 
   /**
    * Centralized database transition helper: invalidates previous database's table list and schema
@@ -688,6 +694,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start" data-testid="doris-sql-explorer">
+      {dialog}
       {/* Left Sidebar: Databases & Tables Browser */}
       <div className="xl:col-span-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-3.5 space-y-3 min-w-0">
         <div className="flex items-center justify-between gap-2">
@@ -888,7 +895,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
               <button
                 key={ex}
                 type="button"
-                onClick={() => replaceEditorSql(ex)}
+                onClick={() => request('example', () => replaceEditorSql(ex))}
                 className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-800 dark:bg-slate-800 dark:hover:bg-amber-500/20 dark:text-slate-300 dark:hover:text-amber-200 text-[11px] font-mono transition max-w-full truncate"
               >
                 {ex}
@@ -1115,14 +1122,15 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
               <button
                 key={`${h.at}-${i}`}
                 type="button"
-                onClick={() => {
+                data-testid={'doris-query-history-'+i}
+                onClick={() => request('history', () => {
                   if(h.database && (dbsClusterId!==clusterId || !databases.some(d=>d.name===h.database))){
                     onNotify('error',t('ux.dbGone'));return;
                   }
-                  if(!replaceEditorSql(h.sql))return;
+                  replaceEditorSql(h.sql);
                   applyDatabaseSelection(h.database,true);
                   authored.current=true;
-                }}
+                })}
                 className="w-full text-left p-2.5 rounded-xl bg-slate-50/80 hover:bg-amber-50/70 dark:bg-slate-950/60 dark:hover:bg-amber-500/15 border border-slate-200/60 dark:border-slate-800 transition"
               >
                 <div className="font-mono text-[11px] text-slate-700 dark:text-slate-200 line-clamp-2 break-all">

@@ -407,3 +407,32 @@ test('a terminated subscription must not be chosen automatically',async()=>{
   assert.equal(matchSourceJobs([row],{id:42,environmentId:1}).job,undefined);
   assert.equal(matchSourceJobs([{...row,status:'RUNNING'}],{id:42,environmentId:1}).job.id,12);
 });
+
+
+test('SQL draft guard scopes replacements to a mounted console and waits for explicit acceptance', async t => {
+  const {useQueryDraft}=await import('../src/pages/explorer/useQueryDraft.ts');
+  const switchRef={current:null};
+  let editor;
+  const root=await render(t,()=>{ editor=useQueryDraft(switchRef); return null; },{});
+  let current='untouched';
+  act(()=>switchRef.current(()=>{current='clean switch';}));
+  assert.equal(current,'clean switch');
+  editor.authored.current=true;
+  for (const origin of ['example','history','table','switch']) {
+    current='SELECT 19191';
+    const replace=()=>{ current=origin; };
+    const request=()=>origin==='switch'?switchRef.current(replace):editor.request(origin,replace);
+    act(request);
+    assert.match(editor.dialog.props.description,new RegExp(origin,'i'));
+    assert.equal(current,'SELECT 19191');
+    act(editor.dialog.props.onCancel);
+    assert.equal(current,'SELECT 19191');
+    assert.equal(editor.dialog,undefined);
+    act(request);
+    act(editor.dialog.props.onConfirm);
+    assert.equal(current,origin);
+    assert.equal(editor.dialog,undefined);
+  }
+  act(()=>root.unmount());
+  assert.equal(switchRef.current,null);
+});

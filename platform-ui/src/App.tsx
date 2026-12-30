@@ -155,6 +155,8 @@ export default function App() {
   // App 分頁內記憶體。主動離開時清空，只有重新授權後的 Studio 可讀。
   const unsaved=useRef<import('./pages/offline/Studio').Recovery>();
   const [target,setTarget]=useState<{id:number;generation:number;source?:import('./pages/offline/model').Source}>();
+  const queryGuard = useRef<import('./pages/explorer/useQueryDraft').SwitchQuery>(null);
+  const [explorerScope, setExplorerScope] = useState<string>();
   const [overview,setOverview]=useState<number>();
   useEffect(()=>{if(activeNav==='ops')setOverview(envGeneration);},[activeNav,envGeneration]);
   const [visited,setVisited]=useState<number>();
@@ -197,6 +199,7 @@ export default function App() {
   }, [activeNav]);
 
   const transitionToLogin = useCallback((expired = false) => {
+    setExplorerScope(undefined);
     if(!expired) unsaved.current=undefined;
     const curPath = window.location.pathname;
     if (curPath && curPath !== '/login') {
@@ -363,6 +366,12 @@ export default function App() {
     if(currentUser && envReady && !('pending' in policy) && !policy.error && unsaved.current?.scope!==draftScope)
       unsaved.current=undefined;
   },[policy,currentUser,envReady,draftScope]);
+  const queryScope = envGeneration + ':' + draftScope;
+  useEffect(() => {
+    if (activeNav === 'explorer' && currentUser && envReady && mayOpen(grants, 'explorer')) {
+      setExplorerScope(queryScope);
+    }
+  }, [activeNav, currentUser, envReady, grants, queryScope]);
   const canProbe = canAct(grants, 'ops:components:probe');
   const refreshSequence = useRef(0);
   const applyEnvironment = useCallback((next: string, id: number | null) => {
@@ -405,15 +414,13 @@ export default function App() {
       if (!nextEnvCode || nextEnvCode === activeEnvCode) return;
       const envMeta = environments.find((e) => e.envCode === nextEnvCode && e.status === 'ACTIVE');
       if (!envMeta || !window.dispatchEvent(new Event('bdp-before-leave',{cancelable:true}))) return;
-      unsaved.current=undefined;
-      applyEnvironment(nextEnvCode, envMeta.id);
-      notify(
-        'info',
-        t('env.switchedToast', {
-          name: envMeta?.envName || nextEnvCode,
-          code: nextEnvCode,
-        }),
-      );
+      const change = () => {
+        unsaved.current=undefined;
+        applyEnvironment(nextEnvCode, envMeta.id);
+        notify('info', t('env.switchedToast', {name: envMeta.envName || nextEnvCode, code: nextEnvCode}));
+      };
+      if (queryGuard.current) queryGuard.current(change, 'scope');
+      else change();
     },
     [activeEnvCode, applyEnvironment, environments, notify, t],
   );
@@ -607,8 +614,13 @@ export default function App() {
     }
   };
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
     if (!window.dispatchEvent(new Event('bdp-before-leave',{cancelable:true}))) return;
+    if (queryGuard.current) queryGuard.current(logout, 'scope');
+    else void logout();
+  };
+
+  const logout = async () => {
     unsaved.current=undefined;
     setUserMenuOpen(false);
     setMobileDrawerOpen(false);
@@ -1046,6 +1058,14 @@ export default function App() {
             /></div>
           )}
 
+          {(activeNav === 'explorer' || explorerScope === queryScope) && mayOpen(grants, 'explorer') && (
+            <div hidden={activeNav !== 'explorer'} key={queryScope}>
+              <ModuleBoundary back={visited===envGeneration && mayOpen(grants,'scheduler') ? ()=>navigate('scheduler'):undefined}>
+                <DataExplorerPage active={activeNav === 'explorer'} switchRef={queryGuard}
+                  userRole={currentUser.role} onNotify={notify} />
+              </ModuleBoundary>
+            </div>
+          )}
           <ModuleBoundary key={activeNav} back={visited===envGeneration && mayOpen(grants,'scheduler') ? ()=>navigate('scheduler'):undefined}>
           {activeNav === 'datasources' && (
             <DatasourcesPage filters={assetFilters}
@@ -1093,14 +1113,6 @@ export default function App() {
               initialized={loadState.features.initialized}
               loadError={loadState.features.error}
               onRefreshFeatures={refreshFeatures}
-              onNotify={notify}
-            />
-          )}
-
-          {activeNav === 'explorer' && (
-            <DataExplorerPage
-              key={`exp-${activeEnvCode}`}
-              userRole={currentUser.role}
               onNotify={notify}
             />
           )}
