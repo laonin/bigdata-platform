@@ -17,6 +17,11 @@ public class FeatureDraftResponse {
     private Long lateDroppedEvents = 0L;
     private Long environmentId;
 
+    // Derived from the saved scripts at read time. Never accepted as input to confirmation.
+    private String fxReviewPolicy;
+    public String getFxReviewPolicy() { return fxReviewPolicy; }
+    public void setFxReviewPolicy(String value) { fxReviewPolicy = value; }
+
     private boolean fxReviewRequired;
     public boolean isFxReviewRequired() { return fxReviewRequired; }
     public void setFxReviewRequired(boolean value) { fxReviewRequired = value; }

@@ -243,6 +243,27 @@ public class FeatureScriptGeneratorService {
         return new GeneratedFeatureBundle(kafka.getDatasourceId(), lookupIds, summary, groovyScript, pythonScript, windowSizeSeconds);
     }
 
+    // Re-render the saved contract without reading today's catalogue or executing either script.
+    // The stored template digest covers Python only. A Groovy-only edit can retain that digest.
+    boolean matchesFxTemplate(CoreLogicSummary summary, String script) {
+        if (summary == null || summary.getMetricType() == null || summary.getAmountField() == null
+                || summary.getSourceDatasourceCode() == null || summary.getFxQualifier() == null
+                || summary.getFxTable() == null || summary.getDimensions() == null || summary.getDimensions().isEmpty()
+                || summary.getHbaseLookups() == null || summary.getHbaseLookups().size() != 1) return false;
+        String binding = summary.getHbaseLookups().get(0);
+        if (binding == null || !binding.endsWith(", qualifier=" + summary.getFxQualifier() + ")")) return false;
+        int separator = binding.indexOf(" (table=" + summary.getFxTable() + ", rowKey=");
+        if (separator <= 0) return false;
+        var lookup = new CrossSourceMetadataContext.HBaseLookupSchema();
+        lookup.setDatasourceCode(binding.substring(0, separator));
+        var source = new CrossSourceMetadataContext.KafkaSourceSchema();
+        source.setDatasourceCode(summary.getSourceDatasourceCode());
+        return buildFormulaDescription(summary.getMetricType(), summary.getAmountField(), List.of(lookup),
+                summary.getFxQualifier()).equals(summary.getFormulaDescription())
+                && renderGroovyScript(summary, source, summary.getAmountField(), summary.getFilterBizType(),
+                List.of(lookup), Objects.requireNonNullElse(summary.getWindowSizeSeconds(), 0L)).equals(script);
+    }
+
     private String renderGroovyScript(CoreLogicSummary summary,
                                       CrossSourceMetadataContext.KafkaSourceSchema kafka,
                                       String amountField,

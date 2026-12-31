@@ -1266,7 +1266,17 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         resp.setCoreLogicSummary(readSummary(entity.getCoreLogicSummaryJson()));
         resp.setGroovyScript(entity.getGroovyScript());
         resp.setPythonScript(entity.getPythonScript());
-        resp.setValidationResult(readValidation(entity.getValidationResultJson()));
+        var validation = readValidation(entity.getValidationResultJson());
+        // Preserve the old response for historical rows, but never treat that default as evidence.
+        resp.setValidationResult(validation != null ? validation : ScriptValidationResult.passed());
+        if ("DRAFT_REVIEW".equals(resp.getStage()) && "COMPILER_TEMPLATE".equals(resp.getScriptOrigin())
+                && resp.getLookupDatasourceIds() != null && resp.getLookupDatasourceIds().size() == 1
+                && validation != null && validation.isValid() && validation.getViolations().isEmpty()
+                && resp.getPythonScript() != null
+                && ScriptDigestHelper.sha256Normalized(resp.getPythonScript()).equals(resp.getTemplateDigest())
+                && scriptGenerator.matchesFxTemplate(resp.getCoreLogicSummary(), resp.getGroovyScript())) {
+            resp.setFxReviewPolicy("USD_PARITY_MISSING_ZERO_V1");
+        }
         resp.setMetadataContext(metadata);
         resp.setCreatedAt(entity.getCreatedAt());
         resp.setUpdatedAt(entity.getUpdatedAt());
@@ -1502,11 +1512,11 @@ public class FeatureOnboardingService implements JobCutoverProvider {
     }
 
     private ScriptValidationResult readValidation(String json) {
-        if (json == null || json.isBlank()) return ScriptValidationResult.passed();
+        if (json == null || json.isBlank()) return null;
         try {
             return objectMapper.readValue(json, ScriptValidationResult.class);
         } catch (Exception ex) {
-            return ScriptValidationResult.passed();
+            return null;
         }
     }
 

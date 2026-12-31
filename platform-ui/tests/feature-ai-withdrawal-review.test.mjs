@@ -83,3 +83,43 @@ test('only the live first revision crosses knowledge answers and grants text onc
     {validationIssues:['USD_WITHDRAWAL_STATUS_PENDING:3']},{structuredIntent:answer.structuredIntent}])
     assert.deepEqual(step(two,{...blocked,...changed}),{});
 });
+test('R193 binds the Unicode-key compiler review to a verified, unchanged conversion policy',()=>{
+  const current={
+    ...draft,fxReviewPolicy:'USD_PARITY_MISSING_ZERO_V1',templateDigest:'a'.repeat(64),
+    validationResult:{valid:true,violations:[]},
+    groovyScript:[
+      '    if (missingDimension(currency)) {',
+      "        enriched.put('fx_rate_usd', BigDecimal.ZERO)",
+      "    } else if ('USD'.equals(currency) || 'USDT'.equals(currency)) {",
+      "        enriched.put('fx_rate_usd', BigDecimal.ONE)",
+      "    } else {",
+      "        BigDecimal rateUsd = ctx.lookupHBaseDecimal('fx', currency, 'usd_rate', BigDecimal.ZERO)",
+      "        enriched.put('fx_rate_usd', rateUsd)",
+      '    }',
+      '    return rawAmount.multiply(fxRate).setScale(8, RoundingMode.HALF_UP)',
+    ].join('\n')
+  };
+  const days=(changes={},scope={})=>{
+    const d={...current,...changes,coreLogicSummary:{...summary,...scope}};
+    return withdrawalDays(d,d.groovyScript,d.pythonScript);
+  };
+  assert.equal(days(),3);
+  assert.equal(days({revision:2},{windowSizeSeconds:7*86400}),7);
+  for(const change of [
+    {fxReviewPolicy:undefined},{fxReviewPolicy:'OTHER'},{stage:'PUBLISHED'},{templateDigest:null},
+    {validationResult:null},{validationResult:{valid:false,violations:[]}},
+    {validationResult:{valid:true,violations:[{}]}},{scriptOrigin:'ADMIN_CUSTOM'},
+    {lookupDatasourceIds:[]},{fxReviewRequired:true},{pythonScript:'no conflict check'},
+    {groovyScript:'// if (missingDimension(currency))'},
+    {groovyScript:current.groovyScript.replace('BigDecimal.ZERO','BigDecimal.ONE')},
+    {groovyScript:current.groovyScript.replace('usd_rate','points')},
+    {groovyScript:current.groovyScript.replace('rawAmount.multiply(fxRate)','rawAmount')},
+    {fxReviewPolicy:null,groovyScript:current.groovyScript+'\n// if (currency.isEmpty())'}
+  ])assert.equal(days(change),null);
+  assert.equal(days({}, {windowSizeSeconds:259199}),null);
+  assert.equal(days({}, {fxQualifier:'points'}),null);
+  assert.equal(days({}, {filterBizType:'DEPOSIT'}),null);
+  assert.equal(withdrawalDays(current,current.groovyScript+' edited',current.pythonScript),null);
+  assert.equal(withdrawalDays(current,current.groovyScript,current.pythonScript+' edited'),null);
+  assert.equal(withdrawalDays(draft,groovyScript,pythonScript),3);
+});

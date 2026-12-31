@@ -353,6 +353,7 @@ export interface CoreLogicSummary {
 export interface FeatureDraftResponse {
   environmentId?: number;
   fxReviewRequired?: boolean;
+  fxReviewPolicy?: string | null;
   draftId: string;
   stage: 'DRAFT_REVIEW' | 'CONFIRMED' | string;
   revision: number;

@@ -63,6 +63,23 @@ export function hasScriptEdits(draft:{groovyScript:string;pythonScript:string}|n
   return !!draft && (draft.groovyScript!==groovy || draft.pythonScript!==python);
 }
 
+// A current template must carry the server's exact re-render check. Do not
+// infer FX behavior from a helper name, a pasted comment or a Python digest.
+function verifiedFxPolicy(draft:FeatureDraftResponse, groovy:string) {
+  if (!groovy) return false;
+  if (draft.fxReviewPolicy == null) {
+    // Pre-R186, retain the existing legacy checks only for the older shape.
+    return !groovy.includes('missingDimension(') && groovy.includes('if (currency.isEmpty())');
+  }
+  return draft.fxReviewPolicy === 'USD_PARITY_MISSING_ZERO_V1' && draft.stage === 'DRAFT_REVIEW'
+    && draft.validationResult?.valid === true && draft.validationResult.violations?.length === 0
+    && draft.lookupDatasourceIds?.length === 1 && !!draft.templateDigest
+    && groovy.includes("enriched.put('fx_rate_usd', BigDecimal.ZERO)")
+    && groovy.includes("enriched.put('fx_rate_usd', BigDecimal.ONE)")
+    && groovy.includes("', currency, '" + draft.coreLogicSummary.fxQualifier + "', BigDecimal.ZERO)")
+    && groovy.includes('rawAmount.multiply(fxRate)');
+}
+
 /** R55 used the same formula text but different generated code. Only explain the new
  *  policy for an intact initial template or an identified R64 recompilation with both checks. */
 export function fxReviewImpact(draft: FeatureDraftResponse, groovy: string, python: string) {
@@ -89,7 +106,7 @@ export function fxReviewImpact(draft: FeatureDraftResponse, groovy: string, pyth
       && draft.lookupDatasourceIds?.length === 1;
   if ((draft.revision !== 1 && !regeneratedUsd) || draft.scriptOrigin !== 'COMPILER_TEMPLATE' ||
       !Array.isArray(s.dimensions) || !s.dimensions.length ||
-      !groovy?.includes('if (currency.isEmpty())') || !python?.includes("raise ValueError('FX_RATE_CONFLICT')") ||
+      !verifiedFxPolicy(draft, groovy) || !python?.includes("raise ValueError('FX_RATE_CONFLICT')") ||
       !python.includes('"fx_qualifier": "' + s.fxQualifier + '"')) return 'unverified';
   return count ? 'count' : s.metricType === 'SUM' ? 'sum' : 'metric';
 }
