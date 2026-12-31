@@ -24,7 +24,12 @@ try {
     const page=await ctx.newPage();
     const byId=id=>page.getByTestId(id);
     const requests=[];
-    const cases=[['KAFKA_RETENTION_INSUFFICIENT',gap],['ATTEMPT_SOURCE_MISMATCH',changed]];
+    const [output,unverified,cluster]={
+      'zh-TW':['核對輸出','核對兩端','核對 Flink'],'zh-CN':['核对输出','核对两端','核对 Flink'],
+      en:['destination','both assets','Flink cluster'],ja:['出力先を確認','両方を確認','Flink を確認']
+    }[locale];
+    const cases=[['KAFKA_RETENTION_INSUFFICIENT',gap],['ATTEMPT_SOURCE_MISMATCH',changed],
+      ['ATTEMPT_SINK_MISMATCH',output],['DATASOURCE_VERIFICATION_REQUIRED',unverified],['JOB_CLUSTER_MISMATCH',cluster]];
     await page.route(origin+'/api/v1/jobs',r=>{
       if(r.request().method()==='GET')return r.continue();
       requests.push(r.request().postDataJSON());

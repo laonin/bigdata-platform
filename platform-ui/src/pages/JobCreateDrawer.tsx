@@ -482,6 +482,9 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
                 {problem && <p tabIndex={-1} data-area="review" className="job-invalid" role="alert">{c(problem)}</p>}
                 {rejected && <p ref={focusRejection} tabIndex={-1} className="job-invalid" data-area="rejected">
                   {rejected==='ATTEMPT_SOURCE_MISMATCH' ? c('sourceChangedAtLaunch')
+                    : rejected==='ATTEMPT_SINK_MISMATCH' ? c('outputChangedAtLaunch')
+                    : rejected==='DATASOURCE_VERIFICATION_REQUIRED' ? c('assetUnavailableAtLaunch')
+                    : rejected==='JOB_CLUSTER_MISMATCH' ? c('clusterChangedAtLaunch')
                     : rejected==='KAFKA_RETENTION_INSUFFICIENT' ? c('retentionGap')
                     : t('ux.jobRejected')+' '+rejected}
                 </p>}

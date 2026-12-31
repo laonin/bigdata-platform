@@ -136,8 +136,8 @@ public class ComputeJobService {
                     JobErrors.JOB_ACTIVE_ATTEMPT_EXISTS,
                     "Reconcile the active attempt before submitting again",
                     409);
-        var sources =
-                validateBindings(ctx.environmentId(), req.getDatasourceIds(), req.getSinkIds());
+        var selections = resolveBindings(ctx.environmentId(), req.getDatasourceIds(), req.getSinkIds());
+        var sources = selections.sources();
         var cluster = resolveFlinkCluster(req, ctx.environmentId());
         String mode = mode(cluster);
         var submitter = requireSubmitter(mode);
@@ -205,8 +205,8 @@ public class ComputeJobService {
         var snapshot =
                 snapshots.capture(sources, replay == null ? null : replay.startMs());
         validateOffsets(sources, snapshot.endOffsets());
-        // A Kafka snapshot can take seconds. A changed source invalidates the offsets.
-        recheckSources(ctx.environmentId(), sources);
+        // Capture can take seconds. Do not create an attempt from a stale input or destination.
+        recheckBindings(ctx.environmentId(), selections, cluster);
         if (snapshot.retentionInsufficient()) {
             if (!windowOnly || replay == null || replay.lookbackMs() <= 0 || existing.isEmpty())
                 throw error("KAFKA_RETENTION_INSUFFICIENT",
@@ -217,7 +217,7 @@ public class ComputeJobService {
                                 + "with confirmWindowWarmupForJobId set to this job ID. Results may be incomplete until ONLINE.", 409);
         }
         config.put("retentionInsufficient", snapshot.retentionInsufficient());
-        var job = prepareJob(req, existing, ctx.environmentId(), cluster.id(), config);
+        var job = prepareJob(req, existing, ctx.environmentId(), cluster.id(), config, selections);
         AttemptPersistenceService.PreparedAttempt prepared;
         try {
             prepared =
@@ -238,21 +238,28 @@ public class ComputeJobService {
         }
         // Runtime artifacts are scoped to this submission and never persisted in job_config_json.
         config.putAll(overrides);
-        return submitPrepared(prepared, submitter, cluster, config, sources);
+        return submitPrepared(prepared, submitter, cluster, config, selections);
     }
 
-    private void recheckSources(Long environmentId, List<ResolvedDatasourceSpec> captured) {
-        for (var source : captured) {
+    private record LaunchBindings(List<ResolvedDatasourceSpec> sources, List<ResolvedDatasourceSpec> sinks) {}
+
+    // Compare resolved values, including mapping changes, in memory only. Never serialize the resolved
+    // configuration or put it into an exception. Snapshot capture and remote submit run outside a DB lock.
+    private void recheckBindings(Long environmentId, LaunchBindings captured, ResolvedClusterConfig flink) {
+        environments.resolveActiveById(environmentId);
+        for (var source : captured.sources()) {
             var current = verified(environmentId, source.id());
-            if (!Objects.equals(source.clusterId(), current.clusterId())
-                    || source.configVersion() != current.configVersion()
-                    || source.version() != current.version()
-                    || !"KAFKA".equals(current.clusterType())
-                    || current.datasourceType() != DatasourceType.KAFKA
-                    || !source.sourceBinding().equals(current.sourceBinding()))
+            if (!source.equals(current) || !source.sourceBinding().equals(current.sourceBinding()))
                 throw error("ATTEMPT_SOURCE_MISMATCH",
                         "Kafka source changed. Refresh sources, review the topic and parser, and submit again.", 409);
         }
+        for (var sink : captured.sinks()) {
+            if (!sink.equals(verified(environmentId, sink.id())))
+                throw error("ATTEMPT_SINK_MISMATCH",
+                        "Output changed. Refresh the destinations and verify the selected output before submitting.", 409);
+        }
+        if (!flink.equals(clusters.requireActiveVerifiedCluster(environmentId, flink.id())))
+            throw error(JobErrors.JOB_CLUSTER_MISMATCH, "Flink configuration changed. Review the cluster.", 409);
     }
 
     private static BdpException jobCodeAlreadyExists() {
@@ -343,14 +350,14 @@ public class ComputeJobService {
             FlinkJobSubmitter submitter,
             ResolvedClusterConfig cluster,
             Map<String, Object> config,
-            List<ResolvedDatasourceSpec> sources) {
+            LaunchBindings captured) {
         var a = prepared.attempt();
         var job = jobs.findById(a.getJobId()).orElseThrow();
         // A concurrent edit during the attempt transaction must not start Flink either.
         try {
-            recheckSources(a.getEnvironmentId(), sources);
+            recheckBindings(a.getEnvironmentId(), captured, cluster);
         } catch (RuntimeException changed) {
-            persistence.transitionInNewTx(a.getId(), "FAILED", null, "Recheck Kafka sources before submission");
+            persistence.transitionInNewTx(a.getId(), "FAILED", null, "Review sources, outputs and Flink cluster before submission");
             throw changed;
         }
         var context =
@@ -386,7 +393,8 @@ public class ComputeJobService {
             Optional<BdpComputeJobEntity> existing,
             Long environmentId,
             Long clusterId,
-            Map<String, Object> config) {
+            Map<String, Object> config,
+            LaunchBindings selections) {
         var job = new BdpComputeJobEntity();
         job.setId(existing.map(BdpComputeJobEntity::getId).orElse(null));
         job.setEnvironmentId(environmentId);
@@ -394,14 +402,18 @@ public class ComputeJobService {
         job.setJobCode(req.getJobCode());
         job.setJobName(req.getJobName().trim());
         job.setParallelism(req.getParallelism());
-        job.setDatasourceIdsJson(json(req.getDatasourceIds()));
-        job.setSinkIdsJson(json(req.getSinkIds()));
+        job.setDatasourceIdsJson(json(selections.sources().stream().map(ResolvedDatasourceSpec::id).toList()));
+        job.setSinkIdsJson(json(selections.sinks().stream().map(ResolvedDatasourceSpec::id).toList()));
         job.setJobConfigJson(json(config));
         return job;
     }
 
     public List<ResolvedDatasourceSpec> validateBindings(
             Long environmentId, List<Long> sourceIds, List<Long> sinkIds) {
+        return resolveBindings(environmentId, sourceIds, sinkIds).sources();
+    }
+
+    private LaunchBindings resolveBindings(Long environmentId, List<Long> sourceIds, List<Long> sinkIds) {
         if (sourceIds == null || sourceIds.isEmpty())
             throw error(
                     JobErrors.JOB_INVALID_REQUEST, "At least one Kafka datasource required", 400);
@@ -428,6 +440,7 @@ public class ComputeJobService {
                         400);
             sources.add(ds);
         }
+        List<ResolvedDatasourceSpec> sinks = new ArrayList<>();
         for (Long id : sinkIds == null ? List.<Long>of() : sinkIds) {
             var ds = verified(environmentId, id);
             if (ds.datasourceType() != DatasourceType.HBASE_SINK
@@ -442,13 +455,17 @@ public class ComputeJobService {
                         JobErrors.JOB_INVALID_SINK,
                         "Sink cluster does not provide the required storage capability",
                         400);
+            sinks.add(ds);
         }
-        return sources;
+        return new LaunchBindings(List.copyOf(sources), List.copyOf(sinks));
     }
 
     private ResolvedDatasourceSpec verified(Long env, Long id) {
         var ds = datasources.resolveDatasourceFullSpec(env, id);
         environments.requireSameEnvironment(env, ds.environmentId(), "DATASOURCE", id);
+        if (!Objects.equals(id, ds.id()))
+            throw error("KAFKA".equals(ds.clusterType()) ? "ATTEMPT_SOURCE_MISMATCH" : "ATTEMPT_SINK_MISMATCH",
+                    "The selected asset no longer matches. Refresh the catalogue.", 409);
         if (!"ACTIVE".equals(ds.status()) || !ds.physicalVerified() || ds.clusterId() == null)
             throw error(
                     JobErrors.DATASOURCE_VERIFICATION_REQUIRED,

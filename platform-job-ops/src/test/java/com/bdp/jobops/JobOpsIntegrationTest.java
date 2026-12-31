@@ -101,7 +101,10 @@ class JobOpsIntegrationTest {
             return false;
         }
 
+        final AtomicInteger submissions = new AtomicInteger();
+
         public SubmissionResult submit(SubmissionContext c) throws Exception {
+            submissions.incrementAndGet();
             token = c.attemptToken();
             attemptId = c.attempt().getId();
             // A separate thread/connection must observe both rows before the remote side effect.
@@ -184,6 +187,7 @@ class JobOpsIntegrationTest {
         remote.timeout = false;
         remote.fail = false;
         remote.cancel = false;
+        remote.submissions.set(0);
         remote.token = null;
         remote.committed = false;
         when(datasources.resolveDatasourceFullSpec(env, 11L))
@@ -222,6 +226,7 @@ class JobOpsIntegrationTest {
                 switch (type) {
                     case "FLINK" -> "{\"deploymentMode\":\"SESSION_REST\",\"restUrl\":\"http://localhost:8081\"}";
                     case "KAFKA" -> "{\"bootstrapServers\":\"localhost:9092\"}";
+                    case "HBASE" -> "{\"zkQuorum\":\"localhost\",\"zkPort\":2181}";
                     default -> "{}";
                 },
                 "physical-" + code);
@@ -676,7 +681,121 @@ class JobOpsIntegrationTest {
         assertEquals(0, jdbc.queryForObject("select count(*) from bdp_service_identity where status='ACTIVE'", Integer.class));
     }
 
+    private ResolvedDatasourceSpec output(long id, long environment, long clusterId, int version,
+                                          int configVersion, String state) {
+        return new ResolvedDatasourceSpec(id, environment, "default", clusterId, "out", "HBASE",
+                "physical-out", configVersion, "results" + id, "results", DatasourceType.HBASE_SINK,
+                null, null, "test_results", true, version, state, Map.of(), Map.of(), Map.of(), List.of(), Map.of());
+    }
+
+    @Test
+    void outputDisabledBeforeSnapshotIsNotCaptured() {
+        var req = request("disabled-before");
+        req.setSinkIds(List.of(72L));
+        var out = cluster("out", "HBASE", env);
+        when(datasources.resolveDatasourceFullSpec(env, 72L)).thenReturn(output(72, env, out, 1, 1, "DISABLED"));
+        assertError("DATASOURCE_VERIFICATION_REQUIRED", 409, () -> service.launchJob(req, "default"));
+        verifyNoInteractions(snapshots);
+        assertNoLaunch();
+    }
+
+    @Test
+    void outputDisabledInsideCaptureCannotReachFlink() {
+        var req = request("disabled-during");
+        req.setSinkIds(List.of(71L, 72L));
+        var out = cluster("out", "HBASE", env);
+        var current = new AtomicReference<>(output(72, env, out, 1, 1, "ACTIVE"));
+        when(datasources.resolveDatasourceFullSpec(env, 71L)).thenReturn(output(71, env, out, 1, 1, "ACTIVE"));
+        when(datasources.resolveDatasourceFullSpec(env, 72L)).thenAnswer(call -> current.get());
+        when(snapshots.capture(anyList(), any())).thenAnswer(call -> {
+            current.set(output(72, env, out, 2, 1, "DISABLED"));
+            return new KafkaLaunchSnapshotService.Snapshot(Map.of("events:0", 12L), false);
+        });
+        assertError("DATASOURCE_VERIFICATION_REQUIRED", 409, () -> service.launchJob(req, "default"));
+        verify(snapshots).capture(anyList(), any());
+        assertNoLaunch();
+    }
+
+    @Test
+    void outputDriftDoesNotSubmitEvenIfStillActive() {
+        var req = request("changed-output");
+        req.setSinkIds(List.of(72L));
+        var out = cluster("out", "HBASE", env);
+        var original = output(72, env, out, 1, 1, "ACTIVE");
+        for (var changed : List.of(output(72, env, out, 2, 1, "ACTIVE"),
+                output(72, env, out, 1, 2, "ACTIVE"), output(73, env, out, 1, 1, "ACTIVE"),
+                output(72, env, cluster("other", "HBASE", env), 1, 1, "ACTIVE"))) {
+            when(datasources.resolveDatasourceFullSpec(env, 72L)).thenReturn(original, changed);
+            assertError("ATTEMPT_SINK_MISMATCH", 409, () -> service.launchJob(req, "default"));
+            assertNoLaunch();
+        }
+        when(datasources.resolveDatasourceFullSpec(env, 72L)).thenReturn(original, output(72, env+1, out, 1, 1, "ACTIVE"));
+        assertError("CROSS_ENV_REFERENCE_DENIED", 400, () -> service.launchJob(req, "default"));
+        assertNoLaunch();
+    }
+
+    @Test
+    void outputChangedDuringCommitRetiresAttemptAndIdentityThenExplicitLaunchWorks() {
+        var req = request("changed-late");
+        req.setSinkIds(List.of(72L));
+        var out = cluster("out", "HBASE", env);
+        var original = output(72, env, out, 1, 1, "ACTIVE");
+        var changed = output(72, env, out, 2, 1, "ACTIVE");
+        when(datasources.resolveDatasourceFullSpec(env, 72L)).thenReturn(original, original, changed);
+        assertError("ATTEMPT_SINK_MISMATCH", 409, () -> service.launchJob(req, "default"));
+        assertNull(remote.token);
+        assertFalse(remote.committed);
+        assertEquals(1, attempts.count());
+        assertEquals("FAILED", attempts.findAll().get(0).getStatus());
+        assertEquals(0, jdbc.queryForObject("select count(*) from bdp_service_identity where status='ACTIVE'", Integer.class));
+        assertEquals(0, remote.submissions.get());
+        var latest = service.launchJob(req, "default");
+        assertEquals(1, remote.submissions.get());
+        assertEquals("RUNNING", latest.getAttemptStatus());
+        assertTrue(remote.committed);
+        assertEquals(2, attempts.count());
+        when(datasources.resolveDatasourceFullSpec(env, 72L)).thenReturn(output(72, env, out, 3, 1, "DISABLED"));
+        assertError("DATASOURCE_VERIFICATION_REQUIRED",409,()->service.buildBootstrapSpec(latest.getActiveAttemptId()));
+    }
+
+    @Test
+    void sourceSchemaChangedWithoutRevisionDoesNotSubmit() {
+        var first = source(11, kafka, "events", true);
+        var changed = new ResolvedDatasourceSpec(11L, env, "default", kafka, "kafka", "KAFKA",
+                "physical-kafka", 1, "source11", "source", DatasourceType.KAFKA, "flat-json", "table_name",
+                "events", true, 1, "ACTIVE", first.connectionConfig(), Map.of(),
+                Map.of("region", "LONG"), List.of(), Map.of());
+        when(datasources.resolveDatasourceFullSpec(env, 11L)).thenReturn(first, changed);
+        assertError("ATTEMPT_SOURCE_MISMATCH",409,()->service.launchJob(request("schema"), "default"));
+        assertNoLaunch();
+    }
+
+    @Test
+    void flinkConfigurationChangedDuringCaptureRequiresReview() {
+        when(snapshots.capture(anyList(), any())).thenAnswer(call -> {
+            jdbc.update("update bdp_cluster set config_version=config_version+1 where id=?", flink);
+            return new KafkaLaunchSnapshotService.Snapshot(Map.of("events:0", 12L), false);
+        });
+        assertError("JOB_CLUSTER_MISMATCH",409,()->service.launchJob(request("cluster"), "default"));
+        assertNoLaunch();
+    }
+
+    @Test
+    void disabledEnvironmentDuringCaptureIsRejected() {
+        when(snapshots.capture(anyList(), any())).thenAnswer(call -> {
+            jdbc.update("update bdp_environment set status='DISABLED' where id=?", env);
+            return new KafkaLaunchSnapshotService.Snapshot(Map.of("events:0", 12L), false);
+        });
+        try {
+            assertError("ENVIRONMENT_DISABLED",400,()->service.launchJob(request("environment"), "default"));
+            assertNoLaunch();
+        } finally {
+            jdbc.update("update bdp_environment set status='ACTIVE' where id=?", env);
+        }
+    }
+
     private void assertNoLaunch() {
+        assertEquals(0, remote.submissions.get());
         assertEquals(0, attempts.count());
         assertEquals(0, jdbc.queryForObject("select count(*) from bdp_service_identity", Integer.class));
         assertNull(remote.token);
