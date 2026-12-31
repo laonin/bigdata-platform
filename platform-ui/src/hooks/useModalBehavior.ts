@@ -44,13 +44,17 @@ export function useModalBehavior(
     document.body.style.overflow = 'hidden';
 
     const focusInitial = () => {
-      if (initialFocusRef?.current) {
+      const container = containerRef.current;
+      // A keyboard user can already be inside the portal by this animation frame.
+      if (!container || container.contains(document.activeElement)) return;
+      const top = Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).pop();
+      if (top && !top.contains(container)) return;
+      if (initialFocusRef?.current?.getClientRects().length) {
         initialFocusRef.current.focus();
         return;
       }
-      const container = containerRef.current;
-      if (!container) return;
-      const first = container.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      const first = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+        .find(element => element.getClientRects().length > 0);
       if (first) {
         first.focus();
       } else {

@@ -82,8 +82,32 @@ async function check(locale,width,logs){
     }
     await shot('detail');
     for(const other of before?[false]:[false,true]){
+      if(other && width===1366){
+        // Enter the action as soon as the drawer mounts, before its scheduled initial focus.
+        await page.evaluate(()=>{
+          const observer=new MutationObserver(()=>{
+            const action=document.querySelector('[data-testid=detail-backfill]');
+            if(!action)return;
+            observer.disconnect();
+            action.focus();
+            const entered=document.activeElement===action;
+            requestAnimationFrame(()=>requestAnimationFrame(()=>{
+              window.qa216Focus={entered,retained:document.activeElement===action,
+                expandedButton:document.activeElement?.hasAttribute('aria-pressed')};
+            }));
+          });
+          observer.observe(document.body,{subtree:true,childList:true});
+        });
+      }
       if(other)await press(item(1946));
-      await press(dialog.getByTestId('detail-backfill'));
+      if(other && width===1366){
+        await page.waitForFunction(()=>!!window.qa216Focus);
+        const observed=await page.evaluate(()=>window.qa216Focus);
+        console.log('early focus',locale,observed);
+        assert.deepEqual(observed,{entered:true,retained:true,expandedButton:false});
+        // No locator refocus can conceal a stolen keyboard target.
+        await page.keyboard.press('Enter');
+      }else await press(dialog.getByTestId('detail-backfill'));
       await dialog.locator('fieldset').waitFor();
       if(other)await dialog.locator('fieldset select').selectOption('9');
       for(let i=0;i<4;i++)await press(dialog.locator('button.primary').last());
