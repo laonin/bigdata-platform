@@ -1,21 +1,26 @@
 package com.bdp.flink.sink;
 
+import com.bdp.common.domain.BaselineNamespace;
 import com.bdp.common.spi.storage.FeatureOutputRecord;
 import com.bdp.common.spi.storage.FeatureStorageSink;
 import com.bdp.flink.lookup.HBaseConnectionPool;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.hadoop.hbase.TableName;
+import org.apache.hadoop.hbase.client.Delete;
+import org.apache.hadoop.hbase.client.Get;
 import org.apache.hadoop.hbase.client.Put;
+import org.apache.hadoop.hbase.client.Result;
 import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.util.Bytes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.math.BigDecimal;
-import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.List;
+import java.util.Deque;
 import java.util.Map;
 import java.util.Objects;
 
@@ -36,7 +41,10 @@ public class HBaseFeatureSink implements FeatureStorageSink {
     private int batchSize = 50;
     private int timeoutMs = 4000;
 
-    private final Map<String, List<Put>> pendingPuts = new LinkedHashMap<>();
+    private static final byte[] VERSION = Bytes.toBytes("feature_version");
+    private static final int MAX_CAS_ATTEMPTS = 4;
+    private record Pending(Put put, byte[] fenceKey, int version) {}
+    private final Map<String, Deque<Pending>> pendingPuts = new LinkedHashMap<>();
     private int bufferedCount = 0;
 
     public HBaseFeatureSink() {
@@ -75,6 +83,10 @@ public class HBaseFeatureSink implements FeatureStorageSink {
         if (record == null || record.getFeatureCode() == null || record.getCompositeKey() == null) {
             return;
         }
+        if (BaselineNamespace.reservedCode(record.getFeatureCode())
+                || BaselineNamespace.SENTINEL_KEY.equals(record.getCompositeKey()) || record.getFeatureVersion() <= 0) {
+            throw new IllegalArgumentException("Invalid online feature coordinate or version");
+        }
         String targetTable = (record.getTargetTable() == null || record.getTargetTable().isBlank())
                 ? defaultTable : record.getTargetTable().trim();
         String rowKey = buildRowKey(record.getFeatureCode(), record.getCompositeKey());
@@ -90,7 +102,7 @@ public class HBaseFeatureSink implements FeatureStorageSink {
         put.addColumn(cfBytes, Bytes.toBytes("total_val"), Bytes.toBytes(totalVal.toPlainString()));
         put.addColumn(cfBytes, Bytes.toBytes("updated_at"), Bytes.toBytes(String.valueOf(
                 record.getUpdateTimeMs() > 0 ? record.getUpdateTimeMs() : System.currentTimeMillis())));
-        put.addColumn(cfBytes, Bytes.toBytes("feature_version"), Bytes.toBytes(String.valueOf(record.getFeatureVersion())));
+        put.addColumn(cfBytes, VERSION, Bytes.toBytes(String.valueOf(record.getFeatureVersion())));
         if (record.getCutoffTs() != null)
             put.addColumn(cfBytes, Bytes.toBytes("cutoff_ts"), Bytes.toBytes(record.getCutoffTs().toString()));
         put.addColumn(cfBytes, Bytes.toBytes("version"), Bytes.toBytes(String.valueOf(record.getFeatureVersion())));
@@ -98,7 +110,9 @@ public class HBaseFeatureSink implements FeatureStorageSink {
         put.addColumn(cfBytes, Bytes.toBytes("composite_key"), Bytes.toBytes(record.getCompositeKey()));
         put.addColumn(cfBytes, Bytes.toBytes("dimensions_json"), Bytes.toBytes(toJson(record.getDimensions())));
 
-        pendingPuts.computeIfAbsent(targetTable, k -> new ArrayList<>()).add(put);
+        byte[] fenceKey = Bytes.toBytes(buildRowKey(record.getFeatureCode(), BaselineNamespace.SENTINEL_KEY));
+        pendingPuts.computeIfAbsent(targetTable, k -> new ArrayDeque<>())
+                .addLast(new Pending(put, fenceKey, record.getFeatureVersion()));
         bufferedCount++;
         if (bufferedCount >= batchSize) {
             flush();
@@ -112,13 +126,20 @@ public class HBaseFeatureSink implements FeatureStorageSink {
         }
         try {
             connectionPool.execute(clientSpec, conn -> {
-                for (Map.Entry<String, List<Put>> entry : pendingPuts.entrySet()) {
-                    List<Put> puts = entry.getValue();
+                byte[] cf = Bytes.toBytes(columnFamily);
+                for (var entry : pendingPuts.entrySet()) {
+                    Deque<Pending> puts = entry.getValue();
                     if (puts.isEmpty()) {
                         continue;
                     }
                     try (Table table = conn.getTable(TableName.valueOf(entry.getKey()))) {
-                        table.put(puts);
+                        // Remove only acknowledged writes (including rows superseded by a newer version).
+                        // A retry of a partially failed batch must not replay the completed prefix.
+                        while (!puts.isEmpty()) {
+                            writeGuarded(table, cf, puts.getFirst());
+                            puts.removeFirst();
+                            bufferedCount--;
+                        }
                     }
                 }
                 return null;
@@ -128,6 +149,43 @@ public class HBaseFeatureSink implements FeatureStorageSink {
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to flush features to HBase");
         }
+    }
+
+    private static int version(byte[] raw) {
+        if (raw == null) return 0;
+        int parsed = Integer.parseInt(Bytes.toString(raw));
+        if (parsed <= 0) throw new IllegalStateException("Invalid stored feature version");
+        return parsed;
+    }
+
+    private static int fence(Table table, byte[] cf, byte[] key) throws IOException {
+        return version(table.get(new Get(key).addColumn(cf, VERSION)).getValue(cf, VERSION));
+    }
+
+    // The version is decimal text: compare numerically, then atomically match the exact observed bytes.
+    // Same-version updates are legitimate snapshots. Wall-clock time is not a version or event sequence.
+    private static void writeGuarded(Table table, byte[] cf, Pending item) throws IOException {
+        byte[] row = item.put().getRow();
+        for (int attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
+            byte[] observed = table.get(new Get(row).addColumn(cf, VERSION)).getValue(cf, VERSION);
+            if (version(observed) > item.version() || fence(table, cf, item.fenceKey()) > item.version()) return;
+            var check = table.checkAndMutate(row, cf).qualifier(VERSION);
+            if (!(observed == null ? check.ifNotExists() : check.ifEquals(observed)).thenPut(item.put())) continue;
+
+            // A baseline can advance its separate fence and remove this row between Get and ifNotExists.
+            // Clean up only a superseded version, bounded by its observed cell timestamp as in publication.
+            if (fence(table, cf, item.fenceKey()) > item.version()) {
+                Result landed = table.get(new Get(row).addColumn(cf, VERSION));
+                byte[] stored = landed.getValue(cf, VERSION);
+                if (version(stored) == item.version()) {
+                    long timestamp = landed.getColumnLatestCell(cf, VERSION).getTimestamp();
+                    table.checkAndMutate(row, cf).qualifier(VERSION).ifEquals(stored)
+                            .thenDelete(new Delete(row).addFamily(cf, timestamp));
+                }
+            }
+            return;
+        }
+        throw new IOException("Concurrent HBase feature updates exceeded the conditional write limit");
     }
 
     @Override

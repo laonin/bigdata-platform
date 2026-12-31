@@ -1,0 +1,19 @@
+bf0c0c9236fb728a02d88d657f10b6d62fbf41acfe1479ecc7f1c5d139819809 HBaseFeatureSink.java
+[        23 tests successful      ]
+private listener 127.0.0.1:34420
+private listener 127.0.0.1:34400
+private listener 127.0.0.1:34481
+client=2.6.2 server=3.0.1 master=localhost,34400,1798686706294 live=[localhost,34420,1798686708547]
+E77 product CAS baseline v1 -> v2 -> v1 rejected 409 StoredFeatureValue[compositeKey=user7, baseVal=90, rtDelta=0, totalVal=90, version=2, cutoffTs=1700000000044, updatedAt=1798686729549]
+E77 native stale CAS accepted=false initial stored version=2 total=90
+E77 delayed old HBaseFeatureSink.flush version=2 total=90
+E77 online after stale flush Optional[StoredFeatureValue[compositeKey=user7, baseVal=0, rtDelta=0, totalVal=90, version=2, cutoffTs=1700000000044, updatedAt=1700000000046]]
+PASS E77 stale write blocked
+PASS R156 same v2=83 then v3=35 rejects delayed v2=77
+fixture target lookups=70 leases=0
+fixture table & namespace removed; reader closed
+ERROR ProcedureExecutor There are still active thread in group java.lang.ThreadGroup[name=PEWorkerGroup,maxpri=10], see STDOUT
+server exit=0 client status=0 peak sampled RSS=511404 KiB
+no listeners remain in lab namespace
+source hashes unchanged
+private mountpoint removed
