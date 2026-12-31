@@ -1,3 +1,4 @@
+import { matchesKafkaPage, scopeCopy } from './resultScope';
 import { usePermission } from '../../security/PermissionGate';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -94,7 +95,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
 
   const [topicsFailed, setTopicsFailed] = useState(false);
   const [groupState, setGroupState] = useState<'loading' | 'failed' | 'ready'>('loading');
-  const [messageError, setMessageError] = useState(false);
+  const [messageError, setMessageError] = useState<false | 'read' | 'scope'>(false);
   const [detailFailed, setDetailFailed] = useState(false);
   const seq = useRef({ list: 0, messages: 0, detail: 0, groups: 0, group: 0 });
   const retry = useRef<HTMLButtonElement>(null);
@@ -230,13 +231,20 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
           limit, keyword,
         });
         if (id !== seq.current.messages) return;
+        if(!matchesKafkaPage(res,selectedTopic,partition,seekMode)){
+          setMessages([]);
+          setMsgMeta(null);
+          setMessageError('scope');
+          setLiveTail(false);
+          return;
+        }
         setMessages(res.messages);
         setMsgMeta({ scanned: res.scannedCount, truncated: res.truncated, elapsedMs: res.elapsedMs });
       } catch {
         if (id !== seq.current.messages) return;
         setMessages([]);
         setMsgMeta(null);
-        setMessageError(true);
+        setMessageError('read');
         setLiveTail(false);
       } finally {
         if (id === seq.current.messages) {
@@ -344,7 +352,13 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
     setSelectedGroupId(gid);
     try {
       const result = await bdpApi.kafkaConsumerGroupDetail(clusterId, gid);
-      if (id === seq.current.group) setGroupDetail(result);
+      if(id!==seq.current.group)return;
+      if(result?.groupId!==gid){
+        setSelectedGroupId(null);
+        onNotify('error',gid,scopeCopy[locale].group);
+        return;
+      }
+      setGroupDetail(result);
     } catch (err) {
       if (id === seq.current.group) onNotify('error', gid, err instanceof Error ? err.message : String(err));
     }
@@ -762,7 +776,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
 
                     <p className="text-xs" data-testid="kafka-budget">{t('ux.kafkaBudget')}</p>
                     {loadingMsgs ? <p role="status">{t('common.loading')}</p>
-                      : messageError ? <p role="alert">{t('ux.messagesFailed')}</p>
+                      : messageError ? <p role="alert">{messageError==='scope'?scopeCopy[locale].kafka:t('ux.messagesFailed')}</p>
                       : !msgMeta ? null : messages.length === 0 ? (
                       <div data-testid="kafka-empty-page" role="status" className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-10 text-center text-sm text-slate-500">
                         {msgMeta.truncated || bounds.missing ? copy.partial : keyword.trim() ? copy.filtered : copy.page}

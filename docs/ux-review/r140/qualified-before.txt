@@ -1,0 +1,57 @@
+Restarted http://127.0.0.1:52697 regression
+Edge 159.0.4402.78
+[] 數據瀏覽
+lab · #1
+East (fixture.invalid:1)
+更新集群清單
+Kafka
+HBase 表瀏覽
+HBase SQL
+Doris SQL
+資料表清單 (1)
+−
+全部（不含系統表）
+lab
+other:totals
+CF: info
+· R:1
+other:totals
+資料瀏覽
+表結構 / Regions
+於 SQL 查詢
+Rowkey 前綴
+起始 Rowkey
+筆數
+查詢
+本頁顯示的列族
+全部列族
+info
+
+回應與所選資料表不符，已忽略。請重新查詢。
+
+請按查詢以套用條件。
+回到首頁
+瀏覽
+更多
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Unexpected table offered for qualified
+
+1 !== 0
+
+    at file:///[R140]/platform-ui/tests/explorer-r140.browser.mjs:127:18
+    at async visit (file:///[R140]/platform-ui/tests/isolated-review-site.mjs:103:9)
+    at async isolatedReview.ephemeral (file:///[R140]/platform-ui/tests/explorer-r140.browser.mjs:78:5)
+    at async isolatedReview (file:///[R140]/platform-ui/tests/isolated-review-site.mjs:110:5)
+    at async file:///[R140]/platform-ui/tests/explorer-r140.browser.mjs:25:1 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 1,
+  expected: 0,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.21.0

@@ -571,6 +571,13 @@ export default function App() {
       const list = await bdpApi.listDatasources(undefined,signal);
       if(!Array.isArray(list))throw new Error('Invalid catalog');
       if (epoch !== envEpochRef.current || sequence!==catalogSequence.current) return;
+      // Some legacy assets omit scope. A declared conflict invalidates the whole catalog.
+      const code=getActiveEnvironment();
+      if(list.some(row=>(row.environmentId!=null && row.environmentId!==activeEnvId.current) ||
+          (row.environmentCode!=null && row.environmentCode!==code))){
+        setDatasources([]);
+        throw new Error('CATALOG_ENVIRONMENT_MISMATCH');
+      }
       setDatasources(list);
       setLoadState((prev) => ({ ...prev, datasources: { initialized: true, error: null } }));
       return list;

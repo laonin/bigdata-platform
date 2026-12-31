@@ -1,3 +1,4 @@
+import { scopeCopy } from './resultScope';
 import { usePermission } from '../../security/PermissionGate';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -161,7 +162,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   const [pendingQuery, setPendingQuery] = useState<SubmittedQuery | null>(null);
   const running = pendingQuery !== null;
   const [queryOutcome, setQueryOutcome] = useState<AtomicQueryOutcome | null>(null);
-  const [sqlError, setSqlError] = useState<{ code?: string; message: string; query?: SubmittedQuery } | null>(null);
+  const [sqlError, setSqlError] = useState<{ mismatch?: boolean; code?: string; message: string; query?: SubmittedQuery } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [copiedJson, setCopiedJson] = useState(false);
@@ -337,6 +338,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       if (reqId !== tableReqSeqRef.current || activeClusterRef.current !== targetClusterId) {
         return;
       }
+      if(list.some(row=>row?.database!==dbName))throw new Error('CATALOG_SCOPE');
       setTablesByDb((prev) => ({ ...prev, [dbName]: list }));
       if (selectedDbRef.current !== dbName) {
         return;
@@ -503,6 +505,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
           signal: ensurePrefetchSignal(),
         });
         if (activeClusterRef.current !== targetClusterId) return;
+        if(list.some(row=>row?.database!==dbName))throw new Error('CATALOG_SCOPE');
         setTablesByDb((prev) => ({ ...prev, [dbName]: list }));
       } catch {
         prefetchedKeysRef.current.delete(key);
@@ -531,6 +534,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
           .dorisTableSchema(targetClusterId, ref.database, matchedTable.name, { signal })
           .then((schema) => {
             if (activeClusterRef.current !== targetClusterId) return;
+            if(schema?.database!==ref.database || schema.table!==matchedTable.name)throw new Error('CATALOG_SCOPE');
             setColumnsByTable((prev) => ({ ...prev, [tableKey]: schema.columns }));
           })
           .catch(() => {
@@ -570,6 +574,12 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
           signal: controller.signal,
         });
         if (reqId !== sqlReqSeqRef.current || activeClusterRef.current !== targetClusterId) {
+          return;
+        }
+        // The request includes database even for an explicitly cleared context.
+        if(res?.database!==query.database){
+          setQueryOutcome(null);
+          setSqlError({query,mismatch:true,message:''});
           return;
         }
         setQueryOutcome({
@@ -642,12 +652,17 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
     const reqId = ++schemaReqSeqRef.current;
     const controller = new AbortController();
     schemaAbortRef.current = controller;
+    setSchemaView(null);
     setLoadingSchema(true);
     try {
       const res = await bdpApi.dorisTableSchema(targetClusterId, dbName, tableName, {
         signal: controller.signal,
       });
       if (reqId !== schemaReqSeqRef.current || activeClusterRef.current !== targetClusterId) {
+        return;
+      }
+      if(res?.database!==dbName || res.table!==tableName){
+        onNotify('error',scopeCopy[locale].title,scopeCopy[locale].catalog);
         return;
       }
       setColumnsByTable((prev) => ({ ...prev, [`${dbName}.${tableName}`]: res.columns }));
@@ -918,7 +933,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       {/* Center: SQL Editor (with Selection/Cursor Execution & Autocomplete), Schema Inspector & ResultGrid */}
       <div className={(historyOpen?'xl:col-span-6':'xl:col-span-9')+' query-main space-y-4 min-w-0'}>
         {browseError && <div className="explorer-warning" role="alert">
-          <span>{/DORIS_JDBC_CONNECT_FAILED|jdbc|communications link/i.test(browseError)?t('ux.dorisFailed'):t('common.loadFailed')}</span>
+          <span>{browseError==='CATALOG_SCOPE'?scopeCopy[locale].catalog:/DORIS_JDBC_CONNECT_FAILED|jdbc|communications link/i.test(browseError)?t('ux.dorisFailed'):t('common.loadFailed')}</span>
           <button ref={retryButton} className="bd-btn" data-testid="retry-catalog" onClick={async()=>{
             if(dbsClusterId===clusterId && selectedDb)await loadTables(clusterId,selectedDb);
             else await loadDatabases(clusterId,includeSystem,{isClusterSwitch:false});
@@ -1113,20 +1128,20 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
         {/* SQL Error Banner */}
         {sqlError && (
           <div
-            data-testid="doris-sql-error"
+            role="alert" data-testid="doris-sql-error"
             className="rounded-2xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/10 p-4 flex items-start gap-3 text-sm text-rose-800 dark:text-rose-200"
           >
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <div className="space-y-0.5 min-w-0">
               <div className="font-semibold flex flex-wrap items-center gap-2">
-                <span>{t('exp.s.error')}</span>
+                <span>{sqlError.mismatch?scopeCopy[locale].title:t('exp.s.error')}</span>
                 {sqlError.code && (
                   <span className="px-1.5 py-0.5 rounded bg-rose-200/80 dark:bg-rose-500/25 font-mono text-[10px]">
                     {sqlError.code}
                   </span>
                 )}
               </div>
-              <div className="text-xs font-mono break-all">{sqlError.code==='DORIS_JDBC_CONNECT_FAILED'?t('ux.dorisFailed'):sqlError.message}</div>
+              <div className="text-xs font-mono break-all">{sqlError.mismatch?scopeCopy[locale].doris : sqlError.code==='DORIS_JDBC_CONNECT_FAILED'?t('ux.dorisFailed'):sqlError.message}</div>
               {sqlError.query && querySummary(sqlError.query, copy.submitted)}
             </div>
           </div>

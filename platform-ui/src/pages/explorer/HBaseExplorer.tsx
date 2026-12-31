@@ -1,3 +1,4 @@
+import { matchesHBaseNamespace, scopeCopy } from './resultScope';
 import { usePermission } from '../../security/PermissionGate';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -73,7 +74,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
   const [trail,setTrail]=useState<string[]>([]);
   const pageNumber=trail.length+1;
   const [rowError,setRowError] = useState<'scan'|'mismatch'>();
-  const [inventoryError,setInventoryError] = useState(false);
+  const [inventoryError,setInventoryError] = useState<false|'read'|'scope'>(false);
   const [inventoryLoading,setInventoryLoading] = useState(false);
 
   const resetRows = () => {
@@ -95,12 +96,18 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
         bdpApi.hbaseTables(clusterId, selectedNs || undefined),
       ]);
       if(seq!==inventorySeq.current)return;
+      if(selectedNs && ts.some(row=>!matchesHBaseNamespace(row?.name,row?.namespace,selectedNs))){
+        setInventoryError('scope');
+        setTables([]);
+        setSelectedTable('');
+        return;
+      }
       setNamespaces(ns);
       setTables(ts);
       setSelectedTable(prev => prev && ts.some(item => item.name === prev) ? prev : ts[0]?.name || '');
     } catch (err) {
       if (seq===inventorySeq.current && !isAbortError(err)) {
-        setInventoryError(true);
+        setInventoryError('read');
         setTables([]);
         setSelectedTable('');
         onNotify('error', 'HBase', err instanceof Error ? err.message : String(err));
@@ -246,7 +253,7 @@ export const HBaseExplorer: React.FC<HBaseExplorerProps> = ({ clusterId, onOpenI
         </div>
 
         <div className="hb-table-list">
-          {inventoryError ? <p role="alert">{t('ux.hbaseCatalogError')}</p> : inventoryLoading ? <p role="status">{t('common.loading')}</p> : filteredTables.length === 0 ? (
+          {inventoryError ? <p role="alert">{inventoryError==='scope'?scopeCopy[locale].namespace:t('ux.hbaseCatalogError')}</p> : inventoryLoading ? <p role="status">{t('common.loading')}</p> : filteredTables.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">{t('exp.h.noTables')}</div>
           ) : (
             filteredTables.map((tb) => {

@@ -1,0 +1,112 @@
+Restarted http://127.0.0.1:55693 regression
+Edge 159.0.4402.78
+1366 Kafka ok qa_a east deposits => deposits deposits qa_a_east_CREDIT_900
+1366 Kafka delay qa_a east deposits => deposits deposits LATE_500
+1366 Kafka ok qa_a east withdrawals => withdrawals withdrawals qa_a_east_DEBIT_15
+1366 Kafka wrong-topic qa_a east withdrawals => deposits deposits CREDIT_900
+1366 FAIL Kafka wrong-topic must not show deposit as withdrawal
+1366 Kafka wrong-item qa_a east withdrawals => withdrawals deposits CREDIT_900
+1366 FAIL Kafka wrong-item must not show deposit as withdrawal
+1366 Kafka 503 qa_a east withdrawals
+1366 Kafka ok qa_a east withdrawals => withdrawals withdrawals qa_a_east_DEBIT_15
+1366 Kafka ok qa_a west deposits => deposits deposits qa_a_west_CREDIT_900
+1366 Kafka ok qa_b east deposits => deposits deposits qa_b_east_CREDIT_900
+1366 PASS Kafka late arrival, 503, retry, cluster and environment
+1366 HBase ok credits => credits
+1366 HBase wrong-table debits => credits
+1366 HBase 503 debits => debits
+1366 HBase ok debits => debits
+1366 PASS HBase table change, wrong table rejected, 503 and retry
+1366 Doris ok qa_b east ledger => ledger
+1366 Doris ok qa_b east books => books
+1366 Doris wrong-db qa_b east books => ledger
+1366 Doris visible 結果來源 qa_b / east / books 上限 200 1 筆結果 6 ms SELECT · ledger 複製 JSON amount  900
+1366 FAIL Doris books must not display ledger 900 as current result
+1366 Doris 503 qa_b east books => books
+1366 Doris ok qa_b east books => books
+1366 PASS Doris database change, explicit rebind, 503, retry
+375 Kafka ok qa_a east deposits => deposits deposits qa_a_east_CREDIT_900
+375 Kafka delay qa_a east deposits => deposits deposits LATE_500
+375 Kafka ok qa_a east withdrawals => withdrawals withdrawals qa_a_east_DEBIT_15
+375 Kafka wrong-topic qa_a east withdrawals => deposits deposits CREDIT_900
+375 FAIL Kafka wrong-topic must not show deposit as withdrawal
+375 Kafka wrong-item qa_a east withdrawals => withdrawals deposits CREDIT_900
+375 FAIL Kafka wrong-item must not show deposit as withdrawal
+375 Kafka 503 qa_a east withdrawals
+375 Kafka ok qa_a east withdrawals => withdrawals withdrawals qa_a_east_DEBIT_15
+375 Kafka ok qa_a west deposits => deposits deposits qa_a_west_CREDIT_900
+375 Kafka ok qa_b east deposits => deposits deposits qa_b_east_CREDIT_900
+375 PASS Kafka late arrival, 503, retry, cluster and environment
+375 HBase ok credits => credits
+375 HBase wrong-table debits => credits
+375 HBase 503 debits => debits
+375 HBase ok debits => debits
+375 PASS HBase table change, wrong table rejected, 503 and retry
+375 Doris ok qa_b east ledger => ledger
+375 Doris ok qa_b east books => books
+375 Doris wrong-db qa_b east books => ledger
+375 Doris visible 結果來源 qa_b / east / books 上限 200 1 筆結果 6 ms SELECT · ledger 複製 JSON amount  900
+375 FAIL Doris books must not display ledger 900 as current result
+375 Doris 503 qa_b east books => books
+375 Doris ok qa_b east books => books
+375 PASS Doris database change, explicit rebind, 503, retry
+Restarted http://127.0.0.1:58507 regression
+Edge 159.0.4402.78
+1366 catalog qa_a ok
+1366 catalog qa_a late
+1366 catalog qa_b ok
+1366 catalog qa_b 503
+1366 catalog qa_b ok
+1366 PASS catalog environment change, late A, 503, retry B
+1366 catalog qa_b mixed
+1366 FAIL qa_b catalog must not offer qa_a asset
+1366 catalog qa_b ok
+375 catalog qa_a ok
+375 catalog qa_a late
+375 catalog qa_b ok
+375 catalog qa_b 503
+375 catalog qa_b ok
+375 PASS catalog environment change, late A, 503, retry B
+375 catalog qa_b mixed
+375 FAIL qa_b catalog must not offer qa_a asset
+375 catalog qa_b ok
+Completed both viewports. Result identity violations: 8
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Result identity violations
++ actual - expected
+
++ [
++   '1366 Kafka wrong-topic must not show deposit as withdrawal',
++   '1366 Kafka wrong-item must not show deposit as withdrawal',
++   '1366 Doris books must not display ledger 900 as current result',
++   '375 Kafka wrong-topic must not show deposit as withdrawal',
++   '375 Kafka wrong-item must not show deposit as withdrawal',
++   '375 Doris books must not display ledger 900 as current result',
++   '1366 qa_b catalog must not offer qa_a asset',
++   '375 qa_b catalog must not offer qa_a asset'
++ ]
+- []
+
+    at file:///[R140]/platform-ui/tests/explorer-qa137.browser.mjs:275:8
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: [
+    '1366 Kafka wrong-topic must not show deposit as withdrawal',
+    '1366 Kafka wrong-item must not show deposit as withdrawal',
+    '1366 Doris books must not display ledger 900 as current result',
+    '375 Kafka wrong-topic must not show deposit as withdrawal',
+    '375 Kafka wrong-item must not show deposit as withdrawal',
+    '375 Doris books must not display ledger 900 as current result',
+    '1366 qa_b catalog must not offer qa_a asset',
+    '375 qa_b catalog must not offer qa_a asset'
+  ],
+  expected: [],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.21.0

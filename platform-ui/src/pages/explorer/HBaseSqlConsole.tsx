@@ -1,3 +1,4 @@
+import { matchesHBasePlan, scopeCopy } from './resultScope';
 import { useQueryDraft, type SwitchQuery, type QueryNoteRef } from './useQueryDraft';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -41,7 +42,7 @@ const EXAMPLES = [
 ];
 
 export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, seed, onNotify, switchRef, active = true, note }) => {
-  const { t } = useI18n();
+  const { t,locale } = useI18n();
   const [saved]=useState(()=>note?.current?.engine==='sql' && note.current.clusterId===clusterId?note.current:undefined);
   const {authored, request, dialog} = useQueryDraft(switchRef, active,!!saved);
   const [sql, setSql] = useState(saved?.sql??EXAMPLES[2]);
@@ -59,7 +60,7 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
     setSelectionRange([nextSql.length, nextSql.length]);
   }, [authored]);
   const [result, setResult] = useState<HBaseSqlQueryResponse | null>(null);
-  const [sqlError, setSqlError] = useState<{ code?: string; message: string } | null>(null);
+  const [sqlError, setSqlError] = useState<{ mismatch?: boolean; code?: string; message: string } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [copiedJson, setCopiedJson] = useState(false);
@@ -77,6 +78,10 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
         runningRequest.current=controller;
         const res = await bdpApi.hbaseExecuteSql(clusterId, trimmed,undefined,controller.signal);
         if(controller.signal.aborted)return;
+        if(!matchesHBasePlan(trimmed,res)){
+          setSqlError({mismatch:true,message:''});
+          return;
+        }
         setResult(res);
         setHistory((prev) => {
           const next = [{ sql: trimmed, at: Date.now() }, ...prev.filter((h) => h.sql !== trimmed)].slice(0, MAX_HISTORY);
@@ -226,20 +231,20 @@ export const HBaseSqlConsole: React.FC<HBaseSqlConsoleProps> = ({ clusterId, see
         {/* Error Banner */}
         {sqlError && (
           <div
-            data-testid="hbase-sql-error"
+            role="alert" data-testid="hbase-sql-error"
             className="rounded-2xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/10 p-4 flex items-start gap-3 text-sm text-rose-800 dark:text-rose-200"
           >
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <div className="space-y-0.5 min-w-0">
               <div className="font-semibold flex items-center gap-2">
-                <span>{t('exp.s.error')}</span>
+                <span>{sqlError.mismatch?scopeCopy[locale].title:t('exp.s.error')}</span>
                 {sqlError.code && (
                   <span className="px-1.5 py-0.5 rounded bg-rose-200/80 dark:bg-rose-500/25 font-mono text-[10px]">
                     {sqlError.code}
                   </span>
                 )}
               </div>
-              <div className="text-xs font-mono break-all">{sqlError.message}</div>
+              <div className="text-xs font-mono break-all">{sqlError.mismatch?scopeCopy[locale].hbase : sqlError.message}</div>
             </div>
           </div>
         )}

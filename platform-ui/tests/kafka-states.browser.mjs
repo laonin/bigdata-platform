@@ -30,8 +30,8 @@ export async function verifyKafka(page, shot) {
     const keyword = url.searchParams.get('keyword');
     if(keyword==='bad')return fail(route);
     if(keyword==='slow')await new Promise(resolve=>setTimeout(resolve,850));
-    const msg={partition:0,offset:9,timestamp:1700000000000,key:decoded('K'),value:decoded(keyword||'demo')};
-    return respond(route,{messages:[{...msg,headers:{region:'華北'},headerEntries:headers},
+    const msg={topic:id,partition:0,offset:9,timestamp:1700000000000,key:decoded('K'),value:decoded(keyword||'demo')};
+    return respond(route,{topic:id,partition:Number(url.searchParams.get('partition')),seek:url.searchParams.get('seek'),messages:[{...msg,headers:{region:'華北'},headerEntries:headers},
       {...msg,offset:8,headers:{legacy:'相容'}}],truncated:true,scannedCount:3,elapsedMs:8});
   });
   await page.goto(base+'/explorer',{waitUntil:'domcontentloaded'});

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 const {chromium} = createRequire(import.meta.url)(process.env.BDP_PW || 'playwright');
 export const before = process.argv.includes('--before');
-export async function isolatedReview(round,entry,exercise) {
+export async function isolatedReview(round,entry,exercise,{ephemeral=process.argv.includes('--ephemeral')}={}) {
   const phase=before?'before':'after';
   // Explicit integration replay uses the caller's UI build and leaves tracked evidence intact.
   const integration = !before && process.argv[2] === 'after';
@@ -44,7 +44,7 @@ export async function isolatedReview(round,entry,exercise) {
     try { return await listen(port); }
     catch (err) { if(!['EADDRINUSE','EACCES'].includes(err.code) || port===0) throw err; return listen(0); }
   }
-  const first = await start(18184);
+  const first = await start(ephemeral?0:18184);
   await stop();
   const origin = 'http://127.0.0.1:'+await start(first);
   console.log('Restarted',origin,before?'baseline':'regression');

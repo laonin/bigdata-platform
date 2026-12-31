@@ -753,8 +753,10 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
             <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
             <div className="min-w-0">
               <div className="text-sm font-semibold">{t('common.loadFailed')}</div>
-              <p className="text-xs opacity-90 mt-0.5">{t('common.loadFailedHint')}</p>
-              <div className="font-mono text-xs opacity-75 mt-1 break-all">{loadError}</div>
+              {loadError==='CATALOG_ENVIRONMENT_MISMATCH' ? <p className="text-sm">{copy.mismatch}</p> : <>
+                <p className="text-xs opacity-90 mt-0.5">{t('common.loadFailedHint')}</p>
+                <div className="font-mono text-xs opacity-75 mt-1 break-all">{loadError}</div>
+              </>}
             </div>
           </div>
           <button

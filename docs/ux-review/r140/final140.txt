@@ -1,0 +1,28 @@
+Restarted http://127.0.0.1:49853 regression
+Edge 159.0.4402.78
+r140 375 zh-TW PASS group and namespace guards
+r140 375 zh-TW PASS Kafka second item/partition/seek, HBase SQL, Doris SQL and catalog
+r140 375 zh-CN PASS group and namespace guards
+r140 375 zh-CN PASS Kafka second item/partition/seek, HBase SQL, Doris SQL and catalog
+r140 375 en PASS group and namespace guards
+r140 375 en PASS Kafka second item/partition/seek, HBase SQL, Doris SQL and catalog
+r140 375 ja PASS group and namespace guards
+r140 375 ja PASS Kafka second item/partition/seek, HBase SQL, Doris SQL and catalog
+r140 1366 zh-TW PASS group and namespace guards
+r140 1366 zh-TW PASS Kafka second item/partition/seek, HBase SQL, Doris SQL and catalog
+r140 1366 zh-CN PASS group and namespace guards
+r140 1366 zh-CN PASS Kafka second item/partition/seek, HBase SQL, Doris SQL and catalog
+r140 1366 en PASS group and namespace guards
+r140 1366 en PASS Kafka second item/partition/seek, HBase SQL, Doris SQL and catalog
+r140 1366 ja PASS group and namespace guards
+r140 1366 ja PASS Kafka second item/partition/seek, HBase SQL, Doris SQL and catalog
+Restarted http://127.0.0.1:50964 regression
+Edge 159.0.4402.78
+r140 375 zh-TW PASS mixed environment ID or code rejected, retry OK
+r140 1366 zh-TW PASS mixed environment ID or code rejected, retry OK
+r140 375 zh-CN PASS mixed environment ID or code rejected, retry OK
+r140 1366 zh-CN PASS mixed environment ID or code rejected, retry OK
+r140 375 en PASS mixed environment ID or code rejected, retry OK
+r140 1366 en PASS mixed environment ID or code rejected, retry OK
+r140 375 ja PASS mixed environment ID or code rejected, retry OK
+r140 1366 ja PASS mixed environment ID or code rejected, retry OK

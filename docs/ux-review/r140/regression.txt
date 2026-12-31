@@ -1,0 +1,32 @@
+### kafka-r97
+Restarted http://127.0.0.1:61826 regression
+Edge 159.0.4402.78
+1366 regression passed 12 reads
+375 regression passed 12 reads
+### datasources-r93
+Restarted http://127.0.0.1:52266 regression
+Edge 159.0.4402.78
+1366 diagnostics, stale probe, retry passed [ 1, 2, 1, 1 ]
+375 diagnostics, stale probe, retry passed [ 1, 2, 1, 1 ]
+### hbase-r104
+Restarted http://127.0.0.1:53263 regression
+Edge 159.0.4402.78
+1366 zh-TW pass 19 row GETs
+1366 zh-CN pass 19 row GETs
+1366 ja pass 19 row GETs
+1366 en pass 19 row GETs
+375 zh-TW pass 19 row GETs
+375 zh-CN pass 19 row GETs
+375 ja pass 19 row GETs
+375 en pass 19 row GETs
+### doris-r120
+Restarted http://127.0.0.1:51427 regression
+Edge 159.0.4402.78
+PASS 1366 zh-TW 10 synthetic SQL
+PASS 1366 zh-CN 10 synthetic SQL
+PASS 1366 en 10 synthetic SQL
+PASS 1366 ja 10 synthetic SQL
+PASS 375 zh-TW 10 synthetic SQL
+PASS 375 zh-CN 10 synthetic SQL
+PASS 375 en 10 synthetic SQL
+PASS 375 ja 10 synthetic SQL

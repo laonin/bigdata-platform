@@ -5,6 +5,7 @@ import {assetProbeKey} from '../utils/assetStatus';
 
 export const assetCopy = {
   'zh-TW': {
+    mismatch:'清單中的資料源與目前環境不符。已隱藏清單，請核對環境後重試。',
     probe:'叢集上次探測', object:'目標實體', mapping:'欄位型別', access:'我的權限',
     locked:'座標已鎖定，存在性未確認', unknown:'存在性未確認',
     declared:'已登記型別，未核對實體', missing:'未提供型別映射',
@@ -13,6 +14,7 @@ export const assetCopy = {
     mapped:'執行端已映射，執行前驗證', unmapped:'僅開發，執行端待映射',
   },
   'zh-CN': {
+    mismatch:'清单中的数据源与当前环境不符。已隐藏清单，请核对环境后重试。',
     probe:'集群上次探测', object:'目标实体', mapping:'字段类型', access:'我的权限',
     locked:'坐标已锁定，存在性未确认', unknown:'存在性未确认',
     declared:'已登记类型，未核对实体', missing:'未提供类型映射',
@@ -21,6 +23,7 @@ export const assetCopy = {
     mapped:'执行端已映射，执行前验证', unmapped:'仅开发，执行端待映射',
   },
   en: {
+    mismatch:'A data source did not match this environment. The list is hidden. Check your environment and retry.',
     probe:'Last cluster probe', object:'Target', mapping:'Field types', access:'My access',
     locked:'Coordinates locked. Existence unconfirmed', unknown:'Existence unconfirmed',
     declared:'Types registered, not checked against target', missing:'No type mapping provided',
@@ -29,6 +32,7 @@ export const assetCopy = {
     mapped:'Worker mapped. Check before execution', unmapped:'Design only. Worker mapping pending',
   },
   ja: {
+    mismatch:'データソースが現在の環境と一致しません。一覧を非表示にしました。環境を確認して再試行してください。',
     probe:'前回のクラスタ疎通', object:'対象の実体', mapping:'列の型', access:'自分の権限',
     locked:'座標確定済み、存在は未確認', unknown:'存在は未確認',
     declared:'型は登録済み、実体と未照合', missing:'型の対応情報なし',
