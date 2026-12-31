@@ -247,9 +247,18 @@ final class UsdWithdrawalRule {
                 "期間を確認し、日数の数字の間に空白や改行を入れないでください。",
                 "Check the period. Do not separate the digits of the day count with spaces or line breaks."));
         String text = compact(message);
-        if (rulesOnly) {
-            var daily = DailyTradeRule.parse(text, locale, metadata, preferred);
+        // Preserve the existing per-user withdrawal rule's detailed field and rate recovery.
+        Integer days = completeDays(text);
+        if (days == null) {
+            var daily = DailyTradeRule.parse(text, locale, metadata, preferred, rulesOnly);
             if (daily != null) return daily;
+        }
+        var sources = metadata.getKafkaSources();
+        var source = preferred==null ? (sources.size()==1?sources.get(0):null)
+                : sources.stream().filter(s -> preferred.equals(s.getDatasourceId())).findFirst().orElse(null);
+        if (source != null) {
+            String gap = TradeRequestGaps.review(text, locale, source, null);
+            if (gap != null) return clarify(gap);
         }
         var scope = TradeScope.read(text);
         var window = TradeWindow.read(text);
@@ -273,7 +282,6 @@ final class UsdWithdrawalRule {
         }
         String limitation = scope.limitation(locale, prior, rulesOnly);
         if (limitation != null) return clarify(limitation);
-        Integer days = completeDays(text);
         boolean revision = false;
         if (days == null && sameMetric(prior)) {
             var edit = PERIOD_EDIT.matcher(text);
@@ -310,9 +318,6 @@ final class UsdWithdrawalRule {
         }
         if (days<2 || days>365) return clarify(AiLocalizedTextBuilder.msg(locale,
                 "請指定 2 至 365 個 UTC 日。","请指定 2 至 365 个 UTC 日。","UTC で 2～365 日を指定してください。","Specify 2–365 UTC days."));
-        var sources = metadata.getKafkaSources();
-        var source = preferred==null ? (sources.size()==1?sources.get(0):null)
-                : sources.stream().filter(s -> preferred.equals(s.getDatasourceId())).findFirst().orElse(null);
         String summary = scope(locale, days) + "\n";
         if (source == null || (revision && (!source.getDatasourceCode().equals(prior.getSourceDatasourceCode())
                 || !StructuredIntentValidator.resolveTableName(source).equals(prior.getSourceTable()))))

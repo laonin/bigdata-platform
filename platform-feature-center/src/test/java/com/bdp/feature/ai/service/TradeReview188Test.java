@@ -1,0 +1,243 @@
+package com.bdp.feature.ai.service;
+
+import com.bdp.feature.ai.config.AiProperties;
+import com.bdp.feature.ai.dto.LlmDialogueOutput;
+import com.bdp.feature.ai.dto.StructuredFeatureIntent;
+import com.bdp.feature.ai.skill.FeatureDevSkillRegistry;
+import com.bdp.feature.dto.CrossSourceMetadataContext;
+import com.bdp.feature.service.FeatureScriptGeneratorService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.core.io.DefaultResourceLoader;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TradeReview188Test {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final FeatureDevSkillRegistry.SkillDefinition SKILL = new FeatureDevSkillRegistry(
+            new AiProperties(), new DefaultResourceLoader(), JSON).getActiveSkill();
+    private final CrossSourceMetadataContext ctx = new CrossSourceMetadataContext();
+    private final StructuredIntentValidator validator = new StructuredIntentValidator(JSON);
+    private final Map<String,String> fields = new HashMap<>(Map.of("user_id","STRING", "amount","DECIMAL",
+            "event_time","BIGINT","biz_type","STRING","currency","STRING","channel","STRING"));
+
+    TradeReview188Test() {
+        var src = new CrossSourceMetadataContext.KafkaSourceSchema();
+        src.setDatasourceCode("qa_events");
+        src.setDatasourceId(22L);
+        src.setCandidateDimensions(List.of("user_id","currency","channel"));
+        src.setTableSchemas(Map.of("tableName","ledger", "fields",fields));
+        var fx = new CrossSourceMetadataContext.HBaseLookupSchema();
+        fx.setDatasourceId(33L);
+        fx.setDatasourceCode("rates");
+        fx.setTableName("rates");
+        fx.setColumnFamily("data");
+        fx.setQualifiers(List.of("usd_rate"));
+        fx.setRowKeyRule("currency");
+        ctx.setKafkaSources(List.of(src));
+        ctx.setHbaseLookups(List.of(fx));
+        ctx.setApprovedTargetTables(Map.of("DORIS", List.of("metrics")));
+    }
+
+    private static final String STATUS = "往前滾動4小时 充值，帮我把单笔最高金额按用户列出來，先换算 USD 再统计，僅保留已完成交易";
+    private static final String CHANNEL = "按渠道代碼统计近5日的提現最大一笔金额，逐笔折U";
+
+    private StructuredIntentValidator.ValidationOutcome review(String text, String loc, LlmDialogueOutput out, StructuredFeatureIntent previous) {
+        return validator.validate(text,loc,out,ctx,SKILL,22L,"DORIS","metrics",45L,true,previous,true);
+    }
+
+    @Test void completionAndTimeMustBothBeExplained() {
+        var response=UsdWithdrawalRule.parse(STATUS,"zh-TW",ctx,22L,null,false);
+        assertNotNull(response);
+        var checked=review(STATUS,"zh-TW",response,null);
+        assertEquals("NEEDS_CLARIFICATION",checked.status());
+        assertNull(checked.validatedIntent());
+        for (String required : List.of("完成","來源缺少","狀態","UTC 小時","MAX","DEPOSIT","USD","user_id"))
+            assertTrue(checked.assistantReply().contains(required),checked.assistantReply());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter='|', value={
+            CHANNEL + "|channel|5|WITHDRAW|MAX",
+            "按渠道统计最近21日的提款金额最大值，逐笔折U|channel|21|WITHDRAW|MAX",
+            "以用户ID为单位，近365天的金额最大值是多少？交易限提款，逐笔折U。|user_id|365|WITHDRAW|MAX",
+            "以渠道為單位，最近2天的金額最低值，交易僅限充值，逐筆換算美元|channel|2|DEPOSIT|MIN",
+            "近12日按channel統計入金單筆最高金額，先折算USD再統計|channel|12|DEPOSIT|MAX",
+            "依渠道代碼計算過去3日出金折U總額|channel|3|WITHDRAW|SUM"})
+    void actualCompiledDimensions(String text, String dim, int days, String direction, String metric) {
+        if (dim.equals("channel")) {
+            fields.remove("user_id");
+            ctx.getKafkaSources().get(0).setCandidateDimensions(List.of("channel"));
+        }
+        for (boolean rulesOnly : List.of(false,true)) {
+            var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,rulesOnly);
+            assertNotNull(out);
+            assertEquals("PRODUCE_INTENT",out.getAction(),out.getClarificationQuestions().toString());
+            var result=review(text,"zh-TW",out,null);
+            assertEquals("READY_FOR_DRAFT",result.status(),result.assistantReply());
+            var i=result.validatedIntent();
+            assertEquals(metric,i.getMetricType());
+            assertEquals(direction,i.getFilterBizType());
+            assertEquals("DAY",i.getWindowUnit());
+            assertEquals(days,i.getWindowValue());
+            assertEquals(days*86400L,i.getWindowSizeSeconds());
+            assertEquals(List.of(dim),i.getDimensions());
+            assertTrue(i.isUseFxConversion());
+            assertEquals("USD",i.getTargetCurrency());
+            i.setSinkDatasourceId(45L);
+            var bundle=new FeatureScriptGeneratorService().compileFromStructuredIntent(i,ctx,result.resolvedKafka(),
+                    result.resolvedLookup(),new FeatureScriptGeneratorService.AiTraceabilityMeta("fixture","synthetic","test","a",1));
+            assertEquals(List.of(dim),bundle.summary().getDimensions());
+            assertEquals(List.of(33L),bundle.lookupDatasourceIds());
+            assertTrue(bundle.groovyScript().contains("getString('"+dim+"')"));
+            if (dim.equals("channel")) assertFalse(bundle.groovyScript().contains("getString('user_id')"));
+            assertTrue(bundle.pythonScript().contains(metric+"(CASE WHEN UPPER(t.currency)"));
+            var summary=UsdWithdrawalRule.review("zh-TW",i);
+            assertTrue(summary.contains(dim.equals("channel") ? "[channel]" : "每位用戶"),summary);
+            assertTrue(summary.contains("rates.usd_rate"),summary);
+        }
+    }
+
+    @ParameterizedTest @CsvSource(delimiter='|', value={
+            "zh-TW|僅保留已完成的交易|完成|來源缺少",
+            "zh-CN|只看已完成订单|完成|来源缺少",
+            "en|completed transactions only|completion|No verifiable",
+            "ja|完了した取引のみ|完了|確認可能な状態列がありません"})
+    void completionCannotBeIgnoredEvenWithAcknowledgedTime(String loc,String filter,String status,String missing) {
+        String request = "近4小時按用戶統計出金最大金額，先折U再統計，"+filter+"，接受 UTC 小時分桶";
+        var proposal=UsdWithdrawalRule.parse(CHANNEL,loc,ctx,22L,null,true);
+        var i=proposal.getIntent();
+        i.setDimensions(List.of("user_id"));
+        i.setWindowValue(4);
+        i.setWindowUnit("HOUR");
+        var result=validator.validate(request,loc,proposal,ctx,SKILL,22L,"DORIS","metrics",45L,true,null,false);
+        assertEquals("NEEDS_CLARIFICATION",result.status());
+        assertNull(result.validatedIntent());
+        assertTrue(result.assistantReply().contains(status),result.assistantReply());
+        assertTrue(result.assistantReply().contains(missing),result.assistantReply());
+        fields.put("order_status","STRING");
+        var candidate=review(request,loc,proposal,null);
+        assertNull(candidate.validatedIntent());
+        assertFalse(candidate.assistantReply().contains(missing),candidate.assistantReply());
+        assertTrue(candidate.assistantReply().contains(status),candidate.assistantReply());
+    }
+
+    @Test void aPriorUserKeyOrAChangedProposalCannotAddAGroupingKey() {
+        var previous=UsdWithdrawalRule.parse("近3天按用戶計算出金折U最大金額","zh-TW",ctx,22L,null,true).getIntent();
+        assertEquals(List.of("user_id"),previous.getDimensions());
+        var response=UsdWithdrawalRule.parse(CHANNEL,"zh-TW",ctx,22L,previous,false);
+        var result=review(CHANNEL,"zh-TW",response,previous);
+        assertEquals("READY_FOR_DRAFT",result.status(),result.assistantReply());
+        response.getIntent().setDimensions(List.of("user_id","channel"));
+        assertNull(review(CHANNEL,"zh-TW",response,previous).validatedIntent());
+    }
+
+    @Test void missingAndAmbiguousKeysOrRatesCannotBeGuessed() {
+        var source=ctx.getKafkaSources().get(0);
+        var out=UsdWithdrawalRule.parse(CHANNEL,"en",ctx,22L,null,false);
+        fields.remove("channel");
+        assertEquals("CLARIFY",UsdWithdrawalRule.parse(CHANNEL,"en",ctx,22L,null,false).getAction());
+        var rejected=review(CHANNEL,"en",out,null);
+        assertNull(rejected.validatedIntent());
+        assertTrue(rejected.assistantReply().contains("channel"));
+        fields.put("channel","STRING");
+        source.setCandidateDimensions(List.of("user_id"));
+        assertEquals("CLARIFY",UsdWithdrawalRule.parse(CHANNEL,"en",ctx,22L,null,false).getAction());
+        assertNull(review(CHANNEL,"en",out,null).validatedIntent());
+        source.setCandidateDimensions(List.of("user_id","channel"));
+        fields.put("channel_code","STRING");
+        assertEquals("CLARIFY",UsdWithdrawalRule.parse(CHANNEL,"en",ctx,22L,null,false).getAction());
+        fields.remove("channel_code");
+        ctx.setHbaseLookups(List.of());
+        assertEquals("CLARIFY",UsdWithdrawalRule.parse(CHANNEL,"en",ctx,22L,null,false).getAction());
+    }
+
+    @Test void completingTheReportIsNotATransactionStatus() {
+        var candidate=UsdWithdrawalRule.parse(CHANNEL,"zh-TW",ctx,22L,null,true);
+        var valid=review("請完成統計，"+CHANNEL,"zh-TW",candidate,null);
+        assertEquals("READY_FOR_DRAFT",valid.status(),valid.assistantReply());
+    }
+
+    @ParameterizedTest @ValueSource(strings={
+            CHANNEL+"，僅保留已完成交易",CHANNEL+"，只看 APP 渠道",CHANNEL+"，單筆超過 100",
+            CHANNEL+"，另依原幣分組",CHANNEL+"，先取最大再折算",
+            "按渠道統計近5日的提現次數，逐筆折U", "按渠道统计最近21日的提款金额最大值，逐笔折欧元",
+            "以用户ID为单位，近366天的金额最大值是多少？交易限提款，逐笔折U。",
+            "以用户ID为单位，近365天的金额最大值是多少？交易不限提款，逐笔折U。"})
+    void extraConditionsAreNeverDropped(String text) {
+        var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true);
+        assertNotNull(out);
+        assertNull(out.getIntent(),text);
+    }
+
+    private static final String MEMBER = "想查一下最近28日的提币，分组用每个人的各个渠道。只需要交易次数。，增加會員等级維度";
+    private static final String PERIOD = "出金金额逐笔折U后按使用者加总，週期还要再定";
+
+    @Test void unsupportedMembershipKeyNeedsMappingNotConversion() {
+        for (boolean rulesOnly:List.of(true,false)) {
+            var response=UsdWithdrawalRule.parse(MEMBER,"zh-TW",ctx,22L,null,rulesOnly);
+            assertNotNull(response);
+            var result=review(MEMBER,"zh-TW",response,null);
+            assertNull(result.validatedIntent());
+            String reply=result.assistantReply();
+            for (String term : List.of("會員等級","維度","28","COUNT","WITHDRAW","channel","user_id"))
+                assertTrue(reply.contains(term),reply);
+            assertFalse(reply.contains("折算"),reply);
+        }
+    }
+
+    @Test void unspecifiedPeriodShouldNotBecomeAnAssumedDuration() {
+        for (boolean rulesOnly:List.of(true,false)) {
+            var response=UsdWithdrawalRule.parse(PERIOD,"zh-CN",ctx,22L,null,rulesOnly);
+            assertNotNull(response);
+            var result=review(PERIOD,"zh-CN",response,null);
+            assertNull(result.validatedIntent());
+            String reply=result.assistantReply();
+            for (String term : List.of("时间","SUM","WITHDRAW","USD","user_id")) assertTrue(reply.contains(term),reply);
+            assertEquals(1,result.clarificationQuestions().size());
+            assertFalse(reply.contains("其他币别"),reply);
+        }
+    }
+
+    @Test void aModelCannotGuessTheMissingPeriodOrSilentlyOmitTier() {
+        var arbitrary=UsdWithdrawalRule.parse("按用戶統計近5天出金折U總額","zh-TW",ctx,22L,null,true);
+        assertNull(validator.validate(PERIOD,"zh-TW",arbitrary,ctx,SKILL,22L,"DORIS","metrics",45L,true,
+                arbitrary.getIntent(),false).validatedIntent());
+        var count=UsdWithdrawalRule.parse("按用戶和渠道統計近28天的提款筆數","zh-TW",ctx,22L,null,true);
+        assertNotNull(count.getIntent());
+        assertNull(review(MEMBER,"zh-TW",count,null).validatedIntent());
+        fields.put("member_level","STRING");
+        assertNull(review(MEMBER,"zh-TW",count,null).validatedIntent());
+        ctx.getKafkaSources().get(0).setCandidateDimensions(List.of("user_id","channel","member_level"));
+        assertNull(review(MEMBER,"zh-TW",count,null).validatedIntent());
+        count.getIntent().setDimensions(List.of("user_id","channel","member_level"));
+        var approved=review(MEMBER,"zh-TW",count,null);
+        assertEquals("READY_FOR_DRAFT",approved.status(),approved.assistantReply());
+        fields.put("member_tier","STRING");
+        ctx.getKafkaSources().get(0).setCandidateDimensions(List.of("user_id","channel","member_level","member_tier"));
+        assertNull(review(MEMBER,"zh-TW",count,null).validatedIntent());
+    }
+
+    @ParameterizedTest @CsvSource(delimiter='|', value={
+            "zh-CN|按会员等级分组统计近30天入金笔数|会员等级",
+            "en|Count withdrawals by membership tier for the last 7 days|membership tier",
+            "ja|直近5日、会員ランク別の出金件数|会員ランク",
+            "zh-TW|提現加總，期間未定|統計期間",
+            "en|Withdrawal sum, duration undecided|duration",
+            "ja|出金合計、期間は未定|集計期間"})
+    void reviewOnlyTheUnresolvedAxis(String loc,String message,String phrase) {
+        var response=UsdWithdrawalRule.parse(message,loc,ctx,22L,null,false);
+        assertNotNull(response);
+        var checked=review(message,loc,response,null);
+        assertEquals("NEEDS_CLARIFICATION",checked.status());
+        assertTrue(checked.assistantReply().contains(phrase),checked.assistantReply());
+        assertNull(checked.validatedIntent());
+    }
+}

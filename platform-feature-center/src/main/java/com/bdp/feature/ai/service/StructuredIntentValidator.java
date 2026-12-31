@@ -44,6 +44,15 @@ public class StructuredIntentValidator {
             Pattern.CASE_INSENSITIVE
     );
 
+    // Require a transaction noun or an explicit filter. "Please complete the report" is not a filter.
+    private static final Pattern COMPLETION_FILTER = Pattern.compile(
+            "(?:[已未]完成的?|完成的)(?:交易|[訂订][單单]|充值|入金|出金|提[現现])"
+                    + "|(?:只|[僅仅])(?:保留|看|算|[統统][計计])(?:[已未]完成|完成(?:交易|[訂订][單单]))"
+                    + "|(?:交易|[訂订][單单])(?:已|未)完成"
+                    + "|完了(?:した|済みの?)(?:取引|注文|入金|出金)|(?:取引|注文)完了のみ"
+                    + "|\\bcompleted\\s+(?:transactions?|orders?|deposits?|withdrawals?|payments?)\\b",
+            Pattern.CASE_INSENSITIVE);
+
     // 2. Specific channel value filter (NOT grouping!) across zh-TW / zh-CN / ja / en
     private static final Pattern CHANNEL_VALUE_FILTER_PATTERN = Pattern.compile(
             "((只算|僅算|仅算|只統計|只统计|僅統計|仅统计|只要|僅限|仅限|限定|只看|僅看|仅看|過濾|过滤|篩選|筛选)\\s*[A-Za-z0-9_\\-]{1,16}\\s*(渠道|通道|端|channel))|"
@@ -224,17 +233,31 @@ public class StructuredIntentValidator {
         String msgText = userMessage == null ? "" : userMessage.trim();
 
         // A provider can omit additionalFilterFields. Verify the request even when a candidate column exists.
-        if (ORDER_STATUS_FILTER_PATTERN.matcher(Normalizer.normalize(msgText, Normalizer.Form.NFKC)).find()) {
+        String normalized = Normalizer.normalize(msgText, Normalizer.Form.NFKC);
+        boolean completion = COMPLETION_FILTER.matcher(normalized).find();
+        if (completion || ORDER_STATUS_FILTER_PATTERN.matcher(normalized).find()) {
             boolean candidate = hasStatusColumn(approvedFields);
             unsupported.clear();
-            unsupported.add(new UnsupportedConstraint(
-                    AiLocalizedTextBuilder.msg(loc, "依訂單成功／失敗狀態過濾", "按订单成功／失败状态过滤", "注文成功／失敗ステータスでの絞り込み", "Order success/failure status filter"),
-                    candidate ? "status_filter" : "order_status / status", statusReason(loc, candidate)));
-            questions = List.of(statusRecovery(loc));
+            String label = completion
+                    ? AiLocalizedTextBuilder.msg(loc, "交易完成狀態", "交易完成状态", "取引の完了状態", "Transaction completion status")
+                    : AiLocalizedTextBuilder.msg(loc, "依訂單成功／失敗狀態過濾", "按订单成功／失败状态过滤", "注文成功／失敗ステータスでの絞り込み", "Order success/failure status filter");
+            String reason = (completion ? label + " · " : "") + statusReason(loc, candidate);
+            unsupported.add(new UnsupportedConstraint(label, candidate ? "status_filter" : "order_status / status", reason));
+            String request = UsdWithdrawalRule.compact(msgText);
+            var period = TradeWindow.read(request);
+            String advice = statusRecovery(loc);
+            if (period != null && !period.days() && !period.accepted(request)) {
+                String terms = TradeIntentCheck.confirmedTerms(request, TradeScope.read(request), loc);
+                String boundary = period.explain(loc);
+                questions = List.of(advice, boundary);
+                advice += " " + terms + " " + boundary;
+            } else {
+                questions = List.of(advice);
+            }
             issues.add(candidate ? "Unverified status mapping and unsupported status filter" : "Missing order status column in approved schema");
             return new ValidationOutcome(
                     "NEEDS_CLARIFICATION",
-                    AiLocalizedTextBuilder.buildClarifySummary(loc, unsupported, questions),
+                    reason + " " + advice,
                     questions, unsupported, issues, null, resolvedKafka, null
             );
         }
@@ -351,6 +374,11 @@ public class StructuredIntentValidator {
         }
 
         String compact = UsdWithdrawalRule.compact(msgText);
+        String gap = TradeRequestGaps.review(compact, loc, resolvedKafka, raw);
+        if (gap != null && !"REJECT".equals(output.getAction())) {
+            return new ValidationOutcome("NEEDS_CLARIFICATION", gap, List.of(gap), List.of(),
+                    List.of("Unresolved grouping or period"), null, resolvedKafka, null);
+        }
         boolean grouped = TradeIntentCheck.byCurrency(compact);
         String missingCurrency = grouped ? CurrencyReview.unavailable(loc, approvedFields, candidateSet) : null;
         boolean rejected = "REJECT".equals(output.getAction());

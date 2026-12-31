@@ -93,6 +93,8 @@ final class TradeIntentCheck {
                 || scope.direction()!=TradeScope.Direction.UNSPECIFIED && !scope.direction().name().equals(direction))
             errors.add("biz_type");
         if (scope.channel() && !dimensions.contains("channel")) errors.add("channel");
+        var explicitKeys = DailyTradeRule.explicitDimensions(text);
+        if (!explicitKeys.isEmpty() && !explicitKeys.equals(dimensions)) errors.add("dimensions " + explicitKeys);
         boolean user = USER.matcher(text).find();
         if (user && !dimensions.contains("user_id")) errors.add("user_id");
         boolean explicitMetric = false;
@@ -110,7 +112,7 @@ final class TradeIntentCheck {
 
         // A new full specification stands on its own. In an edit, every axis
         // not changed by the user must agree with the preceding approved intent.
-        boolean complete = specified && explicitMetric && user && scope.direction()!=TradeScope.Direction.UNSPECIFIED;
+        boolean complete = specified && explicitMetric && (user || !explicitKeys.isEmpty()) && scope.direction()!=TradeScope.Direction.UNSPECIFIED;
         if (previous!=null && !complete && (EDIT.matcher(text).find() || specified || separate || combined
                 || nativeAmount || convert || scope.direction()!=TradeScope.Direction.UNSPECIFIED)) {
             if (!specified && (!window.equals(previous.getWindowType())

@@ -10,30 +10,58 @@ import static com.bdp.feature.ai.service.AiLocalizedTextBuilder.msg;
 /** Only complete day-based requests qualify. Never discard unconsumed qualifiers. */
 final class DailyTradeRule {
     private DailyTradeRule() {}
-    private static final String PERIOD = "(?:近|最近|[過过]去)([1-9][0-9]{0,2})[天日]";
-    private static final String GROUP = "(?:按|每位|每[個个])(?:用[戶户]|使用者)(?:[與与和及](渠道|[幣币][別别種种]))?";
-    private static final String ACTION = "(?:統計|统计|計算|计算|算)?";
+    private static final String PERIOD = "(?:近|最近|[過过]去)[1-9][0-9]{0,2}[天日]";
+    private static final String CHANNEL = "(?:渠道|channel)(?:代[碼码])?";
+    private static final String USER = "(?:用[戶户](?:id)?|使用者|user_id)";
+    private static final String GROUP = "(?:(?:按|依|每[個个])" + CHANNEL
+            + "|(?:按|依|每位|每[個个])" + USER + "(?:[與与和及](?:渠道|[幣币][別别種种]))?"
+            + "|以(?:" + CHANNEL + "|" + USER + ")[為为][單单]位)";
+    private static final String ACTION = "(?:[統统][計计]|[計计]算|算)?";
+    private static final String DIRECTION = "(?:入金|存入|存款|充值|提款|出金|提[現现])";
     private static final String FX = "(?:折(?:合|算)?|[換换]算)(?:[為为成])?(?:美元|usd|u)";
+    private static final String METRIC = "(?:次[數数]|[筆笔][數数]|[總总]金?[額额]|金[額额]合[計计]|累[計计]金[額额]"
+            + "|(?:[單单][筆笔])?最[大小高低](?:一[筆笔])?金[額额]|金[額额]的?最[大小高低]值)";
     private static final Pattern REQUEST = Pattern.compile(
-            "(?:"+GROUP+ACTION+PERIOD+"|"+PERIOD+GROUP+ACTION+")的?"
-            + "(?<direction>入金|存入|存款|充值|提款|出金|提[現现])的?(?<fx>"+FX+")?"
-            + "(?<metric>次[數数]|[筆笔][數数]|最[大小高低]金[額额]|[總总]金?[額额]|金[額额]合[計计]|累[計计]金[額额])"
-            + "(?:,?(?:先(?<convert>"+FX+")再(?:統計|统计|加[總总])|(?<native>保留原[幣币]|不[換换][匯汇])))?");
+            "(?:(?<group>" + GROUP + "),?" + ACTION + "(?<period>" + PERIOD + ")"
+            + "|(?<periodFirst>" + PERIOD + "),?(?<groupLast>" + GROUP + ")" + ACTION + ")的?"
+            + "(?:(?<direction>" + DIRECTION + ")的?(?<fx>" + FX + ")?(?<metric>" + METRIC + ")"
+            + "|(?<metricFirst>" + METRIC + ")(?:是多少)?[,?]交易[僅仅]?限(?<directionLast>" + DIRECTION + "))"
+            + "(?:,?(?:先(?<convert>" + FX + ")再(?:[統统][計计]|加[總总])|逐[筆笔](?<perEvent>" + FX
+            + ")|(?<native>保留原[幣币]|不[換换][匯汇])))?");
 
-    static LlmDialogueOutput parse(String text, String locale, CrossSourceMetadataContext ctx, Long preferred) {
+    private static List<String> dimensions(String group) {
+        boolean user = group.matches(".*" + USER + ".*");
+        if (!user) return List.of("channel");
+        if (group.endsWith("渠道")) return List.of("user_id", "channel");
+        if (group.matches(".*[幣币][別别種种]$")) return List.of("user_id", "currency");
+        return List.of("user_id");
+    }
+
+    static List<String> explicitDimensions(String text) {
+        var m = REQUEST.matcher(text);
+        if (!m.matches()) return List.of();
+        return dimensions(m.group("group") == null ? m.group("groupLast") : m.group("group"));
+    }
+
+    static LlmDialogueOutput parse(String text, String locale, CrossSourceMetadataContext ctx, Long preferred, boolean rulesOnly) {
         var m = REQUEST.matcher(text);
         if (!m.matches()) return null;
-        String group = m.group(1) == null ? m.group(4) : m.group(1);
-        int days = Integer.parseInt(m.group(2) == null ? m.group(3) : m.group(2));
-        String metric = switch (m.group("metric").substring(0,2)) {
-            case "次數", "次数", "筆數", "笔数" -> "COUNT";
-            case "最大", "最高" -> "MAX";
-            case "最小", "最低" -> "MIN";
-            default -> "SUM";
-        };
-        boolean fx = m.group("fx")!=null || m.group("convert")!=null;
-        boolean byCurrency = group!=null && !"渠道".equals(group);
-        if (days<2 || days>365 || fx && (m.group("native")!=null || byCurrency || metric.equals("COUNT"))
+        var dims = dimensions(m.group("group") == null ? m.group("groupLast") : m.group("group"));
+        boolean channelOnly = dims.equals(List.of("channel"));
+        // Keep existing model-assisted paths except for explicit channel grouping and per-event FX requests.
+        if (!rulesOnly && !channelOnly && m.group("perEvent") == null) return null;
+        String period = m.group("period") == null ? m.group("periodFirst") : m.group("period");
+        int days = Integer.parseInt(period.replaceAll("[^0-9]", ""));
+        String direction = m.group("direction") == null ? m.group("directionLast") : m.group("direction");
+        String metricText = m.group("metric") == null ? m.group("metricFirst") : m.group("metric");
+        String metric = metricText.matches(".*最[大高].*") ? "MAX" : metricText.matches(".*最[小低].*") ? "MIN"
+                : metricText.matches("[次筆笔][數数]") ? "COUNT" : "SUM";
+        boolean fx = m.group("fx")!=null || m.group("convert")!=null || m.group("perEvent")!=null;
+        boolean byCurrency = dims.contains("currency");
+        if (days<2 || days>365) return UsdWithdrawalRule.clarify(msg(locale,
+                "請指定 2 至 365 個 UTC 日。", "请指定 2 至 365 个 UTC 日。",
+                "UTC で 2～365 日を指定してください。", "Specify 2–365 UTC days."));
+        if (fx && (m.group("native")!=null || byCurrency || metric.equals("COUNT"))
                 || !fx && !byCurrency && !metric.equals("COUNT")
                 || text.matches(".*再加[總总]") && !metric.equals("SUM")) return null;
         var sources = ctx.getKafkaSources().stream()
@@ -41,14 +69,30 @@ final class DailyTradeRule {
         if (sources.size()!=1) return UsdWithdrawalRule.clarify(msg(locale,"請選擇一個來源。","请选择一个来源。",
                 "ソースを一つ選択してください。","Select one source."));
         var source = sources.get(0);
+        var fields = StructuredIntentValidator.extractApprovedFieldNames(source);
+        if (channelOnly && text.matches(".*代[碼码].*") && fields.stream()
+                .anyMatch(f -> "channelcode".equalsIgnoreCase(f.replace("_","")))) {
+            return UsdWithdrawalRule.clarify(msg(locale,
+                    "來源含渠道代碼欄。請明確指定要分組的欄位，不會自動替換為 channel。",
+                    "来源含渠道代码字段。请明确指定分组字段，不会自动换成 channel。",
+                    "チャネルコード列があります。集計キーを指定してください。channel に置き換えません。",
+                    "A channel code column exists. Specify the grouping field. It will not be replaced by channel."));
+        }
+        if (channelOnly && (!fields.contains("channel") || !source.getCandidateDimensions().contains("channel"))) {
+            return UsdWithdrawalRule.clarify(msg(locale,
+                    "請選擇有 channel 欄位、且已核准以此欄分組的來源。",
+                    "请选择有 channel 字段且已核准按该字段分组的来源。",
+                    "channel 列があり、この列での集計が承認されたソースを選択してください。",
+                    "Select a source with a channel field approved for grouping."));
+        }
         var intent = new StructuredFeatureIntent();
         intent.setSourceDatasourceCode(source.getDatasourceCode());
         intent.setSourceTable(StructuredIntentValidator.resolveTableName(source));
-        intent.setDimensions(group==null ? List.of("user_id") : List.of("user_id",byCurrency?"currency":"channel"));
+        intent.setDimensions(dims);
         intent.setWindowType("ROLLING");
         intent.setWindowUnit("DAY");
         intent.setWindowValue(days);
-        intent.setFilterBizType(TradeScope.read(m.group("direction")).direction().name());
+        intent.setFilterBizType(TradeScope.read(direction).direction().name());
         intent.setMetricType(metric);
         intent.setAmountField("amount");
         intent.setUseFxConversion(fx);
