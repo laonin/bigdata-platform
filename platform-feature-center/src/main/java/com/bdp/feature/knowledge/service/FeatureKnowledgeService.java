@@ -191,7 +191,7 @@ public class FeatureKnowledgeService {
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         String[] terms = q.isBlank() ? new String[0] : q.split("\\s+");
 
-        return knowledgeRepository.findByEnvironmentIdOrderByFeatureIdAsc(environment.id()).stream()
+        return knowledgeRepository.currentEntries(environment.id()).stream()
                 .filter(e -> status == null || status.equals(e.getFeatureStatus()))
                 .filter(e -> {
                     if (terms.length == 0) return true;
@@ -211,7 +211,7 @@ public class FeatureKnowledgeService {
         if (featureCode == null || featureCode.isBlank()) {
             throw new BdpException("KNOWLEDGE_NOT_FOUND", "Feature code is required", 404);
         }
-        BdpFeatureKnowledgeEntity entity = knowledgeRepository.findByEnvironmentIdAndFeatureCodeIgnoreCase(environment.id(), featureCode.trim())
+        BdpFeatureKnowledgeEntity entity = knowledgeRepository.currentEntry(environment.id(), featureCode.trim())
                 .orElseThrow(() -> new BdpException("KNOWLEDGE_NOT_FOUND",
                         "Confirmed feature not found in knowledge base: " + featureCode, 404));
         return toDto(entity);
@@ -251,10 +251,10 @@ public class FeatureKnowledgeService {
                 if (!Set.of("user_id", "biz_type", "event_time", "dim_fx_rate", "usd_rate", "rate_usd",
                         "fin_ledger", "order_status", "tx_status", "is_success", "kafka_fin_ledger_rt").contains(candidate)) {
                     String notFound = AiLocalizedTextBuilder.msg(loc,
-                            "特徵知識庫中查無編碼為 " + candidate + " 的已確認特徵（目前共有 " + allItems.size() + " 筆已確認特徵）。",
-                            "特征知识库中未找到编码为 " + candidate + " 的已确认特征（当前共有 " + allItems.size() + " 条已确认特征）。",
-                            "特徴量ナレッジベースにコード " + candidate + " の確定済み特徴量は見つかりませんでした（現在 " + allItems.size() + " 件）。",
-                            "No confirmed feature with code '" + candidate + "' exists in the knowledge base (" + allItems.size() + " confirmed features currently indexed).");
+                            "知識庫無法核實 " + candidate + " 的現行版本，請核對特徵清單。",
+                            "知识库无法核实 " + candidate + " 的当前版本，请核对特征列表。",
+                            "コード " + candidate + " の現行版を確認できません。特徴量一覧を確認してください。",
+                            "Could not verify the current version of " + candidate + ". Check the feature list.");
                     return Optional.of(new KnowledgeAnswerResult(notFound, List.of()));
                 }
             }
@@ -288,10 +288,10 @@ public class FeatureKnowledgeService {
     private String formatListAnswer(String loc, List<FeatureKnowledgeItem> items) {
         if (items.isEmpty()) {
             return AiLocalizedTextBuilder.msg(loc,
-                    "目前特徵知識庫中尚無已確認的特徵記錄。",
-                    "当前特征知识库中尚无已确认的特征记录。",
-                    "現在、特徴量ナレッジベースに確定済みの特徴量はありません。",
-                    "There are currently no confirmed features in the feature knowledge base.");
+                    "知識庫中沒有可核實的現行特徵，請核對特徵清單。",
+                    "知识库中没有可核实的当前特征，请核对特征列表。",
+                    "現行版を確認できる特徴量がありません。特徴量一覧を確認してください。",
+                    "No current features could be verified in the knowledge base. Check the feature list.");
         }
         String joined = items.stream()
                 .map(i -> i.getFeatureCode() + "（" + i.getFeatureName() + "，" + statusLabel(loc, i.getFeatureStatus())

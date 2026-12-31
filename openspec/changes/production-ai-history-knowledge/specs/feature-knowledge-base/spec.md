@@ -16,6 +16,11 @@
 ### Requirement: 知識庫檢索 API 與 AI 真實既有特徵問答
 系統 MUST 提供 `/api/v1/knowledge/features` 關鍵字檢索與編碼詳情 API，並支援 AI 對話檢索真實既有特徵摘要。
 
+#### Scenario: 知識索引失同步
+- **WHEN** 查詢清單、按編碼取詳情、產生問答引用或提供精簡提示目錄
+- **THEN** 系統 SHALL 僅採用同環境且主表 ID、編碼、版本、特徵狀態與回補狀態相符的知識。缺失與過期項不得冒充現行資料
+- **AND** 讀取不修改索引，重建仍能更新舊版與移除孤立索引。既有歷史對話保留原記錄
+
 #### Scenario: AI 依知識庫回答既有特徵清單與指定編碼口徑
 - **WHEN** 用戶在 AI 對話中詢問「目前有哪些特徵」或依特定 `feature_code` 查詢計算口徑
 - **THEN** 系統 MUST 查詢 `bdp_feature_knowledge` 真實記錄並回傳 `status = "KNOWLEDGE_ANSWER"`、`draft = null` 與對應 `referencedKnowledge` 清單

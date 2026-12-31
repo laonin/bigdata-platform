@@ -1,0 +1,18 @@
+Before
+QA79B #20 references=1 version=1 staleWarning=false
+QA79B #20 references=1 version=2 staleWarning=false
+QA79B #20 rebuild converged v2; orphan removed=1 afterRefs=0
+Independent H2 contexts
+[WARNING] Tests run: 31, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 56.63 s -- in com.bdp.server.AiFeatureDialogueTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 11.47 s -- in com.bdp.server.FeatureHistory157Test
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.725 s -- in com.bdp.server.FeatureReviewGateAndBackfillTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 11.52 s -- in com.bdp.server.ProductionAiHistoryAndKnowledgeTest
+[WARNING] Tests run: 39, Failures: 0, Errors: 0, Skipped: 1
+[INFO] BUILD SUCCESS
+Final assertions
+QA79B #20 references=0 guidance=check-current-features
+QA79B #20 references=0 guidance=check-current-features
+QA79B #20 rebuild converged v2; orphan removed=1 afterRefs=0
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 38.47 s -- in com.bdp.server.FeatureHistory157Test
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS

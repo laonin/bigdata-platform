@@ -184,4 +184,41 @@ class FeatureHistory157Test extends FeatureTestAssets {
         assertEquals("AI_SESSION_ARCHIVED",edit.body().path("code").asText());
         assertEquals(1,drafts.findAll().get(0).getRevision());
     }
+
+    @Test void orphanAndVersionLagDoNotLookCurrent() throws Exception {
+        ok(post(path+"/confirm"),approval(first,false));
+        var f=features.findAll().get(0);
+        String q="請查看 "+f.getFeatureCode()+" 的計算口徑";
+        assertEquals(1,turn(q).path("referencedKnowledge").size());
+        assertEquals(1,ok(get(KB),null).size());
+        f.setVersion(2);f.setFeatureName("changed B");
+        features.saveAndFlush(f);
+        var old=turn(q);
+        assertEquals("KNOWLEDGE_ANSWER",old.path("status").asText());
+        assertEquals(404,call(get(KB+"/"+f.getFeatureCode()),null).status());
+        assertEquals(0,ok(get(KB),null).size());
+        assertEquals(1,knowledge.count()); // reads must not repair or erase drift
+        ok(post(KB+"/rebuild"),null);
+        assertEquals(2,ok(get(KB+"/"+f.getFeatureCode()),null).get("featureVersion").asInt());
+        assertEquals(2,turn(q).at("/referencedKnowledge/0/featureVersion").asInt());
+        features.deleteAll();features.flush();
+        var orphan=turn(q);
+        assertEquals("KNOWLEDGE_ANSWER",orphan.path("status").asText());
+        assertEquals(404,call(get(KB+"/"+f.getFeatureCode()),null).status());
+        assertEquals(0,ok(get(KB),null).size());
+        int count=ok(post(KB+"/rebuild"),null).get("removedOrphanCount").asInt();
+        assertEquals(1,count);
+        assertEquals(0,turn(q).path("referencedKnowledge").size());
+        for(var answer: List.of(old,orphan)){
+            String reply=answer.path("assistantReply").asText();
+            assertTrue(reply.contains("核实") && reply.contains("特征列表"),
+                    "Unknown feature must point the user back to the authoritative list");
+            System.out.printf("QA79B #20 references=%d guidance=check-current-features%n",
+                    answer.path("referencedKnowledge").size());
+        }
+        System.out.println("QA79B #20 rebuild converged v2; orphan removed=1 afterRefs=0");
+        assertTrue(old.path("referencedKnowledge").isEmpty(),"Old version cited after catalog drift");
+        assertTrue(orphan.path("referencedKnowledge").isEmpty(),"Deleted feature cited after catalog drift");
+    }
+
 }
