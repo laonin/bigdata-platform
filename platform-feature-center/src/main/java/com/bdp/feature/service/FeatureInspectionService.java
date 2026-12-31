@@ -320,11 +320,11 @@ public class FeatureInspectionService {
         for (int i = 0; i < orderedDimensions.size(); i++) {
             String dim = orderedDimensions.get(i);
             String val = suppliedValues == null ? null : suppliedValues.get(dim);
-            if (val == null || val.isBlank()) {
+            String trimmed = val == null ? "" : val.trim();
+            if (trimmed.isEmpty()) {
                 throw new BdpException("MISSING_DIMENSION_VALUE",
                         "Missing required dimension value for key '" + dim + "'. Required dimensions: " + orderedDimensions, 400);
             }
-            String trimmed = val.trim();
             if (outResolved != null) {
                 outResolved.put(dim, trimmed);
             }
@@ -374,14 +374,15 @@ public class FeatureInspectionService {
         String metric = entity.getMetricType() == null ? "SUM" : entity.getMetricType().toUpperCase(Locale.ROOT);
         String windowType = entity.getWindowType() == null ? "LIFETIME" : entity.getWindowType().toUpperCase(Locale.ROOT);
 
-        String sourceTable = FxSql.source(dorisDb, offlineTable, dims, amountField, filterBizType != null, hasFxLookup);
-        String parts = dims.stream().map(d -> "CONCAT('" + d + "=', CAST(t." + d + " AS STRING))")
+        var projection = FxSql.source(dorisDb, offlineTable, dims, amountField, filterBizType != null, hasFxLookup);
+        String sourceTable = projection.sql();
+        String parts = dims.stream().map(d -> "CONCAT('" + d + "=', CAST(t." + projection.keys().get(d) + " AS STRING))")
                 .collect(Collectors.joining(", "));
         String compositeKeyExpr = dims.size() == 1 ? parts : "CONCAT_WS('#', " + parts + ")";
 
         StringBuilder whereClause = new StringBuilder();
         whereClause.append("WHERE t.").append(amountField).append(" IS NOT NULL AND t.").append(amountField).append(" > 0 ");
-        for (String d : dims) {
+        for (String d : projection.keys().values()) {
             whereClause.append("AND t.").append(d).append(" IS NOT NULL AND CAST(t.").append(d).append(" AS STRING) <> '' ");
         }
         if (filterBizType != null && !filterBizType.isBlank()) {
@@ -476,7 +477,7 @@ public class FeatureInspectionService {
         };
 
         String conflict = hasFxLookup ? "MAX(fx.rate_conflict) = 1" : null;
-        String groupByClause = dims.stream().map(d -> "t." + d).collect(Collectors.joining(", "));
+        String groupByClause = projection.keys().values().stream().map(d -> "t." + d).collect(Collectors.joining(", "));
 
         StringBuilder sql = new StringBuilder();
         sql.append(select)

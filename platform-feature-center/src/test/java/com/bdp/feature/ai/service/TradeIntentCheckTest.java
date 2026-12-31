@@ -214,7 +214,7 @@ class TradeIntentCheckTest {
                 confirmed.resolvedLookup(),new FeatureScriptGeneratorService.AiTraceabilityMeta("fixture","synthetic","test","a",1));
         assertEquals(List.of("user_id","channel","currency"),bundle.summary().getDimensions());
         assertTrue(bundle.lookupDatasourceIds().isEmpty());
-        assertTrue(bundle.groovyScript().contains("getStringOrDefault('currency'"));
+        assertTrue(bundle.groovyScript().contains("getString('currency').trim().isEmpty()"));
         assertTrue(bundle.pythonScript().contains("currency"));
         var converted=nativeWithdrawal("MAX");
         converted.setUseFxConversion(true);

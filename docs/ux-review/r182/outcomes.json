@@ -1,0 +1,819 @@
+{
+  "revision": "R182",
+  "cases": 59,
+  "counts": {
+    "OK": 55,
+    "ANCHORS": 2,
+    "BLOCK_OK": 2,
+    "DIFF": 0
+  },
+  "compiler_pairs": 19,
+  "skill": "bdp-feature-dev@1.2.0",
+  "python": "3.10.10",
+  "java": "17.0.10",
+  "sql": "H2 2.2.224 memory, CREATE DOMAIN STRING AS VARCHAR",
+  "input_sha256": "d465c846d986fe1fd711fed214115510d2c5ff0007cf269395526bac275c1890",
+  "outcomes": [
+    {
+      "id": "withdraw_MAX",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "40.00000000"
+      },
+      "inspection": {
+        "user_id=A": "40.00000000"
+      },
+      "python": {
+        "user_id=A": "40.00000000"
+      }
+    },
+    {
+      "id": "deposit_MAX",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "40.00000000"
+      },
+      "inspection": {
+        "user_id=A": "40.00000000"
+      },
+      "python": {
+        "user_id=A": "40.00000000"
+      }
+    },
+    {
+      "id": "withdraw_MIN",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "5.00000000"
+      },
+      "inspection": {
+        "user_id=A": "5.00000000"
+      },
+      "python": {
+        "user_id=A": "5.00000000"
+      }
+    },
+    {
+      "id": "deposit_MIN",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "6.25000000"
+      },
+      "inspection": {
+        "user_id=A": "6.25000000"
+      },
+      "python": {
+        "user_id=A": "6.25000000"
+      }
+    },
+    {
+      "id": "withdraw_SUM",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "63.75000000"
+      },
+      "inspection": {
+        "user_id=A": "63.75000000"
+      },
+      "python": {
+        "user_id=A": "63.75000000"
+      }
+    },
+    {
+      "id": "deposit_SUM",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "56.25000000"
+      },
+      "inspection": {
+        "user_id=A": "56.25000000"
+      },
+      "python": {
+        "user_id=A": "56.25000000"
+      }
+    },
+    {
+      "id": "fixed",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "15.50000000"
+      },
+      "inspection": {
+        "user_id=A": "15.50000000"
+      },
+      "python": {
+        "user_id=A": "15.50000000"
+      }
+    },
+    {
+      "id": "missing_MAX",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "2.50000000"
+      },
+      "inspection": {
+        "user_id=A": "2.50000000"
+      },
+      "python": {
+        "user_id=A": "2.50000000"
+      }
+    },
+    {
+      "id": "missing_MIN",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "0.00000000"
+      },
+      "inspection": {
+        "user_id=A": "0.00000000"
+      },
+      "python": {
+        "user_id=A": "0.00000000"
+      }
+    },
+    {
+      "id": "missing_SUM",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "2.50000000"
+      },
+      "inspection": {
+        "user_id=A": "2.50000000"
+      },
+      "python": {
+        "user_id=A": "2.50000000"
+      }
+    },
+    {
+      "id": "missing_only",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "0.00000000",
+        "user_id=B": "0.00000000",
+        "user_id=C": "0.00000000"
+      },
+      "inspection": {
+        "user_id=A": "0.00000000",
+        "user_id=B": "0.00000000",
+        "user_id=C": "0.00000000"
+      },
+      "python": {
+        "user_id=A": "0.00000000",
+        "user_id=B": "0.00000000",
+        "user_id=C": "0.00000000"
+      }
+    },
+    {
+      "id": "null_rates",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "0.00000000"
+      },
+      "inspection": {
+        "user_id=A": "0.00000000"
+      },
+      "python": {
+        "user_id=A": "0.00000000"
+      }
+    },
+    {
+      "id": "half_up",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "0.00000002",
+        "user_id=B": "0.00000000",
+        "user_id=C": "0.00000001"
+      },
+      "inspection": {
+        "user_id=A": "0.00000002",
+        "user_id=B": "0.00000000",
+        "user_id=C": "0.00000001"
+      },
+      "python": {
+        "user_id=A": "0.00000002",
+        "user_id=B": "0.00000000",
+        "user_id=C": "0.00000001"
+      }
+    },
+    {
+      "id": "tiny_rate",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "0.75000000"
+      },
+      "inspection": {
+        "user_id=A": "0.75000000"
+      },
+      "python": {
+        "user_id=A": "0.75000000"
+      }
+    },
+    {
+      "id": "full_scale",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "24.69135792"
+      },
+      "inspection": {
+        "user_id=A": "24.69135792"
+      },
+      "python": {
+        "user_id=A": "24.69135792"
+      }
+    },
+    {
+      "id": "dupes",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "7.50000000"
+      },
+      "inspection": {
+        "user_id=A": "7.50000000"
+      },
+      "python": {
+        "user_id=A": "7.50000000"
+      }
+    },
+    {
+      "id": "conflict",
+      "status": "BLOCK_OK",
+      "stream": {
+        "user_id=A": "2.50000000"
+      },
+      "inspection": "FX_RATE_CONFLICT",
+      "python": "FX_RATE_CONFLICT"
+    },
+    {
+      "id": "mixed_null",
+      "status": "BLOCK_OK",
+      "stream": {
+        "user_id=A": "2.50000000"
+      },
+      "inspection": "FX_RATE_CONFLICT",
+      "python": "FX_RATE_CONFLICT"
+    },
+    {
+      "id": "unused_conflict",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "7.00000000"
+      },
+      "inspection": {
+        "user_id=A": "7.00000000"
+      },
+      "python": {
+        "user_id=A": "7.00000000"
+      }
+    },
+    {
+      "id": "native_SUM",
+      "status": "OK",
+      "stream": {
+        "user_id=A#currency=BTC": "6.00000000",
+        "user_id=A#currency=ETH": "9.00000000",
+        "user_id=A#currency=btc": "8.00000000",
+        "user_id=B#currency=BTC": "5.00000000"
+      },
+      "inspection": {
+        "user_id=A#currency=BTC": "6.00000000",
+        "user_id=A#currency=ETH": "9.00000000",
+        "user_id=A#currency=btc": "8.00000000",
+        "user_id=B#currency=BTC": "5.00000000"
+      },
+      "python": {
+        "user_id=A#currency=BTC": "6.00000000",
+        "user_id=A#currency=ETH": "9.00000000",
+        "user_id=A#currency=btc": "8.00000000",
+        "user_id=B#currency=BTC": "5.00000000"
+      }
+    },
+    {
+      "id": "native_MIN",
+      "status": "OK",
+      "stream": {
+        "user_id=A#currency=BTC": "2.00000000",
+        "user_id=A#currency=ETH": "9.00000000",
+        "user_id=A#currency=btc": "8.00000000",
+        "user_id=B#currency=BTC": "5.00000000"
+      },
+      "inspection": {
+        "user_id=A#currency=BTC": "2.00000000",
+        "user_id=A#currency=ETH": "9.00000000",
+        "user_id=A#currency=btc": "8.00000000",
+        "user_id=B#currency=BTC": "5.00000000"
+      },
+      "python": {
+        "user_id=A#currency=BTC": "2.00000000",
+        "user_id=A#currency=ETH": "9.00000000",
+        "user_id=A#currency=btc": "8.00000000",
+        "user_id=B#currency=BTC": "5.00000000"
+      }
+    },
+    {
+      "id": "native_MAX",
+      "status": "OK",
+      "stream": {
+        "user_id=A#currency=BTC": "4.00000000",
+        "user_id=A#currency=ETH": "9.00000000",
+        "user_id=A#currency=btc": "8.00000000",
+        "user_id=B#currency=BTC": "5.00000000"
+      },
+      "inspection": {
+        "user_id=A#currency=BTC": "4.00000000",
+        "user_id=A#currency=ETH": "9.00000000",
+        "user_id=A#currency=btc": "8.00000000",
+        "user_id=B#currency=BTC": "5.00000000"
+      },
+      "python": {
+        "user_id=A#currency=BTC": "4.00000000",
+        "user_id=A#currency=ETH": "9.00000000",
+        "user_id=A#currency=btc": "8.00000000",
+        "user_id=B#currency=BTC": "5.00000000"
+      }
+    },
+    {
+      "id": "native_trim",
+      "status": "OK",
+      "stream": {
+        "user_id=A#currency=B TC": "8.00000000",
+        "user_id=A#currency=BTC": "5.00000000",
+        "user_id=A#currency=\u00a0BTC": "4.00000000"
+      },
+      "inspection": {
+        "user_id=A#currency=B TC": "8.00000000",
+        "user_id=A#currency=BTC": "5.00000000",
+        "user_id=A#currency=\u00a0BTC": "4.00000000"
+      },
+      "python": {
+        "user_id=A#currency=B TC": "8.00000000",
+        "user_id=A#currency=BTC": "5.00000000",
+        "user_id=A#currency=\u00a0BTC": "4.00000000"
+      }
+    },
+    {
+      "id": "native_count",
+      "status": "OK",
+      "stream": {
+        "user_id=A#currency=BTC": "1.00000000",
+        "user_id=A#currency=EUR": "2.00000000"
+      },
+      "inspection": {
+        "user_id=A#currency=BTC": "1.00000000",
+        "user_id=A#currency=EUR": "2.00000000"
+      },
+      "python": {
+        "user_id=A#currency=BTC": "1.00000000",
+        "user_id=A#currency=EUR": "2.00000000"
+      }
+    },
+    {
+      "id": "no_kept",
+      "status": "OK",
+      "stream": {},
+      "inspection": {},
+      "python": {}
+    },
+    {
+      "id": "inclusive",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "15.00000000"
+      },
+      "inspection": {
+        "user_id=A": "15.00000000"
+      },
+      "python": {
+        "user_id=A": "15.00000000"
+      }
+    },
+    {
+      "id": "advance_1ms",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "31.00000000"
+      },
+      "inspection": {
+        "user_id=A": "31.00000000"
+      },
+      "python": {
+        "user_id=A": "31.00000000"
+      }
+    },
+    {
+      "id": "late",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "15.00000000"
+      },
+      "inspection": {
+        "user_id=A": "15.00000000"
+      },
+      "python": {
+        "user_id=A": "15.00000000"
+      }
+    },
+    {
+      "id": "midnight_before",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "70.00000000"
+      },
+      "inspection": {
+        "user_id=A": "70.00000000"
+      },
+      "python": {
+        "user_id=A": "70.00000000"
+      }
+    },
+    {
+      "id": "midnight_at",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "9.00000000"
+      },
+      "inspection": {
+        "user_id=A": "9.00000000"
+      },
+      "python": {
+        "user_id=A": "9.00000000"
+      }
+    },
+    {
+      "id": "days_2",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "9.00000000"
+      },
+      "inspection": {
+        "user_id=A": "9.00000000"
+      },
+      "python": {
+        "user_id=A": "9.00000000"
+      }
+    },
+    {
+      "id": "days_7",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "9.00000000"
+      },
+      "inspection": {
+        "user_id=A": "9.00000000"
+      },
+      "python": {
+        "user_id=A": "9.00000000"
+      }
+    },
+    {
+      "id": "days_30",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "9.00000000"
+      },
+      "inspection": {
+        "user_id=A": "9.00000000"
+      },
+      "python": {
+        "user_id=A": "9.00000000"
+      }
+    },
+    {
+      "id": "days_365",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "9.00000000"
+      },
+      "inspection": {
+        "user_id=A": "9.00000000"
+      },
+      "python": {
+        "user_id=A": "9.00000000"
+      }
+    },
+    {
+      "id": "idle",
+      "status": "ANCHORS",
+      "stream": {
+        "user_id=A": "80.00000000"
+      },
+      "inspection": {
+        "user_id=A": "80.00000000"
+      },
+      "python": {
+        "user_id=A": "3.00000000"
+      }
+    },
+    {
+      "id": "active",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "3.00000000"
+      },
+      "inspection": {
+        "user_id=A": "3.00000000"
+      },
+      "python": {
+        "user_id=A": "3.00000000"
+      }
+    },
+    {
+      "id": "per_currency",
+      "status": "ANCHORS",
+      "stream": {
+        "user_id=A#currency=JPY": "80.00000000",
+        "user_id=A#currency=USD": "9.00000000"
+      },
+      "inspection": {
+        "user_id=A#currency=JPY": "80.00000000",
+        "user_id=A#currency=USD": "9.00000000"
+      },
+      "python": {
+        "user_id=A#currency=JPY": "3.00000000",
+        "user_id=A#currency=USD": "9.00000000"
+      }
+    },
+    {
+      "id": "users",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "80.00000000",
+        "user_id=B": "33.00000000"
+      },
+      "inspection": {
+        "user_id=A": "80.00000000",
+        "user_id=B": "33.00000000"
+      },
+      "python": {
+        "user_id=A": "80.00000000",
+        "user_id=B": "33.00000000"
+      }
+    },
+    {
+      "id": "key_clean",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "11.00000000"
+      },
+      "inspection": {
+        "user_id=A": "11.00000000"
+      },
+      "python": {
+        "user_id=A": "11.00000000"
+      }
+    },
+    {
+      "id": "key_pad",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "11.00000000"
+      },
+      "inspection": {
+        "user_id=A": "11.00000000"
+      },
+      "python": {
+        "user_id=A": "11.00000000"
+      }
+    },
+    {
+      "id": "key_blank",
+      "status": "OK",
+      "stream": {},
+      "inspection": {},
+      "python": {}
+    },
+    {
+      "id": "native_key_pad",
+      "status": "OK",
+      "stream": {
+        "user_id=A#currency=BTC": "11.00000000"
+      },
+      "inspection": {
+        "user_id=A#currency=BTC": "11.00000000"
+      },
+      "python": {
+        "user_id=A#currency=BTC": "11.00000000"
+      }
+    },
+    {
+      "id": "channel_clean",
+      "status": "OK",
+      "stream": {
+        "user_id=A#channel=APP": "2.00000000"
+      },
+      "inspection": {
+        "user_id=A#channel=APP": "2.00000000"
+      },
+      "python": {
+        "user_id=A#channel=APP": "2.00000000"
+      }
+    },
+    {
+      "id": "channel_pad",
+      "status": "OK",
+      "stream": {
+        "user_id=A#channel=APP": "2.00000000"
+      },
+      "inspection": {
+        "user_id=A#channel=APP": "2.00000000"
+      },
+      "python": {
+        "user_id=A#channel=APP": "2.00000000"
+      }
+    },
+    {
+      "id": "biz_clean",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "9.00000000"
+      },
+      "inspection": {
+        "user_id=A": "9.00000000"
+      },
+      "python": {
+        "user_id=A": "9.00000000"
+      }
+    },
+    {
+      "id": "biz_absent",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "2.00000000"
+      },
+      "inspection": {
+        "user_id=A": "2.00000000"
+      },
+      "python": {
+        "user_id=A": "2.00000000"
+      }
+    },
+    {
+      "id": "biz_blank",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "2.00000000"
+      },
+      "inspection": {
+        "user_id=A": "2.00000000"
+      },
+      "python": {
+        "user_id=A": "2.00000000"
+      }
+    },
+    {
+      "id": "biz_other",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "2.00000000"
+      },
+      "inspection": {
+        "user_id=A": "2.00000000"
+      },
+      "python": {
+        "user_id=A": "2.00000000"
+      }
+    },
+    {
+      "id": "biz_pad",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "2.00000000"
+      },
+      "inspection": {
+        "user_id=A": "2.00000000"
+      },
+      "python": {
+        "user_id=A": "2.00000000"
+      }
+    },
+    {
+      "id": "currency_space",
+      "status": "OK",
+      "stream": {
+        "user_id=A#currency=\u2003": "9.00000000"
+      },
+      "inspection": {
+        "user_id=A#currency=\u2003": "9.00000000"
+      },
+      "python": {
+        "user_id=A#currency=\u2003": "9.00000000"
+      }
+    },
+    {
+      "id": "native_key_clean",
+      "status": "OK",
+      "stream": {
+        "user_id=A#currency=BTC": "11.00000000"
+      },
+      "inspection": {
+        "user_id=A#currency=BTC": "11.00000000"
+      },
+      "python": {
+        "user_id=A#currency=BTC": "11.00000000"
+      }
+    },
+    {
+      "id": "missing_roll_before",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "80.00000000"
+      },
+      "inspection": {
+        "user_id=A": "80.00000000"
+      },
+      "python": {
+        "user_id=A": "80.00000000"
+      }
+    },
+    {
+      "id": "missing_roll_at",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "0.00000000"
+      },
+      "inspection": {
+        "user_id=A": "0.00000000"
+      },
+      "python": {
+        "user_id=A": "0.00000000"
+      }
+    },
+    {
+      "id": "biz_fx_null",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "2.00000000"
+      },
+      "inspection": {
+        "user_id=A": "2.00000000"
+      },
+      "python": {
+        "user_id=A": "2.00000000"
+      }
+    },
+    {
+      "id": "biz_fx_clean",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "60.00000000"
+      },
+      "inspection": {
+        "user_id=A": "60.00000000"
+      },
+      "python": {
+        "user_id=A": "60.00000000"
+      }
+    },
+    {
+      "id": "biz_deposit",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "1.00000000"
+      },
+      "inspection": {
+        "user_id=A": "1.00000000"
+      },
+      "python": {
+        "user_id=A": "1.00000000"
+      }
+    },
+    {
+      "id": "biz_deposit_clean",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "6.00000000"
+      },
+      "inspection": {
+        "user_id=A": "6.00000000"
+      },
+      "python": {
+        "user_id=A": "6.00000000"
+      }
+    },
+    {
+      "id": "life_SUM",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "50.00000000"
+      },
+      "inspection": {
+        "user_id=A": "50.00000000"
+      },
+      "python": {
+        "user_id=A": "45.00000000"
+      }
+    },
+    {
+      "id": "life_COUNT",
+      "status": "OK",
+      "stream": {
+        "user_id=A": "3.00000000"
+      },
+      "inspection": {
+        "user_id=A": "3.00000000"
+      },
+      "python": {
+        "user_id=A": "2.00000000"
+      }
+    }
+  ]
+}

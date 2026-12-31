@@ -46,11 +46,16 @@ class FxParityTest {
 
     private GeneratedFeatureBundle generate(String metric, String window, List<String> dims,
                                              String filter, long seconds) throws Exception {
+        return generate(metric,window,dims,filter,seconds,true);
+    }
+
+    private GeneratedFeatureBundle generate(String metric, String window, List<String> dims,
+                                             String filter, long seconds, boolean fxEnabled) throws Exception {
         var metadata = new CrossSourceMetadataContext();
         var kafka = new CrossSourceMetadataContext.KafkaSourceSchema();
         kafka.setDatasourceId(1L);
         kafka.setDatasourceCode("orders");
-        kafka.setCandidateDimensions(List.of("user_id", "currency"));
+        kafka.setCandidateDimensions(List.of("user_id", "currency", "channel", "biz_type"));
         metadata.setKafkaSources(List.of(kafka));
         var history = new CrossSourceMetadataContext.DorisTableSchema();
         history.setDatasourceId(2L);
@@ -68,7 +73,7 @@ class FxParityTest {
         req.setSourceTable("orders");
         req.setDatasourceId(1L);
         req.setDimensions(dims);
-        req.setLookupDatasourceIds(List.of(3L));
+        req.setLookupDatasourceIds(fxEnabled ? List.of(3L) : List.of());
         req.setMetricType(metric);
         req.setWindowType(window);
         if (!window.equals("LIFETIME")) req.setWindowSizeSeconds(seconds);
@@ -328,7 +333,15 @@ class FxParityTest {
             }
             var values = new TreeMap<String,String>();
             stream.forEach((k,v) -> values.put(k,v.toPlainString()));
-            var batch = decimalResults(sql, preview(bundle),"base_val");
+            String baseline = preview(bundle);
+            var batch = decimalResults(sql, baseline,"base_val");
+            try (var rows = sql.executeQuery(baseline)) {
+                while (rows.next()) {
+                    var parts = new StringJoiner("#");
+                    for (String dim : dims) parts.add(dim + "=" + rows.getString(dim));
+                    assertEquals(rows.getString("composite_key"), parts.toString());
+                }
+            }
             var audit = decimalResults(sql, inspect(bundle),"expected_val");
             assertAll(() -> assertEquals(expected, values, "stream"),
                     () -> assertEquals(expected, batch, "batch"), () -> assertEquals(expected, audit, "audit"));
@@ -356,6 +369,65 @@ class FxParityTest {
                 assertFalse(script.filter(new UnifiedEventRow(e)));
             }
         }
+    }
+
+    @Test void keysFollowStreamTrimBeforeGroupingAndReturningEachDimension() throws Exception {
+        var events = List.of(
+                new Event(" A"," APP "," BTC ","WITHDRAW",null,9),
+                new Event("\tA\0","APP","BTC","WITHDRAW",null,2),
+                new Event("A","web","btc","WITHDRAW",null,4),
+                new Event("A B","APP","USD","WITHDRAW",null,1),
+                new Event("\u00a0A","APP","USD","WITHDRAW",null,7),
+                new Event(" ","APP","USD","WITHDRAW",null,100),
+                new Event("\000\037","APP","USD","WITHDRAW",null,100),
+                new Event(null,"APP","USD","WITHDRAW",null,100));
+        comparePaths(generate("SUM","LIFETIME",List.of("user_id"),"WITHDRAW",0),
+                events, Map.of("A","300.00000000","A B","1.00000000","\u00a0A","7.00000000"));
+        comparePaths(generate("SUM","ROLLING",List.of("user_id","currency"),"WITHDRAW",259200L,false),
+                events, Map.of("A#currency=BTC","11.00000000","A#currency=btc","4.00000000",
+                        "A B#currency=USD","1.00000000","\u00a0A#currency=USD","7.00000000"));
+        comparePaths(generate("COUNT","ROLLING",List.of("user_id","channel"),"WITHDRAW",259200L,false),
+                events, Map.of("A#channel=APP","2.00000000","A#channel=web","1.00000000",
+                        "A B#channel=APP","1.00000000","\u00a0A#channel=APP","1.00000000"));
+    }
+
+    @Test void unicodeKeysSurviveRoutingFilterAndLookupWithoutFoldingNativeCurrency() throws Exception {
+        var dims = List.of("user_id","currency");
+        var bundle = generate("SUM","ROLLING",dims,"WITHDRAW",259200L,false);
+        comparePaths(bundle, List.of(
+                new Event("A",null,"\u2003","WITHDRAW",null,9),
+                new Event("A",null,"\u3000","WITHDRAW",null,2),
+                new Event("A",null,"B TC","WITHDRAW",null,3),
+                new Event("A",null," \t","WITHDRAW",null,4),
+                new Event("A",null,null,"WITHDRAW",null,5)),
+                Map.of("A#currency=\u2003","9.00000000","A#currency=\u3000","2.00000000","A#currency=B TC","3.00000000"));
+    }
+
+    @Test void sampleKeyValidationUsesTheSameBoundariesAsRouting() {
+        var dims = List.of("user_id","channel");
+        for (String value : List.of(" A", "\tA\0", "A B", "\u00a0", "\u2003", "\u3000")) {
+            var routed = CompositeKeyEncoder.encode(1L, dims, Map.of("user_id",value,"channel"," APP "));
+            var resolved = new LinkedHashMap<String,String>();
+            assertEquals(routed.compositeKey(), FeatureInspectionService.encodeCompositeKey(
+                    dims, Map.of("user_id",value,"channel"," APP "), resolved));
+            assertEquals(routed.dimensions(),resolved);
+        }
+        for (String value : List.of("", " ", "\t", "\000\037")) {
+            assertNull(CompositeKeyEncoder.encode(1L,dims,Map.of("user_id","A","channel",value)));
+            var error = assertThrows(BdpException.class, () -> FeatureInspectionService.encodeCompositeKey(
+                    dims, Map.of("user_id","A","channel",value), null));
+            assertEquals("MISSING_DIMENSION_VALUE",error.getErrorCode());
+        }
+    }
+
+    @Test void groupingByDirectionDoesNotTrimTheValueUsedForTheDirectionFilter() throws Exception {
+        var b = generate("COUNT","ROLLING",List.of("user_id","biz_type"),"WITHDRAW",259200L,false);
+        assertFalse(b.summary().getDimensions().contains("currency"));
+        assertTrue(b.lookupDatasourceIds().isEmpty());
+        comparePaths(b,List.of(new Event("A",null,null,"WITHDRAW",null,1),
+                new Event("A",null,null," WITHDRAW ",null,2),
+                new Event(" A",null,null,"withdraw",null,3)),
+                Map.of("A#biz_type=WITHDRAW","1.00000000","A#biz_type=withdraw","1.00000000"));
     }
 
     @Test void withdrawalDaysEndAtEachKeysLatestEligibleEvent() throws Exception {

@@ -1,5 +1,12 @@
 package com.bdp.feature.service;
 
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.StringJoiner;
+import java.util.TreeSet;
+
 /** SQL shared by baseline generation and independent verification. Identifiers are validated upstream. */
 final class FxSql {
     private FxSql() {}
@@ -15,29 +22,43 @@ final class FxSql {
                 : "SELECT ";
     }
 
-    // Match Java String.trim() on the currency dimension. Build the regex escape in SQL so that
+    // Match Java String.trim() on every dimension. Build the regex escape in SQL so that
     // Python, the client and the database do not each have to re-escape a backslash.
-    static String currencyKey(String column) {
+    static String dimensionKey(String column) {
         // Some engines replace only the first match. Strip each boundary independently.
         String left = "REGEXP_REPLACE(CAST(" + column + " AS STRING), "
                 + "CONCAT('^[', CHAR(92), 'x00- ]+'), '')";
         return "REGEXP_REPLACE(" + left + ", CONCAT('[', CHAR(92), 'x00- ]+$'), '')";
     }
 
-    // Project normalized currency once so the selected value, key, join and GROUP BY all see
-    // the same column even when differently padded raw values occur in one group.
-    static String source(String database, String table, java.util.List<String> dimensions,
+    record Source(String sql, Map<String, String> keys) {}
+
+    // Route, filter empty keys, group and return the same string values as CompositeKeyEncoder.
+    // Keep original types and values for time, aggregation and direction even if used as keys too.
+    static Source source(String database, String table, List<String> dimensions,
                          String amount, boolean filter, boolean fx) {
-        String source = database + "." + table;
-        if (!fx && !dimensions.contains("currency")) return source;
-        var columns = new java.util.LinkedHashSet<>(dimensions);
-        columns.add("event_time");
-        columns.add(amount);
-        columns.add("currency");
-        if (filter) columns.add("biz_type");
-        return "(SELECT " + columns.stream().map(d -> "currency".equals(d)
-                ? currencyKey("src.currency") + " AS currency" : "src." + d)
-                .collect(java.util.stream.Collectors.joining(", ")) + " FROM " + source + " AS src)";
+        var raw = new LinkedHashSet<>(List.of("event_time", amount));
+        if (filter) raw.add("biz_type");
+        var reserved = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        reserved.addAll(raw);
+        reserved.addAll(dimensions);
+        var projection = new StringJoiner(", ");
+        raw.forEach(d -> projection.add("src." + d));
+        var keys = new LinkedHashMap<String, String>();
+        for (String d : dimensions) {
+            String alias = d;
+            if (raw.stream().anyMatch(d::equalsIgnoreCase)) {
+                int index = keys.size();
+                do {
+                    alias = "bdp_key_" + index++;
+                } while (!reserved.add(alias));
+            }
+            keys.put(d, alias);
+            projection.add(dimensionKey("src." + d) + " AS " + alias);
+        }
+        if (fx && !keys.containsKey("currency"))
+            projection.add(dimensionKey("src.currency") + " AS currency");
+        return new Source("(SELECT " + projection + " FROM " + database + "." + table + " AS src)", keys);
     }
 
     static String join(String database, String table, String qualifier) {
@@ -46,9 +67,9 @@ final class FxSql {
         return "LEFT JOIN (SELECT fx_ccy, MIN(fx_rate) AS rate_usd, "
                 + "CASE WHEN MIN(fx_rate) <> MAX(fx_rate) OR "
                 + "(COUNT(fx_rate) > 0 AND COUNT(fx_rate) < COUNT(1)) THEN 1 ELSE 0 END AS rate_conflict "
-                + "FROM (SELECT UPPER(" + currencyKey("fx.currency") + ") AS fx_ccy, "
+                + "FROM (SELECT UPPER(" + dimensionKey("fx.currency") + ") AS fx_ccy, "
                 + "fx." + qualifier + " AS fx_rate "
-                + "FROM " + database + "." + table + " AS fx WHERE " + currencyKey("fx.currency") + " <> '') AS rates "
+                + "FROM " + database + "." + table + " AS fx WHERE " + dimensionKey("fx.currency") + " <> '') AS rates "
                 + "GROUP BY fx_ccy) AS fx ON UPPER(t.currency) = fx.fx_ccy ";
     }
 

@@ -285,11 +285,8 @@ public class FeatureScriptGeneratorService {
         sb.append("        return false\n");
         sb.append("    }\n");
         for (String dim : summary.getDimensions()) {
-            if ("currency".equals(dim)) {
-                sb.append("    if (row.getStringOrDefault('currency', '').trim().isEmpty()) {\n");
-            } else {
-                sb.append("    if (row.getString('").append(dim).append("') == null) {\n");
-            }
+            sb.append("    if (row.getString('").append(dim).append("') == null || row.getString('")
+                    .append(dim).append("').trim().isEmpty()) {\n");
             sb.append("        return false\n");
             sb.append("    }\n");
         }
@@ -311,7 +308,7 @@ public class FeatureScriptGeneratorService {
         if (!lookups.isEmpty()) {
             CrossSourceMetadataContext.HBaseLookupSchema fx = lookups.get(0);
             String qualifier = summary.getFxQualifier();
-            sb.append("    String currency = row.getStringOrDefault('currency', '').trim().toUpperCase()\n");
+            sb.append("    String currency = (row.getString('currency') ?: '').trim().toUpperCase()\n");
             sb.append("    if (currency.isEmpty()) {\n");
             sb.append("        enriched.put('fx_rate_usd', BigDecimal.ZERO)\n");
             sb.append("    } else if ('USD'.equals(currency) || 'USDT'.equals(currency)) {\n");
@@ -470,17 +467,17 @@ public class FeatureScriptGeneratorService {
         sb.append("    active_dims = dimensions if dimensions else CONFIG_HEADER[\"dimensions\"]\n");
         sb.append("    if not active_dims:\n");
         sb.append("        raise ValueError(\"dimensions must not be empty\")\n");
-        sb.append("    source = f\"{CONFIG_HEADER['source_database']}.{CONFIG_HEADER['source_table']}\"\n");
-        sb.append("    if CONFIG_HEADER['fx_lookup_table'] or 'currency' in active_dims:\n");
-        sb.append("        columns = dict.fromkeys(active_dims + ['event_time', '").append(amountField).append("', 'currency'")
-                .append(filterTypeVal == null ? "" : ", 'biz_type'").append("])\n");
-        sb.append("        currency_key = \"").append(FxSql.currencyKey("src.currency")).append(" AS currency\"\n");
-        sb.append("        projection = ', '.join(currency_key if d == 'currency' else f'src.{d}' for d in columns)\n");
-        sb.append("        source = f\"(SELECT {projection} FROM {source} AS src)\"\n");
-        sb.append("    dim_select_clause = \", \".join([f\"CAST(t.{d} AS STRING) AS {d}\" for d in active_dims])\n");
-        sb.append("    dim_group_clause = \", \".join([f\"t.{d}\" for d in active_dims])\n");
-        sb.append("    dim_not_null_clause = \"\\n          \".join([f\"AND t.{d} IS NOT NULL AND CAST(t.{d} AS STRING) <> ''\" for d in active_dims])\n");
-        sb.append("    parts = [f\"CONCAT('{d}=', CAST(t.{d} AS STRING))\" for d in active_dims]\n");
+        var source = FxSql.source("{CONFIG_HEADER['source_database']}", "{CONFIG_HEADER['source_table']}",
+                summary.getDimensions(), amountField, filterTypeVal != null, !lookups.isEmpty());
+        String aliases = source.keys().entrySet().stream()
+                .map(e -> "'" + e.getKey() + "': '" + e.getValue() + "'")
+                .collect(Collectors.joining(", "));
+        sb.append("    source = f\"").append(source.sql()).append("\"\n");
+        sb.append("    aliases = {").append(aliases).append("}\n");
+        sb.append("    dim_select_clause = \", \".join([f\"CAST(t.{aliases[d]} AS STRING) AS {d}\" for d in active_dims])\n");
+        sb.append("    dim_group_clause = \", \".join([f\"t.{aliases[d]}\" for d in active_dims])\n");
+        sb.append("    dim_not_null_clause = \"\\n          \".join([f\"AND t.{d} IS NOT NULL AND CAST(t.{d} AS STRING) <> ''\" for d in (aliases[k] for k in active_dims)])\n");
+        sb.append("    parts = [f\"CONCAT('{d}=', CAST(t.{aliases[d]} AS STRING))\" for d in active_dims]\n");
         sb.append("    composite_key_expr = parts[0] if len(parts) == 1 else \"CONCAT_WS('#', \" + \", \".join(parts) + \")\"\n");
         if (bucketDurMs > 0) {
             sb.append("    bucket_ms = int(CONFIG_HEADER[\"bucket_duration_ms\"])\n");
