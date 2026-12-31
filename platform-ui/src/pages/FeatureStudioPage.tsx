@@ -1946,7 +1946,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           />
 
           {archived && <p role="alert" data-testid="draft-archived" className="bd-error">{revisionText('archived')}</p>}
-          {conflict && !archived && <DraftConflict key={revisionKey(opts.activeDraft)} draft={opts.activeDraft} adopt={latest=>{
+          {conflict && !archived && <DraftConflict key={revisionKey(opts.activeDraft)} draft={opts.activeDraft}
+            groovy={opts.groovyVal} python={opts.pythonVal} adopt={latest=>{
             const ai = opts.confirmTestId==='ai-confirm-btn';
             if (!stillReviewing(opts.activeDraft,ai)) return;
             if (ai) {

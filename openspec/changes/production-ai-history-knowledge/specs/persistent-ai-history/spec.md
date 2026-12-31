@@ -104,3 +104,10 @@
 - **WHEN** 交易需求指定原始結算幣種、原始金額門檻、折算後門檻中的一項或多項
 - **THEN** 系統 SHALL 分開說明未套用的限制，不變更目標幣別，不得以忽略條件的提案產稿。
 - **AND** 範圍與運算標記可調整語序，唯有交易方向、分組、期間、逐筆折算及聚合完整且無其他限制時才可直接套用日窗規則。
+
+### Requirement: Compare draft scripts before explicit adoption
+The review screen SHALL identify local and remote Groovy and Python differences separately while retaining local edits after a revision rejection.
+
+#### Scenario: Two editors change different scripts
+- **WHEN** a reviewer opens the latest editable revision after a conflict
+- **THEN** allow explicit copying of local text before replacing both scripts, require explicit adoption and retain revision checks and re-review without automatic saving or confirmation
