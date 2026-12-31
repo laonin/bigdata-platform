@@ -1,0 +1,8 @@
+R145 baseline 65a8509. Offline React component, MockMvc-equivalent 409 UPSTREAM_PLAN_UNVERIFIED.
+Run from platform-ui with node --test tests/offline.test.mjs. Exit 1.
+✖ V6 replay rejection explains how to preview a new date-scoped backfill without resubmitting (37.1982ms)
+ℹ tests 61
+ℹ pass 60
+ℹ fail 1
+    actual: 'Could not load data. Displayed values may be stale. Check your connection and read access.',
+    expected: /upstream version/i,

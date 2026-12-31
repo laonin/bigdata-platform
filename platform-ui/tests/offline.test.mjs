@@ -151,6 +151,25 @@ test('DAG uses published edges and depth-limited paths without sibling leakage',
   assert.equal(topology(data,0,0).visible.size,5);
 });
 
+test('V6 replay rejection explains how to preview a new date-scoped backfill without resubmitting',async t=>{
+  const {ApiError}=await import('../src/api/client.ts');
+  const submit=t.mock.method(offlineApi,'submit',async()=>({}));
+  const estimate=t.mock.method(offlineApi,'estimate',async()=>{
+    throw new ApiError('synthetic driver text','UPSTREAM_PLAN_UNVERIFIED',undefined,409);
+  });
+  const run={id:3,versionNo:1,bizTime:1709288100000,state:'SKIPPED',reason:'UPSTREAM_PLAN_UNVERIFIED'};
+  const root=await render(t,BackfillWizard,{target:{taskId:1,run},tasks,done(){},close(){}},[]);
+  for(let i=0;i<3;i++)await click(root,'Next');
+  assert.equal(estimate.mock.callCount(),1);
+  assert.equal(estimate.mock.calls[0].arguments[0].rerunId,3);
+  assert.equal(submit.mock.callCount(),0);
+  const text=content(root.root.findByProps({role:'alert'}));
+  assert.doesNotMatch(text,/synthetic driver text/);
+  assert.match(text,/upstream version/i);
+  assert.match(text,/new backfill/i);
+  assert.match(text,/business date/i);
+});
+
 test('five-step backfill wizard invalidates old preview and submits only confirmed fingerprint',async t => {
   const done=t.mock.fn(),submit=t.mock.method(offlineApi,'submit',async () => ({}));
   let version=0;
