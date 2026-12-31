@@ -28,7 +28,9 @@ final class FxSql {
         // Some engines replace only the first match. Strip each boundary independently.
         String left = "REGEXP_REPLACE(CAST(" + column + " AS STRING), "
                 + "CONCAT('^[', CHAR(92), 'x00- ]+'), '')";
-        return "REGEXP_REPLACE(" + left + ", CONCAT('[', CHAR(92), 'x00- ]+$'), '')";
+        // Absolute end also preserves a space immediately before a non-ASCII line separator.
+        String trimmed = "REGEXP_REPLACE(" + left + ", CONCAT('[', CHAR(92), 'x00- ]+', CHAR(92), 'z'), '')";
+        return DimensionKeys.excludeWhitespace(trimmed);
     }
 
     record Source(String sql, Map<String, String> keys) {}

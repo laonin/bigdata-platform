@@ -321,7 +321,7 @@ public class FeatureInspectionService {
             String dim = orderedDimensions.get(i);
             String val = suppliedValues == null ? null : suppliedValues.get(dim);
             String trimmed = val == null ? "" : val.trim();
-            if (trimmed.isEmpty()) {
+            if (DimensionKeys.isEmpty(trimmed)) {
                 throw new BdpException("MISSING_DIMENSION_VALUE",
                         "Missing required dimension value for key '" + dim + "'. Required dimensions: " + orderedDimensions, 400);
             }

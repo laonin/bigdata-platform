@@ -1,0 +1,79 @@
+{
+  "input_sha256": "d465c846d986fe1fd711fed214115510d2c5ff0007cf269395526bac275c1890",
+  "cases": 59,
+  "changed": [
+    "currency_space"
+  ],
+  "original_oracle_diff": [
+    "native_trim"
+  ],
+  "key_preserving_oracle_diff": [],
+  "controls": [
+    {
+      "id": "native_trim",
+      "stream": {
+        "user_id=A#currency=B TC": "8.00000000",
+        "user_id=A#currency=BTC": "5.00000000",
+        "user_id=A#currency=\u00a0BTC": "4.00000000"
+      },
+      "inspection": {
+        "user_id=A#currency=B TC": "8.00000000",
+        "user_id=A#currency=BTC": "5.00000000",
+        "user_id=A#currency=\u00a0BTC": "4.00000000"
+      },
+      "python": {
+        "user_id=A#currency=B TC": "8.00000000",
+        "user_id=A#currency=BTC": "5.00000000",
+        "user_id=A#currency=\u00a0BTC": "4.00000000"
+      }
+    },
+    {
+      "id": "key_blank",
+      "stream": {},
+      "inspection": {},
+      "python": {}
+    },
+    {
+      "id": "native_key_pad",
+      "stream": {
+        "user_id=A#currency=BTC": "11.00000000"
+      },
+      "inspection": {
+        "user_id=A#currency=BTC": "11.00000000"
+      },
+      "python": {
+        "user_id=A#currency=BTC": "11.00000000"
+      }
+    },
+    {
+      "id": "channel_pad",
+      "stream": {
+        "user_id=A#channel=APP": "2.00000000"
+      },
+      "inspection": {
+        "user_id=A#channel=APP": "2.00000000"
+      },
+      "python": {
+        "user_id=A#channel=APP": "2.00000000"
+      }
+    },
+    {
+      "id": "currency_space",
+      "stream": {},
+      "inspection": {},
+      "python": {}
+    },
+    {
+      "id": "biz_fx_null",
+      "stream": {
+        "user_id=A": "2.00000000"
+      },
+      "inspection": {
+        "user_id=A": "2.00000000"
+      },
+      "python": {
+        "user_id=A": "2.00000000"
+      }
+    }
+  ]
+}

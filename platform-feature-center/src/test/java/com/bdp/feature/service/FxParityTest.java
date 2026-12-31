@@ -13,6 +13,7 @@ import com.bdp.datasource.service.DatasourceService;
 import com.bdp.feature.dto.CrossSourceMetadataContext;
 import com.bdp.feature.dto.FeatureDraftRequest;
 import com.bdp.feature.dto.FeatureVerifyRequest;
+import com.bdp.feature.dto.FeatureValueQueryRequest;
 import com.bdp.feature.entity.BdpFeatureMetaEntity;
 import com.bdp.feature.repository.BdpFeatureMetaRepository;
 import com.bdp.feature.service.FeatureScriptGeneratorService.GeneratedFeatureBundle;
@@ -391,32 +392,100 @@ class FxParityTest {
                         "A B#channel=APP","1.00000000","\u00a0A#channel=APP","1.00000000"));
     }
 
-    @Test void unicodeKeysSurviveRoutingFilterAndLookupWithoutFoldingNativeCurrency() throws Exception {
-        var dims = List.of("user_id","currency");
+    // Unicode White_Space, independently enumerated so a platform-specific \s cannot pass.
+    private static final String WHITE_SPACE = "\t\n\013\f\r \u0085\u00a0\u1680"
+            + "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+            + "\u2028\u2029\u202f\u205f\u3000";
+
+    @Test void rejectPureWhitespaceInAnyDimensionButNeverFoldNonemptyKeys() throws Exception {
+        var dims = List.of("user_id","channel","currency");
         var bundle = generate("SUM","ROLLING",dims,"WITHDRAW",259200L,false);
-        comparePaths(bundle, List.of(
-                new Event("A",null,"\u2003","WITHDRAW",null,9),
-                new Event("A",null,"\u3000","WITHDRAW",null,2),
-                new Event("A",null,"B TC","WITHDRAW",null,3),
-                new Event("A",null," \t","WITHDRAW",null,4),
-                new Event("A",null,null,"WITHDRAW",null,5)),
-                Map.of("A#currency=\u2003","9.00000000","A#currency=\u3000","2.00000000","A#currency=B TC","3.00000000"));
+        var events = new ArrayList<Event>();
+        for (char ch : WHITE_SPACE.toCharArray()) {
+            String space = String.valueOf(ch);
+            events.add(new Event("A","APP",space,"WITHDRAW",null,9));
+            events.add(new Event(space,"APP","BTC","WITHDRAW",null,7));
+            events.add(new Event("A",space,"BTC","WITHDRAW",null,6));
+        }
+        events.add(new Event("A","APP"," \u2003\t\u00a0\u3000 ","WITHDRAW",null,8));
+        events.add(new Event("A","APP",null,"WITHDRAW",null,8));
+        events.add(new Event("A","APP","B TC","WITHDRAW",null,3));
+        events.add(new Event("A","APP"," BTC ","WITHDRAW",null,2));
+        events.add(new Event("A","APP","BTC","WITHDRAW",null,3));
+        events.add(new Event("A","APP","\u00a0BTC","WITHDRAW",null,4));
+        events.add(new Event("A","APP","BTC \u2028","WITHDRAW",null,6));
+        events.add(new Event("A","\u3000APP","btc","WITHDRAW",null,1));
+        comparePaths(bundle,events,Map.of("A#channel=APP#currency=B TC","3.00000000",
+                "A#channel=APP#currency=BTC","5.00000000",
+                "A#channel=APP#currency=\u00a0BTC","4.00000000",
+                "A#channel=APP#currency=BTC \u2028","6.00000000",
+                "A#channel=\u3000APP#currency=btc","1.00000000"));
     }
 
-    @Test void sampleKeyValidationUsesTheSameBoundariesAsRouting() {
+    @Test void sampleKeysRejectPureWhitespaceWithoutChangingLegacyRouting() {
         var dims = List.of("user_id","channel");
-        for (String value : List.of(" A", "\tA\0", "A B", "\u00a0", "\u2003", "\u3000")) {
+        for (String value : List.of(" A", "\tA\0", "A B", "\u00a0BTC", "\u2003A", "A\u3000", "A \u2028")) {
             var routed = CompositeKeyEncoder.encode(1L, dims, Map.of("user_id",value,"channel"," APP "));
             var resolved = new LinkedHashMap<String,String>();
             assertEquals(routed.compositeKey(), FeatureInspectionService.encodeCompositeKey(
                     dims, Map.of("user_id",value,"channel"," APP "), resolved));
             assertEquals(routed.dimensions(),resolved);
         }
-        for (String value : List.of("", " ", "\t", "\000\037")) {
-            assertNull(CompositeKeyEncoder.encode(1L,dims,Map.of("user_id","A","channel",value)));
+        // Existing encoded keys remain addressable. The new policy applies to field inputs only.
+        for (String old : List.of("\u00a0","\u2003","\u3000")) {
+            assertEquals("user_id=A#channel=" + old, CompositeKeyEncoder.encode(
+                    1L,dims,Map.of("user_id","A","channel",old)).compositeKey());
+        }
+        var invalid = new ArrayList<>(List.of("", " ", "\t", "\000\037", WHITE_SPACE, "\u3000 \u00a0"));
+        WHITE_SPACE.chars().forEach(ch -> invalid.add(String.valueOf((char) ch)));
+        for (String value : invalid) {
             var error = assertThrows(BdpException.class, () -> FeatureInspectionService.encodeCompositeKey(
                     dims, Map.of("user_id","A","channel",value), null));
             assertEquals("MISSING_DIMENSION_VALUE",error.getErrorCode());
+        }
+    }
+
+    @Test void liveLookupRejectsEmptyFieldsButStillAcceptsAnExplicitLegacyKey() throws Exception {
+        generate("SUM","ROLLING",List.of("user_id","currency"),"WITHDRAW",259200L,false);
+        feature.setId(6L);
+        feature.setFeatureCode("historical");
+        feature.setStatus(1);
+        when(features.findById(6L)).thenReturn(Optional.of(feature));
+        when(catalog.requireActiveVerifiedDatasource(5L, 4L)).thenReturn(new ResolvedStorageSpecDto(
+                4L,"sink","HBASE_SINK","lab","HBASE",1,"metrics",Map.of(),Map.of()));
+        var request = new FeatureValueQueryRequest();
+        request.setDimensions(Map.of("user_id","A","currency","\u2003"));
+        var error = assertThrows(BdpException.class, () -> inspection.queryLiveValue(6L,request));
+        assertEquals("MISSING_DIMENSION_VALUE",error.getErrorCode());
+        verifyNoInteractions(storage);
+        String original = "user_id=A#currency=\u2003";
+        request.setCompositeKey(original);
+        assertEquals(original,inspection.queryLiveValue(6L,request).getCompositeKey());
+        verify(storage).readOnlineValue(5L,4L,"historical",original);
+        request.setCompositeKey(null);
+        request.setDimensions(Map.of("user_id"," A ","currency","\u00a0BTC"));
+        String preserved = "user_id=A#currency=\u00a0BTC";
+        assertEquals(preserved,inspection.queryLiveValue(6L,request).getCompositeKey());
+        verify(storage).readOnlineValue(5L,4L,"historical",preserved);
+    }
+
+    @Test void whitespaceRateCannotOverrideMissingCurrencyZero() throws Exception {
+        var bundle = generate("SUM","LIFETIME",List.of("user_id"));
+        var event = new UnifiedEvent();
+        event.setTableName("orders");
+        event.setFields(Map.of("user_id","A","currency","\u2003","amount","12.50"));
+        var row = new UnifiedEventRow(event);
+        try (var script = new GroovySandboxEngine().compile(bundle.summary().getFeatureCode(),1,bundle.groovyScript())) {
+            assertTrue(script.filter(row));
+            var enriched = script.lookup(row, (table,key) -> fail("Blank currency must not request a rate"));
+            assertEquals(0,script.extractMetric(row,enriched).signum());
+        }
+        for (String sql : List.of(preview(bundle),inspect(bundle))) {
+            var missing = query(sql,"('\u2003',9),('\u2003',8)","\u2003");
+            assertEquals("user_id=A",missing.key());
+            assertEquals(0,missing.amount().signum());
+            var nativeRate = query(sql,"('BTC',20),('\u00a0BTC',4)","\u00a0BTC");
+            assertEquals(0,new BigDecimal("50").compareTo(nativeRate.amount()));
         }
     }
 

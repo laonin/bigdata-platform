@@ -276,6 +276,7 @@ public class FeatureScriptGeneratorService {
         sb.append("import java.math.RoundingMode\n\n");
 
         // Stage 1: filter
+        sb.append(DimensionKeys.groovyPredicate());
         sb.append("// ==================== Stage 1: Row-Level Filter ====================\n");
         sb.append("boolean filter(EventRow row) {\n");
         sb.append("    if (row == null) {\n");
@@ -285,8 +286,7 @@ public class FeatureScriptGeneratorService {
         sb.append("        return false\n");
         sb.append("    }\n");
         for (String dim : summary.getDimensions()) {
-            sb.append("    if (row.getString('").append(dim).append("') == null || row.getString('")
-                    .append(dim).append("').trim().isEmpty()) {\n");
+            sb.append("    if (missingDimension(row.getString('").append(dim).append("'))) {\n");
             sb.append("        return false\n");
             sb.append("    }\n");
         }
@@ -309,7 +309,7 @@ public class FeatureScriptGeneratorService {
             CrossSourceMetadataContext.HBaseLookupSchema fx = lookups.get(0);
             String qualifier = summary.getFxQualifier();
             sb.append("    String currency = (row.getString('currency') ?: '').trim().toUpperCase()\n");
-            sb.append("    if (currency.isEmpty()) {\n");
+            sb.append("    if (missingDimension(currency)) {\n");
             sb.append("        enriched.put('fx_rate_usd', BigDecimal.ZERO)\n");
             sb.append("    } else if ('USD'.equals(currency) || 'USDT'.equals(currency)) {\n");
             sb.append("        enriched.put('fx_rate_usd', BigDecimal.ONE)\n");
