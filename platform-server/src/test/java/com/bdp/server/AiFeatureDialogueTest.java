@@ -1977,6 +1977,52 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         assertEquals(1,aiSessionRepository.findById(session).orElseThrow().getTurnCount());
     }
 
+    @Test
+    void multiTurnFollowUpsCoverNaturalDayMetricNativeAndBlockUnverifiedWhatIfs() throws Exception {
+        MockProviderConfig.HANDLER.set(msgs -> { throw new AssertionError("No provider"); });
+        for (String direction : List.of("WITHDRAW", "DEPOSIT")) {
+            String dirWord = direction.equals("DEPOSIT") ? "入金" : "出金";
+            String session = createSession("zh-TW");
+            // Turn 0: initial verified draft
+            assertDailyMoney(scoped(session, 0, "按用戶統計最近63天的" + dirWord + "單筆最高金額，逐筆折U", null, true),
+                    direction, 63, "MAX", List.of("user_id"), true);
+            // Turn 1: natural day edit with 拉成/看看/其餘照舊
+            assertDailyMoney(scoped(session, 1, "把天數拉成近48天看看，其餘照舊。", null, true),
+                    direction, 48, "MAX", List.of("user_id"), true);
+            // Turn 2: natural day edit with polite recalc tail
+            assertDailyMoney(scoped(session, 2, "只把时间改成最近7天，可以重算一下吗？", null, true),
+                    direction, 7, "MAX", List.of("user_id"), true);
+            // Turn 3: exploratory what-if metric edit on verified draft
+            assertDailyMoney(scoped(session, 3, "如果改成統計每人的總額，結果是多少？", null, true),
+                    direction, 7, "SUM", List.of("user_id"), true);
+            // Turn 4: native currency switch with incremental grouping & no FX
+            assertDailyMoney(scoped(session, 4, "改以原幣計算且不換算匯率，分組時請在用戶旁加上原幣別。", null, true),
+                    direction, 7, "SUM", List.of("user_id", "currency"), false);
+            // Turn 5: switch back to USD
+            assertDailyMoney(scoped(session, 5, "取消原幣分組，改成逐筆折U", null, true),
+                    direction, 7, "SUM", List.of("user_id"), true);
+        }
+
+        // Exploratory what-if on a fresh session (no verified draft) MUST clarify, never produce a draft
+        var freshWhatIf = scoped(createSession("zh-TW"), 0, "如果改成統計每人的總額，結果是多少？", null, true);
+        assertEquals("NEEDS_CLARIFICATION", freshWhatIf.path("status").asText());
+        assertFalse(freshWhatIf.hasNonNull("draft"));
+
+        // Specific unsupported-condition diagnostics for exclude & dedup phrasings
+        for (var row : List.of(
+                List.of("按渠道統計最近58天的提款單筆最高金額，逐筆折U，線下櫃檯渠道的要剔除", "按條件排除交易"),
+                List.of("按渠道統計最近58天的提款單筆最高金額，逐筆折U，把電子錢包渠道的排除在外", "按條件排除交易"),
+                List.of("按用戶統計最近160天的充值單筆最低金額，逐筆折U，同筆訂單若有重複入帳要去掉重複", "交易去重"),
+                List.of("按用戶統計最近160天的充值單筆最低金額，逐筆折U，同一筆交易不要重複計算", "交易去重"))) {
+            var res = scoped(createSession("zh-TW"), 0, row.get(0), null, true);
+            assertEquals("NEEDS_CLARIFICATION", res.path("status").asText());
+            assertFalse(res.hasNonNull("draft"));
+            String reply = res.path("assistantReply").asText();
+            assertTrue(reply.contains("已識別折算為 USD") && reply.contains(row.get(1)), reply);
+            assertFalse(reply.contains("內建規則不支援此組合"), reply);
+        }
+    }
+
     private String createSession(String locale) throws Exception {
         MvcResult res = mockMvc.perform(post("/api/v1/ai/sessions").header("X-BDP-Environment", "default")
                         .cookie(ownerCookie)
