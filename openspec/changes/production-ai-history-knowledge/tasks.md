@@ -23,3 +23,6 @@
 - [x] 5.1 編寫並通過後端隔離 JUnit 測試（V1+V2 DDL `validate` 校驗、跨重啟持久化恢復草稿與預檢、擁有者 Cookie 隔離 `403`、並發更新、知識庫冪等同步／重建與草稿零污染、AI 知識庫問答與既有全部測試回歸）
 - [x] 5.2 以 `-am` 獨立打包 `platform-server/target/platform-server-ai-live.jar` 並完成隔離 `127.0.0.1:18280/18281` 真實 Ollama 知識庫與續聊驗證 + 無頭 Edge 四語與 `390x844` 瀏覽器回歸（純 Mock 確認，零正式寫入）
 - [x] 5.3 勾選全部任務並通過 `openspec validate production-ai-history-knowledge --strict --json`（不歸檔），核對所有既有服務、JAR、`dist`、`dist-ai` 完全未受影響並彙報部署資訊
+
+## 6. R175 混合排序規則下的知識引用
+- [x] 6.1 使用全新 MySQL 和原始遷移重現首輪對話 1267。列表與單筆共用跨環境、版本、狀態和文字一致性檢查，保留重建入口。驗收見 docs/ux-review/r175/matrix.md。

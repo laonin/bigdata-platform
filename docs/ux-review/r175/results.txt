@@ -1,0 +1,23 @@
+R172 baseline with IT
+R175 mysqld pid=10736 listen=127.0.0.1:54664 mysqlx=OFF
+R175 Flyway columns [{TABLE_NAME=bdp_feature_knowledge, COLUMN_NAME=backfill_status, COLLATION_NAME=utf8mb4_unicode_ci}, {TABLE_NAME=bdp_feature_knowledge, COLUMN_NAME=feature_code, COLLATION_NAME=utf8mb4_unicode_ci}, {TABLE_NAME=bdp_feature_meta, COLUMN_NAME=backfill_status, COLLATION_NAME=utf8mb4_0900_ai_ci}, {TABLE_NAME=bdp_feature_meta, COLUMN_NAME=feature_code, COLLATION_NAME=utf8mb4_0900_ai_ci}]
+2026-12-31T12:48:10.713+08:00  WARN 5656 --- [bigdata-platform-control-plane] [           main] o.h.engine.jdbc.spi.SqlExceptionHelper   : SQL Error: 1267, SQLState: HY000
+2026-12-31T12:48:10.713+08:00 ERROR 5656 --- [bigdata-platform-control-plane] [           main] o.h.engine.jdbc.spi.SqlExceptionHelper   : Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (utf8mb4_unicode_ci,IMPLICIT) for operation '='
+org.opentest4j.AssertionFailedError: INTERNAL_ERROR ==> expected: <200> but was: <500>
+[ERROR]   Knowledge175MysqlIT.start:120->turn:150->ok:146 INTERNAL_ERROR ==> expected: <200> but was: <500>
+R175 mysqld exit=0 released=54664
+R175 temporary directory removed: True
+R175 MySQL
+R175 mysqld pid=2920 listen=127.0.0.1:54830 mysqlx=OFF
+R175 Flyway columns [{TABLE_NAME=bdp_feature_knowledge, COLUMN_NAME=backfill_status, COLLATION_NAME=utf8mb4_unicode_ci}, {TABLE_NAME=bdp_feature_knowledge, COLUMN_NAME=feature_code, COLLATION_NAME=utf8mb4_unicode_ci}, {TABLE_NAME=bdp_feature_meta, COLUMN_NAME=backfill_status, COLLATION_NAME=utf8mb4_0900_ai_ci}, {TABLE_NAME=bdp_feature_meta, COLUMN_NAME=feature_code, COLLATION_NAME=utf8mb4_0900_ai_ci}]
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 24.36 s -- in com.bdp.server.Knowledge175MysqlIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+R175 mysqld exit=0 released=54830
+R175 temporary directory removed: True
+R175 H2
+[WARNING] Tests run: 31, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 81.50 s -- in com.bdp.server.AiFeatureDialogueTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 16.80 s -- in com.bdp.server.FeatureHistory157Test
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.486 s -- in com.bdp.server.ProductionAiHistoryAndKnowledgeTest
+[WARNING] Tests run: 38, Failures: 0, Errors: 0, Skipped: 1
+[INFO] BUILD SUCCESS

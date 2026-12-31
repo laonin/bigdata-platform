@@ -10,27 +10,42 @@ import java.util.Optional;
 
 public interface BdpFeatureKnowledgeRepository extends JpaRepository<BdpFeatureKnowledgeEntity, Long> {
 
+    // V1 and V2 can use different MySQL collations. Read both strings in the same
+    // statement and compare exactly, without coercion, case folding or an N+1 lookup.
+    interface Candidate {
+        BdpFeatureKnowledgeEntity getEntry();
+        String getLiveCode();
+        String getLiveBackfill();
 
+        default boolean matches() {
+            var entry = getEntry();
+            return getLiveCode() != null && getLiveCode().equals(entry.getFeatureCode())
+                    && getLiveBackfill() != null && getLiveBackfill().equals(entry.getBackfillStatus());
+        }
+    }
 
-
-    // Use one statement for both sides. The raw index methods below must
-    // remain unfiltered so rebuild can repair old rows and remove orphans.
-    String CURRENT = """
-            select k from BdpFeatureKnowledgeEntity k
-            where k.environmentId=:env and exists (
-                select m.id from BdpFeatureMetaEntity m
-                where m.environmentId=k.environmentId and m.id=k.featureId
-                  and m.featureCode=k.featureCode and m.version=k.featureVersion
-                  and m.status=k.featureStatus and m.backfillStatus=k.backfillStatus
-            )
+    String CANDIDATES = """
+            select k as entry, m.featureCode as liveCode, m.backfillStatus as liveBackfill
+            from BdpFeatureKnowledgeEntity k, BdpFeatureMetaEntity m
+            where k.environmentId=:env and m.environmentId=k.environmentId and m.id=k.featureId
+              and m.version=k.featureVersion and m.status=k.featureStatus
             """;
 
-    @Query(CURRENT + " order by k.featureId")
-    List<BdpFeatureKnowledgeEntity> currentEntries(@Param("env") Long env);
+    @Query(CANDIDATES + " order by k.featureId")
+    List<Candidate> candidates(@Param("env") Long env);
 
-    @Query(CURRENT + " and lower(k.featureCode)=lower(:code)")
-    Optional<BdpFeatureKnowledgeEntity> currentEntry(@Param("env") Long env,@Param("code") String code);
+    @Query(CANDIDATES + " and lower(k.featureCode)=lower(:code)")
+    Optional<Candidate> candidate(@Param("env") Long env, @Param("code") String code);
 
+    default List<BdpFeatureKnowledgeEntity> currentEntries(Long env) {
+        return candidates(env).stream().filter(Candidate::matches).map(Candidate::getEntry).toList();
+    }
+
+    default Optional<BdpFeatureKnowledgeEntity> currentEntry(Long env, String code) {
+        return candidate(env, code).filter(Candidate::matches).map(Candidate::getEntry);
+    }
+
+    // Rebuild must still see stale entries and orphans.
     List<BdpFeatureKnowledgeEntity> findByEnvironmentIdOrderByFeatureIdAsc(Long environmentId);
     Optional<BdpFeatureKnowledgeEntity> findByEnvironmentIdAndFeatureCodeIgnoreCase(Long environmentId, String featureCode);
     Optional<BdpFeatureKnowledgeEntity> findByEnvironmentIdAndFeatureId(Long environmentId, Long featureId);
