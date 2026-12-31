@@ -10,6 +10,8 @@ import {candidateKey,dorisCandidates,localDay,startOfDay} from './selectionRevie
 import type {Task, Source} from './model';
 
 interface Props {
+  runButton?:React.RefObject<HTMLButtonElement>;
+  statement?:()=>{from:number;to:number;text:string}|undefined;
   adjustDate?:{current:((result:QueryResult)=>boolean)|null};
   uncertain?:Map<string,string>;
   task:Task; saved?:Task; source?:Source; selected:boolean; getSql:()=>string|undefined;
@@ -24,7 +26,7 @@ interface Review {
 }
 
 export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,busy,onSubmitted,uncertain,
-  business,canQuery,onQueryStart,onResult,copySource,sources=[],adjustDate}:Props) {
+  business,canQuery,runButton,statement,onQueryStart,onResult,copySource,sources=[],adjustDate}:Props) {
   const local=useRef(new Map<string,string>());
   const pending=uncertain??local.current;
   const {locale,t}=useI18n();
@@ -41,9 +43,14 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   useEffect(()=>{alive.current=true;return ()=>{alive.current=false;sequence.current++;};},[]);
   const target=JSON.stringify([task.draft.datasourceId,source?.id,source?.type,source?.physicalClusterId,source?.database,saved?.draft.zone]);
   const available=executionTarget(task,saved,source);
+  const doris=task.draft.type==='DORIS_SQL';
+  useEffect(()=>{setError('');},[target,task.draft.script,selected]);
   const edited=saved?.draft.script!==task.draft.script;
   const bound=useRef(target);
   bound.current=target;
+  const queryBinding=JSON.stringify([task.id,task.revision,task.draft.type,canQuery,source?.availability,source?.cluster,target]);
+  const activeQuery=useRef(queryBinding);
+  activeQuery.current=queryBinding;
   function matches(r:Review){
     if(!available || r.task!==task || r.target!==target || r.selected!==selected || getSql()!==r.original)return false;
     if(!getRange)return true;
@@ -170,26 +177,69 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
     if(available&&!matches(review)){setRejected(true);setError(c.outdated);return;}
     close();copySource(to);
   }
+  async function queryRows(plan:Review,sql:string,parameters:boolean,scratch:boolean) {
+    onQueryStart?.();
+    const response=await request<QueryResult['response']>((scratch?'/api/v1/offline-tasks':path)+'/editor-query',{
+      method:'POST',cache:'no-store',body:JSON.stringify(scratch?
+      {datasourceId:source?.id,database:source?.database,physicalClusterId:source?.physicalClusterId,script:sql}:
+      {...input(plan),script:sql})});
+    if(!alive.current)return;
+    if(bound.current!==plan.target || queryBinding!==activeQuery.current){setRejected(true);setError(c.outdated);return;}
+    if(!source||response?.database!==source.database||!Array.isArray(response.columns)||
+      !Array.isArray(response.rows)||response.rows.length>200||response.rowCount!==response.rows.length||
+      (response.columns.length===0 && response.rowCount>0)||
+      typeof response.truncated!=='boolean'||(response.truncated&&response.rowCount!==200)){
+      setRejected(true);setError(c.failure);return;
+    }
+    setReview(undefined);
+    onResult?.({response,sql,original:task.draft.script,taskId:task.id,revision:task.revision,
+      sourceId:source.id,database:source.database,physical:source.physicalClusterId,from:plan.from,to:plan.to,
+      business:parameters?input(plan).context.bizTime:undefined,zone:saved?.draft.zone??task.draft.zone});
+  }
+  // The fast path can only reach the read-only API. Never fall back to a scheduler run.
+  async function run(){
+    if(busy || sendingRef.current || loading)return;
+    if(!doris){open();return;}
+    const raw=getSql();
+    if(!raw?.trim()){setError(l.invalid);return;}
+    const range=selected?getRange?.():statement?.();
+    if(range===null || (!selected&&statement&&!range) || (selected&&getRange&&range?.text!==raw)){
+      setError(l.invalid);return;
+    }
+    const text=range?.text??raw;
+    if(!/^\s*(SELECT|WITH)\b/i.test(text)){
+      if(!selected && text.trim()!==raw.trim()){setError(l.invalid);return;}
+      open();return;
+    }
+    if(!source || source.type!=='DORIS_SQL' || source.id!==task.draft.datasourceId){setError(l.choose);return;}
+    if(source.availability!=='MAPPED' || !source.cluster){setError(l.mapping);return;}
+    if(!canQuery || !onResult){setError(c.denied);return;}
+    if(text.includes('${')){
+      if(!task.id){setError(l.params);return;}
+      open();return;
+    }
+    const scratch=task.id===0;
+    if(!scratch && !available){setError(l.saved+' '+c.source);return;}
+    const span=range && (selected || range.text!==raw) ? range : undefined;
+    const plan:Review={original:text,selected,task,target,from:span?.from,to:span?.to,
+      business:business??new Date().toISOString().slice(0,16),fingerprint:keyFor(text),requestId:requestKey()};
+    sendingRef.current=true;setSending(true);setError('');setRejected(false);
+    try{
+      await queryRows(plan,text,false,scratch);
+    }catch(e){
+      if(alive.current&&!isAbortError(e))setError(explain(e instanceof ApiError?e.code:undefined));
+    }finally{
+      sendingRef.current=false;
+      if(alive.current)setSending(false);
+    }
+  }
   async function submit() {
     if(!review||cannotRun||sendingRef.current)return;
     if(!matches(review)){setRejected(true);setError(c.outdated);return;}
     sendingRef.current=true;setSending(true);setError('');
     try {
       if(direct){
-        onQueryStart?.();
-        const response=await request<QueryResult['response']>(path+'/editor-query',{
-          method:'POST',cache:'no-store',body:JSON.stringify({...input(review),script:sql})});
-        if(!alive.current)return;
-        if(bound.current!==review.target||!source||response?.database!==source.database||!Array.isArray(response.columns)||
-          !Array.isArray(response.rows)||response.rows.length>200||response.rowCount!==response.rows.length||
-          (response.columns.length===0 && response.rowCount>0)||
-          typeof response.truncated!=='boolean'||(response.truncated&&response.rowCount!==200)){
-          setRejected(true);setError(c.failure);return;
-        }
-        setReview(undefined);
-        onResult?.({response,sql,original:task.draft.script,taskId:task.id,revision:task.revision,
-          sourceId:source.id,database:source.database,physical:source.physicalClusterId,from:review.from,to:review.to,
-          business:parameters?input(review).context.bizTime:undefined,zone:saved!.draft.zone});
+        await queryRows(review,sql,parameters,false);
         return;
       }
       pending.set(review.fingerprint,review.requestId);
@@ -215,9 +265,12 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
     }
   }
   return <>
-    <button type="button" className="bd-btn primary" disabled={busy} onClick={()=>open()} title={l.scope} data-testid="editor-run">
-      <Play size={14}/>{selected?l.part:edited?l.edits:l.full}
+    <button ref={runButton} type="button" className="bd-btn primary" disabled={busy||sending||loading}
+      onClick={()=>{void run();}} aria-keyshortcuts="Control+Enter Meta+Enter" title={'Ctrl+Enter · ⌘Enter · '+l.scope} data-testid="editor-run">
+      <Play size={14}/>{sending&&!review?l.running:selected?l.part:doris&&/^\s*(?:SELECT|WITH)\b/i.test(task.draft.script)?l.quick:edited?l.edits:l.full}
+      <kbd aria-hidden="true" className="hidden md:inline text-xs font-normal opacity-90">Ctrl+Enter</kbd>
     </button>
+    {!review && error && <span role="alert" className="bd-error text-sm break-words" data-testid="query-error">{error}</span>}
     {review && <WorkbenchDrawer title={l.title} close={close} initialFocusRef={review.adjusting?dayInput:undefined}>
       <section className="bd-review text-sm" data-testid="editor-review">
         <div className="bd-review-content space-y-3">

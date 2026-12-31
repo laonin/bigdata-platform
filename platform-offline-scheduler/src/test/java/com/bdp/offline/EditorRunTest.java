@@ -146,6 +146,29 @@ class EditorRunTest {
     }
 
     @Test
+    void scratchReadRequiresExactVisibleMappingPermissionsAndOnePlainQuery() {
+        var service=new EditorRunService(store,sources,actor,tx);
+        String sql="SELECT 1+1";
+        assertThrows(BdpException.class,()->service.scratchTarget(3,"dw","cluster",sql));
+        var assets=mock(SourceCatalog.Assets.class);
+        when(assets.readable(1)).thenReturn(true);
+        when(assets.read(1)).thenReturn(List.of(new SourceCatalog.Asset(3,"qa","DORIS_SQL","dw","cluster","qa-doris",true)));
+        sources.attach(assets);
+        assertEquals(new EditorRunService.ReadTarget(1,"qa-doris","dw","cluster"),service.scratchTarget(3,"dw","cluster",sql));
+        for(String invalid:List.of("SELECT 1; SELECT 2","SELECT * FROM other.events","INSERT INTO a VALUES (1)",
+                "UPDATE a SET b=2 WHERE id=1","DELETE FROM a WHERE id=1","CREATE TABLE x (id int)",WINDOW))
+            assertThrows(BdpException.class,()->service.scratchTarget(3,"dw","cluster",invalid));
+        assertThrows(BdpException.class,()->service.scratchTarget(3,"dw","different",sql));
+        assertThrows(BdpException.class,()->service.scratchTarget(3,"different","cluster",sql));
+        assertThrows(BdpException.class,()->service.scratchTarget(4,"dw","cluster",sql));
+        when(assets.readable(1)).thenReturn(false);
+        assertThrows(BdpException.class,()->service.scratchTarget(3,"dw","cluster",sql));
+        when(assets.readable(1)).thenReturn(true);
+        doThrow(new BdpException("FORBIDDEN","denied",403)).when(actor).require("explorer:doris:sql");
+        assertThrows(BdpException.class,()->service.scratchTarget(3,"dw","cluster",sql));
+        assertEquals(0,count());assertEquals(0,probes.get());
+    }
+    @Test
     void queryTargetRequiresExactRegisteredAssetAndNeverQueuesOrProbes() {
         var service=new EditorRunService(store,sources,actor,tx);
         var body=previewRequest(WINDOW);

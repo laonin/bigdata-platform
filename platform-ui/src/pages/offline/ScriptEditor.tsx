@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { basicSetup } from 'codemirror';
 import { isolateHistory } from '@codemirror/commands';
-import { Annotation, EditorState, Transaction } from '@codemirror/state';
+import {currentStatement} from './currentStatement';
+import { Annotation, EditorState, Prec, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { sql, MySQL } from '@codemirror/lang-sql';
 import { python } from '@codemirror/lang-python';
@@ -30,13 +31,20 @@ export function ScriptEditor({replaceSelection,returnToEditor,value,type,change,
   replaceSelection?:{current:ReplaceSelection|null};
   returnToEditor?:{current:ReturnToEditor|null};
   rangeReader?:{current:EditorRangeReader|null};
-  actions?:(selected:boolean,getSql:()=>string|undefined)=>ReactNode;
+  actions?:(selected:boolean,getSql:()=>string|undefined,button:React.RefObject<HTMLButtonElement>,
+    statement:()=>ReturnType<typeof currentStatement>)=>ReactNode;
   cursorKey:number; cursors:Map<number,{anchor:number;head:number}>;
   value:string; type:Engine; change:(text:string)=>void; schema:Record<string,string[]>;
   readOnly:boolean; report:(e:unknown)=>void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>();
+  const runButton=useRef<HTMLButtonElement>(null);
+  const readStatement=()=>{
+    const state=view.current?.state;
+    if(!state || !state.selection.main.empty || state.selection.ranges.length!==1 || state.doc.toString()!==value)return;
+    return currentStatement(value,state.selection.main.head);
+  };
   const [selected,setSelected] = useState(false);
   // Read the live primary selection at review time. Never execute the full buffer on a stale selection.
   const readSql = () => {
@@ -55,6 +63,17 @@ export function ScriptEditor({replaceSelection,returnToEditor,value,type,change,
       : sql({dialect: MySQL, schema, upperCaseKeywords:true});
     const editor = new EditorView({parent:root.current!,doc:value,extensions:[
       EditorState.phrases.of(Object.fromEntries(Object.entries(words).map(([key,id])=>[key,t(('ux.'+id) as Parameters<typeof t>[0])]))),
+      Prec.highest(EditorView.domEventHandlers({
+        keydown(event,view){
+          const button=runButton.current;
+          if(!button || !view.hasFocus || event.isComposing || view.composing || event.key!=='Enter' ||
+             !(event.ctrlKey||event.metaKey) || event.shiftKey || event.altKey ||
+             !view.contentDOM.contains(event.target as Node))return false;
+          event.preventDefault();
+          if(!event.repeat && !button.disabled && !document.querySelector('[role="dialog"]'))button.click();
+          return true;
+        },
+      })),
       basicSetup,language,isDark ? oneDark : [],EditorState.readOnly.of(readOnly),
       EditorView.updateListener.of(update => {
         if (update.selectionSet || update.docChanged) setSelected(!update.state.selection.main.empty);
@@ -145,7 +164,7 @@ export function ScriptEditor({replaceSelection,returnToEditor,value,type,change,
   }
   return <div className="bd-editor">
     <div className="bd-row bd-editor-tools px-2 py-1 border-y border-slate-200 dark:border-slate-800">
-      {actions?.(selected,readSql)}
+      {actions?.(selected,readSql,runButton,readStatement)}
       <span className="mr-auto"/>
       {type.endsWith('_SQL') && !readOnly && <button className="bd-btn" aria-label={t('off.format')} title={t('off.format')} onClick={formatDocument}>
         <WandSparkles size={16}/><span>{t('off.format')}</span></button>}

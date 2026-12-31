@@ -4,6 +4,7 @@ import type {Task, Source} from './model';
 export const runText = {
   'zh-TW': {
     whole:'執行已存全稿', ignoreSelection:'我了解會忽略選區，已核對整份腳本及寫入風險。',
+    cursor:'選取 SQL 或將游標放在要執行的語句。',quick:'執行查詢',running:'查詢中…',scratch:'即席查詢',ready:'唯讀查詢免儲存',choose:'先在基本設定選擇 Doris 資料源。',mapping:'此來源尚未完成驗證或映射，請核對資料源設定。',params:'帶參數的 SQL 需先儲存任務，才能預覽業務時間與參數。',
     edits:'執行未存稿',
     modified:'未儲存的 SQL',
     same:'與已存 SQL 相同',
@@ -18,6 +19,7 @@ export const runText = {
   },
   'zh-CN': {
     whole:'执行已存全稿', ignoreSelection:'我了解会忽略选区，已核对整份脚本及写入风险。',
+    cursor:'选中 SQL 或将光标放在要执行的语句。',quick:'执行查询',running:'查询中…',scratch:'即席查询',ready:'只读查询免保存',choose:'先在基本设置选择 Doris 数据源。',mapping:'此来源尚未完成验证或映射，请核对数据源设置。',params:'带参数的 SQL 需先保存任务，才能预览业务时间和参数。',
     edits:'执行未存稿',
     modified:'未保存的 SQL',
     same:'与已存 SQL 相同',
@@ -31,6 +33,7 @@ export const runText = {
     invalid:'请选择一条可执行的完整 SQL。', write:'本次会实际写入数据。请核对目标库和影响范围，成功后无法从这里撤销。', ack:'已核对目标与写入内容', submit:'确认执行', submitting:'正在提交…', noWorker:'本机未启用调度且没有可用节点，请先检查调度运维。', unknown:'尚未确认是否提交成功。本工作区重开同一句会沿用请求编号，重新加载前请核对执行历史。', changed:'任务或数据源已变化，请关闭并重新核对。', savedTrial:'试跑已保存的完整脚本，可能写入数据。', trial:'试跑整份已存草稿，可能实际写入数据。',
   },
   ja:{
+    cursor:'SQL を選択するか、実行する文にカーソルを置きます。',quick:'クエリ実行',running:'実行中…',scratch:'一時クエリ',ready:'参照時は保存不要',choose:'基本設定で Doris データソースを選択してください。',mapping:'データソースの検証とマッピングを確認してください。',params:'パラメータの展開にはタスクの保存が必要です。',
     edits:'未保存を実行',
     modified:'未保存の SQL',
     same:'保存済み SQL と一致',
@@ -45,6 +48,7 @@ export const runText = {
   },
   en:{
     whole:'Run saved script',ignoreSelection:'I understand the selection is ignored and have reviewed the entire script and write risk.',
+    cursor:'Select SQL or place the cursor in the statement to run.',quick:'Run query',running:'Querying…',scratch:'Ad hoc query',ready:'Read-only queries need no save',choose:'Choose a Doris source in Basic settings.',mapping:'Check verification and mapping for this source.',params:'Save the task before previewing its parameters and business time.',
     edits:'Run edits',
     modified:'Unsaved SQL',
     same:'Matches saved SQL',

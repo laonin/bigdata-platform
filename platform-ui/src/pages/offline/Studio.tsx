@@ -151,7 +151,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
 
   const [maximized,maximize]=useState(false);
   const [panel,setPanel]=useState<'preview'|'history'|'query'>();
-  const [query,setQuery]=useState<QueryResult>();
+  const [query,setQuery]=useState<(QueryResult & {bufferKey:number})>();
   const adjustDate=useRef<((result:QueryResult)=>boolean)|null>(null);
   const [selectionExpired,setSelectionExpired]=useState(false);
   const queryLabels=previewCopy[locale];
@@ -262,9 +262,9 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   useEffect(()=>()=>{lookup.current=undefined;},[]);
   const runs=missing && historyAllowed && pinned && pinned.id===runId && pinned.taskId===task?.id ? [pinned,...latestRuns] : latestRuns;
   const run=runId ? runs.find(r=>r.id===runId) : runs[0];
-  const result=canQuery && query && query.taskId===task?.id && query.sourceId===task.draft.datasourceId &&
+  const result=canQuery && !data.sourceError && query && query.bufferKey===selected && query.taskId===task?.id && query.sourceId===task.draft.datasourceId &&
     task.draft.type==='DORIS_SQL' && task.revision===query.revision &&
-    data.tasks.some(item=>item.id===query.taskId && item.revision===query.revision) &&
+    (query.taskId===0 || data.tasks.some(item=>item.id===query.taskId && item.revision===query.revision)) &&
     data.sources.some(s=>s.id===query.sourceId && s.type==='DORIS_SQL' && s.database===query.database &&
       s.physicalClusterId===query.physical && s.availability==='MAPPED' && !!s.cluster) ? query:undefined;
   // The explorer also returns [] / [] / 0 when JDBC provided no ResultSet.
@@ -276,6 +276,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     const node=consoleRoot.current;
     if(!node?.getClientRects().length)return;
     node.querySelector('.bd-output')?.scrollTo(0,0);
+    // Keyboard users should be able to keep editing or run the next statement immediately.
+    if(document.activeElement?.closest('.bd-editor .cm-content'))return;
     node.focus({preventScroll:true});
     node.scrollIntoView({block:'center'});
   },[result]);
@@ -670,6 +672,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const trialChanged=!!confirm?.trial && (confirm.task!==task || !savedTask ||
     savedTask.revision!==task?.revision || savedTask.draft.script!==task?.draft.script || binding!==confirm.binding || !persisted || unavailable || !act('scheduler:task:testrun'));
   const offerRun=!!task && editable && historyAllowed && act('scheduler:task:testrun') && task.draft.type.endsWith('_SQL');
+  const scratchReady=offerRun && canQuery && !data.sourceError && !task?.id && source?.type==='DORIS_SQL' &&
+    source.availability==='MAPPED' && !!source.cluster;
   const noWorker=data.enabled===false && !data.workers.some(w=>Math.abs(Date.now()-w.heartbeat)<=60000);
   const history = review?.kind === 'versions' ? review.list[version] : undefined;
   if(recovering)return <div role="status" className="bd-row py-3 text-sm" data-testid="draft-recovery-pending">
@@ -752,7 +756,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             <button className="bd-engine" onClick={()=>{setFocused(false);setSection('basic');reveal(selected);
               requestAnimationFrame(()=>document.querySelector<HTMLSelectElement>('.bd-source')?.focus());}}>
               <strong>{task.draft.type.replace('_SQL','')}{source && ' · #'+source.id+' / '+source.database}</strong>
-              {required && <span className="bd-muted">{invalidSource?t('off.select'):unavailable?t('ux.designOnly'):t('ux.probeAtRun')}</span>}
+              {required && <span className="bd-muted">{scratchReady?runLabels.ready:invalidSource?t('off.select'):unavailable?t('ux.designOnly'):t('ux.probeAtRun')}</span>}
             </button>
             {editable && <button className="bd-btn primary" title="Ctrl+S" disabled={data.busy || !current?.dirty} onClick={save}>
               <Save size={14}/>{t('common.save')}</button>}
@@ -799,16 +803,16 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
                   const node=document.getElementById('source-handoff') as HTMLDetailsElement|null;
                   if(node){node.open=true;node.querySelector('summary')?.focus();node.scrollIntoView({block:'nearest'})}
                 });
-              }}>{t('ux.executionHelp')}</button>:<span className="bd-muted">{invalidSource?t('ux.noSource'):offerRun && !noWorker && executionTarget(task,savedTask,source)?runLabels.unsaved:t('off.saveFirst')}</span>)}
+              }}>{t('ux.executionHelp')}</button>:<span className="bd-muted">{invalidSource?t('ux.noSource'):scratchReady?runLabels.cursor:offerRun && !noWorker && executionTarget(task,savedTask,source)?runLabels.unsaved:t('off.saveFirst')}</span>)}
             {current?.dirty && <span className="bd-muted">{!task.id && task.draft.type.endsWith('_SQL') && act('scheduler:lineage:view') && (!task.code.trim() || !task.draft.name.trim()) &&
               <button className="font-semibold underline mr-3 underline-offset-2" disabled={data.busy || !task.draft.script.trim()} onClick={()=>inspect(task,'lineage')}>{t('ux.nameFrom')}</button>}
             {current.checked && errors.script?<span className="bd-error" role="alert">{errors.script}</span>:null}</span>}
           </div>
           <ScriptEditor key={selected} replaceSelection={replaceSelection} returnToEditor={returnToEditor} cursorKey={selected} rangeReader={rangeReader} cursors={cursors.current} type={task.draft.type} value={task.draft.script} change={script => patch({script,confirmed:false})}
             actions={offerRun ?
-              (hasSelection,getSql)=><EditorRun task={task} saved={savedTask}
+              (hasSelection,getSql,runButton,statement)=><EditorRun task={task} saved={savedTask} runButton={runButton} statement={statement}
                 source={source} selected={hasSelection} getSql={getSql} getRange={()=>rangeReader.current?.()} busy={data.busy} uncertain={uncertainRuns.current}
-                blocked={noWorker} business={business} canQuery={canQuery} adjustDate={adjustDate}
+                blocked={noWorker} business={business} canQuery={canQuery&&!data.sourceError} adjustDate={adjustDate}
                 sources={!data.sourceError && has('datasources:datasource:view') ? data.sources : []}
                 copySource={act('scheduler:task:create')?destination=>{
                   const clone=copyLocal(task,actor,[...occupied,task.code],buffers.map(b=>b.task.draft.name),t('ux.copyLabel'));
@@ -818,7 +822,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
                 }:undefined}
                 onQueryStart={()=>setQuery(undefined)}
                 onResult={rows=>{
-                  setQuery(rows);setFitQuery(true);setSelectionExpired(false);setPanel('query');setFocused(false);maximize(false);
+                  setQuery({...rows,bufferKey:selected});setFitQuery(true);setSelectionExpired(false);setPanel('query');setFocused(false);maximize(false);
                   setSizes(prev=>({...prev,output:true}));
                 }}
                 onSubmitted={(id,sql,from,to)=>{
@@ -843,8 +847,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
           {expanded && <div className="bd-output">
           {visiblePanel==='query' && result && <div className="bd-query" data-testid="query-result">
             <div className="bd-query-head">
-              <b>#{result.sourceId} / {result.database} · r{result.revision}</b>
-              <span>{hasResultSet?result.response.rowCount+' '+queryLabels.count:queryLabels.unknown} · {queryLabels.duration} {result.response.elapsedMs} ms</span>
+              <b>#{result.sourceId} / {result.database} · {result.taskId?'r'+result.revision:runLabels.scratch}</b>
+              <span role="status">{hasResultSet?result.response.rowCount+' '+queryLabels.count:queryLabels.unknown} · {queryLabels.duration} {result.response.elapsedMs} ms</span>
               {result.response.truncated ? <strong role="status" data-testid="row-limit">{queryLabels.limit}</strong>
                 : result.response.rowCount===200 && <strong role="status" data-testid="row-exact">{queryLabels.exact}</strong>}
               {marked && <strong data-testid="cell-marker">{queryLabels.shortValue}</strong>}
