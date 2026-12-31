@@ -22,6 +22,18 @@ public class ComputeJobLaunchRequest {
 
     private String jobCode;
     private boolean createOnly;
+    private Long confirmWindowWarmupForJobId;
+
+    /** Explicit consent for this relaunch only. Do not coerce strings, booleans or fractional IDs. */
+    public void setConfirmWindowWarmupForJobId(com.fasterxml.jackson.databind.JsonNode value) {
+        confirmWindowWarmupForJobId = value != null && value.isIntegralNumber() && value.canConvertToLong()
+                && value.longValue() > 0 ? value.longValue() : null;
+    }
+
+    public boolean acceptsWindowWarmupFor(Long jobId) {
+        return jobId != null && jobId.equals(confirmWindowWarmupForJobId);
+    }
+
     private String jobName;
     private String flinkRestUrl;
     private List<Long> datasourceIds = new ArrayList<>();

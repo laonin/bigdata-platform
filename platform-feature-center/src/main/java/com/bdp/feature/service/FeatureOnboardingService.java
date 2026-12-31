@@ -1058,7 +1058,15 @@ public class FeatureOnboardingService implements JobCutoverProvider {
     @Override
     @Transactional
     public void initializeAttempt(Long env, Long job, Long attempt, Subscription plan, Long cutover, Long lookback) {
-        for (var f : featureMetaRepository.lockJobFeatures(env, job)) {
+        var locked = featureMetaRepository.lockJobFeatures(env, job);
+        if (plan != null && plan.retentionInsufficient()) {
+            // A lifetime feature could have joined after the preflight snapshot.
+            var candidates = locked.stream().filter(FeatureOnboardingService::launchCandidate).toList();
+            if (candidates.isEmpty() || candidates.stream().anyMatch(f -> "LIFETIME".equals(f.getWindowType())))
+                throw new BdpException("KAFKA_RETENTION_INSUFFICIENT",
+                        "Incomplete Kafka history. Restore coverage and check the replay plan again.", 409);
+        }
+        for (var f : locked) {
             if (!launchCandidate(f)) continue;
             if (plan == null) throw sourceMismatch();
             if (!eligible(f) || cutover == null) throw cutoverMismatch();
@@ -1134,7 +1142,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
             }
         }
         if (frontier <= 0) throw cutoverMismatch();
-        return new Evidence(frontier, lookback);
+        return new Evidence(frontier, lookback, baseline.isEmpty());
     }
 
     private boolean hasVerifiedBaseline(BdpFeatureMetaEntity feature) {

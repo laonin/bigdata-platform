@@ -49,6 +49,8 @@ const labels={"title":["同步設計","同步设计","Stream design","ストリ�
   "confirmSource":["切換並重選映射","切换并重选映射","Switch and remap","変更して再選択"],
   "checkFailed":["未能核對權限、設計或資產。請重新整理後再試。","未能核对权限、设计或资产。请刷新后重试。","Could not verify permissions, design or assets. Refresh and try again.","権限、設計、資産を確認できません。再読み込みしてください。"],
   "revisionChanged":["設計已有不同版本或已失效，請重開核對。","设计已有不同版本或已失效，请重新打开核对。","Revision changed or unavailable. Reopen and review the design.","設計の版が変更されたか無効です。開き直してください。"],
+  "retentionGap":["Kafka 歷史資料不足或無法確認完整。請核對各分區留存範圍與回放起點，補齊歷史後再啟動。","Kafka 历史数据不足或无法确认完整。请核对各分区保留范围与回放起点，补齐历史后再启动。","Kafka history is incomplete or unverified. Check each partition’s retention and replay start, then restore coverage before launching.","Kafka の履歴が不足しているか、完全性を確認できません。各パーティションの保持範囲と再生開始位置を確認し、履歴を復元してから起動してください。"],
+  "sourceChangedAtLaunch":["Kafka 來源已變更，未啟動 Flink。請重新整理來源，核對主題與解析格式後再送出。","Kafka 来源已变更，未启动 Flink。请刷新来源，核对主题与解析格式后再提交。","Kafka source changed. Flink was not started. Refresh sources and review the topic and event format before submitting again.","Kafka 入力が変更されたため Flink を起動しませんでした。入力を再読み込みし、トピックと形式を確認してください。"],
   "checking":["正在核對版本與資產，尚未提交","正在核对版本与资产，尚未提交","Checking revision and assets. Not submitted.","版と資産を確認中。未送信です。"],
   "binding":["端點依設計鎖定。維度僅供核對，請另帶入特徵規則。","端点按设计锁定。维度仅供核对，请另带入特征规则。","Endpoints are locked. Review dimensions here and apply them in the feature rule.","入出力は固定です。ディメンションは確認用で、ルールに別途適用します。"],
   "transfer":["部署只帶入來源和結果庫。欄位映射需另帶入規則，兩步均不自動提交。","部署只带入来源和结果库。字段映射需另带入规则，两步均不自动提交。","Deployment carries the source and store. Transfer mappings to a rule separately. Neither action submits.","デプロイでは入出力のみを引き継ぎます。列の対応はルールに別途渡します。自動送信はしません。"]} as const;

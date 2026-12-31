@@ -162,16 +162,21 @@ public class ComputeJobService {
         long horizon = existing.isPresent() && cutovers.isPresent()
                 ? cutovers.get().validateSources(ctx.environmentId(), existing.get().getId(), bindings) : 0L;
         ReplayPlan replay = null;
+        boolean windowOnly = false;
         if (config.containsKey("cutoverTs")) {
             var job = existing.orElseThrow(ComputeJobService::missingEvidence);
             long requested = number(config, "cutoverTs", 0);
             var proof = cutovers.orElseThrow(ComputeJobService::missingEvidence)
                     .verify(ctx.environmentId(), job.getId(), requested);
             replay = verifiedReplay(proof, requested, config, skew);
+            windowOnly = proof.windowOnly();
         } else if (existing.isPresent() && cutovers.isPresent()) {
             long launchTs = System.currentTimeMillis();
             var proof = cutovers.get().automaticReplay(ctx.environmentId(), existing.get().getId(), launchTs);
-            if (proof.isPresent()) replay = verifiedReplay(proof.get(), launchTs, config, skew);
+            if (proof.isPresent()) {
+                replay = verifiedReplay(proof.get(), launchTs, config, skew);
+                windowOnly = proof.get().windowOnly();
+            }
         }
         long required = JobCutoverProvider.requiredStateTtlDays(Math.max(horizon, replay == null ? 0L : replay.lookbackMs()));
         long ttl = number(config, "stateTtlDays", required);
@@ -200,6 +205,17 @@ public class ComputeJobService {
         var snapshot =
                 snapshots.capture(sources, replay == null ? null : replay.startMs());
         validateOffsets(sources, snapshot.endOffsets());
+        // A Kafka snapshot can take seconds. A changed source invalidates the offsets.
+        recheckSources(ctx.environmentId(), sources);
+        if (snapshot.retentionInsufficient()) {
+            if (!windowOnly || replay == null || replay.lookbackMs() <= 0 || existing.isEmpty())
+                throw error("KAFKA_RETENTION_INSUFFICIENT",
+                        "Kafka replay coverage is insufficient or unproven. Restore coverage and check the baseline.", 409);
+            if (!req.acceptsWindowWarmupFor(existing.get().getId()))
+                throw error("KAFKA_WARMUP_CONFIRMATION_REQUIRED",
+                        "Kafka history may be incomplete. Restore coverage, or explicitly confirm WARMING_UP "
+                                + "with confirmWindowWarmupForJobId set to this job ID. Results may be incomplete until ONLINE.", 409);
+        }
         config.put("retentionInsufficient", snapshot.retentionInsufficient());
         var job = prepareJob(req, existing, ctx.environmentId(), cluster.id(), config);
         AttemptPersistenceService.PreparedAttempt prepared;
@@ -222,7 +238,21 @@ public class ComputeJobService {
         }
         // Runtime artifacts are scoped to this submission and never persisted in job_config_json.
         config.putAll(overrides);
-        return submitPrepared(prepared, submitter, cluster, config);
+        return submitPrepared(prepared, submitter, cluster, config, sources);
+    }
+
+    private void recheckSources(Long environmentId, List<ResolvedDatasourceSpec> captured) {
+        for (var source : captured) {
+            var current = verified(environmentId, source.id());
+            if (!Objects.equals(source.clusterId(), current.clusterId())
+                    || source.configVersion() != current.configVersion()
+                    || source.version() != current.version()
+                    || !"KAFKA".equals(current.clusterType())
+                    || current.datasourceType() != DatasourceType.KAFKA
+                    || !source.sourceBinding().equals(current.sourceBinding()))
+                throw error("ATTEMPT_SOURCE_MISMATCH",
+                        "Kafka source changed. Refresh sources, review the topic and parser, and submit again.", 409);
+        }
     }
 
     private static BdpException jobCodeAlreadyExists() {
@@ -312,9 +342,17 @@ public class ComputeJobService {
             AttemptPersistenceService.PreparedAttempt prepared,
             FlinkJobSubmitter submitter,
             ResolvedClusterConfig cluster,
-            Map<String, Object> config) {
+            Map<String, Object> config,
+            List<ResolvedDatasourceSpec> sources) {
         var a = prepared.attempt();
         var job = jobs.findById(a.getJobId()).orElseThrow();
+        // A concurrent edit during the attempt transaction must not start Flink either.
+        try {
+            recheckSources(a.getEnvironmentId(), sources);
+        } catch (RuntimeException changed) {
+            persistence.transitionInNewTx(a.getId(), "FAILED", null, "Recheck Kafka sources before submission");
+            throw changed;
+        }
         var context =
                 new SubmissionContext(job, a, cluster, config, prepared.issuedToken().token());
         SubmissionResult result;

@@ -737,6 +737,7 @@ class FeatureIsolationIntegrationTest {
         assertTrue(service.automaticReplay(1L,10L,launch).isEmpty());
         service.confirmDraft(service.createDraft(request(12)).getDraftId(),reviewed(1));
         var windows = service.automaticReplay(1L,10L,launch).orElseThrow();
+        assertTrue(windows.windowOnly());
         assertEquals(launch, windows.offlineWatermarkMs());
         assertEquals(60_000L, windows.requiredLookbackMs());
         when(storage.resolveCutover(eq(1L),any(),anyLong())).thenAnswer(call -> call.getArgument(2));
@@ -754,6 +755,9 @@ class FeatureIsolationIntegrationTest {
             service.confirmDraft(service.createDraft(life).getDraftId(),confirm);
             if (cutoff == 2_000_000L) {
                 var mixed = service.automaticReplay(1L,10L,launch).orElseThrow();
+                assertFalse(mixed.windowOnly());
+                error("KAFKA_RETENTION_INSUFFICIENT", 409,
+                        () -> service.initializeAttempt(1L, 10L, 101L, subscription(true), cutoff, 60_000L));
                 assertEquals(cutoff,mixed.offlineWatermarkMs());
                 assertEquals(60_000L,mixed.requiredLookbackMs());
             }

@@ -2,7 +2,12 @@ package com.bdp.common.spi;
 
 /** Feature-owned evidence. The watermark is the inclusive frontier proven for this job. */
 public interface JobCutoverProvider {
-    record Evidence(long offlineWatermarkMs, long requiredLookbackMs) {}
+    record Evidence(long offlineWatermarkMs, long requiredLookbackMs, boolean windowOnly) {
+        /** A frontier alone cannot prove that no lifetime features participate. */
+        public Evidence(long offlineWatermarkMs, long requiredLookbackMs) {
+            this(offlineWatermarkMs, requiredLookbackMs, false);
+        }
+    }
 
     /** No connection properties or credentials may enter this immutable subscription. */
     record Source(Long datasourceId, String physicalClusterId, String topic, String eventFormat,

@@ -42,6 +42,11 @@ export interface LaunchGate {
 type Receipt = {code:string; id?:number; status:string};
 type Check = 'checking'|'absent'|'different'|'unavailable';
 const timeoutMs=15_000;
+// The response can arrive before React commits the footer. Focus only when the rejection mounts.
+function focusRejection(el: HTMLParagraphElement|null) {
+  el?.focus();
+  el?.scrollIntoView({block:'center'});
+}
 function matchesDraft(job:ComputeJob,draft:FormDraft,environmentId?:number|null) {
   const sameIds=(actual:number[],expected:number[])=>Array.isArray(actual) &&
     actual.length===expected.length && expected.every(id=>actual.includes(id));
@@ -274,7 +279,6 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
       } else if(error instanceof ApiError && [400,403,409,422].includes(error.status??0)){
         if(mounted.current){
           setRejected(/^[A-Z0-9_]{1,70}$/.test(error.code??'')?error.code!:'HTTP '+error.status);
-          focusArea('rejected');
         }
       } else {
         // A lost response cannot tell us whether the job reached Flink.
@@ -476,7 +480,11 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
               </div> : <div className="job-summary" role="status">
                 <strong>{t('ux.jobUnsent')}</strong>
                 {problem && <p tabIndex={-1} data-area="review" className="job-invalid" role="alert">{c(problem)}</p>}
-                {rejected && <p tabIndex={-1} className="job-invalid" data-area="rejected">{t('ux.jobRejected')} {rejected}</p>}
+                {rejected && <p ref={focusRejection} tabIndex={-1} className="job-invalid" data-area="rejected">
+                  {rejected==='ATTEMPT_SOURCE_MISMATCH' ? c('sourceChangedAtLaunch')
+                    : rejected==='KAFKA_RETENTION_INSUFFICIENT' ? c('retentionGap')
+                    : t('ux.jobRejected')+' '+rejected}
+                </p>}
                 <div>{selectedSources.length ? chosen(selectedSources) : t('ux.noJobInput')} → {selectedFlinkCluster?.clusterCode || t('ux.noJobCluster')} → {selectedSinkIds.length ? chosen(selectedSinkIds) : t('ux.noJobOutput')}</div>
                 {!!probes.size && <p data-testid="job-probes">{t('ux.jobHealth')} · {[...probes].map(([label,roles])=>label+' ('+roles.join(', ')+')').join(' · ')}
                   {([...probes.keys()].some(label=>label!==health('UP'))) && ' · '+t('ux.jobHealthCheck')}</p>}

@@ -582,16 +582,129 @@ class JobOpsIntegrationTest {
     }
 
     @Test
-    void windowOnlyRelaunchChecksRetentionAgainstLaunchTime() {
+    void retentionGapRejectsNewJobBeforeAttemptOrSubmission() throws Exception {
+        when(snapshots.capture(anyList(), any())).thenReturn(
+                new KafkaLaunchSnapshotService.Snapshot(Map.of("events:0", 12L), true));
+        var req = request("newjob");
+        req.setCreateOnly(true);
+        mvc.perform(post("/api/v1/jobs").header("X-BDP-Environment", "default")
+                        .contentType("application/json").content(mapper.writeValueAsBytes(req)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("KAFKA_RETENTION_INSUFFICIENT"));
+        assertEquals(0, jobs.count());
+        assertNoLaunch();
+    }
+
+    @Test
+    void retentionGapRequiresExplicitAgreementBeforeWindowRelaunch() {
+        var id = existingJob("windowgap");
+        when(cutovers.automaticReplay(eq(env), eq(id), anyLong())).thenAnswer(call ->
+                Optional.of(new JobCutoverProvider.Evidence(call.getArgument(2), 60_000L, true)));
+        when(snapshots.capture(anyList(), anyLong())).thenReturn(
+                new KafkaLaunchSnapshotService.Snapshot(Map.of("events:0", 12L), true));
+        var req = request("windowgap");
+        req.setJobName("do not persist");
+        assertError("KAFKA_WARMUP_CONFIRMATION_REQUIRED", 409, () -> service.launchJob(req, "default"));
+        assertEquals("windowgap", jobs.findById(id).orElseThrow().getJobName());
+        assertNoLaunch();
+    }
+
+    @Test
+    void changedTopicDuringOffsetSnapshotNeverReachesSubmitter() {
+        when(snapshots.capture(anyList(), any())).thenAnswer(call -> {
+            when(datasources.resolveDatasourceFullSpec(env, 11L))
+                    .thenReturn(source(11, kafka, "changed79", true));
+            return new KafkaLaunchSnapshotService.Snapshot(Map.of("events:0", 12L), false);
+        });
+        assertError("ATTEMPT_SOURCE_MISMATCH", 409, () -> service.launchJob(request("drift"), "default"));
+        assertEquals(0, jobs.count());
+        assertNoLaunch();
+    }
+
+    @Test
+    void warmupOptInCannotBeInheritedFromConfigOrApplyToOtherJobsOrLifetime() throws Exception {
+        var id = existingJob("explicit");
+        when(cutovers.automaticReplay(eq(env), eq(id), anyLong())).thenAnswer(call ->
+                Optional.of(new JobCutoverProvider.Evidence(call.getArgument(2), 60_000L, true)));
+        when(snapshots.capture(anyList(), anyLong())).thenReturn(
+                new KafkaLaunchSnapshotService.Snapshot(Map.of("events:0", 12L), true));
+        var req = request("explicit");
+        req.setJobConfig(Map.of("confirmWindowWarmupForJobId", id));
+        assertError("JOB_INVALID_CONFIG", 400, () -> service.launchJob(req, "default"));
+        req.setJobConfig(Map.of());
+        for (var wrong : List.of(id + 1, id.toString(), id + 0.2, true)) {
+            req.setConfirmWindowWarmupForJobId(mapper.valueToTree(wrong));
+            assertError("KAFKA_WARMUP_CONFIRMATION_REQUIRED", 409, () -> service.launchJob(req, "default"));
+        }
+        req.setConfirmWindowWarmupForJobId(mapper.valueToTree(id));
+        when(cutovers.automaticReplay(eq(env), eq(id), anyLong())).thenReturn(
+                Optional.of(new JobCutoverProvider.Evidence(2000000L, 60000L)));
+        assertError("KAFKA_RETENTION_INSUFFICIENT", 409, () -> service.launchJob(req, "default"));
+        req.setJobConfig(Map.of("cutoverTs", 2000000L));
+        when(cutovers.verify(env, id, 2000000L)).thenReturn(new JobCutoverProvider.Evidence(2000000L, 0L));
+        assertError("KAFKA_RETENTION_INSUFFICIENT", 409, () -> service.launchJob(req, "default"));
+        assertNoLaunch();
+    }
+
+    @Test
+    void snapshotBindsEverySourceAndVersionEvenIfTopicIsUnchanged() {
+        var req = request("version");
+        req.setDatasourceIds(List.of(11L, 12L));
+        var second = source(12, kafka, "events2", true);
+        var revised = new ResolvedDatasourceSpec(second.id(), env, "default", kafka, "kafka", "KAFKA",
+                "physical-kafka", 1, "source12", "source", DatasourceType.KAFKA, "flat-json", "table_name",
+                "events2", true, 2, "ACTIVE", second.connectionConfig(), Map.of(), Map.of(), List.of(), Map.of());
+        when(datasources.resolveDatasourceFullSpec(env, 12L)).thenReturn(second, revised);
+        when(snapshots.capture(anyList(), any())).thenReturn(
+                new KafkaLaunchSnapshotService.Snapshot(Map.of("events:0", 12L, "events2:0", 13L), false));
+        assertError("ATTEMPT_SOURCE_MISMATCH", 409, () -> service.launchJob(req, "default"));
+        assertNoLaunch();
+        assertEquals(0, jobs.count());
+        assertEquals("RUNNING", service.launchJob(req, "default").getAttemptStatus());
+        assertTrue(remote.committed);
+    }
+
+    @Test
+    void sourceChangingDuringAttemptCommitRevokesIdentityBeforeSubmit() {
+        var original = source(11, kafka, "events", true);
+        when(datasources.resolveDatasourceFullSpec(env, 11L))
+                .thenReturn(original, original, source(11, kafka, "other", true));
+        assertError("ATTEMPT_SOURCE_MISMATCH", 409, () -> service.launchJob(request("late"), "default"));
+        assertNull(remote.token);
+        assertEquals(1, attempts.count());
+        assertEquals("FAILED", attempts.findAll().get(0).getStatus());
+        assertEquals(0, jdbc.queryForObject("select count(*) from bdp_service_identity where status='ACTIVE'", Integer.class));
+    }
+
+    private void assertNoLaunch() {
+        assertEquals(0, attempts.count());
+        assertEquals(0, jdbc.queryForObject("select count(*) from bdp_service_identity", Integer.class));
+        assertNull(remote.token);
+        assertFalse(remote.committed);
+    }
+
+    @Test
+    void windowOnlyRelaunchChecksRetentionAgainstLaunchTime() throws Exception {
         var id = existingJob("windowonly");
         var req = request("windowonly");
         req.setJobConfig(Map.of("pollIntervalMs",5000));
         when(cutovers.automaticReplay(eq(env),eq(id),anyLong())).thenAnswer(call ->
-                Optional.of(new JobCutoverProvider.Evidence(call.getArgument(2),60_000L)));
+                Optional.of(new JobCutoverProvider.Evidence(call.getArgument(2),60_000L,true)));
         when(snapshots.capture(anyList(),anyLong())).thenReturn(
                 new KafkaLaunchSnapshotService.Snapshot(Map.of("events:0",12L),true));
+        // The production API requires a fresh per-request acknowledgement for this specific job.
+        var body = mapper.valueToTree(req);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) body).put("confirmWindowWarmupForJobId", id.longValue());
         long earliest = System.currentTimeMillis();
-        var boot = service.buildBootstrapSpec(service.launchJob(req,"default").getActiveAttemptId());
+        mvc.perform(post("/api/v1/jobs").header("X-BDP-Environment", "default")
+                        .contentType("application/json").content(mapper.writeValueAsBytes(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(id))
+                .andExpect(jsonPath("$.data.jobConfig.retentionInsufficient").value(true))
+                .andExpect(jsonPath("$.data.jobConfig.confirmWindowWarmupForJobId").doesNotExist());
+        assertTrue(remote.committed);
+        assertEquals(1, attempts.count());
+        var boot = service.buildBootstrapSpec(remote.attemptId);
         assertTrue(boot.getCutoverTs() >= earliest && boot.getCutoverTs() <= System.currentTimeMillis());
         assertEquals(boot.getCutoverTs() - 960_000L,boot.getReplayStartTimestampMs());
         verify(snapshots).capture(anyList(),eq(boot.getReplayStartTimestampMs()));
