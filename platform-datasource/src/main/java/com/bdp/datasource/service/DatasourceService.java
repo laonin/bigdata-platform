@@ -1,6 +1,7 @@
 package com.bdp.datasource.service;
 
 import com.bdp.common.domain.HBaseTableName;
+import com.bdp.cluster.connectivity.ClusterPhysicalProber;
 import com.bdp.cluster.context.EnvironmentContext;
 import com.bdp.cluster.context.EnvironmentContextHolder;
 import com.bdp.cluster.context.EnvironmentContextResolver;
@@ -34,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -114,6 +116,7 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
     private final MaintenanceGateService maintenanceGateService;
     private final SecretCipher secretCipher;
     private final DatasourceConnectivityChecker connectivityChecker;
+    private final ClusterPhysicalProber physicalProber;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
 
@@ -126,6 +129,7 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
                              MaintenanceGateService maintenanceGateService,
                              SecretCipher secretCipher,
                              DatasourceConnectivityChecker connectivityChecker,
+                             ClusterPhysicalProber physicalProber,
                              JdbcTemplate jdbcTemplate,
                              ObjectMapper objectMapper) {
         this.repository = repository;
@@ -137,6 +141,7 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
         this.maintenanceGateService = maintenanceGateService;
         this.secretCipher = secretCipher;
         this.connectivityChecker = connectivityChecker;
+        this.physicalProber = physicalProber;
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
     }
@@ -244,7 +249,7 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
         // Connectivity check & PENDING_VERIFICATION gate
         VerificationDecision verification = evaluateVerificationAndConnectivity(
                 environmentId,
-                request.getDatasourceType(),
+                request,
                 cluster,
                 dsConn,
                 mergedPlainSecrets,
@@ -333,7 +338,7 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
 
         VerificationDecision verification = evaluateVerificationAndConnectivity(
                 environmentId,
-                effectiveType,
+                effectiveReq,
                 cluster,
                 incomingConn,
                 mergedPlainSecrets,
@@ -463,14 +468,18 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
         Map<String, Object> legacySecrets = extractAndRemoveLegacySecrets(dsConn);
         Map<String, Object> dsSecrets = mergeIncomingSecrets(Map.of(), legacySecrets, request.getSecretConfig());
 
-        Map<String, Object> effectiveConn = buildEffectiveConnectionConfig(
-                cluster == null ? null : clusterService.resolveDecryptedCluster(cluster.getId()),
-                dsConn
-        );
-        Map<String, Object> effectiveSecrets = buildEffectiveSecretConfig(
-                cluster == null ? null : clusterService.resolveDecryptedCluster(cluster.getId()),
-                dsSecrets
-        );
+        ResolvedClusterConfig resolved = cluster == null ? null : clusterService.resolveDecryptedCluster(cluster.getId());
+        if (request.getDatasourceType() == DatasourceType.DORIS) {
+            validateAndCanonicalizeTable(DatasourceType.DORIS, request.getTableName(), dsConn,
+                    resolved == null ? Map.of() : resolved.connectionConfig());
+            if (request.getSecretConfig() != null && request.getSecretConfig().containsValue(SecretCipher.MASKED_VALUE)) {
+                // An ad hoc request has no stored asset identity. Do not test the cluster's account instead.
+                return new DatasourceConnectivityChecker.ConnectivityCheckResult(false, "", 0, "DORIS_MASKED_SECRET");
+            }
+            return checkDorisSource(request, resolved, dsConn, dsSecrets);
+        }
+        Map<String, Object> effectiveConn = buildEffectiveConnectionConfig(resolved, dsConn);
+        Map<String, Object> effectiveSecrets = buildEffectiveSecretConfig(resolved, dsSecrets);
         String clusterCode = cluster != null ? cluster.getClusterCode() : null;
         int configVersion = cluster != null && cluster.getConfigVersion() != null ? cluster.getConfigVersion() : 1;
 
@@ -699,14 +708,49 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
             boolean acquireCoordinateLock
     ) {}
 
+    private DatasourceConnectivityChecker.ConnectivityCheckResult checkDorisSource(
+            DatasourceRequest request, ResolvedClusterConfig cluster, Map<String, Object> dsConn,
+            Map<String, Object> dsSecrets) {
+        if (cluster == null || !BdpClusterEntity.STATUS_ACTIVE.equals(cluster.status())
+                || isBlank(cluster.physicalClusterId())) {
+            return new DatasourceConnectivityChecker.ConnectivityCheckResult(false, "", 0, "DORIS_IDENTITY_UNKNOWN");
+        }
+        Map<String, Object> conn = buildEffectiveConnectionConfig(cluster, dsConn);
+        Map<String, Object> secrets = buildEffectiveSecretConfig(cluster, dsSecrets);
+        Set<String> columns = new LinkedHashSet<>();
+        Object fields = request.getSchemaMetadata().get("fields");
+        if (fields instanceof Map<?, ?> names) {
+            names.keySet().forEach(key -> columns.add(String.valueOf(key)));
+        } else if (fields != null) {
+            return new DatasourceConnectivityChecker.ConnectivityCheckResult(false, "", 0, "DORIS_MAPPING_INVALID");
+        }
+        columns.addAll(request.getCandidateDimensions());
+
+        // Compare without re-keying the registered cluster or saving a new probe snapshot.
+        var remote = physicalProber.probe(cluster.clusterCode(), cluster.clusterType(), cluster.configVersion(),
+                conn, secrets);
+        if (!remote.reachable() || isBlank(remote.physicalClusterId())) {
+            return new DatasourceConnectivityChecker.ConnectivityCheckResult(false, "", remote.latencyMs(),
+                    remote.reachable() ? "DORIS_IDENTITY_UNKNOWN" : "DORIS_CONNECTION_FAILED");
+        }
+        if (!cluster.physicalClusterId().equals(remote.physicalClusterId().trim())) {
+            return new DatasourceConnectivityChecker.ConnectivityCheckResult(false, "", remote.latencyMs(),
+                    "DORIS_IDENTITY_MISMATCH");
+        }
+        var check = connectivityChecker.checkDorisRead(cluster.clusterCode(), cluster.configVersion(), conn, secrets, columns);
+        return new DatasourceConnectivityChecker.ConnectivityCheckResult(check.reachable(), check.endpoint(),
+                remote.latencyMs() + check.latencyMs(), check.diagnostic());
+    }
+
     private VerificationDecision evaluateVerificationAndConnectivity(Long environmentId,
-                                                                     DatasourceType type,
+                                                                     DatasourceRequest request,
                                                                      BdpClusterEntity initialCluster,
                                                                      Map<String, Object> dsConn,
                                                                      Map<String, Object> dsPlainSecrets,
                                                                      String requestedStatus,
                                                                      boolean verifyConnectivity,
                                                                      boolean statusExplicitlyRequested) {
+        DatasourceType type = request.getDatasourceType();
         BdpClusterEntity cluster = initialCluster;
         boolean explicitActiveDemand = statusExplicitlyRequested
                 && BdpDatasourceEntity.STATUS_ACTIVE.equals(requestedStatus);
@@ -770,6 +814,22 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
                             400
                     );
                 }
+            }
+            if (type == DatasourceType.DORIS && clusterAlreadyVerified) {
+                if (!verifyConnectivity) {
+                    if (BdpDatasourceEntity.STATUS_ACTIVE.equals(requestedStatus)) {
+                        throw new BdpException("DATASOURCE_VERIFICATION_REQUIRED",
+                                "Verify the Doris table before activating this source", 409);
+                    }
+                    return new VerificationDecision(cluster, BdpDatasourceEntity.STATUS_DISABLED.equals(requestedStatus)
+                            ? requestedStatus : BdpDatasourceEntity.STATUS_PENDING_VERIFICATION, false, false);
+                }
+                var check = checkDorisSource(request, clusterService.resolveDecryptedCluster(cluster.getId()),
+                        dsConn, dsPlainSecrets);
+                if (!check.reachable()) {
+                    throw new BdpException(check.diagnostic(), "Doris source read verification failed",
+                            "DORIS_IDENTITY_MISMATCH".equals(check.diagnostic()) ? 409 : 400, check);
+                }
             } else if (clusterAlreadyVerified && verifyConnectivity && !dsPlainSecrets.isEmpty()) {
                 // Datasource carries its own secret override: verify datasource-level credentials too
                 ResolvedClusterConfig resolvedCluster = clusterService.resolveDecryptedCluster(cluster.getId());
@@ -815,6 +875,9 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
         }
 
         // Unbound standalone call (no bdp_cluster row exists in this environment for this type)
+        if (type == DatasourceType.DORIS && verifyConnectivity) {
+            throw new BdpException("DORIS_IDENTITY_UNKNOWN", "Select a verified Doris cluster", 400);
+        }
         if (verifyConnectivity) {
             DatasourceConnectivityChecker.ConnectivityCheckResult result = connectivityChecker.check(
                     type, null, 1, dsConn, dsPlainSecrets);

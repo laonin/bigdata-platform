@@ -16,6 +16,9 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.sql.Connection;
 import java.sql.Statement;
+import java.sql.SQLException;
+import java.util.Collection;
+import java.util.stream.Collectors;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
@@ -136,6 +139,60 @@ public class DefaultDatasourceConnectivityChecker implements DatasourceConnectiv
 
         HostPort hp = parseHostPort(firstBroker, 9092);
         return probeTcp(hp.host(), hp.port(), firstBroker, start);
+    }
+
+    @Override
+    public ConnectivityCheckResult checkDorisRead(String clusterCode, int version,
+                                                  Map<String, Object> config, Map<String, Object> secrets,
+                                                  Collection<String> fields) {
+        if (dorisJdbcFactory == null) {
+            return new ConnectivityCheckResult(false, "", 0, "DORIS_READ_UNCONFIRMED");
+        }
+        long start = System.currentTimeMillis();
+        String host = stringVal(config, "feHost");
+        if (host == null || host.isBlank()) host = stringVal(config, "host");
+        String endpoint = host + ":" + intVal(config, "queryPort", 9030);
+        String database = stringVal(config, "database");
+        String table = stringVal(config, "tableName");
+        if (!validIdentifier(database) || !validIdentifier(table)
+                || fields.stream().anyMatch(name -> !validIdentifier(name))) {
+            return new ConnectivityCheckResult(false, endpoint, 0, "DORIS_MAPPING_INVALID");
+        }
+        // Only identifiers from the canonical binding. No user SQL, no row materialization.
+        String projection = fields.isEmpty() ? "*" : fields.stream()
+                .map(name -> "`" + name + "`").collect(Collectors.joining(", "));
+        String sql = "SELECT " + projection + " FROM `" + database + "`.`" + table + "` LIMIT 0";
+        try (Connection conn = dorisJdbcFactory.openConnection(clusterCode, version, config, secrets);
+             Statement stmt = conn.createStatement()) {
+            stmt.setQueryTimeout(5);
+            try (var result = stmt.executeQuery(sql)) {
+                if (result == null) return new ConnectivityCheckResult(false, endpoint,
+                        System.currentTimeMillis() - start, "DORIS_READ_UNCONFIRMED");
+                return new ConnectivityCheckResult(true, endpoint, System.currentTimeMillis() - start,
+                        fields.isEmpty() ? "DORIS_TABLE_READABLE" : "DORIS_FIELDS_READABLE");
+            }
+        } catch (SQLException ex) {
+            return new ConnectivityCheckResult(false, endpoint, System.currentTimeMillis() - start, readFailure(ex));
+        } catch (BdpException ex) {
+            // Never forward the driver's message, SQL, or connection properties.
+            return new ConnectivityCheckResult(false, endpoint, System.currentTimeMillis() - start,
+                    "DORIS_CONNECTION_FAILED");
+        }
+    }
+
+    private static boolean validIdentifier(String name) {
+        return name != null && name.matches("[A-Za-z0-9_$-]{1,128}");
+    }
+
+    private static String readFailure(SQLException ex) {
+        String state = ex.getSQLState();
+        int code = ex.getErrorCode();
+        if ("42S02".equals(state) || code == 1146) return "DORIS_TABLE_MISSING";
+        if ("42S22".equals(state) || code == 1054) return "DORIS_COLUMN_MISSING";
+        if ("42501".equals(state) || code == 90096 || code == 1142 || code == 1143 || code == 1044) {
+            return "DORIS_READ_DENIED";
+        }
+        return "DORIS_READ_UNCONFIRMED";
     }
 
     private ConnectivityCheckResult checkDoris(String clusterCode,

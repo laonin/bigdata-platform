@@ -28,7 +28,8 @@ import {
   Fingerprint,
   Lock,
 } from 'lucide-react';
-import { bdpApi, isAbortError } from '../api/client';
+import { dorisReadCopy, dorisReadMessage } from './dorisReadCopy';
+import { ApiError, bdpApi, isAbortError } from '../api/client';
 import type {
   ClusterItem,
   ConnectivityCheckResult,
@@ -241,6 +242,8 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [probeResult, setProbeResult] = useState<ConnectivityCheckResult | null>(null);
+  const readCopy = dorisReadCopy[locale];
+  const readNotice = dsType === 'DORIS' ? dorisReadMessage(locale, probeResult?.diagnostic) : undefined;
   // A probe belongs to one form revision, even when switching A → B → A.
   const probeRevision = React.useRef(0);
   React.useLayoutEffect(() => {
@@ -503,8 +506,9 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
       datasourceType: dsType,
       connectionConfig: connCfg,
       secretConfig: secretPayload,
-      schemaMetadata: { tableName: cleanSingleTable },
-      verifyConnectivity: verifyConn,
+      schemaMetadata: { ...(dsType === 'DORIS' ? editingAsset?.schemaMetadata : {}), tableName: cleanSingleTable },
+      candidateDimensions: dsType === 'DORIS' ? editingAsset?.candidateDimensions : undefined,
+      verifyConnectivity: dsType === 'DORIS' || verifyConn,
     };
   };
 
@@ -549,7 +553,8 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
       setModalOpen(false);
       await onRefresh();
     } catch (err) {
-      onNotify('error', t('ds.toastSaveFail'), err instanceof Error ? err.message : String(err));
+      const reason = err instanceof ApiError && dsType === 'DORIS' ? dorisReadMessage(locale, err.code) : undefined;
+      onNotify('error', t('ds.toastSaveFail'), reason ?? (err instanceof Error ? err.message : String(err)));
     } finally {
       setSaving(false);
     }
@@ -1377,18 +1382,21 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                     )}
                     <div className="min-w-0">
                       <div className="font-semibold">
-                        {probeResult.reachable
+                        {readNotice ? (probeResult.reachable ? readCopy.passed : readCopy.failed) : probeResult.reachable
                           ? t('ds.connReachable', { ms: formatNumber(probeResult.latencyMs) })
                           : t('ds.connUnreachable')}
                       </div>
-                      <div className="text-xs font-mono opacity-85 mt-0.5 break-all">
-                        {probeResult.endpoint} — {probeResult.diagnostic}
-                      </div>
-                      <p className="mt-1 text-xs leading-5" data-testid="probe-scope">{copy.scope}</p>
+                      {readNotice ? <p className="mt-1 text-sm leading-5" data-testid="probe-scope">{readNotice}</p> : <>
+                        <div className="text-xs font-mono opacity-85 mt-0.5 break-all">
+                          {probeResult.endpoint} — {probeResult.diagnostic}
+                        </div>
+                        <p className="mt-1 text-xs leading-5" data-testid="probe-scope">{copy.scope}</p>
+                      </>}
                     </div>
                   </div>
                 )}
 
+                {dsType === 'DORIS' ? <p className="text-sm bd-muted">{readCopy.note}</p> :
                 <label className="inline-flex items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1397,7 +1405,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                     className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 accent-sky-500"
                   />
                   <span>{t('ds.formVerifyOnSave')}</span>
-                </label>
+                </label>}
 
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 safe-bottom">
                   {act('datasources:datasource:test') && (<button
