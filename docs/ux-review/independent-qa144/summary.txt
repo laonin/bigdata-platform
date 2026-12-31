@@ -1,0 +1,48 @@
+--- before ---
+QA137 batch=1 count=25 up=1 frozen=v1/0 0 * * * * current=v1/0 0 * * * * down=2/v1/B1/2024-02-29T12:00:00Z CRON@11=SUCCESS T=2024-02-29T12:00:00Z/B1/SUCCESS planT-1=2024-02-29T11:00:00Z/B1/QUEUED liveT-1=2024-02-29T11:00:00Z/B1/QUEUED before=WAITING_DEPENDENCY after=WAITING_DEPENDENCY expected=WAITING_DEPENDENCY
+R137 changedSchedule upstreamV1=hourly v2=daily required10=RUNNING older00=SUCCESS before=WAITING after=WAITING_DEPENDENCY claim=WAITING_DEPENDENCY
+[ERROR]   BatchDependency137Test.dailyToHourlyMustNotWaitForAnUnplannedCron:167->plan:62->publish:56 » Bdp 同週期依賴缺少對應的上游排程時刻
+[ERROR]   BatchDependency137Test.dailyToHourlyMustNotWaitForAnUnplannedCron:167->plan:62->publish:56 » Bdp 同週期依賴缺少對應的上游排程時刻
+[ERROR]   BatchDependency137Test.hourlyToDailyMustNotBorrowSuccessFromAnEarlierCron:161->checkRelease:115->publish:56 » Bdp 同週期依賴缺少對應的上游排程時刻
+[ERROR]   CrossCycle137Test.unreachableSameSlotIsPublished:149->publish:60 » Bdp 同週期依賴缺少對應的上游排程時刻
+[ERROR]   FrozenDependencyTest.repeatedBatchStillUsesSuccessfulParentFromOriginalPlan:263->update:51 » Bdp 同週期依賴缺少對應的上游排程時刻
+[ERROR]   FrozenDependencyTest.repeatedBatchStillUsesSuccessfulParentFromOriginalPlan:263->update:51 » Bdp 同週期依賴缺少對應的上游排程時刻
+[ERROR]   FrozenDependencyTest.repeatedBatchStillUsesSuccessfulParentFromOriginalPlan:263->update:51 » Bdp 同週期依賴缺少對應的上游排程時刻
+[ERROR] Tests run: 281, Failures: 0, Errors: 7, Skipped: 0
+--- h2 ---
+QA137 batch=1 count=25 up=1 frozen=v1/0 0 * * * * current=v1/0 0 * * * * down=2/v1/B1/2024-02-29T12:00:00Z CRON@11=SUCCESS T=2024-02-29T12:00:00Z/B1/SUCCESS planT-1=2024-02-29T11:00:00Z/B1/QUEUED liveT-1=2024-02-29T11:00:00Z/B1/QUEUED before=WAITING_DEPENDENCY after=WAITING_DEPENDENCY expected=WAITING_DEPENDENCY
+QA137 batch=1 count=25 up=1 frozen=v1/0 0 * * * * current=v2/0 0 12 * * * down=2/v1/B1/2024-02-29T12:00:00Z CRON@11=SUCCESS T=2024-02-29T12:00:00Z/B1/SUCCESS planT-1=2024-02-29T11:00:00Z/B1/QUEUED liveT-1=2024-02-28T12:00:00Z/CRON/SUCCESS before=WAITING_DEPENDENCY after=WAITING_DEPENDENCY expected=WAITING_DEPENDENCY
+QA137 batch=1 count=4 up=1 frozen=v1/0 0 12 * * * current=v1/0 0 12 * * * down=2/v1/B1/2024-02-29T12:00:00Z CRON@11=ABSENT T=2024-02-29T12:00:00Z/B1/SUCCESS planT-1=2024-02-28T12:00:00Z/B1/SUCCESS liveT-1=2024-02-28T12:00:00Z/B1/SUCCESS before=WAITING_DEPENDENCY after=QUEUED expected=QUEUED
+QA137 batch=1 count=4 up=1 frozen=v1/0 0 12 * * * current=v2/0 0 * * * * down=2/v1/B1/2024-02-29T12:00:00Z CRON@11=ABSENT T=2024-02-29T12:00:00Z/B1/SUCCESS planT-1=2024-02-28T12:00:00Z/B1/SUCCESS liveT-1=2024-02-29T11:00:00Z/CRON/ABSENT before=WAITING_DEPENDENCY after=QUEUED expected=QUEUED
+R144 minute05 -> minute10 zero offset blocked before instances
+R137 changedSchedule upstreamV1=hourly v2=daily required10=RUNNING older00=SUCCESS before=WAITING after=WAITING_DEPENDENCY claim=WAITING_DEPENDENCY
+[INFO] Tests run: 283, Failures: 0, Errors: 0, Skipped: 0
+--- mysql ---
+QA137 batch=1 count=25 up=1 frozen=v1/0 0 * * * * current=v1/0 0 * * * * down=2/v1/B1/2024-02-29T12:00:00Z CRON@11=SUCCESS T=2024-02-29T12:00:00Z/B1/SUCCESS planT-1=2024-02-29T11:00:00Z/B1/QUEUED liveT-1=2024-02-29T11:00:00Z/B1/QUEUED before=WAITING_DEPENDENCY after=WAITING_DEPENDENCY expected=WAITING_DEPENDENCY
+QA137 batch=1 count=25 up=1 frozen=v1/0 0 * * * * current=v2/0 0 12 * * * down=2/v1/B1/2024-02-29T12:00:00Z CRON@11=SUCCESS T=2024-02-29T12:00:00Z/B1/SUCCESS planT-1=2024-02-29T11:00:00Z/B1/QUEUED liveT-1=2024-02-28T12:00:00Z/CRON/SUCCESS before=WAITING_DEPENDENCY after=WAITING_DEPENDENCY expected=WAITING_DEPENDENCY
+QA137 batch=1 count=4 up=1 frozen=v1/0 0 12 * * * current=v1/0 0 12 * * * down=2/v1/B1/2024-02-29T12:00:00Z CRON@11=ABSENT T=2024-02-29T12:00:00Z/B1/SUCCESS planT-1=2024-02-28T12:00:00Z/B1/SUCCESS liveT-1=2024-02-28T12:00:00Z/B1/SUCCESS before=WAITING_DEPENDENCY after=QUEUED expected=QUEUED
+QA137 batch=1 count=4 up=1 frozen=v1/0 0 12 * * * current=v2/0 0 * * * * down=2/v1/B1/2024-02-29T12:00:00Z CRON@11=ABSENT T=2024-02-29T12:00:00Z/B1/SUCCESS planT-1=2024-02-28T12:00:00Z/B1/SUCCESS liveT-1=2024-02-29T11:00:00Z/CRON/ABSENT before=WAITING_DEPENDENCY after=QUEUED expected=QUEUED
+R144 minute05 -> minute10 zero offset blocked before instances
+R137 changedSchedule upstreamV1=hourly v2=daily required10=RUNNING older00=SUCCESS before=WAITING after=WAITING_DEPENDENCY claim=WAITING_DEPENDENCY
+[INFO] Tests run: 42, Failures: 0, Errors: 0, Skipped: 0
+R89 mysqld exit=0 released=61821
+R89 temporary directory removed: True
+--- schema ---
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0
+--- ui ---
+ℹ tests 213
+ℹ pass 213
+ℹ fail 0
+ℹ skipped 0
+--- build ---
+dist/assets/index-DKmNCWkl.js              518.87 kB │ gzip: 204.59 kB
+--- browser ---
+PASS zh-TW 375 cancel 0, mismatch 1, saved T-1, no republish
+PASS zh-TW 1366 cancel 0, mismatch 1, saved T-1, no republish
+PASS zh-CN 375 cancel 0, mismatch 1, saved T-1, no republish
+PASS zh-CN 1366 cancel 0, mismatch 1, saved T-1, no republish
+PASS en 375 cancel 0, mismatch 1, saved T-1, no republish
+PASS en 1366 cancel 0, mismatch 1, saved T-1, no republish
+PASS ja 375 cancel 0, mismatch 1, saved T-1, no republish
+PASS ja 1366 cancel 0, mismatch 1, saved T-1, no republish
+{ port: 58813, closed: true, writes: [], errors: [] }

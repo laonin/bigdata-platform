@@ -260,7 +260,12 @@ class FrozenDependencyTest {
         var b=publish("consumer",DOWN,U,edge(a,0),edge(a,-1));
         long original=submit(a,true,null);
         if (mode.equals("legacy")) removeHistory(original);
-        update(a,D,List.of());
+        var conflict=assertThrows(BdpException.class,()->update(a,D,List.of()));
+        assertEquals("DEPENDENCY_SLOT_MISMATCH",conflict.getErrorCode());
+        var saved=f.store.task(1,a.id());
+        assertEquals(1,saved.publishedNo());
+        // Keep zero offset aligned. Previous daily 10:15 still differs from hourly 09:15.
+        assertEquals(2,update(saved,DOWN,List.of()).publishedNo());
         restart();
         fill();
         finish(a,NOW,"B"+original,"SUCCESS");
