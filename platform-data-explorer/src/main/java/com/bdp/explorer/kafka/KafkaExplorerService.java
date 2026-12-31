@@ -256,7 +256,7 @@ public class KafkaExplorerService {
                 long end = offsetOf(latest.get(tp));
                 long count = Math.max(0, end - start);
                 totalMessages += count;
-                endOffsetsMap.put(tp, end);
+                endOffsetsMap.put(tp, observedEnd(latest.get(tp)));
                 partitions.add(new PartitionInfo(
                         p.partition(),
                         p.leader() != null ? p.leader().id() : -1,
@@ -452,23 +452,18 @@ public class KafkaExplorerService {
                 ConsumerGroupDescription desc = descriptions.get(gid);
                 Map<TopicPartition, OffsetAndMetadata> offsets =
                         await(admin.listConsumerGroupOffsets(gid).partitionsToOffsetAndMetadata());
-                ensureEndOffsets(admin, offsets.keySet(), endCache);
-                long lag = 0;
-                Set<String> topics = new LinkedHashSet<>();
-                for (Map.Entry<TopicPartition, OffsetAndMetadata> e : offsets.entrySet()) {
-                    topics.add(e.getKey().topic());
-                    if (e.getValue() != null) {
-                        long end = endCache.getOrDefault(e.getKey(), e.getValue().offset());
-                        lag += Math.max(0, end - e.getValue().offset());
-                    }
-                }
+                Set<TopicPartition> scope = groupPartitions(desc, offsets);
+                ensureEndOffsets(admin, scope, endCache);
+                int committedTopics = (int) offsets.entrySet().stream()
+                        .filter(entry -> entry.getValue() != null)
+                        .map(entry -> entry.getKey().topic()).distinct().count();
                 summaries.add(new ConsumerGroupSummary(
                         gid,
                         desc != null && desc.state() != null ? desc.state().toString() : "UNKNOWN",
                         desc != null && desc.coordinator() != null ? desc.coordinator().host() + ":" + desc.coordinator().port() : "",
                         desc != null ? desc.members().size() : 0,
-                        topics.size(),
-                        lag
+                        committedTopics,
+                        totalLag(scope, offsets, endCache)
                 ));
             }
             return summaries;
@@ -494,20 +489,17 @@ public class KafkaExplorerService {
             Map<TopicPartition, OffsetAndMetadata> offsets =
                     await(admin.listConsumerGroupOffsets(groupId).partitionsToOffsetAndMetadata());
             Map<TopicPartition, Long> endCache = new HashMap<>();
-            ensureEndOffsets(admin, offsets.keySet(), endCache);
+            Set<TopicPartition> scope = groupPartitions(desc, offsets);
+            ensureEndOffsets(admin, scope, endCache);
 
-            List<ConsumerGroupOffsetDto> offsetDtos = new ArrayList<>();
-            long totalLag = 0;
-            for (Map.Entry<TopicPartition, OffsetAndMetadata> e : offsets.entrySet().stream()
-                    .sorted(Comparator.<Map.Entry<TopicPartition, OffsetAndMetadata>, String>comparing(x -> x.getKey().topic())
-                            .thenComparingInt(x -> x.getKey().partition()))
-                    .toList()) {
-                Long current = e.getValue() != null ? e.getValue().offset() : null;
-                long end = endCache.getOrDefault(e.getKey(), current == null ? 0L : current);
-                long lag = current == null ? 0L : Math.max(0, end - current);
-                totalLag += lag;
-                offsetDtos.add(new ConsumerGroupOffsetDto(e.getKey().topic(), e.getKey().partition(), current, end, lag));
-            }
+            List<ConsumerGroupOffsetDto> offsetDtos = scope.stream()
+                    .sorted(Comparator.comparing(TopicPartition::topic).thenComparingInt(TopicPartition::partition))
+                    .map(tp -> {
+                        OffsetAndMetadata committed = offsets.get(tp);
+                        Long end = endCache.get(tp);
+                        return new ConsumerGroupOffsetDto(tp.topic(), tp.partition(),
+                                committed == null ? null : committed.offset(), end, partitionLag(committed, end));
+                    }).toList();
 
             List<ConsumerGroupMemberDto> members = desc.members().stream()
                     .map(m -> new ConsumerGroupMemberDto(
@@ -526,7 +518,7 @@ public class KafkaExplorerService {
                     desc.state() != null ? desc.state().toString() : "UNKNOWN",
                     desc.coordinator() != null ? desc.coordinator().host() + ":" + desc.coordinator().port() : "",
                     members.size(),
-                    totalLag,
+                    totalLag(scope, offsets, endCache),
                     members,
                     offsetDtos
             );
@@ -552,29 +544,14 @@ public class KafkaExplorerService {
         for (String gid : groupIds) {
             Map<TopicPartition, OffsetAndMetadata> offsets =
                     await(admin.listConsumerGroupOffsets(gid).partitionsToOffsetAndMetadata());
-            boolean touchesTopic = false;
-            long lag = 0;
-            for (Map.Entry<TopicPartition, OffsetAndMetadata> e : offsets.entrySet()) {
-                if (!topic.equals(e.getKey().topic())) {
-                    continue;
-                }
-                touchesTopic = true;
-                if (e.getValue() != null) {
-                    long end = endOffsetsMap.getOrDefault(e.getKey(), e.getValue().offset());
-                    lag += Math.max(0, end - e.getValue().offset());
-                }
-            }
             ConsumerGroupDescription desc = descs.get(gid);
-            if (!touchesTopic && desc != null) {
-                touchesTopic = desc.members().stream()
-                        .flatMap(m -> m.assignment().topicPartitions().stream())
-                        .anyMatch(tp -> topic.equals(tp.topic()));
-            }
-            if (touchesTopic) {
+            Set<TopicPartition> scope = groupPartitions(desc, offsets);
+            scope.removeIf(tp -> !topic.equals(tp.topic()));
+            if (!scope.isEmpty()) {
                 result.add(new TopicConsumerGroupSummary(
                         gid,
                         desc != null && desc.state() != null ? desc.state().toString() : "UNKNOWN",
-                        lag,
+                        totalLag(scope, offsets, endOffsetsMap),
                         desc != null ? desc.members().size() : 0
                 ));
             }
@@ -598,6 +575,40 @@ public class KafkaExplorerService {
         }
     }
 
+    // A group may be assigned new partitions without having committed them. Conversely,
+    // offsets may outlive the last member. Neither the entire cluster nor just the commits
+    // describe the observed scope of this group.
+    private static Set<TopicPartition> groupPartitions(ConsumerGroupDescription group,
+                                                        Map<TopicPartition, OffsetAndMetadata> offsets) {
+        Set<TopicPartition> partitions = new HashSet<>(offsets.keySet());
+        if (group != null) {
+            group.members().forEach(member -> partitions.addAll(member.assignment().topicPartitions()));
+        }
+        return partitions;
+    }
+
+    private static Long observedEnd(ListOffsetsResult.ListOffsetsResultInfo info) {
+        return info == null || info.offset() < 0 ? null : info.offset();
+    }
+
+    private static Long partitionLag(OffsetAndMetadata committed, Long end) {
+        // Independently sampled offsets can be inconsistent. Never present that as caught up.
+        if (committed == null || end == null || committed.offset() > end) return null;
+        return end - committed.offset();
+    }
+
+    private static Long totalLag(Set<TopicPartition> scope, Map<TopicPartition, OffsetAndMetadata> offsets,
+                                 Map<TopicPartition, Long> ends) {
+        if (scope.isEmpty()) return null;
+        long total = 0;
+        for (TopicPartition tp : scope) {
+            Long lag = partitionLag(offsets.get(tp), ends.get(tp));
+            if (lag == null || lag > Long.MAX_VALUE - total) return null;
+            total += lag;
+        }
+        return total;
+    }
+
     private void ensureEndOffsets(AdminClient admin, Set<TopicPartition> partitions, Map<TopicPartition, Long> cache) {
         Map<TopicPartition, OffsetSpec> req = new HashMap<>();
         for (TopicPartition tp : partitions) {
@@ -609,7 +620,7 @@ public class KafkaExplorerService {
             return;
         }
         Map<TopicPartition, ListOffsetsResult.ListOffsetsResultInfo> res = await(admin.listOffsets(req).all());
-        res.forEach((tp, info) -> cache.put(tp, offsetOf(info)));
+        res.forEach((tp, info) -> cache.put(tp, observedEnd(info)));
     }
 
     private boolean isSensitiveConfigName(String name) {

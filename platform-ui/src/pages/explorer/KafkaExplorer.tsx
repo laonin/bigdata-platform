@@ -36,6 +36,24 @@ import {checkRange, kafkaCopy} from './kafkaRange';
 type KafkaSubView = 'overview' | 'topics' | 'groups';
 type TopicDetailTab = 'messages' | 'partitions' | 'configs' | 'groups' | 'produce';
 
+const lagCopy = {
+  'zh-TW': { unknown: '未知', topics: '已提交位移的主題', missing: '未提交', committed: '已提交位移', end: '末端', empty: '查無已分配或已提交位移的分區。',
+    note: '積壓僅統計已分配或已提交位移的分區。缺少提交或無法核對末端時，總積壓未知。' },
+  'zh-CN': { unknown: '未知', topics: '已提交位移的主题', missing: '未提交', committed: '已提交位移', end: '末端', empty: '未找到已分配或已提交位移的分区。',
+    note: '积压仅统计已分配或已提交位移的分区。缺少提交或无法核对末端时，总积压未知。' },
+  en: { unknown: 'Unknown', topics: 'Topics with commits', missing: 'No commit', committed: 'Committed', end: 'End', empty: 'No assignments or committed offsets found.',
+    note: 'Lag covers assigned partitions and those with commits. The total is unknown if a commit is missing or an end offset cannot be verified.' },
+  ja: { unknown: '不明', topics: 'コミット済みトピック', missing: '未コミット', committed: 'コミット位置', end: '末尾', empty: '割り当て済みまたはコミット済みのパーティションがありません。',
+    note: '遅延は割り当て済みまたはコミット済みのパーティションを対象とします。未コミットの場合や末尾を確認できない場合、合計は不明です。' },
+};
+
+function Lag({ value, unknown }: { value: number | null; unknown: string }) {
+  if (value == null) return <span className="text-slate-600 dark:text-slate-300">{unknown}</span>;
+  return <span className={value > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-400'}>
+    {value.toLocaleString()}
+  </span>;
+}
+
 interface KafkaExplorerProps {
   clusterId: string;
   userRole?: UserRole;
@@ -45,6 +63,7 @@ interface KafkaExplorerProps {
 export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRole = 'ADMIN', onNotify }) => {
   const { t, locale } = useI18n();
   const copy = kafkaCopy[locale];
+  const lag = lagCopy[locale];
   const { act } = usePermission();
   const canCreate = act('explorer:kafka:create');
   const canProduce = act('explorer:kafka:produce');
@@ -359,6 +378,11 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
         return;
       }
       setGroupDetail(result);
+      // The detail request may be newer than the list. Keep the expanded row on that snapshot.
+      const topicCount = new Set(result.offsets.filter(row => row.currentOffset != null).map(row => row.topic)).size;
+      setGroups(rows => rows.map(row => row.groupId === gid ? {
+        ...row, topicCount, totalLag: result.totalLag, memberCount: result.memberCount, state: result.state,
+      } : row));
     } catch (err) {
       if (id === seq.current.group) onNotify('error', gid, err instanceof Error ? err.message : String(err));
     }
@@ -927,6 +951,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                     <div className="py-10 text-center text-sm text-slate-500">{t('exp.k.noGroups')}</div>
                   ) : (
                     <div className="overflow-x-auto">
+                      {topicDetail.consumerGroups.some(g => g.totalLag == null) &&
+                        <p className="px-3 py-2 text-xs">{lag.note}</p>}
                       <table className="w-full text-xs text-left font-mono">
                         <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-500">
                           <tr>
@@ -942,8 +968,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                               <td className="px-3 py-2 font-semibold">{g.groupId}</td>
                               <td className="px-3 py-2">{g.state}</td>
                               <td className="px-3 py-2">{g.memberCount}</td>
-                              <td className={`px-3 py-2 font-semibold ${g.totalLag > 0 ? 'text-amber-600 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                                {g.totalLag.toLocaleString()}
+                              <td className="px-3 py-2 font-semibold">
+                                <Lag value={g.totalLag} unknown={lag.unknown} />
                               </td>
                             </tr>
                           ))}
@@ -1029,34 +1055,34 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                 <div key={g.groupId}>
                   <button
                     type="button"
+                    aria-expanded={selectedGroupId === g.groupId}
                     onClick={() => handleToggleGroup(g.groupId)}
                     className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800/40"
                   >
-                    <div className="flex items-center gap-2 font-mono font-semibold">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2 font-mono font-semibold">
                       {selectedGroupId === g.groupId ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                      <span>{g.groupId}</span>
+                      <span className="break-all">{g.groupId}</span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                         {g.state}
                       </span>
                     </div>
-                    <div className="flex items-center gap-4 font-mono text-[11px] text-slate-500">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
                       <span>{t('exp.k.members')}: {g.memberCount}</span>
-                      <span>Topics: {g.topicCount}</span>
-                      <span className={g.totalLag > 0 ? 'text-amber-600 dark:text-amber-300 font-semibold' : 'text-emerald-600 dark:text-emerald-400 font-semibold'}>
-                        Lag: {g.totalLag.toLocaleString()}
-                      </span>
+                      <span>{lag.topics}: {g.topicCount}</span>
+                      <span className="font-semibold">{t('exp.k.lag')}: <Lag value={g.totalLag} unknown={lag.unknown} /></span>
                     </div>
                   </button>
                   {selectedGroupId === g.groupId && groupDetail && (
                     <div className="px-4 pb-4 overflow-x-auto bg-slate-50/70 dark:bg-slate-950/50">
-                      <table className="w-full text-xs font-mono text-left mt-2">
+                      <p className="pt-3 text-xs">{groupDetail.offsets.length ? lag.note : lag.empty}</p>
+                      {groupDetail.offsets.length > 0 && <table className="w-full text-xs font-mono text-left mt-2">
                         <thead className="text-slate-500">
                           <tr>
                             <th className="py-1.5 pr-3">Topic</th>
                             <th className="py-1.5 pr-3">P</th>
-                            <th className="py-1.5 pr-3">Committed</th>
-                            <th className="py-1.5 pr-3">End</th>
-                            <th className="py-1.5">Lag</th>
+                            <th className="py-1.5 pr-3">{lag.committed}</th>
+                            <th className="py-1.5 pr-3">{lag.end}</th>
+                            <th className="py-1.5">{t('exp.k.lag')}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800">
@@ -1064,13 +1090,13 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                             <tr key={`${o.topic}:${o.partition}`}>
                               <td className="py-1.5 pr-3">{o.topic}</td>
                               <td className="py-1.5 pr-3">{o.partition}</td>
-                              <td className="py-1.5 pr-3">{o.currentOffset ?? '—'}</td>
-                              <td className="py-1.5 pr-3">{o.endOffset}</td>
-                              <td className="py-1.5 font-semibold">{o.lag}</td>
+                              <td className="py-1.5 pr-3">{o.currentOffset ?? lag.missing}</td>
+                              <td className="py-1.5 pr-3">{o.endOffset ?? lag.unknown}</td>
+                              <td className="py-1.5 font-semibold"><Lag value={o.lag} unknown={lag.unknown} /></td>
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table>}
                     </div>
                   )}
                 </div>

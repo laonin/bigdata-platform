@@ -801,7 +801,7 @@ export interface KafkaConfigEntry {
 export interface KafkaTopicConsumerGroupSummary {
   groupId: string;
   state: string;
-  totalLag: number;
+  totalLag: number | null;
   memberCount: number;
 }
 
@@ -865,7 +865,7 @@ export interface KafkaConsumerGroupSummary {
   coordinator: string;
   memberCount: number;
   topicCount: number;
-  totalLag: number;
+  totalLag: number | null;
 }
 
 export interface KafkaConsumerGroupMember {
@@ -879,8 +879,8 @@ export interface KafkaConsumerGroupOffset {
   topic: string;
   partition: number;
   currentOffset: number | null;
-  endOffset: number;
-  lag: number;
+  endOffset: number | null;
+  lag: number | null;
 }
 
 export interface KafkaConsumerGroupDetail {
@@ -888,7 +888,7 @@ export interface KafkaConsumerGroupDetail {
   state: string;
   coordinator: string;
   memberCount: number;
-  totalLag: number;
+  totalLag: number | null;
   members: KafkaConsumerGroupMember[];
   offsets: KafkaConsumerGroupOffset[];
 }

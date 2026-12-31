@@ -67,10 +67,11 @@ public final class KafkaExplorerDtos {
     ) {
     }
 
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     public record TopicConsumerGroupSummary(
             String groupId,
             String state,
-            long totalLag,
+            Long totalLag,
             int memberCount
     ) {
     }
@@ -140,13 +141,14 @@ public final class KafkaExplorerDtos {
     ) {
     }
 
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     public record ConsumerGroupSummary(
             String groupId,
             String state,
             String coordinator,
             int memberCount,
             int topicCount,
-            long totalLag
+            Long totalLag
     ) {
     }
 
@@ -158,21 +160,27 @@ public final class KafkaExplorerDtos {
     ) {
     }
 
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     public record ConsumerGroupOffsetDto(
             String topic,
             int partition,
             Long currentOffset,
-            long endOffset,
-            long lag
+            Long endOffset,
+            Long lag
     ) {
+        // Preserve Java callers passing primitive offsets, including the live Kafka fixture.
+        public ConsumerGroupOffsetDto(String topic, int partition, Long currentOffset, long endOffset, long lag) {
+            this(topic, partition, currentOffset, Long.valueOf(endOffset), Long.valueOf(lag));
+        }
     }
 
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     public record ConsumerGroupDetail(
             String groupId,
             String state,
             String coordinator,
             int memberCount,
-            long totalLag,
+            Long totalLag,
             List<ConsumerGroupMemberDto> members,
             List<ConsumerGroupOffsetDto> offsets
     ) {
