@@ -137,6 +137,11 @@ public class ComputeJobService {
                     "Reconcile the active attempt before submitting again",
                     409);
         var selections = resolveBindings(ctx.environmentId(), req.getDatasourceIds(), req.getSinkIds());
+        // Legacy relaunches without either field retain their previous contract. Never ignore a partial review.
+        if (req.isCreateOnly() || req.getExpectedSourceVersions() != null || req.getExpectedSinkVersions() != null) {
+            requireReviewedVersions(req.getExpectedSourceVersions(), selections.sources());
+            requireReviewedVersions(req.getExpectedSinkVersions(), selections.sinks());
+        }
         var sources = selections.sources();
         var cluster = resolveFlinkCluster(req, ctx.environmentId());
         String mode = mode(cluster);
@@ -239,6 +244,25 @@ public class ComputeJobService {
         // Runtime artifacts are scoped to this submission and never persisted in job_config_json.
         config.putAll(overrides);
         return submitPrepared(prepared, submitter, cluster, config, selections);
+    }
+
+    private static void requireReviewedVersions(com.fasterxml.jackson.databind.JsonNode versions,
+                                                List<ResolvedDatasourceSpec> assets) {
+        if (versions == null || !versions.isObject() || versions.size() != assets.size())
+            throw incompleteReview();
+        Set<Long> reviewed = new HashSet<>();
+        for (var asset : assets) {
+            var version = versions.path(asset.id().toString());
+            if (!reviewed.add(asset.id()) || !version.isIntegralNumber()
+                    || !version.canConvertToInt() || version.intValue() < 1)
+                throw incompleteReview();
+            if (version.intValue() != asset.version())
+                throw error("JOB_BINDING_CHANGED", "An asset changed. Refresh and review inputs and outputs again.", 409);
+        }
+    }
+
+    private static BdpException incompleteReview() {
+        return error("JOB_BINDING_REQUIRED", "Review all selected inputs and outputs before submitting.", 400);
     }
 
     private record LaunchBindings(List<ResolvedDatasourceSpec> sources, List<ResolvedDatasourceSpec> sinks) {}

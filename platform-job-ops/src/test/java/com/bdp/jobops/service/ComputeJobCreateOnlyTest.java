@@ -142,7 +142,9 @@ class ComputeJobCreateOnlyTest {
     }
 
     private ComputeJobLaunchRequest create(String code) throws Exception {
-        var r = mapper.readValue("{\"createOnly\":true}", ComputeJobLaunchRequest.class);
+        var r = mapper.readValue("""
+                {"createOnly":true,"expectedSourceVersions":{"1":1},"expectedSinkVersions":{}}
+                """, ComputeJobLaunchRequest.class);
         r.setJobCode(code);
         r.setJobName("new job");
         r.setParallelism(9);

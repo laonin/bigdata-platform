@@ -1,5 +1,7 @@
 package com.bdp.jobops.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +24,18 @@ public class ComputeJobLaunchRequest {
 
     private String jobCode;
     private boolean createOnly;
+    // Preserve JSON scalar types. Jackson's integer conversion would accept "1", true or 1.5.
+    private JsonNode expectedSourceVersions;
+    private JsonNode expectedSinkVersions;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public JsonNode getExpectedSourceVersions() { return expectedSourceVersions; }
+    public void setExpectedSourceVersions(JsonNode value) { expectedSourceVersions = value; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public JsonNode getExpectedSinkVersions() { return expectedSinkVersions; }
+    public void setExpectedSinkVersions(JsonNode value) { expectedSinkVersions = value; }
+
     private Long confirmWindowWarmupForJobId;
 
     /** Explicit consent for this relaunch only. Do not coerce strings, booleans or fractional IDs. */

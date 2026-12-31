@@ -592,6 +592,8 @@ class JobOpsIntegrationTest {
                 new KafkaLaunchSnapshotService.Snapshot(Map.of("events:0", 12L), true));
         var req = request("newjob");
         req.setCreateOnly(true);
+        req.setExpectedSourceVersions(mapper.valueToTree(Map.of("11", 1)));
+        req.setExpectedSinkVersions(mapper.createObjectNode());
         mvc.perform(post("/api/v1/jobs").header("X-BDP-Environment", "default")
                         .contentType("application/json").content(mapper.writeValueAsBytes(req)))
                 .andExpect(status().isConflict())
@@ -686,6 +688,128 @@ class JobOpsIntegrationTest {
         return new ResolvedDatasourceSpec(id, environment, "default", clusterId, "out", "HBASE",
                 "physical-out", configVersion, "results" + id, "results", DatasourceType.HBASE_SINK,
                 null, null, "test_results", true, version, state, Map.of(), Map.of(), Map.of(), List.of(), Map.of());
+    }
+
+    private ComputeJobLaunchRequest reviewed(String code, String versions) throws Exception {
+        var req = mapper.readValue("{\"createOnly\":true," + versions + "}", ComputeJobLaunchRequest.class);
+        req.setJobCode(code);
+        req.setJobName(code);
+        req.setFlinkClusterId(flink);
+        req.setDatasourceIds(List.of(11L));
+        req.setSinkIds(List.of(72L));
+        return req;
+    }
+
+    @Test
+    void httpRequiresNewReviewOnRefreshAndPreservesCreateOnly() throws Exception {
+        var req = request("review-http");
+        req.setCreateOnly(true);
+        mvc.perform(post("/api/v1/jobs").header("X-BDP-Environment", "default")
+                        .contentType("application/json").content(mapper.writeValueAsBytes(req)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("JOB_BINDING_REQUIRED"));
+        req.setExpectedSourceVersions(mapper.valueToTree(Map.of("11", 3)));
+        req.setExpectedSinkVersions(mapper.createObjectNode());
+        mvc.perform(post("/api/v1/jobs").header("X-BDP-Environment", "default")
+                        .contentType("application/json").content(mapper.writeValueAsBytes(req)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("JOB_BINDING_CHANGED"));
+        verifyNoInteractions(snapshots);
+        assertNoLaunch();
+        req.setExpectedSourceVersions(mapper.valueToTree(Map.of("11", 1)));
+        mvc.perform(post("/api/v1/jobs").header("X-BDP-Environment", "default")
+                        .contentType("application/json").content(mapper.writeValueAsBytes(req)))
+                .andExpect(status().isOk());
+        assertEquals(1, remote.submissions.get());
+        assertEquals(1, attempts.count());
+    }
+
+    @Test
+    void incompleteOrMalformedReviewCannotStartOrDowngrade() throws Exception {
+        var out = cluster("out", "HBASE", env);
+        when(datasources.resolveDatasourceFullSpec(env, 72L)).thenReturn(output(72, env, out, 1, 1, "ACTIVE"));
+        var req = reviewed("incomplete", "\"expectedSinkVersions\":{\"72\":1}");
+        for (String value : List.of("null", "{}", "[]", "{\"11\":true}", "{\"11\":\"1\"}", "{\"11\":1.5}",
+                "{\"11\":0}", "{\"11\":-1}", "{\"11\":2147483648}", "{\"11\":1,\"12\":2}", "{\"72\":1}")) {
+            req.setExpectedSourceVersions(mapper.readTree(value));
+            assertError("JOB_BINDING_REQUIRED", 400, () -> service.launchJob(req, "default"));
+        }
+        req.setExpectedSourceVersions(null);
+        req.setCreateOnly(false);
+        assertError("JOB_BINDING_REQUIRED", 400, () -> service.launchJob(req, "default"));
+        req.setCreateOnly(true);
+        req.setExpectedSinkVersions(null);
+        assertError("JOB_BINDING_REQUIRED", 400, () -> service.launchJob(req, "default"));
+        req.setExpectedSourceVersions(mapper.valueToTree(Map.of("11", 1)));
+        assertError("JOB_BINDING_REQUIRED", 400, () -> service.launchJob(req, "default"));
+        assertEquals(0, jobs.count());
+        verifyNoInteractions(snapshots);
+        assertNoLaunch();
+    }
+
+    @Test
+    void reviewedAssetsAreKeyedByIdAndRemainGuardedDuringSnapshot() throws Exception {
+        var out = cluster("out", "HBASE", env);
+        when(datasources.resolveDatasourceFullSpec(env, 12L)).thenReturn(source(12, kafka, "additional", true));
+        when(datasources.resolveDatasourceFullSpec(env, 71L)).thenReturn(output(71, env, out, 4, 1, "ACTIVE"));
+        var current = new AtomicReference<>(output(72, env, out, 3, 1, "ACTIVE"));
+        when(datasources.resolveDatasourceFullSpec(env, 72L)).thenAnswer(call -> current.get());
+        var req = reviewed("multiple", """
+                "expectedSourceVersions":{"11":1,"12":1},"expectedSinkVersions":{"71":3,"72":4}
+                """);
+        req.setDatasourceIds(List.of(12L,11L));
+        req.setSinkIds(List.of(72L,71L));
+        assertError("JOB_BINDING_CHANGED", 409, () -> service.launchJob(req, "default"));
+        req.setSinkIds(List.of(72L,72L));
+        req.setExpectedSinkVersions(mapper.valueToTree(Map.of("71",4,"72",3)));
+        assertError("JOB_BINDING_REQUIRED", 400, () -> service.launchJob(req, "default"));
+        verifyNoInteractions(snapshots);
+        req.setSinkIds(List.of(72L,71L));
+        var offsets = new KafkaLaunchSnapshotService.Snapshot(Map.of("events:0", 12L, "additional:0", 13L), false);
+        when(snapshots.capture(anyList(), any())).thenAnswer(call -> {
+            current.set(output(72, env, out, 5, 1, "ACTIVE"));
+            return offsets;
+        });
+        assertError("ATTEMPT_SINK_MISMATCH",409,()->service.launchJob(req,"default"));
+        assertError("JOB_BINDING_CHANGED",409,()->service.launchJob(req,"default"));
+        verify(snapshots,times(1)).capture(anyList(),any());
+        assertNoLaunch();
+        req.setExpectedSinkVersions(mapper.valueToTree(Map.of("71",4,"72",5)));
+        assertEquals("RUNNING", service.launchJob(req, "default").getAttemptStatus());
+        assertEquals(1, remote.submissions.get());
+    }
+
+    @Test
+    void reviewedSourcesAndOutputsMustMatchTheFirstRead() throws Exception {
+        var out = cluster("out", "HBASE", env);
+        var first = source(11, kafka, "events", true);
+        var upgraded = new ResolvedDatasourceSpec(11L, env, "default", kafka, "kafka", "KAFKA",
+                "physical-kafka", 1, "source11", "source", DatasourceType.KAFKA, "flat-json", "table_name",
+                "events", true, 2, "ACTIVE", first.connectionConfig(), Map.of(),
+                Map.of("region", "LONG"), List.of(), Map.of());
+        when(datasources.resolveDatasourceFullSpec(env, 11L)).thenReturn(upgraded);
+        when(datasources.resolveDatasourceFullSpec(env, 72L)).thenReturn(output(72, env, out, 1, 1, "ACTIVE"));
+        var old = reviewed("last-review", """
+                "expectedSourceVersions":{"11":1},"expectedSinkVersions":{"72":1}
+                """);
+        assertError("JOB_BINDING_CHANGED", 409, () -> service.launchJob(old, "default"));
+        when(datasources.resolveDatasourceFullSpec(env, 72L)).thenReturn(output(72, env, out, 2, 1, "ACTIVE"));
+        var staleOutput = reviewed("last-review", """
+                "expectedSourceVersions":{"11":2},"expectedSinkVersions":{"72":1}
+                """);
+        assertError("JOB_BINDING_CHANGED", 409, () -> service.launchJob(staleOutput, "default"));
+        staleOutput.setCreateOnly(false);
+        assertError("JOB_BINDING_CHANGED", 409, () -> service.launchJob(staleOutput, "default"));
+        assertEquals(0, jobs.count());
+        verifyNoInteractions(snapshots);
+        assertNoLaunch();
+        var current = reviewed("last-review", """
+                "expectedSourceVersions":{"11":2},"expectedSinkVersions":{"72":2}
+                """);
+        assertEquals("RUNNING", service.launchJob(current, "default").getAttemptStatus());
+        assertError("JOB_CODE_ALREADY_EXISTS", 409, () -> service.launchJob(current, "default"));
+        assertEquals(1, remote.submissions.get());
+        assertEquals(1, attempts.count());
     }
 
     @Test
