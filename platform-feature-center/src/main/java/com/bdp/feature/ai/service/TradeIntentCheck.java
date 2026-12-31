@@ -21,8 +21,6 @@ final class TradeIntentCheck {
             + "|換算しない|換算なし|(?:no|without)(?:fx|conversion)|donotconvert|unconverted|nativecurrency|originalcurrency");
     private static final Pattern CONVERT = Pattern.compile(
             "(?:折(?:合|算)?|[換换]算)(?:[為为成]|到)?(?:usd|u|美[金元])|(?:convert(?:ed)?to|in)usd|米ドル換算");
-    private static final Pattern DURATION = Pattern.compile(
-            "(?<![0-9.])([0-9]{1,8})(天|日|days?|小[時时]|時間|hours?|hrs?|分[鐘钟]|分間|minutes?|mins?)");
     private static final Pattern USER = Pattern.compile("用[戶户]|使用者|每[個个]?人|ユーザ|user(?:_?id)?");
     private static final Pattern EDIT = Pattern.compile("改[為为成用看]|修改|增加|新增|加上|改到|其他不[變变]|其餘|其余|保留|instead|keep|change|変更|追加");
     private static final Map<String,Pattern> METRICS = Map.of(
@@ -60,14 +58,10 @@ final class TradeIntentCheck {
             if (!entry.getKey().equals(metric)) errors.add(entry.getKey());
         }
         if (text.matches(".*(?:金[額额]|amount).*") && !"amount".equals(amount)) errors.add("amount");
-        var period = DURATION.matcher(text);
-        boolean specified = false;
-        while (period.find()) {
-            specified = true;
-            String unit = period.group(2);
-            int factor = unit.matches("天|日|days?") ? 86400 : unit.matches("小[時时]|時間|hours?|hrs?") ? 3600 : 60;
-            if (!"ROLLING".equals(window) || seconds != Long.parseLong(period.group(1))*factor) errors.add("window");
-        }
+        var period = TradeWindow.read(text);
+        boolean specified = period!=null;
+        if (specified && (!"ROLLING".equals(window) || period.multiple() || seconds!=period.seconds()))
+            errors.add("window");
         if (scope.cutoff() || UsdWithdrawalRule.splitNumber(message)) errors.add("window");
 
         // A new full specification stands on its own. In an edit, every axis

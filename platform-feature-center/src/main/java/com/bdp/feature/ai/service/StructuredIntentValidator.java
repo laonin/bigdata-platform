@@ -648,6 +648,26 @@ public class StructuredIntentValidator {
                     "No draft. Check where the proposed calculation differs from your request") + " · " + String.join(", ", differences));
         }
 
+        String compact = UsdWithdrawalRule.compact(msgText);
+        var requestedWindow = TradeWindow.read(compact);
+        String windowIssue = null;
+        if (requestedWindow != null) {
+            windowIssue = requestedWindow.check(loc, compact, windowType, raw.getWindowUnit(), windowSizeSeconds);
+        } else if ("ROLLING".equals(windowType) && !"DAY".equalsIgnoreCase(raw.getWindowUnit())
+                && (previous == null || windowSizeSeconds > 86400 || !Objects.equals(previous.getWindowValue(), raw.getWindowValue())
+                    || !Objects.equals(previous.getWindowUnit(), raw.getWindowUnit()))) {
+            windowIssue = AiLocalizedTextBuilder.msg(loc,
+                    "未確認時長與 UTC 分桶。請在完整需求明寫長度與單位。",
+                    "未确认时长与 UTC 分桶。请在完整需求写明长度和单位。",
+                    "期間と UTC バケットが未確認です。依頼全文に長さと単位を指定してください。",
+                    "Duration and UTC buckets are unconfirmed. Include a duration and unit in the full request.");
+        }
+        if (windowIssue != null) {
+            issues.add("Unconfirmed or incompatible event bucket boundary");
+            if (differences.contains("currency")) windowIssue = questions.remove(0)+" "+windowIssue;
+            questions.add(0, windowIssue);
+        }
+
         // 4g. Validate FX conversion + COUNT combination + USD-only targetCurrency
         CrossSourceMetadataContext.HBaseLookupSchema resolvedLookup = null;
         String fxQual = null;

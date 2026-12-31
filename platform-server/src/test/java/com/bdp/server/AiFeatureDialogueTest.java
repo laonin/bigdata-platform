@@ -235,6 +235,49 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void elapsedTimeDoesNotReplaceApprovedDayDraftWithWrongBuckets() throws Exception {
+        String session=createSession("zh-TW");
+        MockProviderConfig.HANDLER.set(msgs->{throw new AssertionError("No model needed");});
+        var ready=selectedTurn(session,"最近3天用戶出金的最大折U金額");
+        assertEquals("READY_FOR_DRAFT",ready.path("status").asText());
+        assertEquals(259200,ready.at("/compiledDraftRequest/windowSizeSeconds").asInt());
+        for (String change:List.of("改成近48個小時","可以","其他不變","近48個小時 入金，幫我把總金額按每個人的各個渠道列出來，金額都折算成美元")) {
+            var turn=selectedTurn(session,change);
+            assertEquals("NEEDS_CLARIFICATION",turn.path("status").asText());
+            assertTrue(turn.path("assistantReply").asText().contains("UTC"));
+            for (String k:List.of("structuredIntent","compiledDraftRequest","draft"))
+                assertFalse(turn.hasNonNull(k));
+        }
+        mockMvc.perform(get("/api/v1/features/draft/"+ready.at("/draft/draftId").asText())
+                .cookie(ownerCookie)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void acknowledgedBucketsMatchCompiledPythonAcrossUtcBoundary() throws Exception {
+        long midnight=java.time.Instant.parse("2026-12-31T00:00:00Z").toEpochMilli();
+        for (int minutes:List.of(60,120,1440)) {
+            var session=createSession("zh-TW");
+            MockProviderConfig.HANDLER.set(msgs->okResult(intentJson("PRODUCE_INTENT","draft",
+                    List.of("user_id"),"COUNT","amount","ROLLING",minutes,"MINUTE","DEPOSIT",
+                    false,"","","HBASE","bdp_rt_feature_store","Synthetic")));
+            long size=minutes==60 ? 60000 : 3600000;
+            String unit=minutes==60 ? "分鐘":"小時";
+            var turn=sendTurn(session,"近"+minutes+"分鐘按用戶統計入金筆數，接受 UTC "+unit+"分桶","zh-TW");
+            assertEquals("READY_FOR_DRAFT",turn.path("status").asText(),turn.path("assistantReply").asText());
+            assertTrue(turn.path("assistantReply").asText().contains("UTC "+unit));
+            assertEquals(minutes*60,turn.at("/compiledDraftRequest/windowSizeSeconds").asInt());
+            String py=turn.at("/draft/pythonScript").asText();
+            assertTrue(py.contains("\"bucket_duration_ms\": "+size));
+            for (long end:List.of(midnight-1, midnight, midnight+12345678)) {
+                long lower=Math.floorDiv(end,size)*size-(minutes*60000L-size);
+                String sql=evaluatePythonBaselineSql(py,end);
+                assertTrue(sql.contains("t.event_time >= "+lower));
+                assertTrue(sql.contains("t.event_time <= "+end));
+            }
+        }
+    }
+
+    @Test
     void nativeCurrencyCannotDisappearBetweenRequestIntentAndCompiledDraft() throws Exception {
         String text = "我要看提現，口徑是金額最大值，原幣分組，不換匯，粒度是每個人的各個渠道，時間取近3小時。";
         String session = createSession("zh-TW");
@@ -242,7 +285,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
             MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "draft",
                     dims, "MAX", "amount", "ROLLING", 3, "HOUR", "WITHDRAW",
                     false, "", "", "HBASE", "bdp_rt_feature_store", "Synthetic withdrawal")));
-            var turn = sendTurn(session, text, "zh-TW");
+            var turn = sendTurn(session, text+"，接受 UTC 小時分桶", "zh-TW");
             if (!dims.contains("currency")) {
                 assertEquals("NEEDS_CLARIFICATION", turn.path("status").asText());
                 assertTrue(turn.path("assistantReply").asText().contains("currency"));
@@ -1060,7 +1103,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
                         .content(objectMapper.writeValueAsString(Map.of("message", message, "locale", locale))))
                 .andExpect(status().isOk())
                 .andReturn();
-        return objectMapper.readTree(res.getResponse().getContentAsString()).path("data");
+        return objectMapper.readTree(res.getResponse().getContentAsByteArray()).path("data");
     }
 
     private FeatureLlmProvider.LlmChatResult okResult(String json) {

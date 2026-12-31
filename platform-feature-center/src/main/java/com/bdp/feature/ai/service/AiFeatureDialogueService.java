@@ -431,7 +431,10 @@ public class AiFeatureDialogueService {
                 && "usd-withdrawal-v1".equals(instruction.getModelName())
                 && UsdWithdrawalRule.canRefill(instruction.getUserMessage(), userMessage, reviewPrior, statusReview)
                 && onlyListAnswersSince(instruction, history, expectedTurnCount);
-        var rule = statusReview == null
+        var requestedPeriod = TradeWindow.read(UsdWithdrawalRule.compact(requestText));
+        boolean restate = sameBindings && issues.contains(TradeWindow.PENDING)
+                && requestedPeriod == null && statusReview == null;
+        var rule = restate ? UsdWithdrawalRule.clarify(TradeWindow.restate(locale)) : statusReview == null
                 ? UsdWithdrawalRule.parse(requestText, locale, metadata, preferredDsId, prior, req.isRulesOnly()) : null;
         FeatureLlmProvider.LlmChatResult chatResult;
         LlmDialogueOutput parsedOutput;
@@ -543,7 +546,12 @@ public class AiFeatureDialogueService {
             turnEntity.setAssistantReply(reply);
             turnEntity.setClarificationQuestionsJson(writeCompactJson(outcome.clarificationQuestions()));
             turnEntity.setUnsupportedConstraintsJson(writeCompactJson(outcome.unsupportedConstraints()));
-            turnEntity.setValidationIssuesJson(writeCompactJson(outcome.validationIssues()));
+            var diagnostics = new ArrayList<>(outcome.validationIssues());
+            if (statusReview == null && rule != null && "NEEDS_CLARIFICATION".equals(outcome.status())
+                    && (restate || requestedPeriod != null && !requestedPeriod.days())) {
+                diagnostics.add(TradeWindow.PENDING);
+            }
+            turnEntity.setValidationIssuesJson(writeCompactJson(diagnostics));
             turnEntity.setStructuredIntentJson(intentForResponse != null ? writeCompactJson(intentForResponse) : null);
             turnEntity.setDraftId(draft != null ? draft.getDraftId() : null);
             turnEntity.setProviderId(chatResult.providerId());

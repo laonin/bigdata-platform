@@ -1,0 +1,12 @@
+red
+[ERROR] Tests run: 67, Failures: 11, Errors: 0, Skipped: 0, Time elapsed: 0.846 s <<< FAILURE! -- in com.bdp.feature.ai.service.TradeIntentCheckTest
+[ERROR] Tests run: 67, Failures: 11, Errors: 0, Skipped: 0
+[INFO] BUILD FAILURE
+pass178
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.238 s -- in com.bdp.feature.ai.service.TradeClarificationTest
+[INFO] Tests run: 67, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.448 s -- in com.bdp.feature.ai.service.TradeIntentCheckTest
+[INFO] Tests run: 49, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.083 s -- in com.bdp.feature.ai.service.UsdWithdrawalRuleTest
+[INFO] Tests run: 130, Failures: 0, Errors: 0, Skipped: 0
+[WARNING] Tests run: 36, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 37.89 s -- in com.bdp.server.AiFeatureDialogueTest
+[WARNING] Tests run: 36, Failures: 0, Errors: 0, Skipped: 1
+[INFO] BUILD SUCCESS

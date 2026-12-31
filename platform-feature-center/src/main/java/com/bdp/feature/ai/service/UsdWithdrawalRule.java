@@ -251,7 +251,28 @@ final class UsdWithdrawalRule {
             var daily = DailyTradeRule.parse(text, locale, metadata, preferred);
             if (daily != null) return daily;
         }
-        String limitation = TradeScope.read(text).limitation(locale, prior, rulesOnly);
+        var scope = TradeScope.read(text);
+        var window = TradeWindow.read(text);
+        if (window != null && !window.days() && !scope.unsupportedTarget()
+                && scope.direction()!=TradeScope.Direction.AMBIGUOUS) {
+            if (window.accepted(text)) {
+                if (!rulesOnly) return null;
+                return clarify(AiLocalizedTextBuilder.msg(locale,
+                        "已核對分桶。內建日規則無法產生此期間的草稿，請用手動規則核對設定。",
+                        "已核对分桶。内置日规则无法生成此时段的草稿，请用手动规则核对设置。",
+                        "バケットを確認しました。日単位の組み込み規則では未対応です。手動で設定を確認してください。",
+                        "Buckets acknowledged. Built-in daily rules cannot create this draft. Review the period in manual rules."));
+            }
+            String context = scope.direction()==TradeScope.Direction.DEPOSIT
+                    ? AiLocalizedTextBuilder.msg(locale,"入金","入金","入金","deposit")+" · " : "";
+            if (sameMetric(prior) && scope.direction()==TradeScope.Direction.UNSPECIFIED
+                    && window.seconds()>86400 && window.seconds()%86400==0)
+                return clarify(AiLocalizedTextBuilder.msg(locale,
+                        "前稿以最近合格出金日為準。","前稿以最近合格出金日为准。",
+                        "前案の基準は最終対象出金日です。","The prior draft uses the latest eligible withdrawal day. ") + window.explain(locale));
+            return clarify(context + window.explain(locale));
+        }
+        String limitation = scope.limitation(locale, prior, rulesOnly);
         if (limitation != null) return clarify(limitation);
         Integer days = completeDays(text);
         boolean revision = false;

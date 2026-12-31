@@ -203,7 +203,8 @@ class TradeIntentCheckTest {
         var lost=validate(message,i,null);
         assertNull(lost.validatedIntent());
         assertTrue(lost.assistantReply().contains("currency"),lost.assistantReply());
-        var confirmed=validate(message,nativeWithdrawal("MAX"),null);
+        assertNull(validate(message,nativeWithdrawal("MAX"),null).validatedIntent());
+        var confirmed=validate(message+"，接受 UTC 小時分桶",nativeWithdrawal("MAX"),null);
         assertEquals("READY_FOR_DRAFT",confirmed.status(),confirmed.assistantReply());
         var accepted=confirmed.validatedIntent();
         accepted.setSinkDatasourceId(45L);
@@ -245,8 +246,8 @@ class TradeIntentCheckTest {
 
     @Test void groupSeparateAndCombinedCountsWithoutFx() {
         var count=nativeWithdrawal("COUNT");
-        String byCurrency="近3小時按用戶、渠道、幣別統計出金筆數";
-        String combined="近3小時按用戶、渠道統計出金筆數，不分幣別";
+        String byCurrency="近3小時按用戶、渠道、幣別統計出金筆數，接受 UTC 小時分桶";
+        String combined="近3小時按用戶、渠道統計出金筆數，不分幣別，接受 UTC 小時分桶";
         assertNotNull(validate(byCurrency,count,null).validatedIntent());
         assertNull(validate(combined,count,null).validatedIntent());
         count.setDimensions(List.of("user_id","channel"));
@@ -264,7 +265,7 @@ class TradeIntentCheckTest {
         var intent = nativeWithdrawal("COUNT");
         assertNull(validate(text,intent,null).validatedIntent());
         intent.setDimensions(List.of("user_id","channel"));
-        var accepted = validate(text,intent,null);
+        var accepted = validate(text+"，接受 UTC 小時分桶",intent,null);
         assertEquals("READY_FOR_DRAFT",accepted.status(),accepted.assistantReply());
     }
 
@@ -296,5 +297,59 @@ class TradeIntentCheckTest {
         assertNull(validate("改為原幣不換匯但先折算 USD",edit,edit).validatedIntent());
         fields.remove("currency");
         assertNull(validate("改成存款，其他不變",edit,i).validatedIntent());
+    }
+    @ParameterizedTest @ValueSource(strings={"近48個小時","近48小時","過去 48 个小时","48h","過去2880分鐘","48 hours","48時間"})
+    void elapsedHoursCannotBecomeDays(String period) {
+        var i=proposal();
+        i.setDimensions(List.of("user_id","channel"));
+        i.setWindowUnit("HOUR");
+        i.setWindowValue(48);
+        String message=period+" 入金，幫我把總金額按每個人的各個渠道列出來，金額都折算成美元";
+        for (var unit:List.of("HOUR","DAY","MINUTE")) {
+            i.setWindowUnit(unit);
+            i.setWindowValue(unit.equals("HOUR")?48:unit.equals("DAY")?2:2880);
+            var result=validate(message,i,null);
+            assertNull(result.validatedIntent());
+            assertEquals("NEEDS_CLARIFICATION",result.status());
+            assertTrue(result.assistantReply().contains("UTC"),result.assistantReply());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings={"1分鐘","24小時","72小時","90分鐘","120分鐘","25個小時","36h","49 hours","1440min","60分鐘"})
+    void editsRequireActualBucketReview(String period) {
+        var i=proposal();
+        i.setWindowUnit(period.contains("分") || period.contains("min") ? "MINUTE" : "HOUR");
+        i.setWindowValue(Integer.valueOf(period.replaceAll("[^0-9]","")));
+        for (String suffix: List.of("", "，不接受 UTC 小時分桶","，嚴格滑窗，接受 UTC 小時分桶")) {
+            var r=validate("其他不變，改成近"+period+suffix,i,proposal());
+            assertNull(r.validatedIntent(),period);
+        }
+    }
+
+    @Test void nonIntegralBucketsDoNotAlignEvenWithAcknowledgement() {
+        var i=proposal();
+        i.setWindowUnit("MINUTE");
+        i.setWindowValue(90);
+        assertNull(validate("近90分鐘入金總額，接受 UTC 小時分桶",i,null).validatedIntent());
+        i.setWindowUnit("HOUR");
+        i.setWindowValue(25);
+        assertNull(validate("過去25個小時入金總額，接受 UTC 日分桶",i,null).validatedIntent());
+    }
+
+    @Test void bucketSpanDiffersByTimeOfDay() {
+        long bucket=FeatureScriptGeneratorService.resolveRollingBucketDurationMs("ROLLING",172800);
+        assertEquals(86400000L,bucket);
+        long midnight=java.time.Instant.parse("2026-12-31T00:00:00Z").toEpochMilli();
+        for (int hour : List.of(0,12,23)) {
+            long end=midnight+hour*3600000L;
+            long start=Math.floorDiv(end,bucket)*bucket-(172800000L-bucket);
+            assertEquals(midnight-bucket,start);
+            assertEquals(24+hour,(end-start)/3600000L);
+            assertTrue(start>end-172800000L);
+            if (hour==12) {
+                long missed=java.time.Instant.parse("2026-12-29T18:00:00Z").toEpochMilli();
+                assertTrue(missed<start && missed>=end-172800000L);
+            }
+        }
     }
 }

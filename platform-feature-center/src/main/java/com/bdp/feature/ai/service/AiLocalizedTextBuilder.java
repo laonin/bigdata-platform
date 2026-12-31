@@ -144,28 +144,18 @@ public final class AiLocalizedTextBuilder {
             return msg(locale, "歷史至今（LIFETIME）", "历史至今（LIFETIME）", "全期間累計（LIFETIME）", "lifetime");
         }
         long sec = intent.getWindowSizeSeconds() == null ? 0L : intent.getWindowSizeSeconds();
-        if (sec > 0 && sec % 86400L == 0) {
-            long days = sec / 86400L;
-            if (days > 1 && "ROLLING".equalsIgnoreCase(intent.getWindowType())) {
-                return msg(locale,
-                        "每組從最近合格事件日往前共 " + days + " 個 UTC 日",
-                        "每组从最近合格事件日往前共 " + days + " 个 UTC 日",
-                        "グループごとの最終対象イベント日までの " + days + " 日間（UTC）",
-                        days + " UTC days ending on each group’s latest eligible event day");
-            }
+        long size = com.bdp.feature.service.FeatureScriptGeneratorService
+                .resolveRollingBucketDurationMs(intent.getWindowType(), sec)/1000;
+        if (size>0 && sec%size==0) {
+            long count = sec/size;
+            String unit = size==86400 ? msg(locale,"日","日","日","day")
+                    : size==3600 ? msg(locale,"小時","小时","時間","hour")
+                    : msg(locale,"分鐘","分钟","分","minute");
             return msg(locale,
-                    "近 " + days + " 天滾動窗（按日桶對齊）",
-                    "近 " + days + " 天滚动窗（按日桶对齐）",
-                    "直近 " + days + " 日ローリング（日次バケット基準）",
-                    days + "-day rolling window (daily-bucket aligned)");
-        }
-        if (sec > 0 && sec % 3600L == 0) {
-            long hrs = sec / 3600L;
-            return msg(locale,
-                    "近 " + hrs + " 小時滾動窗（按小時桶對齊）",
-                    "近 " + hrs + " 小时滚动窗（按小时桶对齐）",
-                    "直近 " + hrs + " 時間ローリング（時間バケット基準）",
-                    hrs + "-hour rolling window (hourly-bucket aligned)");
+                    "每組從最近合格事件所在桶往前共 " + count + " 個 UTC "+unit+"（含未滿的當前桶，回補至截止時刻）",
+                    "每组从最近合格事件所在桶往前共 " + count + " 个 UTC "+unit+"（含未满的当前桶，回补到截止时刻）",
+                    "各組の最終対象イベントまで "+count+" 個の UTC "+unit+"バケット（途中の現在分を含み、再計算は締切時刻まで）",
+                    count+" UTC "+unit+" buckets through each group’s latest eligible event, including the partial current bucket (backfill through cutoff)");
         }
         return msg(locale,
                 "滾動視窗 " + sec + " 秒",
