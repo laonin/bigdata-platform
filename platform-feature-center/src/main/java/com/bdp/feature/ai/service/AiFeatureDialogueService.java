@@ -452,7 +452,17 @@ public class AiFeatureDialogueService {
         boolean confirmed = accepting && active!=null && active.offerId()!=null
                 && active.offerId().equals(req.getBucketOfferId()) && "NEEDS_CLARIFICATION".equals(instruction.getStatus());
         String compact = UsdWithdrawalRule.compact(userMessage);
-        var update = active==null ? null : active.terms().edit(compact);
+        var edited = active==null ? null : active.terms().edit(compact);
+        // View-only wording ("單看…，其他不變") is meaningful only for a verified
+        // day draft. A retained clarification or sub-day offer is not a draft.
+        int revisedDays = CjkDayEdit.days(compact);
+        if (edited==null && revisedDays>0 && active!=null && active.draftRevision()!=null
+                && "READY_FOR_DRAFT".equals(instruction.getStatus()) && active.terms().window().days()) {
+            var base = active.terms();
+            edited = new WindowReview.Terms(base.direction(), base.metric(), base.dims(), base.fx(),
+                    TradeWindow.read(revisedDays+"天"));
+        }
+        final var update = edited;
         boolean fromDraft = update!=null && "READY_FOR_DRAFT".equals(instruction.getStatus());
         var terms = confirmed ? active.terms() : update!=null ? update : TradeTermsParser.subDay(compact);
         var proposal = binding!=null && terms!=null && terms.supported() ? terms.proposal(metadata,binding) : null;
@@ -469,7 +479,7 @@ public class AiFeatureDialogueService {
         boolean restate = sameBindings && issues.contains(TradeWindow.PENDING)
                 && requestedPeriod == null && statusReview == null;
         boolean rejectedEdit = proposal == null && (WindowReview.amountEdit(compact) || WindowReview.nativeEdit(compact)
-                || BoundAmountEdit.parse(compact)!=null);
+                || BoundAmountEdit.parse(compact)!=null || revisedDays>0);
         var rule = rejectedEdit ? UsdWithdrawalRule.clarify(AiLocalizedTextBuilder.msg(locale,
                 "無法核對前稿的金額指標或範圍，未產稿。請確認上一版指標、期間和幣別後再修改。",
                 "无法核对前稿的金额指标或范围，未生成草稿。请确认上一版指标、时段和币种后再修改。",
