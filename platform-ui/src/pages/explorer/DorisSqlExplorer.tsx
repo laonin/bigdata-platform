@@ -84,6 +84,7 @@ interface AtomicQueryOutcome {
 
 interface DorisSqlExplorerProps {
   active?: boolean;
+  accountKey?: string;
   note?:QueryNoteRef;
   switchRef?: React.Ref<SwitchQuery>;
   clusterId: string;
@@ -117,6 +118,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   defaultDatabase,
   onNotify,
   active = true,
+  accountKey = '',
   switchRef, note,
 }) => {
   const { t, locale } = useI18n();
@@ -175,6 +177,17 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   const activeClusterRef = useRef(clusterId);
   activeClusterRef.current = clusterId;
 
+  const activeEnvRef = useRef(activeEnv);
+  activeEnvRef.current = activeEnv;
+
+  const activeAccountRef = useRef(accountKey);
+  activeAccountRef.current = accountKey;
+
+  const activeRef = useRef(active);
+  activeRef.current = active;
+
+  const mountedRef = useRef(true);
+
   const selectedDbRef = useRef(selectedDb);
   selectedDbRef.current = selectedDb;
 
@@ -190,6 +203,8 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
   selectionRef.current = selectionRange;
 
   const prevClusterRef = useRef<string | null>(null);
+  const prevEnvRef = useRef<string | null>(null);
+  const prevAccountRef = useRef<string | null>(null);
   const prefetchedKeysRef = useRef<Set<string>>(new Set());
 
   const dbReqSeqRef = useRef(0);
@@ -221,16 +236,38 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
     if (!active && executing.current) clearQuery();
   }, [active, clearQuery]);
 
+  // Revoking query permission (e.g. account/role switch) immediately fences any in-flight SQL response.
+  React.useLayoutEffect(() => {
+    if (!canQuery) {
+      ++sqlReqSeqRef.current;
+      sqlAbortRef.current?.abort();
+      executing.current = false;
+      setPendingQuery(null);
+      setQueryOutcome(null);
+      setSqlError(null);
+      setHistory([]);
+    }
+  }, [canQuery]);
+
   const prefetchAbortRef = useRef<AbortController | null>(null);
 
   // StrictMode-safe unmount & replay lifecycle
   useEffect(() => {
+    mountedRef.current = true;
     if (!prefetchAbortRef.current || prefetchAbortRef.current.signal.aborted) {
       prefetchAbortRef.current = new AbortController();
     }
     return () => {
-      // Reset prevClusterRef so React StrictMode double-invoke re-initializes cleanly as a fresh mount
+      mountedRef.current = false;
+      // Advance all monotonic request epochs on unmount/logout so any late 200 OK Promise is provably ignored.
+      ++dbReqSeqRef.current;
+      ++tableReqSeqRef.current;
+      ++schemaReqSeqRef.current;
+      ++sqlReqSeqRef.current;
+      // Reset context refs so React StrictMode double-invoke re-initializes cleanly as a fresh mount.
       prevClusterRef.current = null;
+      prevEnvRef.current = null;
+      prevAccountRef.current = null;
       dbAbortRef.current?.abort();
       tableAbortRef.current?.abort();
       schemaAbortRef.current?.abort();
@@ -429,12 +466,17 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
     [defaultDatabase, applyDatabaseSelection],
   );
 
-  // Cluster switch vs includeSystem toggle lifecycle (StrictMode-safe)
+  // Cluster / environment / account switch vs includeSystem toggle lifecycle (StrictMode-safe)
   useEffect(() => {
-    const isClusterSwitch = prevClusterRef.current !== clusterId;
+    const isContextSwitch =
+      prevClusterRef.current !== clusterId ||
+      prevEnvRef.current !== activeEnv ||
+      prevAccountRef.current !== accountKey;
     prevClusterRef.current = clusterId;
+    prevEnvRef.current = activeEnv;
+    prevAccountRef.current = accountKey;
 
-    if (isClusterSwitch) {
+    if (isContextSwitch) {
       tableAbortRef.current?.abort();
       ++tableReqSeqRef.current;
       schemaAbortRef.current?.abort();
@@ -468,7 +510,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       }
       loadDatabases(clusterId, includeSystem, { isClusterSwitch: false });
     }
-  }, [clusterId, includeSystem, defaultDatabase, activeEnv, loadDatabases, clearQuery]);
+  }, [clusterId, includeSystem, defaultDatabase, activeEnv, accountKey, loadDatabases, clearQuery]);
 
   // Load tables ONLY once databases have been discovered for the active clusterId
   useEffect(() => {
@@ -552,15 +594,26 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
       const trimmed = executableSql.trim();
       if (!trimmed || !clusterId) return;
       const targetClusterId = clusterId;
+      const targetEnv = activeEnv;
+      const targetAccount = accountKey;
       const effectiveDb = (dbOverride ?? selectedDbRef.current).trim();
       const query: SubmittedQuery = {
-        sql: trimmed, database: effectiveDb, clusterId: targetClusterId, environment: activeEnv, limit,
+        sql: trimmed, database: effectiveDb, clusterId: targetClusterId, environment: targetEnv, limit,
       };
 
       sqlAbortRef.current?.abort();
       const reqId = ++sqlReqSeqRef.current;
       const controller = new AbortController();
       sqlAbortRef.current = controller;
+
+      const isCurrentRequest = () =>
+        mountedRef.current &&
+        activeRef.current &&
+        reqId === sqlReqSeqRef.current &&
+        activeClusterRef.current === targetClusterId &&
+        activeEnvRef.current === targetEnv &&
+        activeAccountRef.current === targetAccount &&
+        selectedDbRef.current === effectiveDb;
 
       executing.current=true;
       setPendingQuery(query);
@@ -573,7 +626,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
           limit,
           signal: controller.signal,
         });
-        if (reqId !== sqlReqSeqRef.current || activeClusterRef.current !== targetClusterId) {
+        if (!isCurrentRequest()) {
           return;
         }
         // The request includes database even for an explicitly cleared context.
@@ -599,7 +652,7 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
           return next;
         });
       } catch (err) {
-        if (isAbortError(err) || reqId !== sqlReqSeqRef.current || activeClusterRef.current !== targetClusterId) {
+        if (isAbortError(err) || !isCurrentRequest()) {
           return;
         }
         setQueryOutcome(null);
@@ -609,13 +662,13 @@ export const DorisSqlExplorer: React.FC<DorisSqlExplorerProps> = ({
           setSqlError({ query, message: err instanceof Error ? err.message : String(err) });
         }
       } finally {
-        if (reqId === sqlReqSeqRef.current && activeClusterRef.current === targetClusterId) {
+        if (isCurrentRequest()) {
           executing.current=false;
           setPendingQuery(null);
         }
       }
     },
-    [clusterId, limit, activeEnv, canQuery, blocked],
+    [clusterId, limit, activeEnv, accountKey, canQuery, blocked],
   );
 
   const resolvedExecution = useMemo(

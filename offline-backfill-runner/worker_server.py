@@ -373,7 +373,14 @@ class BackfillWorkerHTTPServer(ThreadingHTTPServer):
         self.replay_guard = NonceReplayGuard()
         super().__init__(server_address, BackfillWorkerRequestHandler)
         if ssl_context is not None:
-            self.socket = ssl_context.wrap_socket(self.socket, server_side=True)
+            # Perform TLS handshake per worker thread instead of blocking the accept loop.
+            self.socket = ssl_context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
+
+    def finish_request(self, request: Any, client_address: Any) -> None:
+        if isinstance(request, ssl.SSLSocket):
+            request.settimeout(15.0)
+            request.do_handshake()
+        super().finish_request(request, client_address)
 
     def enable_offline(self, dispatcher: OfflineDispatcher) -> None:
         """只能掛載到要求用戶端憑證的實際 TLS socket，開發 HTTP 不接受腳本。"""

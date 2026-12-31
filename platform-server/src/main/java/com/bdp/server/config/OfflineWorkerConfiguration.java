@@ -26,6 +26,16 @@ public class OfflineWorkerConfiguration {
     private static final String PREFIX = "bdp.backfill.worker.";
     private static final Set<String> STATES = Set.of("RUNNING", "CANCEL_REQUESTED",
             "SUCCESS", "KILLED", "FAILED", "TIMEOUT", "LOST");
+    private static final Set<String> RETRYABLE_READ_ACTIONS = Set.of("probe", "heartbeat");
+    private static final int MAX_TRANSIENT_RETRIES = 2;
+    private static final long INITIAL_BACKOFF_MS = 150L;
+    private static final long MAX_RETRY_BUDGET_MS = 2500L;
+
+    @FunctionalInterface
+    interface OfflineTransport {
+        HttpResponse<String> sendOffline(Map<String, Object> payload)
+                throws IOException, GeneralSecurityException, InterruptedException;
+    }
 
     /**
      * 建立執行緒安全且只允許固定離線路徑的通道。缺少設定時舊功能仍可啟動，
@@ -59,21 +69,63 @@ public class OfflineWorkerConfiguration {
 
     private static JsonNode call(IsolatedWorkerBackfillExecutor client, ObjectMapper mapper,
                                  Map<String, Object> payload) {
-        try {
-            HttpResponse<String> response = client.sendOffline(payload);
-            if (response.statusCode() != 200) {
-                throw rejection(response.statusCode(), response.body(), payload);
+        return callWithRetry(client::sendOffline, mapper, payload, INITIAL_BACKOFF_MS, MAX_RETRY_BUDGET_MS);
+    }
+
+    /**
+     * Bounded, safe retry for read-only preflight/health actions ({@code probe}, {@code heartbeat})
+     * when a stale pooled HTTP/1.1 connection or transient worker 503 occurs.
+     * Never retries mutating actions, never retries 4xx denials, and never masks a genuinely offline worker.
+     */
+    static JsonNode callWithRetry(OfflineTransport transport, ObjectMapper mapper,
+                                  Map<String, Object> payload, long initialBackoffMs, long maxBudgetMs) {
+        String action = payload == null ? "" : String.valueOf(payload.getOrDefault("action", ""));
+        int maxRetries = RETRYABLE_READ_ACTIONS.contains(action) ? MAX_TRANSIENT_RETRIES : 0;
+        long deadlineNanos = System.nanoTime() + Math.max(0L, maxBudgetMs) * 1_000_000L;
+
+        for (int attempt = 0; ; attempt++) {
+            try {
+                HttpResponse<String> response = transport.sendOffline(payload);
+                int status = response.statusCode();
+                if (status != 200) {
+                    boolean transientHttp = status == 503 || status == 502 || status == 504;
+                    if (transientHttp && attempt < maxRetries && System.nanoTime() < deadlineNanos) {
+                        sleepBackoff(initialBackoffMs, attempt, deadlineNanos);
+                        continue;
+                    }
+                    throw rejection(status, response.body(), payload);
+                }
+                JsonNode result = mapper.readTree(response.body());
+                if (!valid(result, payload)) {
+                    throw new BdpException("WORKER_PROTOCOL", "回應與派發不符", 502);
+                }
+                return result;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new BdpException("WORKER_INTERRUPTED", "執行節點請求中斷", 503);
+            } catch (IOException failed) {
+                if (attempt < maxRetries && System.nanoTime() < deadlineNanos) {
+                    try {
+                        sleepBackoff(initialBackoffMs, attempt, deadlineNanos);
+                        continue;
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new BdpException("WORKER_INTERRUPTED", "執行節點請求中斷", 503);
+                    }
+                }
+                throw new BdpException("WORKER_UNAVAILABLE", "無法確認執行節點回應", 503);
+            } catch (GeneralSecurityException failed) {
+                throw new BdpException("WORKER_UNAVAILABLE", "無法確認執行節點回應", 503);
             }
-            JsonNode result = mapper.readTree(response.body());
-            if (!valid(result, payload)) {
-                throw new BdpException("WORKER_PROTOCOL", "回應與派發不符", 502);
-            }
-            return result;
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new BdpException("WORKER_INTERRUPTED", "執行節點請求中斷", 503);
-        } catch (IOException | GeneralSecurityException failed) {
-            throw new BdpException("WORKER_UNAVAILABLE", "無法確認執行節點回應", 503);
+        }
+    }
+
+    private static void sleepBackoff(long initialBackoffMs, int attempt, long deadlineNanos) throws InterruptedException {
+        if (initialBackoffMs <= 0L) return;
+        long remainingMs = Math.max(0L, (deadlineNanos - System.nanoTime()) / 1_000_000L);
+        long delayMs = Math.min(initialBackoffMs * (1L << Math.min(attempt, 3)), remainingMs);
+        if (delayMs > 0L) {
+            Thread.sleep(delayMs);
         }
     }
 

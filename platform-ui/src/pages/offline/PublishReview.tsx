@@ -4,9 +4,29 @@ import { offlineApi } from '../../api/offline';
 import { useI18n } from '../../i18n/I18nContext';
 import type { Source, Task, Table, Lineage } from './model';
 
-export function PublishReview({task,sources,lineage,analysis}:{task:Task;sources:Source[];lineage:boolean;analysis?:Lineage}) {
+export interface PublishRetryInfo {
+  requestId: string;
+  code?: string;
+  unknownOutcome?: boolean;
+}
+
+export function PublishReview({task,sources,lineage,analysis,retryInfo}:{task:Task;sources:Source[];lineage:boolean;analysis?:Lineage;retryInfo?:PublishRetryInfo}) {
   const {t,locale,formatDateTime}=useI18n();
   const q=quality[locale];
+  const retryText = {
+    'zh-TW': retryInfo?.unknownOutcome
+      ? `前次發佈結果未明（${retryInfo.code ?? 'TIMEOUT'}）。已儲存草稿 r${task.revision} 保持完整，將以原冪等鍵先對帳再重試，不會重複建立版本。`
+      : `前次發佈未完成（${retryInfo?.code ?? 'WORKER_UNAVAILABLE'}）。已儲存草稿 r${task.revision} 保持完整，無須重新儲存即可直接重試發佈。`,
+    'zh-CN': retryInfo?.unknownOutcome
+      ? `上次发布结果未明（${retryInfo.code ?? 'TIMEOUT'}）。已保存草稿 r${task.revision} 保持完整，将使用原幂等键先对账再重试，不会重复创建版本。`
+      : `上次发布未完成（${retryInfo?.code ?? 'WORKER_UNAVAILABLE'}）。已保存草稿 r${task.revision} 保持完整，无需重新保存即可直接重试发布。`,
+    en: retryInfo?.unknownOutcome
+      ? `Previous publish outcome was uncertain (${retryInfo.code ?? 'TIMEOUT'}). Saved draft r${task.revision} is intact; retrying will reconcile first with the same idempotency key without creating duplicate versions.`
+      : `Previous publish did not complete (${retryInfo?.code ?? 'WORKER_UNAVAILABLE'}). Saved draft r${task.revision} is intact; you can retry publish directly without re-saving.`,
+    ja: retryInfo?.unknownOutcome
+      ? `前回の公開結果が不明です（${retryInfo.code ?? 'TIMEOUT'}）。保存済み下書き r${task.revision} は保持されています。同じ冪等キーで照合してから再試行するため重複版は作成されません。`
+      : `前回の公開が完了しませんでした（${retryInfo?.code ?? 'WORKER_UNAVAILABLE'}）。保存済み下書き r${task.revision} は保持されているため、再保存せずに直接再公開できます。`,
+  }[locale];
   const draft=task.draft;
   const sql=draft.type.endsWith('_SQL');
   const source=sources.find(s=>s.id===draft.datasourceId && s.type===draft.type);
@@ -27,6 +47,9 @@ export function PublishReview({task,sources,lineage,analysis}:{task:Task;sources
   const formatter=new Intl.DateTimeFormat('en',{timeZone:local,timeZoneName:'longOffset'});
   const offset=(ms:number)=>formatter.formatToParts(ms).find(part=>part.type==='timeZoneName')?.value;
   return <span className="block space-y-2 [overflow-wrap:anywhere]">
+    {retryInfo && <span role="status" data-testid="publish-retry-notice" className="block rounded border border-amber-500/50 bg-amber-500/10 p-2 text-xs">
+      {retryText}
+    </span>}
     <strong className="block">#{task.id} · r{task.revision} · {task.code} · {draft.name}</strong>
     <span className="block">{draft.type} {sql && <> · {t('off.source')} #{draft.datasourceId} {source?[source.name,source.cluster,source.database].filter(Boolean).join(' / '):t('ux.unavailablePreview')}</>}</span>
     {draft.qualityRule && <span className="block" data-testid="publish-quality"><strong>{q.title} · {qualityLabel(q,draft.qualityRule)}</strong> {q.policy}</span>}

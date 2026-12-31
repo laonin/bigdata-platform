@@ -97,6 +97,13 @@ public class TaskStore {
                         r.getString("digest"),r.getString("publisher"),r.getLong("published_at")),id);
     }
 
+    Version version(long id,int versionNo) {
+        return db.query("select * from bdp_offline_task_version where task_id=? and version_no=?",
+                (r,i)->new Version(r.getInt("version_no"),decode(r.getString("snapshot"),Draft.class),
+                        r.getString("digest"),r.getString("publisher"),r.getLong("published_at")),id,versionNo)
+                .stream().findFirst().orElse(null);
+    }
+
     Draft snapshot(long id,int version) {
         return decode(db.queryForObject("""
                 select snapshot from bdp_offline_task_version where task_id=? and version_no=?

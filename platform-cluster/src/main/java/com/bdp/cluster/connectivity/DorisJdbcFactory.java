@@ -34,6 +34,8 @@ public class DorisJdbcFactory {
 
     private static final Pattern SAFE_HOST_PATTERN = Pattern.compile("^[A-Za-z0-9._\\-\\[\\]:]+$");
     private static final Pattern SAFE_DB_PATTERN = Pattern.compile("^[A-Za-z0-9_$\\-]*$");
+    private static final Pattern UNKNOWN_DB_PATTERN = Pattern.compile(
+            "(?i)\\bunknown database\\b|\\bdatabase\\b[^\\r\\n]*\\b(?:does not exist|not found)\\b|\\bno such database\\b");
     private static final String TRUSTSTORE_TEMP_PASS_PREFIX = "bdp-doris-ts-";
 
     @FunctionalInterface
@@ -148,13 +150,103 @@ public class DorisJdbcFactory {
             return wrapConnectionWithLease(rawConn, spec.truststoreLease(), password, tsPassword);
         } catch (Exception ex) {
             spec.close();
-            throw new BdpException(
-                    "DORIS_JDBC_CONNECT_FAILED",
-                    "Failed connecting to Doris JDBC endpoint for cluster '" + clusterCode + "': "
-                            + sanitizeSecretText(ex.getMessage(), password, tsPassword),
-                    502
+            throw classifyConnectException(clusterCode, ex, password, tsPassword);
+        }
+    }
+
+    /**
+     * Classifies Doris JDBC connection-open exceptions so missing databases return 400
+     * {@code DORIS_DATABASE_NOT_FOUND}, authentic MySQL/Doris credential/privilege rejections
+     * return 401/403, and genuine TCP/TLS/socket failures remain 502 {@code DORIS_JDBC_CONNECT_FAILED}.
+     */
+    public static BdpException classifyConnectException(String clusterCode,
+                                                        Throwable ex,
+                                                        String... secretsToScrub) {
+        String safeMsg = sanitizeSecretText(ex == null ? "" : ex.getMessage(), secretsToScrub);
+        if (isUnknownDatabaseError(ex)) {
+            return new BdpException(
+                    "DORIS_DATABASE_NOT_FOUND",
+                    "Doris database not found on cluster '" + clusterCode + "': " + safeMsg,
+                    400,
+                    Map.of("clusterId", clusterCode == null ? "" : clusterCode)
             );
         }
+        SQLException authErr = findAuthSqlException(ex);
+        if (authErr != null) {
+            int code = authErr.getErrorCode();
+            String state = authErr.getSQLState();
+            if (code == 1045 || "28000".equals(state)) {
+                return new BdpException(
+                        "DORIS_AUTH_FAILED",
+                        "Doris authentication failed for cluster '" + clusterCode + "': " + safeMsg,
+                        401
+                );
+            }
+            return new BdpException(
+                    "DORIS_ACCESS_DENIED",
+                    "Doris access denied for cluster '" + clusterCode + "': " + safeMsg,
+                    403
+            );
+        }
+        return new BdpException(
+                "DORIS_JDBC_CONNECT_FAILED",
+                "Failed connecting to Doris JDBC endpoint for cluster '" + clusterCode + "': " + safeMsg,
+                502
+        );
+    }
+
+    /**
+     * Detects MySQL/Doris unknown-database errors (error 1049 / ER_BAD_DB_ERROR or Doris detailMessage)
+     * across both the Throwable cause chain and SQLException nextException chain.
+     */
+    public static boolean isUnknownDatabaseError(Throwable ex) {
+        int depth = 0;
+        Throwable cur = ex;
+        while (cur != null && depth++ < 16) {
+            if (cur instanceof SQLException sqlEx) {
+                if (sqlEx.getErrorCode() == 1049) {
+                    return true;
+                }
+                String msg = sqlEx.getMessage();
+                if (msg != null && UNKNOWN_DB_PATTERN.matcher(msg).find()) {
+                    return true;
+                }
+                SQLException next = sqlEx.getNextException();
+                if (next != null && next != sqlEx && isUnknownDatabaseError(next)) {
+                    return true;
+                }
+            } else {
+                String msg = cur.getMessage();
+                if (msg != null && UNKNOWN_DB_PATTERN.matcher(msg).find()) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    public static SQLException findAuthSqlException(Throwable ex) {
+        int depth = 0;
+        Throwable cur = ex;
+        while (cur != null && depth++ < 16) {
+            if (cur instanceof SQLException sqlEx) {
+                int code = sqlEx.getErrorCode();
+                String state = sqlEx.getSQLState();
+                if (code == 1045 || code == 1044 || code == 1142 || "28000".equals(state)) {
+                    return sqlEx;
+                }
+                SQLException next = sqlEx.getNextException();
+                if (next != null && next != sqlEx) {
+                    SQLException nested = findAuthSqlException(next);
+                    if (nested != null) {
+                        return nested;
+                    }
+                }
+            }
+            cur = cur.getCause();
+        }
+        return null;
     }
 
     /**

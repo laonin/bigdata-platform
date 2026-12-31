@@ -114,12 +114,29 @@ public class TaskController {
         return ApiResponse.ok(graph.analyze(access.environment(),input.id(),input.draft()));
     }
 
-    /** 預檢後發佈指定修訂。 */
+    /** 預檢後發佈指定修訂；支援可選冪等鍵避免網路未知狀態重試產生重複版本。 */
     @PostMapping("/{id}/publish")
     @RequirePermission("scheduler:task:publish")
-    ApiResponse<?> publish(@PathVariable long id,@RequestParam long revision) {
+    ApiResponse<?> publish(@PathVariable long id,@RequestParam long revision,
+                           @RequestParam(name="requestId",required=false) String requestId,
+                           @RequestHeader(name="Idempotency-Key",required=false) String idempotencyKey) {
+        String key = (requestId!=null && !requestId.isBlank()) ? requestId : idempotencyKey;
+        if (key!=null && !key.isBlank()) {
+            Task existing = service.findPublished(id,revision,key);
+            if (existing!=null) return ApiResponse.ok(existing);
+        }
         service.preflight(id,revision);
-        return ApiResponse.ok(service.publish(id,revision));
+        return ApiResponse.ok(service.publish(id,revision,key));
+    }
+
+    /** 發佈逾時或 503 後對帳指定修訂是否已成功發佈。 */
+    @GetMapping("/{id}/publish-reconcile")
+    @RequirePermission("scheduler:task:publish")
+    ApiResponse<?> reconcilePublish(@PathVariable long id,@RequestParam long revision,
+                                    @RequestParam(name="requestId",required=false) String requestId,
+                                    @RequestHeader(name="Idempotency-Key",required=false) String idempotencyKey) {
+        String key = (requestId!=null && !requestId.isBlank()) ? requestId : idempotencyKey;
+        return ApiResponse.ok(service.reconcilePublish(id,revision,key));
     }
 
     /** 預檢後建立試跑實例。 */

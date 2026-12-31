@@ -1198,7 +1198,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         onNotify('error',revisionText('aggregateConflict'),revisionText('fixMetric'));
         return;
       }
-      if ((ai || review.coreLogicSummary.naming?.alignedFrom) && err instanceof ApiError && err.code==='FEATURE_DUPLICATE_CODE') {
+      if ((ai || review.coreLogicSummary.naming?.alignedFrom) && err instanceof ApiError
+          && ['FEATURE_DUPLICATE_CODE', 'FEATURE_CODE_CONFLICT', 'FEATURE_NAME_CONFLICT'].includes(err.code ?? '')) {
         setRejectedDraft({id:review.draftId,code:review.coreLogicSummary.featureCode,rows:features});
         requestAnimationFrame(()=>document.getElementById('ai-list-check')?.focus());
         return;

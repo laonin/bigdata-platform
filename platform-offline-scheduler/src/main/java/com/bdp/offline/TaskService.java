@@ -9,6 +9,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 import static com.bdp.offline.Tasks.*;
 
@@ -20,6 +22,14 @@ import org.springframework.beans.factory.annotation.Value;
 public class TaskService {
     private static final Pattern SECRET = Pattern.compile(
             "(?i)(?:password|passwd|secret|access[_-]?key|api[_-]?key|token)[\\s'\"\\x60]*[:=]|BEGIN .*PRIVATE KEY|://[^/\\s]+:[^/\\s]+@");
+    private static final Pattern REQUEST_KEY = Pattern.compile("[A-Za-z0-9._:-]{1,128}");
+    private static final int MAX_PUBLISH_RECEIPTS = 4096;
+
+    private record PublishKey(long envId, long taskId, String requestId) {}
+    private record PublishReceipt(long expectedRevision, int versionNo, String digest, String publisher) {}
+    public record PublishReconcileResult(String status, Task task, Integer publishedVersion, String requestId) {}
+
+    private final ConcurrentMap<PublishKey, PublishReceipt> publishReceipts = new ConcurrentHashMap<>();
     private final TaskStore store;
     private final TaskGraph graph;
     private final SourceCatalog sources;
@@ -116,8 +126,93 @@ public class TaskService {
     /** 發佈快照與依賴在同一交易提交，發佈時再用當下已生效的圖驗環。 */
     @Transactional
     public Task publish(long id,long revision) {
+        return publish(id,revision,null);
+    }
+
+    /** 驗證發佈冪等鍵；若先前相同修訂已實際提交，直接回傳該次發佈結果避免重複版本。 */
+    public Task findPublished(long id,long revision,String requestId) {
+        String key=normalizeRequestKey(requestId);
+        if (key==null) return null;
+        long env=access.environment();
+        var receipt=publishReceipts.get(new PublishKey(env,id,key));
+        if (receipt!=null) {
+            if (receipt.expectedRevision()!=revision)
+                throw new BdpException("PUBLISH_REQUEST_CONFLICT","發佈冪等鍵已用於其他修訂",409);
+            Task current=store.task(env,id);
+            if (current.publishedNo()>=receipt.versionNo()) return current;
+        }
+        return matchPublishedSnapshot(env,id,revision,key);
+    }
+
+    /** 在網路逾時或未知狀態下，依修訂號與快照摘要精確對帳，決定已發佈、待重試或衝突。 */
+    public PublishReconcileResult reconcilePublish(long id,long revision,String requestId) {
+        String key=normalizeRequestKey(requestId);
+        long env=access.environment();
+        if (key!=null) {
+            var receipt=publishReceipts.get(new PublishKey(env,id,key));
+            if (receipt!=null) {
+                if (receipt.expectedRevision()!=revision)
+                    throw new BdpException("PUBLISH_REQUEST_CONFLICT","發佈冪等鍵已用於其他修訂",409);
+                Task current=store.task(env,id);
+                return new PublishReconcileResult("PUBLISHED",current,receipt.versionNo(),key);
+            }
+        }
+        Task current=store.task(env,id);
+        if (current.revision()==revision) {
+            return new PublishReconcileResult("NOT_PUBLISHED",current,null,key);
+        }
+        Task matched=matchPublishedSnapshot(env,id,revision,key);
+        if (matched!=null) {
+            return new PublishReconcileResult("PUBLISHED",matched,matched.publishedNo(),key);
+        }
+        return new PublishReconcileResult("CONFLICT",current,current.publishedNo()>0?current.publishedNo():null,key);
+    }
+
+    private Task matchPublishedSnapshot(long env,long id,long expectedRevision,String key) {
+        Task current=store.task(env,id);
+        if (current.revision()!=expectedRevision+1 || current.publishedNo()<=0) return null;
+        Version latest=store.version(id,current.publishedNo());
+        if (latest==null) return null;
+        String draftDigest=digest(store.json(current.draft()));
+        if (!latest.digest().equals(draftDigest) || !Objects.equals(latest.publisher(),access.username())) {
+            return null;
+        }
+        if (key!=null) {
+            recordPublishReceipt(env,id,key,new PublishReceipt(expectedRevision,latest.versionNo(),latest.digest(),latest.publisher()));
+        }
+        return current;
+    }
+
+    private void recordPublishReceipt(long env,long id,String key,PublishReceipt receipt) {
+        if (publishReceipts.size()>=MAX_PUBLISH_RECEIPTS) {
+            publishReceipts.clear();
+        }
+        publishReceipts.put(new PublishKey(env,id,key),receipt);
+    }
+
+    private static String normalizeRequestKey(String requestId) {
+        if (requestId==null || requestId.isBlank()) return null;
+        String trimmed=requestId.trim();
+        check(REQUEST_KEY.matcher(trimmed).matches(),"INVALID_PUBLISH_REQUEST");
+        return trimmed;
+    }
+
+    /** 帶可選冪等鍵發佈：重複送達同一 (taskId, revision, requestId) 絕不產生重複發佈版本。 */
+    @Transactional
+    public Task publish(long id,long revision,String requestId) {
+        String key=normalizeRequestKey(requestId);
         long env=access.environment();
         store.lock(env);
+        if (key!=null) {
+            var prior=publishReceipts.get(new PublishKey(env,id,key));
+            if (prior!=null) {
+                if (prior.expectedRevision()!=revision)
+                    throw new BdpException("PUBLISH_REQUEST_CONFLICT","發佈冪等鍵已用於其他修訂",409);
+                return store.task(env,id);
+            }
+            Task reconciled=matchPublishedSnapshot(env,id,revision,key);
+            if (reconciled!=null) return reconciled;
+        }
         Task task=store.current(env,id,revision);
         Draft draft=task.draft();
         validate(env,draft);
@@ -129,17 +224,21 @@ public class TaskService {
                 "LINEAGE_CONFIRMATION_REQUIRED");
         int version=task.publishedNo()+1;
         String snapshot=store.json(draft);
+        String snapshotDigest=digest(snapshot);
         long now=System.currentTimeMillis();
         SlotAlignment.verify(store,env,task,now);
         store.db.update("""
             insert into bdp_offline_task_version(task_id,version_no,snapshot,digest,publisher,published_at)
             values(?,?,?,?,?,?)
-            """,id,version,snapshot,digest(snapshot),access.username(),now);
+            """,id,version,snapshot,snapshotDigest,access.username(),now);
         graph.persist(id,version,draft.edges(),result);
         changed(store.db.update("""
             update bdp_offline_task set published_no=?,revision=revision+1,state='ACTIVE',next_fire=?
             where id=? and revision=?
             """,version,Schedule.preview(draft.cron(),draft.zone(),now).get(0),id,revision));
+        if (key!=null) {
+            recordPublishReceipt(env,id,key,new PublishReceipt(revision,version,snapshotDigest,access.username()));
+        }
         return store.task(env,id);
     }
 

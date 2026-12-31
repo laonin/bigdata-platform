@@ -12,7 +12,7 @@ import { previewCopy,type QueryResult } from './previewCopy';
 import { runCopy, runTiming } from './runTiming';
 import { instant, wallClock } from './scheduleTime';
 import { ScriptDiff, ScriptEditor, type EditorRangeReader, type ReplaceSelection, type ReturnToEditor } from './ScriptEditor';
-import { PublishReview } from './PublishReview';
+import { PublishReview, type PublishRetryInfo } from './PublishReview';
 import { ScriptAssistant } from './ScriptAssistant';
 import { EditorRun } from './EditorRun';
 import { executionTarget, requestKey, reviewWholeScript, runText } from './editorRunPolicy';
@@ -155,11 +155,13 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [business,setBusiness] = useState(() => utcInput(Date.now()));
   const [review,setReview] = useState<Review>();
   const [version,setVersion] = useState(0);
-  const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>; trial?:boolean; ignoreSelection?:boolean; wholeAck?:boolean; retry?:boolean; binding?:string; publish?:boolean; analysis?:Lineage}>();
+  const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>; trial?:boolean; ignoreSelection?:boolean; wholeAck?:boolean; retry?:boolean; binding?:string; publish?:boolean; analysis?:Lineage; publishRetry?:PublishRetryInfo}>();
   const [runId,setRunId] = useState(0);
   const replaceSelection=useRef<ReplaceSelection|null>(null);
   const rangeReader=useRef<EditorRangeReader|null>(null);
   const wholeRequests=useRef(new Map<string,string>());
+  const publishRequests=useRef(new Map<string,string>());
+  const [failedPublish,setFailedPublish]=useState<{taskId:number;revision:number;code?:string;unknownOutcome:boolean;requestId:string}>();
   const sending=useRef(new Set<string>());
   const viewIdentity=useRef({});
   useLayoutEffect(()=>{viewIdentity.current={};},[selected,runId,storageKey,scope]);
@@ -283,6 +285,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   useLayoutEffect(()=>()=>{receipts.current.clear()},[storageKey,scope]);
   useLayoutEffect(()=>()=>{
     wholeRequests.current.clear();
+    publishRequests.current.clear();
     uncertainRuns.current.clear();
   },[storageKey]);
   const last=task && recallAllowed && data.tasks.some(t=>t.id===task.id) ? receipts.current.get(task.id) : undefined;
@@ -484,25 +487,77 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       return;
     }
     const origin=viewIdentity.current;
+    const publishIntent=type==='publish' ? JSON.stringify([storageKey,task.id,task.revision]) : '';
+    const existingPublishKey=type==='publish' ? publishRequests.current.get(publishIntent) : undefined;
+    const publishKey=type==='publish' ? (existingPublishKey ?? requestKey()) : undefined;
+    const activeRetryInfo:PublishRetryInfo|undefined = type==='publish' && failedPublish?.taskId===task.id && failedPublish.revision===task.revision
+      ? {requestId:failedPublish.requestId,code:failedPublish.code,unknownOutcome:failedPublish.unknownOutcome}
+      : (existingPublishKey ? {requestId:existingPublishKey,unknownOutcome:true} : undefined);
     const ok = async () => {
+      if (type==='publish' && publishKey) {
+        publishRequests.current.set(publishIntent,publishKey);
+      }
       try {
-        await api.action(task,type);
+        if (type==='publish' && publishKey && activeRetryInfo?.unknownOutcome && typeof api.reconcilePublish==='function') {
+          const reconciled=await api.reconcilePublish(task.id,task.revision,publishKey);
+          if (reconciled?.status==='PUBLISHED' && reconciled.task) {
+            publishRequests.current.delete(publishIntent);
+            setFailedPublish(prev=>prev?.taskId===task.id?undefined:prev);
+            setBuffers(prev=>prev.map(b=>b.task.id===task.id && !b.dirty ? {...b,task:reconciled.task} : b));
+            return;
+          }
+          if (reconciled?.status==='CONFLICT') {
+            publishRequests.current.delete(publishIntent);
+            setFailedPublish(prev=>prev?.taskId===task.id?undefined:prev);
+            setStalePublish({id:task.id,revision:task.revision});
+            await data.refresh();
+            if(viewIdentity.current===origin)setCompareId(task.id);
+            return false;
+          }
+        }
+        await api.action(task,type,publishKey);
+        if (type==='publish') {
+          publishRequests.current.delete(publishIntent);
+          setFailedPublish(prev=>prev?.taskId===task.id?undefined:prev);
+        }
       } catch(error) {
-        if(type!=='publish' || !(error instanceof ApiError)) throw error;
-        if(error.status===400 && error.code==='LINEAGE_CONFIRMATION_REQUIRED'){
+        if(type!=='publish') throw error;
+        if(error instanceof ApiError && error.status===400 && error.code==='LINEAGE_CONFIRMATION_REQUIRED'){
+          publishRequests.current.delete(publishIntent);
+          setFailedPublish(prev=>prev?.taskId===task.id?undefined:prev);
           requireLineage(task);
           return false;
         }
-        if(error.status!==409 || error.code!=='STALE_REVISION') throw error;
-        setStalePublish({id:task.id,revision:task.revision});
-        await data.refresh();
-        if(viewIdentity.current===origin)setCompareId(task.id);
-        return false;
+        if(error instanceof ApiError && error.status===409 && error.code==='STALE_REVISION'){
+          publishRequests.current.delete(publishIntent);
+          setFailedPublish(prev=>prev?.taskId===task.id?undefined:prev);
+          setStalePublish({id:task.id,revision:task.revision});
+          await data.refresh();
+          if(viewIdentity.current===origin)setCompareId(task.id);
+          return false;
+        }
+        const definitiveClientError = error instanceof ApiError && !!error.status &&
+          error.status>=400 && error.status<500 && error.status!==408;
+        if (definitiveClientError) {
+          publishRequests.current.delete(publishIntent);
+          setFailedPublish(prev=>prev?.taskId===task.id?undefined:prev);
+        } else if (publishKey) {
+          const unknownOutcome = !(error instanceof ApiError) ||
+            error.status===408 || error.status===502 || error.status===504;
+          setFailedPublish({
+            taskId:task.id,
+            revision:task.revision,
+            code:error instanceof ApiError ? error.code : undefined,
+            unknownOutcome,
+            requestId:publishKey,
+          });
+        }
+        throw error;
       }
       const saved = (await api.tasks()).find(x => x.id === task.id);
       if (saved) setBuffers(prev => prev.map(b => b.task.id===task.id && !b.dirty ? {...b,task:saved} : b));
     };
-    const request={title:t(`off.${type}`),task,ok,publish:type==='publish'};
+    const request={title:t(`off.${type}`),task,ok,publish:type==='publish',publishRetry:activeRetryInfo};
     if(request.publish && !task.draft.confirmed && has('scheduler:lineage:view')){
       // Reuse the existing review request. Only a clean AST can bypass manual review (TaskService).
       void data.execute(async()=>{
@@ -574,6 +629,26 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     (!task.draft.confirmed && !task.draft.type.endsWith('_SQL')));
   const canReview=editable && act('scheduler:lineage:view') && act('scheduler:lineage:manage');
   const persisted = !!task?.id && !current?.dirty && !latest;
+  const activeFailedPublish = !!task && persisted && !publishBlocked &&
+    failedPublish?.taskId===task.id && failedPublish.revision===task.revision ? failedPublish : undefined;
+  const retryPublishCopy = {
+    'zh-TW': {
+      banner: (rev:number, code?:string) => `發佈暫時失敗（${code ?? 'NETWORK'}）。已儲存草稿 r${rev} 完整保留，無須重新儲存即可重試發佈。`,
+      action: '直接重試發佈',
+    },
+    'zh-CN': {
+      banner: (rev:number, code?:string) => `发布暂时失败（${code ?? 'NETWORK'}）。已保存草稿 r${rev} 完整保留，无需重新保存即可重试发布。`,
+      action: '直接重试发布',
+    },
+    en: {
+      banner: (rev:number, code?:string) => `Publish did not complete (${code ?? 'NETWORK'}). Saved draft r${rev} is intact — retry publish directly without re-saving.`,
+      action: 'Retry Publish',
+    },
+    ja: {
+      banner: (rev:number, code?:string) => `公開が一時的に失敗しました（${code ?? 'NETWORK'}）。保存済み下書き r${rev} は保持されており、再保存せずに再試行できます。`,
+      action: 'そのまま再公開',
+    },
+  }[locale];
   const savedTask=data.tasks.find(item=>item.id===task?.id);
   const binding=JSON.stringify([source?.id,source?.type,source?.physicalClusterId,source?.database]);
   const trialChanged=!!confirm?.trial && (confirm.task!==task || !savedTask ||
@@ -592,6 +667,11 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       <button className="bd-btn" onClick={()=>setRestored(undefined)}>{t('common.close')}</button>
     </div>}
     {publishBlocked && !latest && <p role="alert" className="bd-error">{conflictText}</p>}
+    {activeFailedPublish && task && act('scheduler:task:publish') && <div role="alert" data-testid="publish-retry-banner" className="bd-row p-2 text-xs border-l-4 border-amber-500 bg-amber-500/10">
+      <span className="min-w-0 flex-1">{retryPublishCopy.banner(task.revision, activeFailedPublish.code)}</span>
+      <button type="button" className="bd-btn primary" data-testid="publish-retry-btn" disabled={data.busy || needsLineage || unavailable}
+        onClick={()=>action(task,'publish')}>{retryPublishCopy.action}</button>
+    </div>}
     {latest && task && <div role="status" className="bd-row p-2 text-xs border-l-4 border-amber-500 bg-amber-500/10">
       <strong>{task.code} · r{task.revision} → r{latest.revision}</strong>
       <span>{conflictText} {t('ux.changedElsewhere')}</span>
@@ -866,7 +946,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         if(discard) removeTab(discard);
       }}/>
     <ConfirmDialog open={!!confirm} title={confirm?.title ?? ''} description={confirm?.publish ?
-      <PublishReview analysis={confirm.analysis} key={confirm.task.id+':'+confirm.task.revision} task={confirm.task} sources={data.sources} lineage={has('scheduler:lineage:view')}/> :
+      <PublishReview analysis={confirm.analysis} retryInfo={confirm.publishRetry} key={confirm.task.id+':'+confirm.task.revision} task={confirm.task} sources={data.sources} lineage={has('scheduler:lineage:view')}/> :
       confirm?.trial ?
       <><strong className="block break-all" data-testid="saved-scope">{runLabels.draft} r{confirm.task.revision} · {confirm.task.code}</strong>
         {confirm.retry && <p role="alert">{words.wholeUnknown}</p>}
