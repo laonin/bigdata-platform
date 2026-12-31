@@ -513,6 +513,50 @@ public class ComputeJobService {
         return response(scoped(id, environments.resolveForRead(h, q).environmentId()));
     }
 
+    @Transactional(readOnly = true)
+    public AttemptLogResponse getAttemptLogs(Long jobId, Long attemptId, String query, String headerEnv, String queryEnv) {
+        Long envId = environments.resolveForRead(headerEnv, queryEnv).environmentId();
+        var job = scoped(jobId, envId);
+        var attempt = attempts.findById(attemptId)
+                .filter(a -> Objects.equals(a.getJobId(), job.getId()) && Objects.equals(a.getEnvironmentId(), envId))
+                .orElseThrow(() -> error(JobErrors.ATTEMPT_NOT_FOUND, "Attempt not found", 404));
+        String errorSource;
+        String content;
+        if (attempt.getErrorMessage() != null && !attempt.getErrorMessage().isBlank()) {
+            errorSource = "ATTEMPT";
+            content = attempt.getErrorMessage();
+        } else if (Objects.equals(job.getActiveAttemptId(), attempt.getId())
+                && job.getErrorMessage() != null && !job.getErrorMessage().isBlank()) {
+            errorSource = "JOB_SUMMARY";
+            content = job.getErrorMessage();
+        } else {
+            errorSource = "ATTEMPT";
+            content = "";
+        }
+        String[] lines = content.isEmpty() ? new String[0] : content.split("\\r\\n?|\\n", -1);
+        String needle = query == null ? "" : query;
+        List<Integer> matched = new ArrayList<>();
+        if (!needle.isEmpty()) {
+            String lowerNeedle = needle.toLowerCase(Locale.ROOT);
+            for (int i = 0; i < lines.length; i++) {
+                if (lines[i].toLowerCase(Locale.ROOT).contains(lowerNeedle)) {
+                    matched.add(i + 1);
+                }
+            }
+        }
+        return new AttemptLogResponse(
+                job.getId(),
+                job.getJobCode(),
+                attempt.getId(),
+                attempt.getAttemptNo(),
+                attempt.getStatus(),
+                errorSource,
+                content,
+                lines.length,
+                needle,
+                matched);
+    }
+
     @Transactional(
             propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ComputeJobResponse cancelJob(Long id, String h) {
@@ -788,13 +832,22 @@ public class ComputeJobService {
             attempts.findById(j.getActiveAttemptId())
                     .ifPresent(
                             a -> {
+                                r.setAttemptNo(a.getAttemptNo());
                                 r.setSubmissionMode(a.getSubmissionMode());
                                 r.setAttemptStatus(a.getStatus());
                                 r.setCatchupCompleted(a.getCatchupCompleted());
                                 r.setPostCatchupCheckpointId(a.getPostCatchupCheckpointId());
                                 r.setExternalAppId(a.getExternalAppId());
                                 r.setExperimental(!"SESSION_REST".equals(a.getSubmissionMode()));
+                                if (a.getErrorMessage() != null && !a.getErrorMessage().isBlank()) {
+                                    r.setErrorMessage(a.getErrorMessage());
+                                    r.setErrorAttemptId(a.getId());
+                                    r.setErrorSource("ATTEMPT");
+                                }
                             });
+        if (r.getErrorSource() == null && r.getErrorMessage() != null && !r.getErrorMessage().isBlank()) {
+            r.setErrorSource("JOB_SUMMARY");
+        }
         return r;
     }
 

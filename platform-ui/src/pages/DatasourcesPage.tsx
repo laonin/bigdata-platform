@@ -1,6 +1,6 @@
 import { CatalogIssue } from '../components/CatalogIssue';
 import { AssetChecks, assetCopy } from './AssetChecks';
-import { referenceReason, revisionCopy } from './datasourceRevision';
+import { consumerTypeLabel, extractImpactedConsumers, referenceReason, revisionCopy } from './datasourceRevision';
 import { assetProbeKey,registrationKey } from '../utils/assetStatus';
 import { offlineApi } from '../api/offline';
 import { developmentSource,type Source } from './offline/model';
@@ -35,6 +35,7 @@ import type {
   ClusterItem,
   ConnectivityCheckResult,
   DatasourceAsset,
+  DatasourceImpactedConsumer,
   DatasourceRequest,
   DatasourceType,
   UserRole,
@@ -209,7 +210,9 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<DatasourceAsset | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
+  const [deleteConsumers, setDeleteConsumers] = useState<DatasourceImpactedConsumer[]>([]);
   const [bindingError, setBindingError] = useState('');
+  const [bindingConsumers, setBindingConsumers] = useState<DatasourceImpactedConsumer[]>([]);
   const [conflict,setConflict] = useState<'stale'|'loading'|'error'|DatasourceAsset>();
   const editScope = React.useRef(0);
   const review = React.useRef<HTMLDivElement>(null);
@@ -217,6 +220,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   React.useLayoutEffect(()=>{
     setConflict(undefined);
     setBindingError('');
+    setBindingConsumers([]);
     return ()=>{ ++editScope.current; };
   },[modalOpen,editingAsset,environment,edit]);
   React.useLayoutEffect(()=>{
@@ -569,6 +573,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
     if (saving || conflict || !(editingAsset ? edit : create)) return;
     const scope = editScope.current;
     setBindingError('');
+    setBindingConsumers([]);
     setSaving(true);
     try {
       const payload = buildPayload();
@@ -605,6 +610,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         const blocked = referenceReason(locale, err.code);
         if (blocked) {
           setBindingError(blocked);
+          setBindingConsumers(extractImpactedConsumers(err.details));
           return;
         }
       }
@@ -627,6 +633,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
       const blocked = err instanceof ApiError && referenceReason(locale, err.code);
       if (blocked) {
         setDeleteReason(blocked);
+        setDeleteConsumers(extractImpactedConsumers(err.details));
         return;
       }
       onNotify('error', t('ds.toastDeleteFail'), err instanceof Error ? err.message : String(err));
@@ -930,7 +937,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                 </div>
                 <div className="asset-actions">
                   {edit && <button type="button" onClick={()=>openEditModal(ds)}><Edit3 size={14}/>{t('common.edit')}</button>}
-                  {remove && <button type="button" onClick={()=>{setDeleteReason('');setDeleteTarget(ds);}}><Trash2 size={14}/>{t('common.delete')}</button>}
+                  {remove && <button type="button" onClick={()=>{setDeleteReason('');setDeleteConsumers([]);setDeleteTarget(ds);}}><Trash2 size={14}/>{t('common.delete')}</button>}
                   <button onClick={()=>{toggle();document.getElementById('asset-name-'+ds.id)?.focus();}} aria-label={t('common.close')}><X size={15}/></button>
                 </div>
               </section>}
@@ -1470,6 +1477,25 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                 {(conflict || bindingError) && <div ref={review} tabIndex={-1} role="alert"
                   data-testid="ds-conflict" className="rounded-lg border border-amber-500 p-3 text-sm space-y-2 break-words">
                   <p>{bindingError || revisionText.stale}</p>
+                  {bindingConsumers.length > 0 && (
+                    <div className="space-y-1.5 pt-1" data-testid="ds-impacted-consumers">
+                      <div className="text-xs font-semibold text-amber-900 dark:text-amber-200">{revisionText.whereUsedTitle}</div>
+                      <ul className="space-y-1 text-xs">
+                        {bindingConsumers.map((consumer) => (
+                          <li key={`${consumer.type}-${consumer.id}-${consumer.state}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/30 px-2.5 py-1.5">
+                            <span className="font-medium text-slate-800 dark:text-slate-100 break-all">
+                              <span className="inline-block mr-1.5 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 font-semibold">
+                                {consumerTypeLabel(locale, consumer.type)}
+                              </span>
+                              #{consumer.id} · {consumer.code}{consumer.name && consumer.name !== consumer.code ? ` (${consumer.name})` : ''}
+                            </span>
+                            <code className="text-[11px] font-mono text-amber-800 dark:text-amber-300">{consumer.state}</code>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   {conflict && editingAsset && <>
                     {conflict === 'error' && <p>{revisionText.error}</p>}
                     <button type="button" data-testid="ds-conflict-compare" className="ops-link min-h-[40px]"
@@ -1525,7 +1551,30 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         open={Boolean(deleteTarget)}
         title={t('ds.deleteConfirmTitle')}
         description={
-          deleteReason ? <span role="alert">{deleteReason}</span> : deleteTarget
+          deleteReason ? (
+            <div role="alert" className="space-y-2">
+              <p>{deleteReason}</p>
+              {deleteConsumers.length > 0 && (
+                <div className="space-y-1.5 pt-1" data-testid="ds-impacted-consumers">
+                  <div className="text-xs font-semibold text-rose-800 dark:text-rose-200">{revisionText.whereUsedTitle}</div>
+                  <ul className="space-y-1 text-xs">
+                    {deleteConsumers.map((consumer) => (
+                      <li key={`${consumer.type}-${consumer.id}-${consumer.state}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-rose-50/80 dark:bg-rose-500/10 border border-rose-200/80 dark:border-rose-500/30 px-2.5 py-1.5">
+                        <span className="font-medium text-slate-800 dark:text-slate-100 break-all">
+                          <span className="inline-block mr-1.5 px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-200 font-semibold">
+                            {consumerTypeLabel(locale, consumer.type)}
+                          </span>
+                          #{consumer.id} · {consumer.code}{consumer.name && consumer.name !== consumer.code ? ` (${consumer.name})` : ''}
+                        </span>
+                        <code className="text-[11px] font-mono text-rose-700 dark:text-rose-300">{consumer.state}</code>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          ) : deleteTarget
             ? t('ds.deleteConfirmDesc', { name: deleteTarget.datasourceName, code: deleteTarget.datasourceCode })
             : ''
         }
@@ -1534,7 +1583,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         destructive
         confirmDisabled={!!deleteReason}
         busy={deleting}
-        onCancel={() => setDeleteTarget(null)}
+        onCancel={() => { setDeleteTarget(null); setDeleteReason(''); setDeleteConsumers([]); }}
         onConfirm={handleConfirmDelete}
       />
     </div>

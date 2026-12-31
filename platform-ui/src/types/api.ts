@@ -267,6 +267,27 @@ export interface ConnectivityCheckResult {
   status?: string;
 }
 
+export interface DatasourceImpactedConsumer {
+  type: 'STREAMING_JOB' | 'OFFLINE_TASK' | 'FEATURE' | string;
+  id: number;
+  code: string;
+  name?: string | null;
+  state: string;
+}
+
+export interface AttemptLogResponse {
+  jobId: number;
+  jobCode: string;
+  attemptId: number;
+  attemptNo?: number | null;
+  attemptStatus?: string | null;
+  errorSource: 'ATTEMPT' | 'JOB_SUMMARY' | string;
+  errorMessage: string;
+  totalLines: number;
+  query: string;
+  matchedLineNumbers: number[];
+}
+
 export interface ComputeJob {
   id: number;
   environmentId?: number;
@@ -275,6 +296,9 @@ export interface ComputeJob {
   deploymentMode?: string | null;
   submissionMode?: string | null;
   activeAttemptId?: number | null;
+  attemptNo?: number | null;
+  errorAttemptId?: number | null;
+  errorSource?: 'ATTEMPT' | 'JOB_SUMMARY' | string | null;
   attemptStatus?: string | null;
   externalAppId?: string | null;
   jobCode: string;

@@ -1324,4 +1324,176 @@ class JobOpsIntegrationTest {
         when(datasources.resolveDatasourceFullSpec(env,11L)).thenReturn(source(11,kafka,"replacement",true));
         assertError("ATTEMPT_SOURCE_MISMATCH",409,() -> service.buildBootstrapSpec(attempt.getId()));
     }
+
+    @Test
+    void batchProbeRunsConcurrentlyWithoutSlowClusterBlockingFastClustersAndIsolatesFailure() throws Exception {
+        jdbc.update("delete from bdp_cluster");
+        if (!plugins.isRegistered("BENCH_PROBE")) {
+            plugins.registerDescriptor(ComponentPluginDescriptor.builder()
+                    .typeCode("BENCH_PROBE").displayName("BenchProbe").category("OLAP")
+                    .capabilities(Set.of(PluginCapabilities.OPS_HEALTH))
+                    .connectionSchema(Map.of("type", "object")).build());
+        }
+        AtomicInteger callCount = new AtomicInteger();
+        Map<String, Long> finishNanos = new ConcurrentHashMap<>();
+        Map<String, Long> observedEnvIds = new ConcurrentHashMap<>();
+        registry.register(new ComponentOpsProvider() {
+            public String supportedTypeCode() { return "BENCH_PROBE"; }
+            public ComponentHealthReport checkHealth(ComponentInstanceSpec s) {
+                callCount.incrementAndGet();
+                String code = s.getInstanceCode();
+                var bound = com.bdp.cluster.context.EnvironmentContextHolder.get();
+                if (bound != null) observedEnvIds.put(code, bound.environmentId());
+                if ("broken-cluster".equals(code)) {
+                    finishNanos.put(code, System.nanoTime());
+                    throw new IllegalStateException("simulated provider crash");
+                }
+                long delayMs = code.startsWith("slow-") ? 800L : 10L;
+                try {
+                    Thread.sleep(delayMs);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                finishNanos.put(code, System.nanoTime());
+                var h = new ComponentHealthReport();
+                h.setComponentType("BENCH_PROBE");
+                h.setPhysicalClusterId("physical-" + code);
+                h.setStatus("UP");
+                h.setMessage("ok-" + code);
+                return h;
+            }
+        });
+
+        long slow1 = cluster("slow-1", "BENCH_PROBE", env);
+        cluster("fast-1", "BENCH_PROBE", env);
+        cluster("fast-2", "BENCH_PROBE", env);
+        cluster("fast-3", "BENCH_PROBE", env);
+        cluster("broken-cluster", "BENCH_PROBE", env);
+        cluster("slow-2", "BENCH_PROBE", env);
+        jdbc.update("update bdp_cluster set is_default = true where id = ?", slow1);
+
+        long startedAt = System.nanoTime();
+        var batchRes = mvc.perform(post("/api/v1/ops/components/probe").header("X-BDP-Environment", "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(6))
+                .andExpect(jsonPath("$.data[0].instanceCode").value("slow-1"))
+                .andExpect(jsonPath("$.data[0].status").value("UP"))
+                .andExpect(jsonPath("$.data[1].instanceCode").value("fast-1"))
+                .andExpect(jsonPath("$.data[1].status").value("UP"))
+                .andExpect(jsonPath("$.data[2].instanceCode").value("fast-2"))
+                .andExpect(jsonPath("$.data[2].status").value("UP"))
+                .andExpect(jsonPath("$.data[3].instanceCode").value("fast-3"))
+                .andExpect(jsonPath("$.data[3].status").value("UP"))
+                .andExpect(jsonPath("$.data[4].instanceCode").value("broken-cluster"))
+                .andExpect(jsonPath("$.data[4].status").value("DOWN"))
+                .andExpect(jsonPath("$.data[5].instanceCode").value("slow-2"))
+                .andExpect(jsonPath("$.data[5].status").value("UP"))
+                .andReturn();
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+        // Two 800ms slow clusters ran concurrently (~800ms), NOT serially (>=1600ms).
+        assertTrue(elapsedMs < 1500, "Expected bounded parallel batch probe < 1500ms, got " + elapsedMs + "ms");
+        // Fast clusters must finish before slow-1 finishes (zero head-of-line blocking).
+        for (String fast : List.of("fast-1", "fast-2", "fast-3")) {
+            assertTrue(finishNanos.get(fast) < finishNanos.get("slow-1"),
+                    fast + " should finish before slow-1 without head-of-line blocking");
+            assertEquals(env, observedEnvIds.get(fast), "EnvironmentContext must propagate to worker thread");
+        }
+        assertEquals(env, observedEnvIds.get("slow-1"));
+        assertNull(com.bdp.cluster.context.EnvironmentContextHolder.get());
+        assertFalse(batchRes.getResponse().getContentAsString().contains("simulated provider crash"));
+
+        // Single-cluster retry updates ONLY fast-1 without touching sibling timestamps/hashes.
+        var fast2Before = jdbc.queryForMap("select last_checked_at, last_health_json from bdp_cluster where cluster_code='fast-2'");
+        var fast3Before = jdbc.queryForMap("select last_checked_at, last_health_json from bdp_cluster where cluster_code='fast-3'");
+        Thread.sleep(25);
+        mvc.perform(post("/api/v1/ops/components/fast-1/probe").header("X-BDP-Environment", "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.instanceCode").value("fast-1"))
+                .andExpect(jsonPath("$.data.status").value("UP"));
+        assertEquals(fast2Before, jdbc.queryForMap("select last_checked_at, last_health_json from bdp_cluster where cluster_code='fast-2'"));
+        assertEquals(fast3Before, jdbc.queryForMap("select last_checked_at, last_health_json from bdp_cluster where cluster_code='fast-3'"));
+
+        // Read-only GET reads cache only with zero outbound calls.
+        int callsBeforeRead = callCount.get();
+        mvc.perform(get("/api/v1/ops/components")).andExpect(status().isOk());
+        assertEquals(callsBeforeRead, callCount.get());
+
+        // Maintenance mode immediately rejects single & batch probes (503) with zero outbound calls.
+        jdbc.update("update bdp_system_state set state_value='LOCKED' where state_key='UPGRADE_MAINTENANCE_GATE'");
+        mvc.perform(post("/api/v1/ops/components/probe").header("X-BDP-Environment", "default"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("UPGRADE_MAINTENANCE_LOCKED"));
+        mvc.perform(post("/api/v1/ops/components/fast-1/probe").header("X-BDP-Environment", "default"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("UPGRADE_MAINTENANCE_LOCKED"));
+        assertEquals(callsBeforeRead, callCount.get());
+    }
+
+    @Test
+    void attemptLogProvenanceAndCrossSegmentSearchSupportCjkAndFallback() throws Exception {
+        remote.fail = true;
+        var failed = service.launchJob(request("log-provenance"), "default");
+        long jobId = failed.getId();
+        long attemptId = failed.getActiveAttemptId();
+
+        StringBuilder multiline = new StringBuilder();
+        for (int i = 1; i <= 48; i++) {
+            if (i > 1) multiline.append('\n');
+            if (i == 5) multiline.append("WARN 訂單初始化檢查");
+            else if (i == 27) multiline.append("A115 " + "0123456789abcdef".repeat(20) + " エラー：訂單轉換失敗");
+            else if (i == 44) multiline.append("ERROR 訂單重試超限");
+            else multiline.append("trace line ").append(i);
+        }
+        jdbc.update("update bdp_job_submission_attempt set error_message=? where id=?", multiline.toString(), attemptId);
+
+        // Job list/get carries explicit attempt provenance (attemptNo, errorAttemptId, errorSource=ATTEMPT).
+        mvc.perform(get("/api/v1/jobs/" + jobId).header("X-BDP-Environment", "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.activeAttemptId").value(attemptId))
+                .andExpect(jsonPath("$.data.attemptNo").value(1))
+                .andExpect(jsonPath("$.data.errorAttemptId").value(attemptId))
+                .andExpect(jsonPath("$.data.errorSource").value("ATTEMPT"));
+
+        // Cross-segment substring search across all 48 lines (segments 1, 2, 3).
+        mvc.perform(get("/api/v1/jobs/" + jobId + "/attempts/" + attemptId + "/logs")
+                        .param("q", "訂單")
+                        .header("X-BDP-Environment", "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.attemptId").value(attemptId))
+                .andExpect(jsonPath("$.data.attemptNo").value(1))
+                .andExpect(jsonPath("$.data.errorSource").value("ATTEMPT"))
+                .andExpect(jsonPath("$.data.totalLines").value(48))
+                .andExpect(jsonPath("$.data.matchedLineNumbers[0]").value(5))
+                .andExpect(jsonPath("$.data.matchedLineNumbers[1]").value(27))
+                .andExpect(jsonPath("$.data.matchedLineNumbers[2]").value(44));
+
+        // Japanese substring match in segment 2.
+        mvc.perform(get("/api/v1/jobs/" + jobId + "/attempts/" + attemptId + "/logs")
+                        .param("q", "エラー")
+                        .header("X-BDP-Environment", "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.matchedLineNumbers.length()").value(1))
+                .andExpect(jsonPath("$.data.matchedLineNumbers[0]").value(27));
+
+        // Fallback to JOB_SUMMARY when attempt error_message is null but job-level error_message exists.
+        jdbc.update("update bdp_job_submission_attempt set error_message=null where id=?", attemptId);
+        jdbc.update("update bdp_compute_job set error_message='job-level fallback error' where id=?", jobId);
+        mvc.perform(get("/api/v1/jobs/" + jobId).header("X-BDP-Environment", "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.errorSource").value("JOB_SUMMARY"))
+                .andExpect(jsonPath("$.data.errorAttemptId").isEmpty());
+        mvc.perform(get("/api/v1/jobs/" + jobId + "/attempts/" + attemptId + "/logs")
+                        .param("q", "fallback")
+                        .header("X-BDP-Environment", "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.errorSource").value("JOB_SUMMARY"))
+                .andExpect(jsonPath("$.data.matchedLineNumbers[0]").value(1));
+
+        // Cross-environment isolation rejects access to another environment's attempt logs.
+        jdbc.update("insert into bdp_environment(env_code,env_name,status,is_default) values('log_other','Log Other','ACTIVE',false)");
+        mvc.perform(get("/api/v1/jobs/" + jobId + "/attempts/" + attemptId + "/logs")
+                        .header("X-BDP-Environment", "log_other"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CROSS_ENV_REFERENCE_DENIED"));
+    }
 }

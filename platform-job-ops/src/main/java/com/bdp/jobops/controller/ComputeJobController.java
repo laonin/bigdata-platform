@@ -44,6 +44,17 @@ public class ComputeJobController {
         return ApiResponse.ok(service.getJob(id, h, q));
     }
 
+    @RequirePermission("jobs:job:view")
+    @GetMapping("/{id}/attempts/{attemptId}/logs")
+    public ApiResponse<AttemptLogResponse> attemptLogs(
+            @PathVariable("id") Long id,
+            @PathVariable("attemptId") Long attemptId,
+            @RequestParam(value = "q", required = false) String query,
+            @RequestHeader(value = "X-BDP-Environment", required = false) String h,
+            @RequestParam(value = "environment", required = false) String env) {
+        return ApiResponse.ok(service.getAttemptLogs(id, attemptId, query, h, env));
+    }
+
     @RequirePermission("jobs:job:sync")
     @PostMapping("/{id}/sync")
     public ApiResponse<ComputeJobResponse> sync(
