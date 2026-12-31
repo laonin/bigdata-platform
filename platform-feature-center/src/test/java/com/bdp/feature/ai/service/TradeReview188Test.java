@@ -534,6 +534,105 @@ class TradeReview188Test {
         assertTrue(checked.assistantReply().contains("渠道代碼"),checked.assistantReply());
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter='|',value={
+        "僅納入原始結算幣別為歐元的交易|來源幣別",
+        "原始結算幣別=EUR|來源幣別",
+        "僅納入換算至美元之後每一筆金額在200以上的交易|折算後",
+        "原始单笔金额未满200不算|折算前",
+        "原始結算幣別須為港幣才計入|來源幣別",
+        "剔除原始结算币种不是日元的全部交易|來源幣別",
+        "只看原始结算货币等于人民币的交易|來源幣別",
+        "結算原幣必須是日圓|來源幣別",
+        "原始金额不少于人民币五百|折算前",
+        "逐筆折算之前的面額需超過五百|折算前",
+        "單筆交易原始金額要滿兩百才算|折算前",
+        "换汇以前的金额不得低于 30|折算前",
+        "美元換算後的金額至少 50|折算後",
+        "只统计折U后高于100美元的交易|折算後",
+        "折算成美元后的单笔金额超过三百|折算後",
+        "每筆換匯後須達一百|折算後",
+        "折後金額需介於10與50之間|折算後",
+        "先看折算后的金额，必须大于 300|折算後"})
+    void settlementRole(String clause,String expected){
+        String base="按用戶統計最近80天的出金總金額，逐筆折U";
+        String text=base+"，"+clause;
+        var complete=UsdWithdrawalRule.parse(base,"zh-TW",ctx,22L,null,true);
+        assertNotNull(review(base,"zh-TW",complete,null).validatedIntent());
+        for(var proposal:List.of(complete,UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true))){
+            var outcome=review(text,"zh-TW",proposal,null);
+            assertNull(outcome.validatedIntent());
+            String answer=outcome.assistantReply();
+            assertTrue(answer.contains(expected) && answer.contains("USD"),answer);
+            assertFalse(answer.contains("改為換算")||answer.contains("原幣不折算"),answer);
+            if(!expected.equals("折算前"))assertFalse(answer.contains("折算前"),answer);
+            if(!expected.equals("折算後"))assertFalse(answer.contains("折算後"),answer);
+        }
+    }
+
+    @Test void independentSettlementConditionsInBothOrders(){
+        String base="按渠道统计近8天的提款总额，逐笔折U，";
+        for(String currency:List.of("原始结算币种必须为日元","只纳入原币为欧元的记录"))
+            for(String threshold:List.of("原始金额必须大于两百","折算前每笔至少100","原币金额要达到三百"))
+                for(String clauses:List.of(currency+"且"+threshold,threshold+"，"+currency)){
+                    String text=base+clauses;
+                    var result=review(text,"zh-CN",UsdWithdrawalRule.parse(text,"zh-CN",ctx,22L,null,true),null);
+                    String answer=result.assistantReply();
+                    assertNull(result.validatedIntent());
+                    assertTrue(answer.contains("来源币种") && answer.contains("折算前") && answer.contains("USD"),answer);
+                    assertFalse(answer.contains("折算后"),answer);
+                }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter='|',value={
+        "請幫我產出一個新特徵，口徑是逐筆換算為美元後取單筆最小值，範圍鎖定入金與最近71日，最後記得按渠道分組。|channel|71|DEPOSIT|MIN",
+        "能做一个特征吗？按逐笔换算为美元后取单笔最大值来算，看过去37日，按用户分组，聚焦在提现上。|user_id|37|WITHDRAW|MAX",
+        "麻烦帮我建个特征行吗？就看入金，用逐笔换算为美元后取单笔最小值作为口径，按用户分组，范围是近38天。|user_id|38|DEPOSIT|MIN",
+        "建立单个特征，口径为逐笔换算为美元后取单笔最小值，按渠道分组，只统计入金在近134日的表现。|channel|134|DEPOSIT|MIN"})
+    void labelledScopePhrases(String text,String dims,int days,String direction,String metric) {
+        compositionalDailyFx(text,dims,days,direction,metric);
+    }
+
+    @Test void bothThresholdsCanCoexistWithoutChangingTheTarget(){
+        String base="按用戶統計最近80天的出金總金額，逐筆折U，";
+        String text=base+"原額大於10，換匯後達30，原始結算幣別為日元";
+        var result=review(text,"zh-TW",UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true),null);
+        assertNull(result.validatedIntent());
+        for(String part:List.of("來源幣別","折算前","折算後","USD"))
+            assertTrue(result.assistantReply().contains(part),result.assistantReply());
+        for(String change:List.of("改為折算成歐元","請改成換算為日元")){
+            var rejected=review(base+change,"zh-TW",UsdWithdrawalRule.parse(base+change,"zh-TW",ctx,22L,null,true),null);
+            assertNull(rejected.validatedIntent());
+            assertTrue(rejected.assistantReply().contains(change.substring(change.length()-2)),rejected.assistantReply());
+            assertFalse(rejected.assistantReply().contains("來源幣別"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"不計入充值","折成歐元","限香港","不換匯","只算成功的","聚焦在VIP提款上",
+            "按第二渠道分組","原始結算幣別為港幣","換匯後每筆需達50","只看最近71小時","取消按渠道","範圍鎖定入金"})
+    void framedCalculationMayNotDropAnExtraCondition(String condition){
+        String text="請幫我產出一個新特徵，按逐筆換算為美元後取單筆最小值來算，範圍鎖定入金與最近71日，最後記得按渠道分組，"+condition;
+        assertNull(DailyFxPhrase.parse(UsdWithdrawalRule.compact(text)));
+        var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true);
+        if(out!=null)assertNull(review(text,"zh-TW",out,null).validatedIntent());
+    }
+
+    @Test void scopeLabelsDoNotRequireAParticularOrder(){
+        for(String scope:List.of("聚焦在存款上","就看充值","只統計入金"))
+            for(String measure:List.of("按逐筆換算為美元後加總金額來算","用逐筆折U後算總額作為口徑","口徑為逐筆折U後求總額"))
+                for(String clause:List.of("範圍是近39日，按用戶分組，"+scope+"，"+measure,
+                        measure+"，"+scope+"，最近39天，最後按用戶分組")){
+                    var out=UsdWithdrawalRule.parse(clause,"zh-TW",ctx,22L,null,false);
+                    assertNotNull(out,clause);
+                    var result=review(clause,"zh-TW",out,null);
+                    assertNotNull(result.validatedIntent(),clause+" "+result.assistantReply());
+                    assertEquals("SUM",result.validatedIntent().getMetricType());
+                    assertEquals(39*86400L,result.validatedIntent().getWindowSizeSeconds());
+                }
+    }
+
     @Test void conversationalWordingCannotSupplyMissingMetadata(){
         String text="新增特征：按渠道分组，针对取款，取最近15日，每笔折算为美元后把金额加总";
         var proposal=UsdWithdrawalRule.parse(text,"zh-CN",ctx,22L,null,true);

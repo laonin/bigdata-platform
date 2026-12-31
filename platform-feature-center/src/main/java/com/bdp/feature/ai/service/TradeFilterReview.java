@@ -12,11 +12,19 @@ import static com.bdp.feature.ai.service.AiLocalizedTextBuilder.msg;
  * never remove a predicate to obtain a compilable request or use a label as a field.
  */
 record TradeFilterReview(String message, List<UnsupportedConstraint> constraints) {
-    private static final String INPUT = "(?:原(?:始)?|[來来]源|交易|支付|入[賬账])[幣币](?:[別别種种])?";
-    private static final String RESTRICT = "(?:只|[僅仅])(?:算|看|要|限|[計计]入?|保留|包含|[統统][計计])";
-    private static final String COMPARISON = "(?:[大小高低多][於于]|超[過过]|至少|最多|不[足滿满]|"
-            + "達到|达到|[滿满]|[門门][檻槛]|[<>≤≥]|[0-9一二三四五六七八九十百千萬万兩两]+(?:元)?以[上下])";
-    private static final String BEFORE = "(?:" + INPUT + "(?:金[額额])?|原[額额]|(?:折算?|[換换]算|[換换][匯汇])前)";
+    private static final String SETTLEMENT = "[結结]算";
+    private static final String INPUT = "(?:原(?:始)?(?:" + SETTLEMENT + "|交易)?|" + SETTLEMENT
+            + "原?|[來来]源|交易|支付|入[賬账])(?:[貨货]?[幣币])(?:[別别種种])?";
+    private static final String RESTRICT = "(?:只|[僅仅])(?:算|看|要|限|[計计]入?|保留|包含|[納纳]入|[統统][計计])";
+    private static final String COMPARISON = "(?:[大小高低多少等][於于]|超[過过]|至少|最多|不[足滿满]|"
+            + "介[於于]|[達达滿满]|[門门][檻槛]|[=<>≤≥]|[0-9一二三四五六七八九十百千萬万兩两]+(?:元)?以[上下])";
+    private static final String CONVERSION = "(?:折(?:合|算)?|[換换](?:算|[匯汇]))(?:[為为成至到]?(?:美元|usd|u))?[之以]?";
+    private static final String BEFORE = "(?:" + INPUT + "(?:[單单][筆笔])?金[額额]|原[額额]|原始(?:交易|[單单][筆笔])?金[額额]|" + CONVERSION + "前)";
+    private static final String AFTER = CONVERSION + "[後后]";
+    // A comparison belongs to a specific amount. Do not cross another conversion,
+    // currency predicate or conjunct just because the two expressions are close.
+    private static final String THRESHOLD = "(?:的|[單单每一][筆笔]|每一[筆笔]|交易|原始|原[幣币]|美元|usd|金[額额]|面[額额]|"
+            + "[數数]值|,|[須须需必得要不未在]|才|只能|[應应]|[嚴严]格){0,10}" + COMPARISON;
     private static final String HOUR = "(?:[0-9]{1,2}:[0-9]{2}|[0-9一二三四五六七八九十兩两]{1,3}(?:[點点]|[時时](?![間间])))";
     private static final String REGION = "(?:地[區区]|[區区]域|地域|所在地|[國国]家|[境海][內内外]|[臺台][灣湾]|香港|澳[門门]|"
             + "[歐欧]洲|[亞亚]洲|美[國国]|[東东]南[亞亚]|大[陸陆]|[註注][冊册]地|[華华][東东南北西中]|[國国][內内外])";
@@ -29,11 +37,14 @@ record TradeFilterReview(String message, List<UnsupportedConstraint> constraints
             + "|(?:折(?:合|算)?|[換换]算)(?:[為为成]|到)?(?:usd[a-z]|u(?!sd)[a-z])");
 
     private enum Condition {
-        INPUT_CURRENCY(INPUT + "(?:[為为是]|等[於于]|[=限]|不[為为是]|屬於|属于|在|[篩筛][選选])"
+        INPUT_CURRENCY(INPUT + "(?:必[須须]|[須须需應应]|限定|只允[許许]|只能|只可|[僅仅]限)?"
+                + "(?:[為为是]|等[於于]|[=限]|不[為为是]|不等[於于]|屬於|属于|在|[篩筛][選选])"
                 + "|" + RESTRICT + "(?:交易)?(?:以)?" + INPUT + "(?:[a-z]{3,6}|[歐欧美日]元)",
                 "來源幣別篩選", "来源币种筛选", "元通貨の絞り込み", "source currency filtering"),
-        BEFORE_FX(BEFORE + NEAR + COMPARISON,
+        BEFORE_FX(BEFORE + THRESHOLD,
                 "折算前的原幣金額門檻", "折算前的原币金额门槛", "換算前の原通貨金額のしきい値", "pre-conversion amount threshold"),
+        AFTER_FX(AFTER + THRESHOLD,
+                "折算後的金額門檻", "折算后的金额门槛", "換算後の金額のしきい値", "post-conversion amount threshold"),
         DEDUP("去重|[刪删]除重[複复]|[過过][濾滤]重[複复]|[排剔]除重[複复]|不重[複复]|"
                 + "(?:同一|相同|重[複复]|[訂订][單单]|流水)" + NEAR + "(?:只|[僅仅])(?:算|[計计](?:入|算)?|留|保留)(?:[一1]次|[一1][筆笔]|首|最新|最早|第一)",
                 "交易去重", "交易去重", "取引の重複排除", "transaction deduplication"),

@@ -1273,6 +1273,34 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void settlementRestrictionsAfterCompleteScopeDoNotProduceDrafts() throws Exception {
+        MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Local scope only");});
+        for(var row:List.of(
+                List.of("zh-TW","請幫我產出一個新特徵，口徑是逐筆換算為美元後取單筆最小值，範圍鎖定入金與最近71日，最後記得按渠道分組。","channel","DEPOSIT","MIN","71"),
+                List.of("zh-CN","能做一个特征吗？按逐笔换算为美元后取单笔最大值来算，看过去37日，按用户分组，聚焦在提现上。","user_id","WITHDRAW","MAX","37"),
+                List.of("zh-CN","麻烦帮我建个特征行吗？就看入金，用逐笔换算为美元后取单笔最小值作为口径，按用户分组，范围是近38天。","user_id","DEPOSIT","MIN","38"),
+                List.of("zh-CN","建立单个特征，口径为逐笔换算为美元后取单笔最小值，按渠道分组，只统计入金在近134日的表现。","channel","DEPOSIT","MIN","134"))){
+            var session=createSession(row.get(0));
+            var result=scoped(session,0,row.get(1),null,true,row.get(0));
+            assertEquals("READY_FOR_DRAFT",result.path("status").asText(),result.path("assistantReply").asText());
+            assertTrue(result.hasNonNull("draft"));
+            var compiled=result.path("compiledDraftRequest");
+            assertEquals(objectMapper.valueToTree(List.of(row.get(2))),compiled.path("dimensions"));
+            assertEquals(row.get(3),compiled.path("filterTypeValue").asText());
+            assertEquals(row.get(4),compiled.path("metricType").asText());
+            assertEquals(Long.parseLong(row.get(5))*86400L,compiled.path("windowSizeSeconds").asLong());
+            assertEquals("usd_rate",compiled.path("fxQualifier").asText());
+            var reject=scoped(session,1,"僅納入原始結算幣別為歐元的交易，原始金額至少兩百，折算後需大於50美元",null,true,row.get(0));
+            assertEquals("NEEDS_CLARIFICATION",reject.path("status").asText());
+            assertFalse(reject.hasNonNull("draft"));
+            var reason=reject.path("assistantReply").asText();
+            boolean tw=row.get(0).equals("zh-TW");
+            for(var term:List.of(tw?"來源幣別":"来源币种","折算前",tw?"折算後":"折算后"))
+                assertTrue(reason.contains(term),reason);
+        }
+    }
+
+    @Test
     void dayTermsAreCheckedBeforeCallingTheProvider() throws Exception {
         MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Complete requests use platform rules");});
         for (var row:List.of(

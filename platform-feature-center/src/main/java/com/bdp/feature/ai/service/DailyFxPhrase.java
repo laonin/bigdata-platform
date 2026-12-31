@@ -17,28 +17,29 @@ record DailyFxPhrase(List<String> dimensions, int days, String direction, String
     private static final String TRADE = "(?:入金|存入|存款|充值|出金|提款|提[現现]|取款)";
     private static final String ADD = "(?:加[總总]|合[計计]|求和|[總总]和)";
     private static final String ABOUT = "(?:[針针][對对]|[對对][於于]|[圍围][繞绕])";
-    private static final String RANGE = "(?:[時时][間间](?:[範范][圍围])?|(?:[統统][計计])?期[間间])";
+    private static final String RANGE = "(?:[時时][間间](?:[範范][圍围])?|(?:[統统][計计])?期[間间]|[範范][圍围])";
     private static final String BASIS = "(?:(?:[計计]算|[統统][計计])?口[徑径]|[計计]算方式)";
     private static final String IS = "(?:[為为]|是|:)";
     private static final Pattern INTRO = Pattern.compile(
             "(?:[請请]|麻[煩烦]|能不能|能否|能|可否|可不可以|可以|我想要?|我需要)?(?:[幫帮替給给]我)?"
-            + "(?:(?:(?:新增|新建|做|[創创]建|建立|建|配(?:置)?|生成|[設设][計计])(?:一?[個个項项])?"
+            + "(?:(?:(?:[產产]出|新增|新建|做|[創创]建|建立|建|配(?:置)?|生成|[設设][計计])(?:(?:一|[單单])?[個个項项])?新?"
             + "(?:(?<header>" + TRADE + ")(?:交易)?的?)?特[徵征]|"
-            + STAT + "一下|算一下|想查一下)(?:[嗎吗])?[,?:。]?)?");
+            + STAT + "一下|算一下|想查一下)(?:行?[嗎吗])?[,?:。]?)?");
     private static final String GROUPING =
-            "[先再]?(?:按(?:照)?|依(?:照)?|以|分[組组]用)(?<key>" + USER + "(?:[與与和及×、]" + CHANNEL + ")?|" + CHANNEL + ")"
+            "(?:[先再]|最[後后](?:記得|记得)?)?(?:按(?:照)?|依(?:照)?|以|分[組组]用)(?<key>" + USER + "(?:[與与和及×、]" + CHANNEL + ")?|" + CHANNEL + ")"
             + "(?:分[組组]|[為为][單单]位|[為为]粒度)?[後后]?(?:" + VIEW + ")?";
     private static final String PERIOD =
-            "(?:" + ABOUT + "|" + RANGE + IS + "?)?(?:覆[蓋盖]|抓|取|[選选]取|" + VIEW + ")?"
-            + "(?:近|最近|[過过]去)(?<days>[1-9][0-9]{0,2})[天日](?:的?(?:[資资]料|[數数][據据]))?的?";
+            "(?:" + ABOUT + "|" + RANGE + IS + "?|[與与]|在)?(?:覆[蓋盖]|抓|取|[選选]取|" + VIEW + ")?"
+            + "(?:近|最近|[過过]去)(?<days>[1-9][0-9]{0,2})[天日](?:的?(?:[資资]料|[數数][據据]|表[現现]))?的?";
     private static final String FILTER =
-            "(?:(?:[先再]?" + ABOUT + "|(?:只|[僅仅])(?:看|算|保留)|交易[僅仅]?限|(?:只|[僅仅])?" + STAT + ")?"
-            + "(?<type>" + TRADE + ")(?:交易)?的?(?:[來来]?" + STAT + "|就好|即可)?|就(?<topic>" + TRADE + ")而言)";
+            "(?:(?:[先再]?" + ABOUT + "|(?:只|就|[僅仅])(?:看|算|保留)|[範范][圍围][鎖锁]定|交易[僅仅]?限|(?:只|[僅仅])?" + STAT + ")?"
+            + "(?<type>" + TRADE + ")(?:交易)?的?(?:[來来]?" + STAT + "|就好|即可)?|就(?<topic>" + TRADE + ")而言|聚焦在(?<focus>" + TRADE + ")上)";
     private static final String CONVERSION =
-            "(?:" + BASIS + IS + "|[執执]行|再?(?<frame>以|[採采]用))?"
+            "(?:" + BASIS + IS + "|[執执]行|再?(?<frame>以|用|按|[採采]用))?"
             + "先?(?:" + EACH + "(?:" + OBJECT + "?" + AMOUNT + ")?|" + OBJECT + EACH + AMOUNT + ")都?"
             + "(?:折(?:合|算)?|[換换]算)(?:[為为成]|到)?(?:美元|usd|u)";
     private static final Pattern AS_BASIS = Pattern.compile("(?:作[為为]|[為为])" + BASIS);
+    private static final Pattern AS_CALCULATION = Pattern.compile("[來来]算");
     private static final Pattern OF_BASIS = Pattern.compile("的" + BASIS);
     private static final String EXTREME =
             "(?:其中的?)?(?:[單单][筆笔])?(?:" + AMOUNT + "的?)?最[大小高低](?:一[筆笔])?(?:值|" + AMOUNT + ")?";
@@ -72,13 +73,18 @@ record DailyFxPhrase(List<String> dimensions, int days, String direction, String
                         : key.matches(CHANNEL) ? List.of("channel") : List.of("user_id", "channel");
             } else if (part.group("days") != null && days == 0) {
                 days = Integer.parseInt(part.group("days"));
-            } else if ((part.group("type") != null || part.group("topic") != null) && direction == null) {
-                direction = part.group("type") != null ? part.group("type") : part.group("topic");
+            } else if ((part.group("type") != null || part.group("topic") != null || part.group("focus") != null) && direction == null) {
+                direction = part.group("type") != null ? part.group("type")
+                        : part.group("topic") != null ? part.group("topic") : part.group("focus");
             } else if (part.group("convert") != null && !converted) {
                 converted = true;
                 // A wrapper must close immediately after its aggregate. Never strip labels globally.
                 String frame = part.group("frame");
-                if (frame != null) closing = frame.equals("以") ? AS_BASIS : OF_BASIS;
+                if (frame != null) closing = switch (frame) {
+                    case "以", "用" -> AS_BASIS;
+                    case "按" -> AS_CALCULATION;
+                    default -> OF_BASIS;
+                };
             } else if (part.group("operation") != null && converted && metric == null) {
                 String operation = part.group("operation");
                 metric = operation.matches(".*最[大高].*") ? "MAX" : operation.matches(".*最[小低].*") ? "MIN" : "SUM";
