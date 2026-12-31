@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: 執行期外部化配置（納入 Phase A）與依賴矩陣
-系統 SHALL 於 Phase A 提供 `bdp.home`、`bdp.runtime.jar-path`、`bdp.python.executable`（預設 `python3`，支援 PATH 解析）、`bdp.platform.public-url`、`bdp.web.allowed-origins`、`bdp.ai.ollama.allowed-hosts`、`bdp.security.dev-mode` 與 `bdp.backfill.mode` 配置項，移除主程式與 `application.yml` 中所有 `/home/qilin`、`D:\service`、`127.0.0.1` 硬編碼預設值，並建立各部署模式之產物與依賴矩陣（含 Flink 2.3 `provided` Kafka connector、filesystem plugin、作業映像與控制面映像分工及叢集端 checkpoint storage）。
+系統 SHALL 於 Phase A 提供 `bdp.home`、`bdp.runtime.jar-path`、`bdp.python.executable`（預設 `python3`，支援 PATH 解析）、`bdp.platform.public-url`、`bdp.web.allowed-origins`、`bdp.ai.ollama.allowed-hosts`、`bdp.security.dev-mode` 與 `bdp.backfill.mode` 配置項，移除主程式與 `application.yml` 中所有 `/home/bdp`、`<TOOL_ROOT>`、`127.0.0.1` 硬編碼預設值，並建立各部署模式之產物與依賴矩陣（含 Flink 2.3 `provided` Kafka connector、filesystem plugin、作業映像與控制面映像分工及叢集端 checkpoint storage）。
 
 #### Scenario: Phase A 本機與外部環境皆透過外部配置啟動無個人路徑殘留
 - **WHEN** 靜態掃描主程式碼與 `application.yml` 並以環境變數啟動服務

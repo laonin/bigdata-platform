@@ -88,10 +88,13 @@ SLOW_TIMEOUT_SCRIPT = textwrap.dedent(
 
 
 def find_openssl_binary() -> Optional[str]:
+    git_exe = shutil.which("git")
+    git_root = Path(git_exe).resolve().parent.parent if git_exe else None
     candidates = [
+        os.environ.get("OPENSSL_BIN", ""),
         shutil.which("openssl"),
-        r"D:\service\git\usr\bin\openssl.exe",
-        r"D:\service\git\mingw64\bin\openssl.exe",
+        str(git_root / "usr" / "bin" / "openssl.exe") if git_root else "",
+        str(git_root / "mingw64" / "bin" / "openssl.exe") if git_root else "",
         r"C:\Program Files\Git\usr\bin\openssl.exe",
         r"C:\Program Files\Git\mingw64\bin\openssl.exe",
     ]

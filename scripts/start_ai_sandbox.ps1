@@ -9,8 +9,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$JavaExe = "D:\service\jdk\jdk-17.0.10\bin\java.exe"
-$PythonExe = "D:\service\python\python-3.10.10-amd64\python.exe"
+$JavaExe = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME "bin\java.exe" } else { "java" }
+$PythonExe = if ($env:BDP_PYTHON_EXE) { $env:BDP_PYTHON_EXE } else { "python" }
 $SandboxJar = Join-Path $RepoRoot "platform-server\target\platform-server-ai-sandbox.jar"
 $DistAiDir = Join-Path $RepoRoot "platform-ui\dist-ai"
 $LogDir = Join-Path $RepoRoot "logs"

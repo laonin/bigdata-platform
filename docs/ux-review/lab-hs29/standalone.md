@@ -4,13 +4,13 @@
 
 ## Repeat the clean run
 
-From the repository root in WSL Ubuntu-24.04 as `qilin`, run
+From the repository root in WSL Ubuntu-24.04 as `bdp`, run
 
 ```bash
-env -i PATH=/usr/bin:/bin USER=qilin LANG=C.UTF-8 taskset -c 12,13 nice -n 12 bash docs/ux-review/lab-hs29/standalone.sh
+env -i PATH=/usr/bin:/bin USER=bdp LANG=C.UTF-8 taskset -c 12,13 nice -n 12 bash docs/ux-review/lab-hs29/standalone.sh
 ```
 
-The script needs CPUs 12–13, unprivileged user, mount and network namespaces, OpenSSL, Python 3.12 with pip and development headers, a C++ compiler and current Ubuntu amd64 package metadata for OpenJDK 21. It refuses a pre-existing `/home/qilin/bdp-lab-hs29`. Keep the script's LF line endings.
+The script needs CPUs 12–13, unprivileged user, mount and network namespaces, OpenSSL, Python 3.12 with pip and development headers, a C++ compiler and current Ubuntu amd64 package metadata for OpenJDK 21. It refuses a pre-existing `/home/bdp/bdp-lab-hs29`. Keep the script's LF line endings.
 
 - The [Apache binary archive](https://downloads.apache.org/hive/hive-4.2.1/apache-hive-4.2.1-bin.tar.gz) was 482,669,606 bytes. SHA-256 `525c2d8b8ba28b808df361a8277d2af655a257d063ea2c9799790009b843a245` matched the [Apache checksum](https://downloads.apache.org/hive/hive-4.2.1/apache-hive-4.2.1-bin.tar.gz.sha256) before extraction. No PGP verification was performed.
 - The tested release uses Java class version 65. The final script extracts the Ubuntu OpenJDK 21.0.13.1 headless runtime after checking the SHA-256 from local APT metadata. Eclipse ECJ 3.40.0 from Maven Central compiles the lab's CUSTOM provider. The earlier exploratory run used the full Ubuntu JDK. The system Java 17 installation stayed unchanged.

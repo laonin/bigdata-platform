@@ -540,7 +540,7 @@ class Acceptance:
         check(proc.returncode == 0, f"WSL fixture setup failed (exit {proc.returncode})")
 
     def reset_topic(self):
-        tool = shlex.quote(self.cfg.get("BDP_WSL_KAFKA_HOME", "/home/qilin/bigdata/kafka") + "/bin/kafka-topics.sh")
+        tool = shlex.quote(self.cfg.get("BDP_WSL_KAFKA_HOME", "/opt/bigdata/kafka") + "/bin/kafka-topics.sh")
         bootstrap = shlex.quote(self.connections["KAFKA"]["bootstrapServers"])
         exact_topic = shlex.quote(re.escape(self.topic))
         self.wsl(f"""
@@ -567,7 +567,7 @@ topics --create --topic "$topic" --partitions 2 --replication-factor 1
               "Kafka partition offset mismatch")
 
     def hbase_shell(self, commands):
-        tool = shlex.quote(self.cfg.get("BDP_WSL_HBASE_HOME", "/home/qilin/bigdata/hbase") + "/bin/hbase")
+        tool = shlex.quote(self.cfg.get("BDP_WSL_HBASE_HOME", "/opt/bigdata/hbase") + "/bin/hbase")
         self.wsl(f"{tool} shell -n <<'HBASE'\n{commands}\nexit\nHBASE")
 
     def sink_body(self, cluster, code, table, status="ACTIVE", probe=True):

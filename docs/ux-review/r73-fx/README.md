@@ -41,14 +41,14 @@ GroovySandboxEngine 實際編譯並執行 filter、lookup、extractMetric，熱�
 在專用工作樹根目錄開 PowerShell。使用 JDK 17.0.10、Maven 3.8.6、Python 3.10、已快取依賴，離線且只使用臨時 Maven 設定。下列 `-Dr73.export=true` 將三組合成輸入、固定預期與生成 SQL 存於模組 target。一般單測無須匯出。
 
 ```powershell
-$env:JAVA_HOME='D:\service\jdk\jdk-17.0.10'
+$env:JAVA_HOME='<TOOL_ROOT>\jdk\jdk-17.0.10'
 $env:PATH="$env:JAVA_HOME\bin;$env:PATH"
 $env:MAVEN_SKIP_RC='1'
 $env:MAVEN_OPTS='-XX:ActiveProcessorCount=2 -Xmx768m'
 $settings="$PWD\target\r73-settings.xml"
 New-Item -ItemType Directory -Force target | Out-Null
 '<settings><mirrors><mirror><id>aliyunmaven</id><mirrorOf>*</mirrorOf><url>file:///offline</url></mirror></mirrors></settings>' | Set-Content -Encoding ascii $settings
-mvn -o -gs $settings -s $settings '-Dmaven.repo.local=D:/service/maven/repo' -pl platform-feature-center -am '-Dsurefire.failIfNoSpecifiedTests=false' '-Dtest=FxParityTest,FxQualifierTest,FeatureIsolationIntegrationTest#fxReview*+namespacedLookupNeedsIndependentDorisMappingAndFullLengthTargetFits+generatedCountStitchesLifetimeOnlyAndRejectsNonAdditiveLifetime+verificationUsesCompiledVolumeAndCurrentTumblingBucketAndResolvedSink' '-Dr73.export=true' test
+mvn -o -gs $settings -s $settings '-Dmaven.repo.local=<TOOL_ROOT>/maven/repo' -pl platform-feature-center -am '-Dsurefire.failIfNoSpecifiedTests=false' '-Dtest=FxParityTest,FxQualifierTest,FeatureIsolationIntegrationTest#fxReview*+namespacedLookupNeedsIndependentDorisMappingAndFullLengthTargetFits+generatedCountStitchesLifetimeOnlyAndRejectsNonAdditiveLifetime+verificationUsesCompiledVolumeAndCurrentTumblingBucketAndResolvedSink' '-Dr73.export=true' test
 if ($LASTEXITCODE -ne 0) { throw 'Maven failed' }
 wsl.exe -d Ubuntu-24.04 --exec bash --noprofile --norc docs/ux-review/r73-fx/isolated-doris.sh
 if ($LASTEXITCODE -ne 0) { throw 'Doris replay failed' }
@@ -69,5 +69,5 @@ if ($LASTEXITCODE -ne 0) { throw 'Doris replay failed' }
 **只複跑封裝。** 沿用上方 PowerShell 自設定 JAVA_HOME 至建立臨時 Maven settings 的步驟，接著只執行下列命令。此輪未啟動資料庫、連接 Worker 或寫入目標。SQL、Groovy、派發、寫入程式和舊腳本均未改。上方 27 項與 Doris 數據屬前次提交。
 
 ```powershell
-mvn -o -gs $settings -s $settings '-Dmaven.repo.local=D:/service/maven/repo' -pl platform-feature-center -am '-Dsurefire.failIfNoSpecifiedTests=false' '-Dtest=FxParityTest#pythonBaseline*+streamingTrimsBeforeLookupAndCountsEventsRatherThanAmounts,FxQualifierTest' test
+mvn -o -gs $settings -s $settings '-Dmaven.repo.local=<TOOL_ROOT>/maven/repo' -pl platform-feature-center -am '-Dsurefire.failIfNoSpecifiedTests=false' '-Dtest=FxParityTest#pythonBaseline*+streamingTrimsBeforeLookupAndCountsEventsRatherThanAmounts,FxQualifierTest' test
 ```

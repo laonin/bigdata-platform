@@ -2,12 +2,12 @@
 # Run in Ubuntu-24.04 from the repo root with the clean environment in standalone.md.
 set -euo pipefail
 umask 077
-test "$(id -un)" = qilin
+test "$(id -u)" -ne 0
 export RUNNER="$PWD/offline-backfill-runner"
 test -f "$RUNNER/offline_sql.py"
-export HOME=/home/qilin/bdp-lab-hs29
+export HOME=/home/bdp/bdp-lab-hs29
 mkdir "$HOME"  # Fail before registering cleanup if the directory already exists.
-trap 'cd /home/qilin && test "$(realpath bdp-lab-hs29)" = /home/qilin/bdp-lab-hs29 && rm -r --one-file-system -- /home/qilin/bdp-lab-hs29' EXIT
+trap 'cd /home/bdp && test "$(realpath bdp-lab-hs29)" = /home/bdp/bdp-lab-hs29 && rm -r --one-file-system -- /home/bdp/bdp-lab-hs29' EXIT
 cd "$HOME"
 mkdir tmp tmp/local conf logs data
 export TMPDIR="$HOME/tmp"

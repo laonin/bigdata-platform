@@ -5,9 +5,9 @@ umask 077
 ulimit -c 0
 here=$(cd "$(dirname "$0")" && pwd -P)
 R=$(cd "$here/../../.." && pwd -P)
-lab=/home/qilin/bdp-lab-olap36
-dist=/home/qilin/bigdata/apache-doris-4.2.0-bin-x64
-[[ $(id -un) == qilin && ! -L $lab && -x $lab/venv/bin/python ]]
+lab=/home/bdp/bdp-lab-olap36
+dist=/home/bdp/bigdata/apache-doris-4.2.0-bin-x64
+[[ $(id -u) -ne 0 && ! -L $lab && -x $lab/venv/bin/python ]]
 run=$(mktemp -d "$lab/run.XXXXXXXX")
 trap 'cd "$lab" && [[ $(realpath "$run") == "$lab"/run.* ]] && rm -r --one-file-system -- "$run"' EXIT
 cd "$run"
@@ -15,7 +15,7 @@ mkdir -p tmp classes keys {fe,be}/{conf,log,lib,bin,plugins} fe/{meta,webroot} b
 cp "$dist/fe/bin/start_fe.sh" fe/bin/
 cp "$dist/be/bin/start_be.sh" be/bin/
 env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$run" TMPDIR="$run/tmp" \
-  JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 M=/mnt/d/service/maven/repo \
+  JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 M=/opt/tools/maven/repo \
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$R/offline-backfill-runner" \
   R="$R" here="$here" dist="$dist" python="$lab/venv/bin/python" \
   nice -n 15 taskset -c 2,3 timeout -k 5 225 \

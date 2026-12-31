@@ -38,9 +38,9 @@
 在 Windows PowerShell 執行下列命令。需要此機的非特權 WSL 帳戶、CPU 12 與 13、可用的 user namespace、約 5 GiB 可用磁碟，以及 bash、curl、tar、coreutils、util-linux、procps、iproute2、OpenSSL、Python 3.12、venv、pip、setuptools、wheel。無須管理員權限。
 
 ```powershell
-Set-Location -LiteralPath 'C:\Users\qilin\.gemini\antigravity\scratch\bdp-r71-hive'
+Set-Location -LiteralPath '<WORKSPACE_ROOT>'
 foreach ($phase in 'fetch', 'run') {
-    wsl.exe -d Ubuntu-24.04 --exec /usr/bin/env -i PATH=/usr/bin:/bin USER=qilin HOME=/home/qilin LANG=C.UTF-8 /bin/bash --noprofile --norc docs/ux-review/lab-hive71/run.sh $phase
+    wsl.exe -d Ubuntu-24.04 --exec /usr/bin/env -i PATH=/usr/bin:/bin USER=bdp HOME=/home/bdp LANG=C.UTF-8 /bin/bash --noprofile --norc docs/ux-review/lab-hive71/run.sh $phase
     if ($LASTEXITCODE -ne 0) { throw "Hive lab failed ($phase)" }
 }
 ```

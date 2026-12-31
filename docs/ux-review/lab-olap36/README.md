@@ -44,17 +44,17 @@ POST 數包含狀態輪詢，會隨執行時間變動。表中的毫秒數是 FE
 
 ## 重現方式
 
-使用 WSL Ubuntu 24.04 的 `qilin` 帳戶，在本目錄執行。需有 Java 17、Python 3.12、pip、OpenSSL、`ip`、`unshare`、`setpriv`、CPU 2–3 及非特權使用者命名空間。安裝路徑如下。
+使用 WSL Ubuntu 24.04 的 `bdp` 帳戶，在本目錄執行。需有 Java 17、Python 3.12、pip、OpenSSL、`ip`、`unshare`、`setpriv`、CPU 2–3 及非特權使用者命名空間。安裝路徑如下。
 
-- `/home/qilin/bigdata/apache-doris-4.2.0-bin-x64` 提供 FE 與 BE。
-- `/mnt/d/service/maven/repo` 提供 Spring Framework 6.1.14、Jackson 2.17.2、Micrometer 1.13.6。只用 `javac -proc:none` 編譯九個產品原始檔與測試入口。
+- `/home/bdp/bigdata/apache-doris-4.2.0-bin-x64` 提供 FE 與 BE。
+- `/opt/tools/maven/repo` 提供 Spring Framework 6.1.14、Jackson 2.17.2、Micrometer 1.13.6。只用 `javac -proc:none` 編譯九個產品原始檔與測試入口。
 - 臨時虛擬環境只從 [PyPI](https://pypi.org/) 安裝兩個指定版本的 wheel。安裝後的引擎和 Worker 在無預設路由的命名空間執行。
 
 ```bash
 set -eu
 umask 077
-test "$(id -un)" = qilin
-lab=/home/qilin/bdp-lab-olap36
+test "$(id -u)" -ne 0
+lab=/home/bdp/bdp-lab-olap36
 mkdir -m 700 "$lab"
 mkdir "$lab/tmp"
 HOME="$lab" TMPDIR="$lab/tmp" taskset -c 2,3 nice -n 15 python3 -m venv --without-pip "$lab/venv"
@@ -62,12 +62,12 @@ env -i HOME="$lab" TMPDIR="$lab/tmp" PATH=/usr/bin:/bin PIP_CONFIG_FILE=/dev/nul
   taskset -c 2,3 nice -n 15 python3 -m pip --python "$lab/venv/bin/python" \
   --disable-pip-version-check install --index-url https://pypi.org/simple \
   --no-cache-dir --no-deps --only-binary=:all: PyMySQL==1.1.1 sqlparse==0.5.5
-env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/home/qilin bash run.sh
+env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/home/bdp bash run.sh
 ```
 
 如需第二次驗證，再執行最後一行。每次都會重建 CA、網路命名空間、FE 中繼資料、BE 資料和 Worker 狀態。確認執行結束後，只回收本批新建的虛擬環境和暫存目錄。
 
 ```bash
-test "$(realpath "$lab")" = /home/qilin/bdp-lab-olap36 &&
-  rm -r --one-file-system -- /home/qilin/bdp-lab-olap36
+test "$(realpath "$lab")" = /home/bdp/bdp-lab-olap36 &&
+  rm -r --one-file-system -- /home/bdp/bdp-lab-olap36
 ```

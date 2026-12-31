@@ -5,15 +5,15 @@ umask 077
 ulimit -c 0
 here=$(cd "$(dirname "$0")" && pwd -P)
 R=$(cd "$here/../../.." && pwd -P)
-lab=${OLAP_LAB:-/home/qilin/bdp-lab-olap41}
+lab=${OLAP_LAB:-/home/bdp/bdp-lab-olap41}
 engine=${1:-doris}
 case "$engine" in
-  doris) dist=/home/qilin/bigdata/apache-doris-4.2.0-bin-x64 ;;
-  starrocks) dist=/home/qilin/starrocks/StarRocks-4.1.2-ubuntu-amd64 ;;
+  doris) dist=/home/bdp/bigdata/apache-doris-4.2.0-bin-x64 ;;
+  starrocks) dist=/home/bdp/starrocks/StarRocks-4.1.2-ubuntu-amd64 ;;
   *) echo "Use doris or starrocks" >&2; exit 2 ;;
 esac
-[[ $lab == /home/qilin/bdp-lab-olap41 || $lab =~ ^/home/qilin/bdp-olap62\.[a-zA-Z0-9_-]+$ ]]
-[[ $(id -un) == qilin && $(realpath "$lab") == "$lab" && -O $lab && -x $lab/venv/bin/python ]]
+[[ $lab == /home/bdp/bdp-lab-olap41 || $lab =~ ^/home/bdp/bdp-olap62\.[a-zA-Z0-9_-]+$ ]]
+[[ $(id -u) -ne 0 && $(realpath "$lab") == "$lab" && -O $lab && -x $lab/venv/bin/python ]]
 run=$(mktemp -d "$lab/run.XXXXXXXX")
 trap 'cd "$lab" && [[ $(realpath "$run") == "$lab"/run.* ]] && rm -r --one-file-system -- "$run"' EXIT
 cd "$run"
@@ -25,7 +25,7 @@ if [[ $engine == starrocks ]]; then
   cp "$dist/be/bin/"{common.sh,start_backend.sh} be/bin/
 fi
 env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$run" TMPDIR="$run/tmp" \
-  JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 M=/mnt/d/service/maven/repo \
+  JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 M=/opt/tools/maven/repo \
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$R/offline-backfill-runner" \
   R="$R" here="$here" engine="$engine" dist="$dist" python="$lab/venv/bin/python" \
   nice -n 15 taskset -c 2,3 timeout -k 5 225 \

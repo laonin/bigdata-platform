@@ -2,13 +2,13 @@
 set -euo pipefail
 umask 077
 ulimit -c 0
-[[ $HOME == /home/qilin/bdp-lab-hs45 && $(id -un) == qilin && $PWD == "$HOME" ]]
+[[ $HOME == /home/bdp/bdp-lab-hs45 && $(id -u) -ne 0 && $PWD == "$HOME" ]]
 mode=${1:-scheduler}
 [[ $mode == scheduler || $mode == sweep || $mode == timer ]]
 export mode
 export COLUMNS=120 LINES=40
 export prior="$R/docs/ux-review/lab-hs44"
-export M=/mnt/d/service/maven/repo JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+export M=/opt/tools/maven/repo JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export PATH="$JAVA_HOME/bin:/usr/bin:/bin" PYTHONDONTWRITEBYTECODE=1 LAB44=1
 # Pause if another JVM has just started. Inspect aggregate age only.
 for attempt in {1..60}; do

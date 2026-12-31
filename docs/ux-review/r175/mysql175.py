@@ -82,7 +82,7 @@ def run(tmp):
         if not owned():
             raise RuntimeError("lost isolated server")
         result = subprocess.run(["mvn.cmd", "-o", "-B", "-ntp", "-gs", str(work/'settings.xml'), "-s", str(work/'settings.xml'),
-                                 f"-Dmaven.repo.local={work}/repository", "-Dmaven.repo.local.tail=D:/service/maven/repo",
+                                 f"-Dmaven.repo.local={work}/repository", "-Dmaven.repo.local.tail=<TOOL_ROOT>/maven/repo",
                                  "-Dmaven.repo.local.tail.ignoreAvailability=true", "-pl", "platform-server", "-am",
                                  "-Dtest=Knowledge175MysqlIT", "-DargLine=-XX:ActiveProcessorCount=2 -Xmx720m", "-Dsurefire.failIfNoSpecifiedTests=false", "test"],
                                 cwd=ROOT, env=dict(env, R175_PORT=str(port), R175_PID=str(proc.pid),

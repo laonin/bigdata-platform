@@ -3,12 +3,12 @@
 set -euo pipefail
 umask 077
 ulimit -c 0
-[[ $(id -un) == qilin ]]
+[[ $(id -u) -ne 0 ]]
 R="$PWD"
 here="$R/docs/ux-review/lab-kafka49"
-home=$(mktemp -d /home/qilin/bdp-lab-kafka49.XXXXXXXX)
+home=$(mktemp -d /home/bdp/bdp-lab-kafka49.XXXXXXXX)
 echo "temporary root $home"
-trap 'cd /home/qilin && [[ $(realpath "$home") == /home/qilin/bdp-lab-kafka49.???????? ]] && rm -r --one-file-system -- "$home" && echo "temporary root removed"' EXIT
+trap 'cd /home/bdp && [[ $(realpath "$home") == /home/bdp/bdp-lab-kafka49.???????? ]] && rm -r --one-file-system -- "$home" && echo "temporary root removed"' EXIT
 cd "$home"
 mkdir keys tmp classes lib
 # Check only aggregate startup age. Avoid a simultaneous burst of JVM launches.
@@ -19,8 +19,8 @@ for n in {1..45}; do
 done
 env -i HOME="$home" PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:/usr/bin:/bin LANG=C.UTF-8 \
   TMPDIR="$home/tmp" R="$R" here="$here" LAB_K49=1 COLUMNS=120 LINES=40 \
-  M=/mnt/d/service/maven/repo K=/home/qilin/bigdata/kafka_2.13-4.4.0/libs \
-  F=/home/qilin/bigdata/flink-2.3.1/lib MODE="${1:-explorer}" \
+  M=/opt/tools/maven/repo K=/home/bdp/bigdata/kafka_2.13-4.4.0/libs \
+  F=/home/bdp/bigdata/flink-2.3.1/lib MODE="${1:-explorer}" \
   nice -n 12 taskset -c 13 timeout -k 5 260 unshare -Urnmpf --mount-proc --kill-child bash -eu <<'NS'
 ip link set lo up
 mount --bind "$PWD/tmp" /tmp

@@ -23,7 +23,7 @@ JDK 17 兩核心，離線執行 `mvn -o -pl platform-data-explorer,platform-feat
 
 ## 真實 HBase 複驗
 
-採用 E 組測試流程及專案 [R44 / R47](../lab-hbase44/README.md) 的依賴與獨立站，在工作樹根目錄以 WSL Ubuntu 24.04 非 root 執行 `env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/home/qilin bash docs/ux-review/r156/lab.sh`。保留 LF 行尾，需支援 unshare 的本機環境及上述已編譯 class。使用兩核心、低優先級、私有 PID/mount/network、暫存 tmpfs、無外部路由與獨立 ZooKeeper。只啟本次服務與客戶端，無完整 Flink 作業。
+採用 E 組測試流程及專案 [R44 / R47](../lab-hbase44/README.md) 的依賴與獨立站，在工作樹根目錄以 WSL Ubuntu 24.04 非 root 執行 `env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/home/bdp bash docs/ux-review/r156/lab.sh`。保留 LF 行尾，需支援 unshare 的本機環境及上述已編譯 class。使用兩核心、低優先級、私有 PID/mount/network、暫存 tmpfs、無外部路由與獨立 ZooKeeper。只啟本次服務與客戶端，無完整 Flink 作業。
 
 [實測節錄](physical.txt) 記錄 HBase 3.0.1 與 shaded client 2.6.2。實體基線 v1 → v2 → v1 回 409，舊 Sink v1/15 延遲 flush 後，原生讀列與線上讀值均維持 v2/90。同一版本再更新至 83 成功；先送 v3/35 再送 v2/77，保留 v3/35。測試未靠時鐘延後表示寫入已成功，均讀回核對。實驗附帶的 23 項 HBase 測試通過。
 

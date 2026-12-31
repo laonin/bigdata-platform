@@ -28,7 +28,7 @@
 
 ### 重跑
 
-在專案根目錄執行。前端使用現有 Node v24.21.0 與 platform-ui/node_modules，TSX 僅在記憶體轉譯。Java 使用現有 JDK 17.0.10、專案 target/classes、D:/service/maven/repo 內指定依賴。可用 --jdk、--repo 指定其他本機路徑。未讀取 Maven 設定。腳本只編譯本目錄中兩個測試類，停用註解處理、隱式編譯及 JVM 效能資料，工作暫存設在本目錄並於退出時釋放。H2 最後連線關閉即銷毀。
+在專案根目錄執行。前端使用現有 Node v24.21.0 與 platform-ui/node_modules，TSX 僅在記憶體轉譯。Java 使用現有 JDK 17.0.10、專案 target/classes、<TOOL_ROOT>/maven/repo 內指定依賴。可用 --jdk、--repo 指定其他本機路徑。未讀取 Maven 設定。腳本只編譯本目錄中兩個測試類，停用註解處理、隱式編譯及 JVM 效能資料，工作暫存設在本目錄並於退出時釋放。H2 最後連線關閉即銷毀。
 
 ```powershell
 $qa = 'docs/ux-review/independent-qa64'

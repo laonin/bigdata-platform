@@ -8,7 +8,7 @@ def attach():
     entry = os.path.basename(sys.argv[0])
     if entry not in {"worker_server.py", "offline_sql.py"}:
         return
-    if sys.prefix != "/home/qilin/bdp-lab-hs45/venv" or not sys.flags.isolated:
+    if sys.prefix != "/home/bdp/bdp-lab-hs45/venv" or not sys.flags.isolated:
         return
     import atexit
     from pathlib import Path

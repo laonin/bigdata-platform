@@ -56,7 +56,7 @@
 
 ```powershell
 (Get-Process -Id $PID).ProcessorAffinity = 3072
-python -I -B -S docs/ux-review/r136/mockmvc.py D:/service/jdk/jdk-17.0.10 D:/service/maven/maven-3.9.6 D:/service/maven/repo 'FeatureIsolationIntegrationTest' 'AiFeatureDialogueTest#multiTurnRevisionCompilesAlignedBucketAndFxSemanticsAndInvalidatesStaleDraftOnClarify+sameCodeRejectsEvenDryRunWithoutChangingTheExistingFeature' FeatureReviewGateAndBackfillTest FeatureInspectionAndReconciliationTest 'R136AuthMockIT#operatorTemplateAndAdminCustomScript+operatorRebackfillRejectsInvalidPersistedDigestsAtHttpBoundary+scopedWorkloadAndTransactionalAcksRejectStaleFailures'
+python -I -B -S docs/ux-review/r136/mockmvc.py <TOOL_ROOT>/jdk/jdk-17.0.10 <TOOL_ROOT>/maven/maven-3.9.6 <TOOL_ROOT>/maven/repo 'FeatureIsolationIntegrationTest' 'AiFeatureDialogueTest#multiTurnRevisionCompilesAlignedBucketAndFxSemanticsAndInvalidatesStaleDraftOnClarify+sameCodeRejectsEvenDryRunWithoutChangingTheExistingFeature' FeatureReviewGateAndBackfillTest FeatureInspectionAndReconciliationTest 'R136AuthMockIT#operatorTemplateAndAdminCustomScript+operatorRebackfillRejectsInvalidPersistedDigestsAtHttpBoundary+scopedWorkloadAndTransactionalAcksRejectStaleFailures'
 python -I -B -c "import sys,unittest;sys.path.insert(0,'.');unittest.main(module=None,argv=['unittest','scripts.tests.test_bdp_http_client.ClientTest.test_worker_dispatch_task_id_and_executor_correlation_gate'])"
 New-Item -ItemType Directory -Force target | Out-Null
 $env:npm_config_offline='true'

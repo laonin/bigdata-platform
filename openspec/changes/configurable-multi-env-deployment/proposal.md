@@ -2,7 +2,7 @@
 
 ## Why
 
-目前平臺雖可透過 `application.yml` 環境變數覆寫單一組件端點，但架構仍假設「本機單一環境、每類組件僅一個集群且無認證」：存在寫死的 `127.0.0.1`、`*-wsl-local` 種子實例、`/home/qilin/...` 與 `D:\service\python\...` 本機路徑，缺乏加密憑證管理、Kafka SASL/SSL 與 HBase Kerberos 支援、平臺登錄與 RBAC 權限控管，且 Flink 僅支援 Session REST 提交與 Windows `start_platform.ps1` 啟動。此外，現有 `ComponentType`／`ComponentOpsProvider`／`ComponentHealthReport` 綁定封閉 Enum，且 `V1`/`V2` 業務代碼採用全域唯一索引，不利於多環境隔離與未來透過「註冊包／插件」擴展更多組件。
+目前平臺雖可透過 `application.yml` 環境變數覆寫單一組件端點，但架構仍假設「本機單一環境、每類組件僅一個集群且無認證」：存在寫死的 `127.0.0.1`、`*-wsl-local` 種子實例、`/home/bdp/...` 與 `<TOOL_ROOT>\python\...` 本機路徑，缺乏加密憑證管理、Kafka SASL/SSL 與 HBase Kerberos 支援、平臺登錄與 RBAC 權限控管，且 Flink 僅支援 Session REST 提交與 Windows `start_platform.ps1` 啟動。此外，現有 `ComponentType`／`ComponentOpsProvider`／`ComponentHealthReport` 綁定封閉 Enum，且 `V1`/`V2` 業務代碼採用全域唯一索引，不利於多環境隔離與未來透過「註冊包／插件」擴展更多組件。
 
 經對照官方組件文件以及 Codex（`gpt-6-astra`）五輪架構與安全審查後，**v2.6** 已完整收斂全部項目（含最後的 Docker 控制面／Worker 出口分離與 Netfilter `DOCKER-USER`＋`INPUT` 雙鏈防護）：
 - **`R1`（已結案）**：歷史相異遠端 `job_id`（對齊 `bdp_feature_load_ack.job_id` 與 `bdp_compute_job.flink_job_id`）建立 `1:1` `LEGACY_MIGRATED` attempt 映射，無碰撞升級唯一鍵。

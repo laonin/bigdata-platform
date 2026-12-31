@@ -36,7 +36,7 @@ Node 特徵測試 11 項通過，含 3 項新增的摘要邊界測試。TypeScri
 於獨立工作樹根目錄用 PowerShell 7、JDK 17、Node 24、Maven 離線快取、已安裝的 Chrome 與 Playwright。沿用 [R72 隔離方式](../r72/README.md)，只啟動測試內的 loopback 橋接。權限、目錄及錯誤由 Playwright 控制，兩種 AI POST 經 MockMvc 進入 H2。腳本結束會關閉橋接和瀏覽器。測試圖輸出到 `target/r76`。
 
 ```powershell
-$env:JAVA_HOME='D:\service\jdk\jdk-17.0.10'
+$env:JAVA_HOME='<TOOL_ROOT>\jdk\jdk-17.0.10'
 $env:PATH="$env:JAVA_HOME\bin;$env:PATH"
 $env:NODE_PATH="$env:USERPROFILE\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\node_modules"
 $env:OPENSPEC_TELEMETRY='0'

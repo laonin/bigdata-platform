@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $projectRoot
 
-$env:JAVA_HOME = "D:\service\jdk\jdk-17.0.10"
+if (-not $env:JAVA_HOME) { throw "Please set JAVA_HOME to your JDK 17 installation directory (or configure it in .env)." }
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 
 $envFile = Join-Path $projectRoot ".env"

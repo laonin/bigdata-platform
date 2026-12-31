@@ -29,8 +29,8 @@
 JDK 17、Maven 3.9.6，限兩核、一次一個測試 JVM。以下在乾淨的隔離樹執行，需有離線快取。
 
 ```powershell
-$env:JAVA_HOME='D:/service/jdk/jdk-17.0.10'
-$env:PATH="D:/service/maven/maven-3.9.6/bin;$env:JAVA_HOME/bin;$env:PATH"
+$env:JAVA_HOME='<TOOL_ROOT>/jdk/jdk-17.0.10'
+$env:PATH="<TOOL_ROOT>/maven/maven-3.9.6/bin;$env:JAVA_HOME/bin;$env:PATH"
 $env:JAVA_TOOL_OPTIONS='-XX:ActiveProcessorCount=2 -Xmx512m -XX:+UseSerialGC -Dfile.encoding=UTF-8'
 $env:SPRING_CONFIG_LOCATION='optional:classpath:/'
 $env:SPRING_DATASOURCE_URL='jdbc:h2:mem:r189_${random.uuid};MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1'
@@ -42,7 +42,7 @@ $env:SERVER_ADDRESS='127.0.0.1'
 $env:SERVER_PORT='0'
 $work=New-Item -ItemType Directory -Force -Path './target/r189'
 Set-Content -Value '<settings/>' -Encoding ascii -Path "$work/settings.xml"
-mvn.cmd -o -B -ntp -gs "$work/settings.xml" -s "$work/settings.xml" "-Dmaven.repo.local=$work/repository" "-Dmaven.repo.local.tail=D:/service/maven/repo" "-Dmaven.repo.local.tail.ignoreAvailability=true" -pl platform-server -am test "-Dtest=DatasourceMultiEnvIntegrationTest,DorisReadCheckTest,PlatformSecurityRbacAndWorkloadIntegrationTest#activeKafkaBindingRejectsDisableAfterPermissionCheck" "-Dsurefire.failIfNoSpecifiedTests=false" "-DforkCount=1" "-DreuseForks=true"
+mvn.cmd -o -B -ntp -gs "$work/settings.xml" -s "$work/settings.xml" "-Dmaven.repo.local=$work/repository" "-Dmaven.repo.local.tail=<TOOL_ROOT>/maven/repo" "-Dmaven.repo.local.tail.ignoreAvailability=true" -pl platform-server -am test "-Dtest=DatasourceMultiEnvIntegrationTest,DorisReadCheckTest,PlatformSecurityRbacAndWorkloadIntegrationTest#activeKafkaBindingRejectsDisableAfterPermissionCheck" "-Dsurefire.failIfNoSpecifiedTests=false" "-DforkCount=1" "-DreuseForks=true"
 $env:OPENSPEC_TELEMETRY='0'
 openspec validate configurable-multi-env-deployment --strict
 ```

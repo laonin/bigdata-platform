@@ -59,7 +59,7 @@
 
 ## 8. 執行期屬性外部化（Phase A）與含受控出口拓撲之部署產物（`deploy/`）
 
-- [x] 8.1 **［Phase A 必做］** 外部化 `bdp.home`、`bdp.runtime.jar-path`、`bdp.python.executable`（預設 `python3`）、`bdp.platform.public-url`、`bdp.web.allowed-origins`、`bdp.ai.ollama.allowed-hosts`、`bdp.security.dev-mode`、`bdp.backfill.mode` 及 worker TLS 設定；移除主程式與 `application.yml` 中所有 `/home/qilin`、`D:\service`、`127.0.0.1` 硬編碼預設值並移入本機 `.env`。
+- [x] 8.1 **［Phase A 必做］** 外部化 `bdp.home`、`bdp.runtime.jar-path`、`bdp.python.executable`（預設 `python3`）、`bdp.platform.public-url`、`bdp.web.allowed-origins`、`bdp.ai.ollama.allowed-hosts`、`bdp.security.dev-mode`、`bdp.backfill.mode` 及 worker TLS 設定；移除主程式與 `application.yml` 中所有 `/home/bdp`、`<TOOL_ROOT>`、`127.0.0.1` 硬編碼預設值並移入本機 `.env`。
 - [x] 8.2 新增 `deploy/docker/`（多階段 `Dockerfile`、拆分三網路［`bdp-control-net` `internal: true`、`bdp-server-egress-net` 供控制面自由外連、`bdp-worker-egress-net` 固定 worker IP `172.28.240.10` 與 TLS 派發］之 `docker-compose.yml`、**僅鎖定 worker 固定來源 IP `-s 172.28.240.10/32` 並同時防護 `DOCKER-USER`［`FORWARD` 外連白名單放行／預設 `DROP` 含 `169.254.169.254`］與主機 `INPUT`［預設 `DROP` 主機本地埠］雙鏈之 `enforce-worker-egress.sh`**、`.env.example`）與 `deploy/linux/`（`tar.gz` assembly、`bin/{start,stop,status}.sh`、`conf/`、含 `IPAddressDeny=any`＋`IPAddressAllow`＋nftables `skuid`＋TLS 之雙單元 `systemd/{bdp-platform,bdp-backfill-worker}.service`）。
 - [x] 8.3 新增 `deploy/helm/bdp-platform/`（分離 `bdp-server` 與 `bdp-backfill-worker` Deployment/Secret、`automountServiceAccountToken: false`、預設拒絕出站之 `templates/worker-networkpolicy.yaml`、Native K8s Role/RoleBinding、`NOTES.txt`）、`deploy/yarn-cdh/README.md` 與產物／依賴矩陣文件。
 - [x] 8.4 檢查點：完成 `sh -n` 語法檢核與 Compose（三網路分離控制面出口＋`-s 172.28.240.10/32` 於 `DOCKER-USER` 與 `INPUT` 雙鏈規則）／systemd／Helm（`NetworkPolicy`）靜態正反向規則驗證。

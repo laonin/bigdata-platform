@@ -4,14 +4,14 @@
 
 ## 執行方式
 
-WSL Ubuntu-24.04 的 qilin 帳戶，在工作樹根目錄執行。第二行包含 Explorer，兩行均使用新的暫存路徑和實例。
+WSL Ubuntu-24.04 的 bdp 帳戶，在工作樹根目錄執行。第二行包含 Explorer，兩行均使用新的暫存路徑和實例。
 
 ```bash
-env -i PATH=/usr/bin:/bin USER=qilin LANG=C.UTF-8 bash docs/ux-review/lab-kafka49/run.sh
-env -i PATH=/usr/bin:/bin USER=qilin LANG=C.UTF-8 bash docs/ux-review/lab-kafka49/run.sh flink
+env -i PATH=/usr/bin:/bin USER=bdp LANG=C.UTF-8 bash docs/ux-review/lab-kafka49/run.sh
+env -i PATH=/usr/bin:/bin USER=bdp LANG=C.UTF-8 bash docs/ux-review/lab-kafka49/run.sh flink
 ```
 
-使用本機 Kafka 4.4.0 的 libs、Flink 2.3.1 的 lib 和 D:/service/maven/repo。沒有載入安裝目錄的配置。腳本以一般使用者建立 user、net、PID、mount namespace，啟用 lo 後移除 capabilities。每次新建 KRaft、合成 cluster ID、topic、group 及單日 CA，所有金鑰與合成身分材料在私有 tmpfs。TLS 驗證 127.0.0.1。CPU 13、nice 12，服務階段每約 300 ms 加總 RSS，超過 2650000 KiB 即停止，此為取樣保護。未啟動 Maven，javac 只輸出到暫存路徑。
+使用本機 Kafka 4.4.0 的 libs、Flink 2.3.1 的 lib 和 <TOOL_ROOT>/maven/repo。沒有載入安裝目錄的配置。腳本以一般使用者建立 user、net、PID、mount namespace，啟用 lo 後移除 capabilities。每次新建 KRaft、合成 cluster ID、topic、group 及單日 CA，所有金鑰與合成身分材料在私有 tmpfs。TLS 驗證 127.0.0.1。CPU 13、nice 12，服務階段每約 300 ms 加總 RSS，超過 2650000 KiB 即停止，此為取樣保護。未啟動 Maven，javac 只輸出到暫存路徑。
 
 ## R49 產品覆蓋
 

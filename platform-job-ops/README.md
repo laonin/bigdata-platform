@@ -41,7 +41,7 @@ The internal HTTP endpoint should authenticate the identity and compare its `att
 The module tests load the unmodified V1/V2/V3 SQL files from `../platform-server/src/main/resources/db/migration`, use H2 `MODE=MySQL;DATABASE_TO_LOWER=TRUE`, and boot Hibernate with `ddl-auto=validate`. They cover cached GET zero writes, open plugin types, transaction visibility from a second connection, concurrent attempts, ambiguous submissions, cancellation/revocation, bootstrap validation, real local HTTP JAR upload/Basic Auth, authenticated providers and secret-free application commands.
 
 ```powershell
-$env:JAVA_HOME = "D:\service\jdk\jdk-17.0.10"
+$env:JAVA_HOME = "<TOOL_ROOT>\jdk\jdk-17.0.10"
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 mvn.cmd -f "platform-job-ops\pom.xml" test
 ```

@@ -40,7 +40,7 @@ This covers client-to-FE SQL TLS and the SQL child process. It does not establis
 
 ## Reproduce
 
-Run from this directory in WSL as `qilin` with a fresh lab directory, the two installed distributions at the paths in `run.sh`, and CPUs 2 and 3 available. The only downloads are the two pinned Python wheels from [PyPI](https://pypi.org/). The script uses unprivileged namespaces, a private dummy interface without a default route, read-only distribution mounts, and drops capabilities before starting services. Each run has a 180-second timeout and a sampled RSS guard at 2,840,000 KiB. The per-run directories are removed on exit.
+Run from this directory in WSL as `bdp` with a fresh lab directory, the two installed distributions at the paths in `run.sh`, and CPUs 2 and 3 available. The only downloads are the two pinned Python wheels from [PyPI](https://pypi.org/). The script uses unprivileged namespaces, a private dummy interface without a default route, read-only distribution mounts, and drops capabilities before starting services. Each run has a 180-second timeout and a sampled RSS guard at 2,840,000 KiB. The per-run directories are removed on exit.
 
 ```bash
 set -eu

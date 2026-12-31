@@ -6,11 +6,11 @@ umask 077
 ulimit -c 0
 here=$(cd "$(dirname "$0")" && pwd -P)
 R=$(cd "$here/../../.." && pwd -P)
-H=/home/qilin/bigdata/hbase-3.0.1
-M=/mnt/d/service/maven/repo
-[[ $(id -un) == qilin && -f "$H/lib/hbase-server-3.0.1.jar" ]]
-work=$(mktemp -d /home/qilin/bdp-lab-hbase44.XXXXXXXX)
-trap 'cd /home/qilin && [[ $(realpath "$work") == /home/qilin/bdp-lab-hbase44.???????? ]] && rm -r --one-file-system -- "$work" && test ! -e "$work" && echo "private run directory absent"' EXIT
+H=/home/bdp/bigdata/hbase-3.0.1
+M=/opt/tools/maven/repo
+[[ $(id -u) -ne 0 && -f "$H/lib/hbase-server-3.0.1.jar" ]]
+work=$(mktemp -d /home/bdp/bdp-lab-hbase44.XXXXXXXX)
+trap 'cd /home/bdp && [[ $(realpath "$work") == /home/bdp/bdp-lab-hbase44.???????? ]] && rm -r --one-file-system -- "$work" && test ! -e "$work" && echo "private run directory absent"' EXIT
 cd "$work"
 mkdir tmp server classes deps conf
 env -i PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:/usr/bin:/bin LANG=C.UTF-8 HOME="$work" TMPDIR="$work/tmp" \

@@ -40,13 +40,13 @@
 
 ## 重現
 
-在 Ubuntu-24.04 以 `qilin` 從儲存庫根目錄執行。需要 Java 17、Python 3.12、pip 與編譯標頭、OpenSSL、非特權 namespace、CPU 13 和現有的 `/mnt/d/service/spark-3.2.4-bin-hadoop3.2/jars`。
+在 Ubuntu-24.04 以 `bdp` 從儲存庫根目錄執行。需要 Java 17、Python 3.12、pip 與編譯標頭、OpenSSL、非特權 namespace、CPU 13 和現有的 `/opt/tools/spark-3.2.4-bin-hadoop3.2/jars`。
 
 ```bash
-env -i PATH=/usr/bin:/bin USER=qilin LANG=C.UTF-8 taskset -c 13 nice -n 12 bash docs/ux-review/lab-hs36/run.sh
+env -i PATH=/usr/bin:/bin USER=bdp LANG=C.UTF-8 taskset -c 13 nice -n 12 bash docs/ux-review/lab-hs36/run.sh
 ```
 
-[run.sh](run.sh) 拒絕既有的 `/home/qilin/bdp-lab-hs36`，只從 PyPI 安裝 runner 的 Python 相依套件。偵測到最近 60 s 內啟動的 JVM 時延後啟動。私有網路僅有 loopback，服務以 UID 1000、零有效 capabilities 執行。Spark 使用 `local[1]`、800 MiB heap，最後一輪 JVM 常駐記憶體峰值 504,340 KiB。一次性密碼使用匿名管線或記憶體檔案，憑證、金鑰與服務日誌僅在私有 tmpfs。
+[run.sh](run.sh) 拒絕既有的 `/home/bdp/bdp-lab-hs36`，只從 PyPI 安裝 runner 的 Python 相依套件。偵測到最近 60 s 內啟動的 JVM 時延後啟動。私有網路僅有 loopback，服務以 UID 1000、零有效 capabilities 執行。Spark 使用 `local[1]`、800 MiB heap，最後一輪 JVM 常駐記憶體峰值 504,340 KiB。一次性密碼使用匿名管線或記憶體檔案，憑證、金鑰與服務日誌僅在私有 tmpfs。
 
 [LabListener.java](LabListener.java) 提供合成認證及唯讀事件觀察。[check.py](check.py) 核對事件、HTTP 狀態、獨立 SQL 讀回與最終殘留。腳本成功代表重現上述行為，包括重試造成的重複前置寫入。若機器負載導致未觀察到運算中的 task，腳本會停止，不能算作取消通過。
 

@@ -10,8 +10,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 parser = argparse.ArgumentParser()
 parser.add_argument("case", choices=["rules", "claim", "both"], nargs="?", default="both")
-parser.add_argument("--jdk", type=Path, default=Path("D:/service/jdk/jdk-17.0.10"))
-parser.add_argument("--repo", type=Path, default=Path("D:/service/maven/repo"))
+parser.add_argument("--jdk", type=Path, default=Path("/opt/jdk-17"))
+parser.add_argument("--repo", type=Path, default=Path.home() / ".m2/repository")
 args = parser.parse_args()
 
 

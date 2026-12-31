@@ -17,7 +17,7 @@
 在獨立工作樹根目錄，以 Windows PowerShell、JDK 17、Node 24、Maven 離線快取、Chrome 和已安裝的 Playwright 執行。使用 PowerShell 7。瀏覽器測試將靜態檔直接取自 dist-ai，只有同源建立會話和送回合的 POST 進入臨時 127.0.0.1 隨機埠的 MockMvc 橋接，測試結束停止。H2 記憶體庫、測試身份、合成表及 mock provider。目錄、權限與狀態 GET 使用測試攔截，不使用 Vite 開發代理。
 
 ```powershell
-$env:JAVA_HOME='D:\service\jdk\jdk-17.0.10'
+$env:JAVA_HOME='<TOOL_ROOT>\jdk\jdk-17.0.10'
 $env:PATH="$env:JAVA_HOME\bin;$env:PATH"
 $env:NODE_PATH="$env:USERPROFILE\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\node_modules"
 $env:OPENSPEC_TELEMETRY='0'

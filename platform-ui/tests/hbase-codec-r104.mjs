@@ -6,8 +6,8 @@ import {fileURLToPath} from 'node:url';
 import {binaryKeyHex} from '../src/pages/explorer/hbaseDisplay.ts';
 
 // Only explicit local JDK and jar paths. Do not load Maven settings or application resources.
-const jdk=process.argv[2] || 'D:/service/jdk/jdk-17.0.10';
-const repo=process.argv[3] || 'D:/service/maven/repo';
+const jdk=process.argv[2] || process.env.JAVA_HOME || '/opt/jdk-17';
+const repo=process.argv[3] || process.env.M2_REPO || '/opt/maven/repo';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const tmp=join(root,'target/r104');
 mkdirSync(tmp,{recursive:true});

@@ -73,7 +73,7 @@ node --test --test-concurrency=1 tests/hbase-display-r104.test.mjs
 if ($LASTEXITCODE) { throw 'test' }
 node --max-old-space-size=1300 --input-type=module -e "import {build} from 'vite'; await build({envFile:false,build:{outDir:'../target/r104/after',emptyOutDir:false}})"
 if ($LASTEXITCODE) { throw 'build' }
-node tests/hbase-codec-r104.mjs 'D:/service/jdk/jdk-17.0.10' 'D:/service/maven/repo'
+node tests/hbase-codec-r104.mjs '<TOOL_ROOT>/jdk/jdk-17.0.10' '<TOOL_ROOT>/maven/repo'
 if ($LASTEXITCODE) { throw 'codec' }
 node tests/hbase-legacy-r104.browser.mjs
 if ($LASTEXITCODE) { throw 'legacy' }

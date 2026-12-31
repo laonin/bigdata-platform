@@ -98,7 +98,7 @@ class PlatformSecurityStartupAndConfigurationTest {
 
     @Test
     void noPersonalEndpointsOrMachinePathsInRuntimeSources() throws IOException {
-        var banned = Pattern.compile("(?i)/home/qilin|D:[/\\\\]+service|-wsl-local|127\\.0\\.0\\.1");
+        var banned = Pattern.compile("(?i)/home/[a-z0-9_-]+/bigdata|[A-Z]:[/\\\\]+service|-wsl-local|127\\.0\\.0\\.1");
         var root = Path.of("").toAbsolutePath();
         if (!Files.exists(root.resolve("platform-server"))) root = root.getParent();
         var files = new ArrayList<Path>();

@@ -48,14 +48,14 @@ timed 的 Worker 依序記錄 `statement 1 affected 0`、`QUERY_CANCELLED`、`SQ
 
 ## 如何重現
 
-在 WSL Ubuntu-24.04 的 qilin 帳戶進入此工作樹根目錄，使用以下命令。此次機器使用 CPU 13，其他機器請選一顆可用的 CPU。腳本只接受全新的 `/home/qilin/bdp-lab-hs44`，若已存在會退出。
+在 WSL Ubuntu-24.04 的 bdp 帳戶進入此工作樹根目錄，使用以下命令。此次機器使用 CPU 13，其他機器請選一顆可用的 CPU。腳本只接受全新的 `/home/bdp/bdp-lab-hs44`，若已存在會退出。
 
 ```bash
-env -i PATH=/usr/bin:/bin USER=qilin LANG=C.UTF-8 taskset -c 13 nice -n 12 bash docs/ux-review/lab-hs44/run.sh
-test ! -e /home/qilin/bdp-lab-hs44
+env -i PATH=/usr/bin:/bin USER=bdp LANG=C.UTF-8 taskset -c 13 nice -n 12 bash docs/ux-review/lab-hs44/run.sh
+test ! -e /home/bdp/bdp-lab-hs44
 ```
 
-- 需要本機 Spark 3.2.4 的 `/mnt/d/service/spark-3.2.4-bin-hadoop3.2/jars`、`/mnt/d/service/maven/repo` 中 `isolated.sh` 所列 JAR、OpenJDK 17、Python 3.12、venv、pip、OpenSSL、iproute2 和可用的非特權 user namespace。準備時從 PyPI 以正常 HTTPS 安裝 `requirements-offline.txt` 至臨時 venv。沒有執行 Maven 或寫入專案 target。
+- 需要本機 Spark 3.2.4 的 `/opt/tools/spark-3.2.4-bin-hadoop3.2/jars`、`/opt/tools/maven/repo` 中 `isolated.sh` 所列 JAR、OpenJDK 17、Python 3.12、venv、pip、OpenSSL、iproute2 和可用的非特權 user namespace。準備時從 PyPI 以正常 HTTPS 安裝 `requirements-offline.txt` 至臨時 venv。沒有執行 Maven 或寫入專案 target。
 - `isolated.sh` 在私有 PID、mount、network 及 user namespace 內只啟用 lo，清除 capabilities，綁定私有 /tmp。Spark local[1] 與 Java 驗收程序的 heap 上限分別為 800、220 MiB。每 0.5 秒取樣 namespace 的 RSS 總和，超過 2,800,000 KiB 會終止。這是取樣保護，並非硬性記憶體上限。
 - Spark Thrift Server 使用獨立 Derby、Parquet 倉庫和 `LabListener` 合成 CUSTOM 認證，另以同類別觀察原生 Spark 事件。兩個 CA 分別用於 Worker mTLS 與 HS2 TLS。金鑰和服務日誌只在 namespace 內的 tmpfs。來源配置使用匿名 memfd。合成憑證及共用密鑰每次重建，無須傳入任何既有密碼。
 - `verify.py` 只預建空庫 hs44。表與資料全由排程任務建立。每次核對都用 `offline_sql.connect` 另開 TLS 連線執行 `SELECT id,n FROM events44 ORDER BY id`，逐列比對，不去重。Java 端等待核對完成才繼續。結束後以唯讀方式核對已停止的 Worker SQLite 每個 dispatch ID、狀態、affected、錯誤與依序日誌，排除多派發。

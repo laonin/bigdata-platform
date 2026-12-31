@@ -1,6 +1,6 @@
 param([switch]$Suite, [switch]$Baseline)
 $ErrorActionPreference = 'Stop'
-$env:JAVA_HOME = 'D:/service/jdk/jdk-17.0.10'
+$env:JAVA_HOME = '<TOOL_ROOT>/jdk/jdk-17.0.10'
 $env:MAVEN_OPTS = '-Xmx384m -XX:ActiveProcessorCount=2'
 (Get-Process -Id $PID).PriorityClass = 'BelowNormal'
 $local = [IO.Directory]::CreateDirectory("$PSScriptRoot/.local").FullName
@@ -19,5 +19,5 @@ if ($Baseline) {
     Copy-Item -LiteralPath $fixture -Destination "$($scratch.FullName)/$fixture"
     Set-Location $scratch.FullName
 }
-mvn.cmd -o -B -gs $settings -s $settings '-Dmaven.repo.local=D:/service/maven/repo' -pl platform-datasource -am "-Dtest=$test" '-DargLine=-XX:ActiveProcessorCount=2 -Xmx384m' '-Dsurefire.failIfNoSpecifiedTests=false' test
+mvn.cmd -o -B -gs $settings -s $settings '-Dmaven.repo.local=<TOOL_ROOT>/maven/repo' -pl platform-datasource -am "-Dtest=$test" '-DargLine=-XX:ActiveProcessorCount=2 -Xmx384m' '-Dsurefire.failIfNoSpecifiedTests=false' test
 exit $LASTEXITCODE

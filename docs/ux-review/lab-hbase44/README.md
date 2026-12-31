@@ -4,17 +4,17 @@
 
 ## 重現
 
-在 WSL 的一般使用者 `qilin` 下執行，保留 LF 行尾。需要本機 Java 17、Python 3、util-linux、iproute2、可用的 CPU 2 和 3、可建立使用者命名空間及約 2.7 GiB 可用記憶體。
+在 WSL 的一般使用者 `bdp` 下執行，保留 LF 行尾。需要本機 Java 17、Python 3、util-linux、iproute2、可用的 CPU 2 和 3、可建立使用者命名空間及約 2.7 GiB 可用記憶體。
 
 ```bash
-cd /mnt/c/Users/qilin/.gemini/antigravity/scratch/bigdata-platform-offline-rbac/docs/ux-review/lab-hbase44
+cd /workspace/bigdata-platform/docs/ux-review/lab-hbase44
 # 只編譯並執行 3 個 JUnit 測試類別
-env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/home/qilin bash run.sh --unit
+env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/home/bdp bash run.sh --unit
 # 包含上述單元測試、實機資料與 MockMvc
-env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/home/qilin bash run.sh
+env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/home/bdp bash run.sh
 ```
 
-[run.sh](run.sh) 逐項列出本機依賴。使用現成的 `/home/qilin/bigdata/hbase-3.0.1/lib` 與 `/mnt/d/service/maven/repo`。另需工作樹已有的 platform-cluster、platform-common、platform-datasource、platform-data-explorer 的 target/classes。只複製指定註冊類、環境型別及 Controller 依賴的 class 至臨時目錄，不載入專案配置或現有 HBase conf。直接用 javac 編譯 16 個產品來源檔、3 個測試類別、[Unit47.java](Unit47.java) 和 [Explorer44.java](Explorer44.java)，不使用 Maven 或寫入專案 target。啟動前及結束後核對雜湊。若型別或 jar 缺失，應以失敗退出。
+[run.sh](run.sh) 逐項列出本機依賴。使用現成的 `/home/bdp/bigdata/hbase-3.0.1/lib` 與 `/opt/tools/maven/repo`。另需工作樹已有的 platform-cluster、platform-common、platform-datasource、platform-data-explorer 的 target/classes。只複製指定註冊類、環境型別及 Controller 依賴的 class 至臨時目錄，不載入專案配置或現有 HBase conf。直接用 javac 編譯 16 個產品來源檔、3 個測試類別、[Unit47.java](Unit47.java) 和 [Explorer44.java](Explorer44.java)，不使用 Maven 或寫入專案 target。啟動前及結束後核對雜湊。若型別或 jar 缺失，應以失敗退出。
 
 - 正常退出 0 表示基準及所有比對均成功。若看到 `completed with semantic differences` 且退出 2，代表基準、客戶端及伺服器關閉檢查已通過，但有 `DIFF`。其他非零退出或沒有完成標記須另查啟動、依賴、斷言或清理問題。
 - 每次使用 `mktemp` 新建私有路徑，將它設為 HOME、JVM 暫存、資料和日誌目錄。私有 PID、掛載與網路命名空間只啟用 lo，沒有預設路由。檢查 UID、有效能力及 127.0.0.1 上的 34400、34420、34481 三個監聽埠。HMaster 本機模式同 JVM 執行 RegionServer 和 MiniZooKeeper。客戶端使用另一 JVM。兩端使用新造的本機 SIMPLE 身份。

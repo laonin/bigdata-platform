@@ -23,7 +23,7 @@
 
 ### P1：Flink Checkpoint 持久化與 Kafka 續讀
 - **已完成（代碼與隔離測試）**：
-  - `BdpDynamicFeatureJob` 啟用持久化外部化 Checkpoint（`EXACTLY_ONCE`、`RETAIN_ON_CANCELLATION`、預設 `file:///home/qilin/bigdata/data/flink-checkpoints`）、為全鏈路算子配置穩定 `uid`、並將 Kafka 起始位點預設改為 `OffsetsInitializer.committedOffsets(OffsetResetStrategy.LATEST)`（搭配 `commit.offsets.on.checkpoint=true`、`enable.auto.commit=false`）。
+  - `BdpDynamicFeatureJob` 啟用持久化外部化 Checkpoint（`EXACTLY_ONCE`、`RETAIN_ON_CANCELLATION`、預設 `file:///home/bdp/bigdata/data/flink-checkpoints`）、為全鏈路算子配置穩定 `uid`、並將 Kafka 起始位點預設改為 `OffsetsInitializer.committedOffsets(OffsetResetStrategy.LATEST)`（搭配 `commit.offsets.on.checkpoint=true`、`enable.auto.commit=false`）。
   - `DynamicFeatureComputeFunction` 補齊 Checkpoint 恢復後從 `DATASOURCE_META_STATE` 惰性回填 `HBaseLookupProvider` 的邏輯。
   - `ComputeJobService` 傳遞 Checkpoint/Offset 參數並支援 `savepointPath` 帶狀態重啟。
   - 隔離 Flink 2.3.1 MiniCluster 測試（`CheckpointRecoveryAndIdempotencyTest`）驗證實際磁碟 Checkpoint 寫入、故障恢復與冪等覆寫語義。

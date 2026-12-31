@@ -3,7 +3,7 @@
 **結論**　原 R132 三個後端覆寫反例在本輪 H2 均已攔截，每次都帶有實際讀到的舊版號。正常改稿、重新審核、資料與知識讀回均通過。另發現核對作業期間前端仍可能送出已不符合畫面狀態的確認。建議接受本次伺服器版號保護的測試結果，前端等待中變更須另處理，不能據此放行整條 AI 確認鏈。
 
 - 父提交 `fcf6c29feae35a8a38844506550626cd5ffc5193`。新建 detached 工作樹，只加測試與證據。先讀 [R136 說明](../r136/matrix.md)、[既有 API 案例](../../../platform-server/src/test/java/com/bdp/server/AiCandidateR136IT.java)、[既有瀏覽器流程](../r136/browser.mjs)。
-- 原始失敗見 R132 提交 `45aef5ef510fead4fac3b73f9d6171fcb7c65026`，基於 `f7d96346980739cd68009f2002abec35e985b6cd`。可用 `git show 45aef5e:docs/ux-review/independent-qa132/matrix.md` 查原紀錄。另核對 [R123 的獨立重現](C:/Users/qilin/BDP-Delivery-20261231/soak-123/r123-qa132.json)，不合併統計。R143 沿用原合成資產與隔離機制，另寫新合約的請求、讀回與競爭斷言。
+- 原始失敗見 R132 提交 `45aef5ef510fead4fac3b73f9d6171fcb7c65026`，基於 `f7d96346980739cd68009f2002abec35e985b6cd`。可用 `git show 45aef5e:docs/ux-review/independent-qa132/matrix.md` 查原紀錄。另核對 [R123 的獨立重現](<LOCAL_ARCHIVE_PATH>)，不合併統計。R143 沿用原合成資產與隔離機制，另寫新合約的請求、讀回與競爭斷言。
 - [MockMvc](../../../platform-server/src/test/java/com/bdp/server/AiCandidateR143IT.java) 經真實 controller、規則、驗證、服務與資料庫，獨立 H2 記憶庫。模型替身遇呼叫即失敗。合成作業沒有運行中的嘗試。r 是草稿修訂，v 是已確認特徵版本。審核 A、B 為同一合成 owner 的操作視角。以下「入庫」只代表特徵定義與知識同步。
 
 ## API 與持久化
@@ -55,7 +55,7 @@ Windows PowerShell，從此提交的新隔離工作樹根目錄開始，使用�
 
 ```powershell
 [System.Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = 3
-python -I -B -S -u docs/ux-review/independent-qa143/mockmvc.py D:/service/jdk/jdk-17.0.10 D:/service/maven/maven-3.9.6 D:/service/maven/repo
+python -I -B -S -u docs/ux-review/independent-qa143/mockmvc.py <TOOL_ROOT>/jdk/jdk-17.0.10 <TOOL_ROOT>/maven/maven-3.9.6 <TOOL_ROOT>/maven/repo
 if ($LASTEXITCODE) { throw 'MockMvc' }
 
 $env:GOMAXPROCS = '2'

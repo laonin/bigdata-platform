@@ -1,6 +1,6 @@
 # 調度器到 Doris 和 StarRocks 的隔離驗收
 
-實測結果與版本見 [R41 Doris](R41.md) 和 [R62 預檢與派發核對](../independent-review-r62.md)。此目錄只含試驗與紀錄，重跑使用全新的一次性資料。請在專用 WSL Ubuntu-24.04 的 `qilin` 使用者下執行。腳本固定使用本機的唯讀 Doris 或 StarRocks 發行檔與 Maven 快取，不可替換為既有伺服器。
+實測結果與版本見 [R41 Doris](R41.md) 和 [R62 預檢與派發核對](../independent-review-r62.md)。此目錄只含試驗與紀錄，重跑使用全新的一次性資料。請在專用 WSL Ubuntu-24.04 的 `bdp` 使用者下執行。腳本固定使用本機的唯讀 Doris 或 StarRocks 發行檔與 Maven 快取，不可替換為既有伺服器。
 
 ## 重跑
 
@@ -10,23 +10,23 @@
 (
 set -eu
 umask 077
-cd /mnt/c/Users/qilin/.gemini/antigravity/scratch/bigdata-platform-offline-rbac/docs/ux-review/lab-olap41
-lab=/home/qilin/bdp-lab-olap41
+cd /workspace/bigdata-platform/docs/ux-review/lab-olap41
+lab=/home/bdp/bdp-lab-olap41
 mkdir -m 700 "$lab"
-trap 'if [[ ! -L $lab && $(realpath "$lab") == /home/qilin/bdp-lab-olap41 ]]; then rm -r --one-file-system -- "$lab"; fi' EXIT
+trap 'if [[ ! -L $lab && $(realpath "$lab") == /home/bdp/bdp-lab-olap41 ]]; then rm -r --one-file-system -- "$lab"; fi' EXIT
 mkdir "$lab/tmp"
 export TMPDIR="$lab/tmp" PYTHONDONTWRITEBYTECODE=1
 python3 -I -B -m venv "$lab/venv"
 HOME="$lab" "$lab/venv/bin/python" -I -B -m pip --isolated install \
   --disable-pip-version-check --no-cache-dir --only-binary=:all: \
   --index-url https://pypi.org/simple PyMySQL==1.1.1 sqlparse==0.5.5
-env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/home/qilin bash run.sh
+env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/home/bdp bash run.sh
 )
 ```
 
 上面的 Bash 子程序退出時會觸發外層清理。請保持腳本為 LF 行尾。若工作樹並行變動，編譯後或結束時的 SHA-256 檢查可能失敗，需重新核對版本。腳本以非零結束表示本輪未通過。
 
-不傳引擎參數時只跑 Doris 4.2.0。若要驗證 StarRocks 4.1.2 的預檢拒絕，將上方最後一條命令改為 `env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/home/qilin bash run.sh starrocks`。兩種模式可在同一新建 venv 中依次執行，每次建立全新的命名空間與資料目錄。批次驗收也可用 `OLAP_LAB` 指向目前使用者新建的 `/home/qilin/bdp-olap62.XXXXXXXX` 私有目錄，沿用相同 venv 結構，由呼叫端回收外層目錄。
+不傳引擎參數時只跑 Doris 4.2.0。若要驗證 StarRocks 4.1.2 的預檢拒絕，將上方最後一條命令改為 `env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/home/bdp bash run.sh starrocks`。兩種模式可在同一新建 venv 中依次執行，每次建立全新的命名空間與資料目錄。批次驗收也可用 `OLAP_LAB` 指向目前使用者新建的 `/home/bdp/bdp-olap62.XXXXXXXX` 私有目錄，沿用相同 venv 結構，由呼叫端回收外層目錄。
 
 ## StarRocks 預檢與兩側紀錄
 

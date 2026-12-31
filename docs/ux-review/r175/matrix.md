@@ -23,8 +23,8 @@
 在此工作樹根目錄，使用 JDK 17、Maven 3.9.6、Python 3.10 與 psutil、本機 MySQL 9.7.1 程式和離線依賴快取。
 
 ```powershell
-$env:JAVA_HOME='D:/service/jdk/jdk-17.0.10'
-$env:PATH="D:/service/maven/maven-3.9.6/bin;"+$env:PATH
+$env:JAVA_HOME='<TOOL_ROOT>/jdk/jdk-17.0.10'
+$env:PATH="<TOOL_ROOT>/maven/maven-3.9.6/bin;"+$env:PATH
 python.exe -I docs/ux-review/r175/mysql175.py
 mvn.cmd -o -pl platform-server -am "-Dtest=FeatureHistory157Test,ProductionAiHistoryAndKnowledgeTest,AiFeatureDialogueTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-DforkCount=1" test
 ```

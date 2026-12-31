@@ -3,9 +3,9 @@
 set -euo pipefail
 umask 077
 ulimit -c 0
-[[ $UID != 0 && $(id -un) == qilin && $PWD == */bdp-r71-hive ]]
+[[ $UID != 0 && $(id -u) -ne 0 && $PWD == */bdp-r71-hive ]]
 [[ $# == 1 && ( $1 == fetch || $1 == run ) ]]
-export ROOT=/home/qilin/bigdata/lab-hive71
+export ROOT=/home/bdp/bigdata/lab-hive71
 export L="$PWD/docs/ux-review/lab-hive71" W="$PWD/offline-backfill-runner"
 [[ -f $W/worker_server.py && -f $L/packages.lock ]]
 taskset -pc 12,13 $$ >/dev/null

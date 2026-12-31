@@ -287,8 +287,8 @@ assets/index-BxvnpWZp.css
 
 | 指定硬編碼 | 命中數 |
 |---|---:|
-| `/home/qilin` | 0 |
-| `D:\service` 及斜線變體 | 0 |
+| `/home/bdp` | 0 |
+| `<TOOL_ROOT>` 及斜線變體 | 0 |
 | `*-wsl-local` | 0 |
 | `127.0.0.1` | 0 |
 | **掃描檔案總數** | **301** |

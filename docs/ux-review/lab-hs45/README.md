@@ -38,12 +38,12 @@ edge1 收到訊息時只剩約 67 毫秒。`atexit` 執行和子程序已退出�
 
 ## 重現
 
-於 WSL Ubuntu-24.04 的工作樹根目錄，以 qilin 執行。三種模式可分開跑。需要 R44 所列 JAR、Spark、Java 17、Python 3.12 與 PyPI 依賴。CPU 13 是本次選擇。時間邊界會受機器負載影響，檢查 TRACE 和 EVIDENCE，不以腳本退出碼代替是否命中兩行日誌。
+於 WSL Ubuntu-24.04 的工作樹根目錄，以 bdp 執行。三種模式可分開跑。需要 R44 所列 JAR、Spark、Java 17、Python 3.12 與 PyPI 依賴。CPU 13 是本次選擇。時間邊界會受機器負載影響，檢查 TRACE 和 EVIDENCE，不以腳本退出碼代替是否命中兩行日誌。
 
 ```bash
 for mode in scheduler sweep timer; do
-  env -i PATH=/usr/bin:/bin USER=qilin LANG=C.UTF-8 taskset -c 13 nice -n 12 bash docs/ux-review/lab-hs45/run.sh "$mode" || break
-  test ! -e /home/qilin/bdp-lab-hs45 || break
+  env -i PATH=/usr/bin:/bin USER=bdp LANG=C.UTF-8 taskset -c 13 nice -n 12 bash docs/ux-review/lab-hs45/run.sh "$mode" || break
+  test ! -e /home/bdp/bdp-lab-hs45 || break
 done
 ```
 

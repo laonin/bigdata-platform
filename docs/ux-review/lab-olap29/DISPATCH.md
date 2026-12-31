@@ -93,7 +93,7 @@ dbd742f16805d41a52ce9bee7ddd675c76ad2751f26d1a9ff6657a8ec8b3eb31  worker_server.
 
 ## Reproduce
 
-Use Ubuntu 24.04 as `qilin` in this directory with CPUs 2 and 3 available, the installed distributions at the paths in `run.sh`, Java 17, OpenSSL, Python 3.12, pip and unprivileged namespaces. The isolated child uses Python `-I`, so install the pinned SQL dependencies in a fresh virtual environment. Only these wheels come from [PyPI](https://pypi.org/).
+Use Ubuntu 24.04 as `bdp` in this directory with CPUs 2 and 3 available, the installed distributions at the paths in `run.sh`, Java 17, OpenSSL, Python 3.12, pip and unprivileged namespaces. The isolated child uses Python `-I`, so install the pinned SQL dependencies in a fresh virtual environment. Only these wheels come from [PyPI](https://pypi.org/).
 
 ```bash
 set -eu
@@ -115,6 +115,6 @@ The script uses a private network namespace with loopback, a dummy interface and
 Remove the disposable Python environment after these runs.
 
 ```bash
-test "$(realpath "$lab")" = /home/qilin/bdp-lab-olap29 &&
-  rm -r --one-file-system -- /home/qilin/bdp-lab-olap29
+test "$(realpath "$lab")" = /home/bdp/bdp-lab-olap29 &&
+  rm -r --one-file-system -- /home/bdp/bdp-lab-olap29
 ```

@@ -49,12 +49,15 @@ REPO_ROOT = DEPLOY_DIR.parent
 
 
 def find_posix_sh() -> Optional[str]:
+    git_exe = shutil.which("git")
+    git_root = Path(git_exe).resolve().parent.parent if git_exe else None
     candidates = [
+        os.environ.get("BDP_GIT_BASH", ""),
         shutil.which("sh"),
+        str(git_root / "bin" / "sh.exe") if git_root else "",
+        str(git_root / "usr" / "bin" / "sh.exe") if git_root else "",
         r"C:\Program Files\Git\bin\sh.exe",
         r"C:\Program Files\Git\usr\bin\sh.exe",
-        r"D:\service\git\bin\sh.exe",
-        r"D:\service\git\usr\bin\sh.exe",
     ]
     for cand in candidates:
         if cand and Path(cand).is_file():

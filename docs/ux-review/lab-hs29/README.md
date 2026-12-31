@@ -52,15 +52,15 @@ dispatcher 回報 `SUCCESS`，三句各有一筆執行紀錄。驅動回報 `aff
 
 ## 重現方式
 
-在 WSL Ubuntu-24.04 以 `qilin` 從儲存庫根目錄執行，保留腳本的 LF 換行。
+在 WSL Ubuntu-24.04 以 `bdp` 從儲存庫根目錄執行，保留腳本的 LF 換行。
 
 ```bash
-env -i PATH=/usr/bin:/bin USER=qilin LANG=C.UTF-8 taskset -c 12,13 nice -n 12 bash docs/ux-review/lab-hs29/run.sh
+env -i PATH=/usr/bin:/bin USER=bdp LANG=C.UTF-8 taskset -c 12,13 nice -n 12 bash docs/ux-review/lab-hs29/run.sh
 ```
 
-需要 Java 17、Python 3.12、pip、Python 開發標頭、C++ 編譯器、OpenSSL、可用的 CPU 12–13、非特權命名空間，以及本機 `/mnt/d/service/spark-3.2.4-bin-hadoop3.2/jars`。腳本透過 HTTPS 從 PyPI 安裝 `requirements-offline.txt`，本次使用 PyHive 0.7.0、thrift 0.22.0、thrift-sasl 0.4.3 與 pure-sasl 0.6.2。
+需要 Java 17、Python 3.12、pip、Python 開發標頭、C++ 編譯器、OpenSSL、可用的 CPU 12–13、非特權命名空間，以及本機 `/opt/tools/spark-3.2.4-bin-hadoop3.2/jars`。腳本透過 HTTPS 從 PyPI 安裝 `requirements-offline.txt`，本次使用 PyHive 0.7.0、thrift 0.22.0、thrift-sasl 0.4.3 與 pure-sasl 0.6.2。
 
-若 `/home/qilin/bdp-lab-hs29` 已存在，腳本會停止。它會產生一次性 CA、僅含 DNS 名稱 `localhost` 的憑證與 CUSTOM SASL 測試帳密。私有網路命名空間內只有 loopback，Spark 以 UID 1000、無有效 capabilities、`local[1]` 和 1,100 MiB heap 上限執行。退出時只停止該 JVM 並移除本次測試目錄。
+若 `/home/bdp/bdp-lab-hs29` 已存在，腳本會停止。它會產生一次性 CA、僅含 DNS 名稱 `localhost` 的憑證與 CUSTOM SASL 測試帳密。私有網路命名空間內只有 loopback，Spark 以 UID 1000、無有效 capabilities、`local[1]` 和 1,100 MiB heap 上限執行。退出時只停止該 JVM 並移除本次測試目錄。
 
 - 修正前 `offline_sql.py` SHA-256 為 `f0dbb0209f320e67c4a8f0280e0fb65a4a87002569b08109889f28e7379db907`，當次 Spark JVM 峰值為 593,172 KiB。
 - R32 `offline_sql.py` SHA-256 為 `f2eb7e69f614af44f1e7d2383f9f0999947222d3d75f7ba0a565fa2a02c9a83f`。

@@ -406,7 +406,7 @@ class FlinkSubmittersTest {
             assertFalse(list.contains("--mysql-password"));
             assertFalse(list.contains("--doris-password"));
             assertFalse(list.toString().contains(TOKEN));
-            assertFalse(list.toString().contains("/home/qilin"));
+            assertFalse(list.toString().contains("/home/bdp-local"));
             assertTrue(
                     list.containsAll(
                             List.of(

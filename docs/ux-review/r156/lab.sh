@@ -8,7 +8,7 @@ E=$(cd "$(dirname "$0")" && pwd -P)
 W=$(mktemp -d "$R/target/e-lab.XXXXXXXX")
 trap 'rmdir "$W" && echo "private mountpoint removed"' EXIT
 export R E W
-export M=/mnt/d/service/maven/repo H=/home/qilin/bigdata/hbase-3.0.1
+export M=/opt/tools/maven/repo H=/home/bdp/bigdata/hbase-3.0.1
 export COLUMNS=120 LINES=40
 nice -n 15 taskset -c 2,3 timeout -k 5 260 unshare --map-current-user --keep-caps -nmpf --mount-proc --kill-child bash -eu <<'NS'
 ip link set lo up

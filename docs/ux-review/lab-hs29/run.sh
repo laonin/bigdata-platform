@@ -2,19 +2,19 @@
 # Run in Ubuntu-24.04 from the repo root with the clean environment in README.md.
 set -euo pipefail
 umask 077
-test "$(id -un)" = qilin
+test "$(id -u)" -ne 0
 export RUNNER="$PWD/offline-backfill-runner"
 test -f "$RUNNER/offline_sql.py"
-export HOME=/home/qilin/bdp-lab-hs29
+export HOME=/home/bdp/bdp-lab-hs29
 mkdir "$HOME"  # Fail before registering cleanup if the directory already exists.
-trap 'cd /home/qilin && test "$(realpath bdp-lab-hs29)" = /home/qilin/bdp-lab-hs29 && rm -r --one-file-system -- /home/qilin/bdp-lab-hs29' EXIT
+trap 'cd /home/bdp && test "$(realpath bdp-lab-hs29)" = /home/bdp/bdp-lab-hs29 && rm -r --one-file-system -- /home/bdp/bdp-lab-hs29' EXIT
 cd "$HOME"
 mkdir tmp tmp/local conf jars logs data
 export TMPDIR="$HOME/tmp"
 python3 -m venv --without-pip venv
 PIP_CONFIG_FILE=/dev/null pip3 --python "$PWD/venv/bin/python" --disable-pip-version-check install \
   --index-url https://pypi.org/simple --no-cache-dir -q -r "$RUNNER/requirements-offline.txt"
-cp /mnt/d/service/spark-3.2.4-bin-hadoop3.2/jars/*.jar jars/
+cp /opt/tools/spark-3.2.4-bin-hadoop3.2/jars/*.jar jars/
 sha256sum "$RUNNER"/{offline_sql,offline_process,offline_dispatch}.py > runner.sha256
 cat runner.sha256
 sha256sum jars/spark-hive-thriftserver*.jar
