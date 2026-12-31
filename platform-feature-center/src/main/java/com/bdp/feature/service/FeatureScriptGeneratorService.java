@@ -1,5 +1,7 @@
 package com.bdp.feature.service;
 
+import com.bdp.feature.ai.service.AiLocalizedTextBuilder;
+
 import com.bdp.common.exception.BdpException;
 import com.bdp.feature.ai.dto.StructuredFeatureIntent;
 import com.bdp.feature.dto.CoreLogicSummary;
@@ -124,6 +126,17 @@ public class FeatureScriptGeneratorService {
         summary.setTargetStorage(storageType);
         summary.setTargetTable(targetTable);
         summary.setGenerationMode(AI_COMPILER_MODE);
+        String template = intent.getFeatureName() == null || intent.getFeatureName().isBlank() ? "DEFAULT" : null;
+        // Only the deterministic withdrawal rule owns this localized business title.
+        if ("platform-rule".equals(trace.providerId()) && "MAX".equals(metricType)
+                && "WITHDRAW".equals(filterTypeVal) && windowSizeSeconds % 86400 == 0
+                && dimensions.equals(List.of("user_id")) && !lookups.isEmpty()) {
+            for (String locale : List.of("zh-TW", "zh-CN", "ja", "en")) {
+                if (featureName.equals(AiLocalizedTextBuilder.withdrawalName(locale, windowSizeSeconds / 86400, metricType)))
+                    template = locale;
+            }
+        }
+        summary.setNaming(new CoreLogicSummary.Naming(template, true, null));
         summary.setGenerationModeNotice("platform-rule".equals(trace.providerId())
                 ? "平台規則直接解析並編譯，未呼叫模型。需人工確認後方可上線。"
                 : "由本地模型 (" + trace.modelName() + ") 透過版本化 Skill ("
@@ -234,6 +247,9 @@ public class FeatureScriptGeneratorService {
         summary.setTargetStorage(storageType);
         summary.setTargetTable(targetTable);
         summary.setGenerationMode(GENERATOR_MODE);
+        summary.setNaming(new CoreLogicSummary.Naming(
+                req.getFeatureName() == null || req.getFeatureName().isBlank() ? "DEFAULT" : null,
+                req.getFeatureCode() == null || req.getFeatureCode().isBlank(), null));
         summary.setGenerationModeNotice(GENERATOR_MODE_NOTICE);
 
         // 7. Render high-standardization 4-stage Groovy script & 3-stage Python script
@@ -828,14 +844,34 @@ public class FeatureScriptGeneratorService {
                 + "Offline checks reject conflicting rates for " + summary.getFxQualifier());
     }
 
-    private String deriveFeatureCode(List<String> dims, String metricType, boolean hasFx, String filterType) {
+    static String alignedCode(CoreLogicSummary summary, String metric) {
+        var naming = summary.getNaming();
+        if (naming == null || !naming.automaticCode()) return summary.getFeatureCode();
+        String suffix = AI_COMPILER_MODE.equals(summary.getGenerationMode())
+                ? buildWindowCodeSuffix(summary.getWindowType(), Objects.requireNonNullElse(summary.getWindowSizeSeconds(), 0L)) : "";
+        return deriveFeatureCode(summary.getDimensions(), metric, !summary.getHbaseLookups().isEmpty(), summary.getFilterBizType()) + suffix;
+    }
+
+    static String alignedName(CoreLogicSummary summary, String metric) {
+        var naming = summary.getNaming();
+        if (naming == null || naming.nameTemplate() == null) return summary.getFeatureName();
+        return switch (naming.nameTemplate()) {
+            case "DEFAULT" -> deriveFeatureName(summary.getDimensions(), metric, summary.getWindowType(),
+                    !summary.getHbaseLookups().isEmpty(), summary.getAmountField(), summary.getFilterBizType());
+            case "zh-TW", "zh-CN", "en", "ja" -> AiLocalizedTextBuilder.withdrawalName(
+                    naming.nameTemplate(), summary.getWindowSizeSeconds() / 86400, metric);
+            default -> summary.getFeatureName();
+        };
+    }
+
+    private static String deriveFeatureCode(List<String> dims, String metricType, boolean hasFx, String filterType) {
         String dimPart = String.join("_", dims).toLowerCase(Locale.ROOT);
         String fxPart = hasFx ? "_usd" : "";
         String bizPart = filterType != null ? "_" + filterType.toLowerCase(Locale.ROOT) : "_tx";
         return dimPart + fxPart + bizPart + "_" + metricType.toLowerCase(Locale.ROOT);
     }
 
-    private String deriveFeatureName(List<String> dims, String metricType, String windowType, boolean hasFx,
+    private static String deriveFeatureName(List<String> dims, String metricType, String windowType, boolean hasFx,
                                      String amountField, String filterType) {
         if ("COUNT".equals(metricType)) {
             String label = "COUNT(1) · " + (filterType == null ? "" : filterType + " · ") + amountField + " > 0 · ["
@@ -846,7 +882,7 @@ public class FeatureScriptGeneratorService {
         return "按 [" + String.join("+", dims) + "] " + windowType + (hasFx ? " USD折算" : "") + " " + metricType + " 特徵";
     }
 
-    private String buildWindowCodeSuffix(String windowType, long seconds) {
+    private static String buildWindowCodeSuffix(String windowType, long seconds) {
         if ("LIFETIME".equals(windowType)) {
             return "_lifetime";
         }

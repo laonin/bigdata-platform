@@ -364,6 +364,16 @@ public class FeatureOnboardingService implements JobCutoverProvider {
             nextSummary.setMetricType(review.realtime());
             nextSummary.setAccumulatorType(review.realtime());
             originalRequest.setMetricType(review.realtime());
+            var naming = nextSummary.getNaming();
+            nextSummary.setNaming(new CoreLogicSummary.Naming(naming == null ? null : naming.nameTemplate(),
+                    naming != null && naming.automaticCode(), review.declared()));
+            nextSummary.setFeatureName(review.suggestedName());
+            nextSummary.setFeatureCode(review.suggestedCode());
+            // AI requests carry the compiled identity. Blank manual fields must stay automatic on regeneration.
+            if (originalRequest.getFeatureName() != null && !originalRequest.getFeatureName().isBlank())
+                originalRequest.setFeatureName(review.suggestedName());
+            if (originalRequest.getFeatureCode() != null && !originalRequest.getFeatureCode().isBlank())
+                originalRequest.setFeatureCode(review.suggestedCode());
         }
         entity.setRevision(entity.getRevision() + 1);
         entity.setDatasourceId(nextDatasourceId);

@@ -290,7 +290,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [aiSending, setAiSending] = useState(false);
   const [aiError, setAiError] = useState<{ code?: string; message: string } | null>(null);
   const [refreshingList,setRefreshingList]=useState(false);
-  const [rejectedDraft,setRejectedDraft]=useState<{id:string;rows:FeatureMeta[]}>();
+  const [rejectedDraft,setRejectedDraft]=useState<{id:string;code:string;rows:FeatureMeta[]}>();
   const [aiDraft, setAiDraft] = useState<FeatureDraftResponse | null>(null);
   const [aiCodeTab, setAiCodeTab] = useState<'groovy' | 'python'>('groovy');
   const [aiEditedGroovy, setAiEditedGroovy] = useState('');
@@ -1110,6 +1110,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const confirmReviewedDraft = async (mode: 'ai' | 'manual') => {
     const ai = mode === 'ai';
     const review = ai ? aiDraft : draft;
+    if (!ai && (manualCodeConflict || (manualCheck && refreshingList))) return;
     if (ai && (refreshingList || codeConflict || outdated || (fxPreview && !aiDryRunBackfill && !fxAccepted)))return;
     if ((!ai && (staleDraft || generating)) || !review || review.fxReviewRequired || !canConfirm || (ai ? aiSending || aiConfirming : confirming)) return;
     if ((ai ? aiValidation : validation)?.valid === false) return;
@@ -1197,8 +1198,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         onNotify('error',revisionText('aggregateConflict'),revisionText('fixMetric'));
         return;
       }
-      if (ai && err instanceof ApiError && err.code==='FEATURE_DUPLICATE_CODE') {
-        setRejectedDraft({id:review.draftId,rows:features});
+      if ((ai || review.coreLogicSummary.naming?.alignedFrom) && err instanceof ApiError && err.code==='FEATURE_DUPLICATE_CODE') {
+        setRejectedDraft({id:review.draftId,code:review.coreLogicSummary.featureCode,rows:features});
         requestAnimationFrame(()=>document.getElementById('ai-list-check')?.focus());
         return;
       }
@@ -1495,13 +1496,20 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const listCheck=React.useMemo(()=>aiDraft?checkVisibleFeatures({
     draft:aiDraft,rows:features,environmentId:listEnvironment,allowed:canViewFeatures,initialized,loadError,
   }):null,[aiDraft,features,listEnvironment,canViewFeatures,initialized,loadError]);
-  // A server conflict supersedes the snapshot until a complete new list arrives.
-  const serverConflict=!!aiDraft && !!rejectedDraft && rejectedDraft.id===aiDraft.draftId &&
-    (features===rejectedDraft.rows || !!listCheck?.incomplete);
+  const manualCheck=React.useMemo(()=>draft?.coreLogicSummary.naming?.alignedFrom ? checkVisibleFeatures({
+    draft,rows:features,environmentId:listEnvironment,allowed:canViewFeatures,initialized,loadError,
+  }):null,[draft,features,listEnvironment,canViewFeatures,initialized,loadError]);
+  // A conflict belongs to the rejected code, not all later revisions of the draft.
+  const rejected=(item:FeatureDraftResponse|null|undefined, check:typeof listCheck)=>!!item && !!rejectedDraft &&
+    rejectedDraft.id===item.draftId && rejectedDraft.code===item.coreLogicSummary.featureCode &&
+    (features===rejectedDraft.rows || !!check?.incomplete);
+  const serverConflict=rejected(aiDraft,listCheck);
+  const manualServerConflict=rejected(draft,manualCheck);
   useEffect(()=>{
-    if(rejectedDraft && !serverConflict)setRejectedDraft(undefined);
-  },[rejectedDraft,serverConflict]);
+    if(rejectedDraft && !serverConflict && !manualServerConflict)setRejectedDraft(undefined);
+  },[rejectedDraft,serverConflict,manualServerConflict]);
   const codeConflict=serverConflict || listCheck?.kind==='code';
+  const manualCodeConflict=manualServerConflict || manualCheck?.kind==='code';
   const fxPreview=!!aiDraft?.coreLogicSummary.fxQualifier;
   function invalidateBinding(){
     resetUndo();
@@ -1715,6 +1723,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const archived = archivedDrafts.has(opts.activeDraft.draftId);
     const conflict = reviewBlocked(opts.activeDraft);
     const check = opts.activeDraft.aggregationReview;
+    const aiReview = opts.confirmTestId==='ai-confirm-btn';
+    const identityCheck = aiReview ? listCheck : manualCheck;
+    const duplicate = aiReview ? codeConflict : manualCodeConflict;
+    const retained = !sum.naming?.nameTemplate || !sum.naming.automaticCode;
     const pendingEdits = hasScriptEdits(opts.activeDraft, opts.groovyVal, opts.pythonVal);
     const inconsistent = !!check?.conflict && !pendingEdits;
     const blocked = impact === 'blocked' || conflict;
@@ -1776,6 +1788,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 <h2 className="text-base font-bold text-slate-900 dark:text-white mt-1.5 break-words">
                   {t('feat.reviewHeading')} — {sum.featureName}
                 </h2>
+                {sum.naming?.alignedFrom && <div role="status" data-testid="aligned-naming" className="mt-1 text-sm">
+                  <span>{sum.naming.alignedFrom} → {sum.metricType}</span>
+                  {retained && <p className="font-semibold" data-testid="retained-naming">{revisionText('retained')}</p>}
+                  <p className="bd-muted">{revisionText('codeRetained')}</p>
+                </div>}
               </div>
 
             </div>
@@ -1821,9 +1838,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               opts.activeValidation?.valid && <AiWindowExample
                 key={'window:'+opts.activeDraft.draftId+':'+opts.activeDraft.revision}
                 draft={opts.activeDraft} groovy={opts.groovyVal} python={opts.pythonVal}/>}
-            {opts.confirmTestId==='ai-confirm-btn' && listCheck &&
-              <AiFeatureCheck key={opts.activeDraft.draftId} check={listCheck} draft={opts.activeDraft}
-                reported={serverConflict} busy={refreshingList} refresh={refreshReviewList}/>}
+            {identityCheck &&
+              <AiFeatureCheck key={'check:'+revisionKey(opts.activeDraft)} check={identityCheck} draft={opts.activeDraft}
+                blockedMessage={aiReview?undefined:revisionText('manualBlocked')}
+                reported={aiReview?serverConflict:manualServerConflict} busy={refreshingList} refresh={refreshReviewList}/>}
             <FeatureJob {...jobAccess} mode="review" source={reviewSource(opts.activeDraft)}
               sinkId={opts.activeDraft.sinkDatasourceId} bound={opts.activeDraft.jobId} selected={picks[opts.activeDraft.draftId]}
               change={id=>setPicks(prev=>({...prev,[opts.activeDraft.draftId]:id}))}
@@ -1967,6 +1985,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             </dl>
             <p>{revisionText('fixMetric')}</p>
             {check.canAlign && check.realtime && !pendingEdits && isAdmin && !blocked && !isViewer && <>
+              {check.suggestedName && check.suggestedCode && <div data-testid="proposed-naming" className="mt-2 [overflow-wrap:anywhere]">
+                <p>{revisionText('proposed')}</p>
+                <p className="font-semibold">{check.suggestedName}</p>
+                <p>{check.suggestedCode}</p>
+              </div>}
+              {retained && <p>{revisionText('retained')}</p>}
               <p>{revisionText('codeRetained')}</p>
               <button type="button" data-testid="align-aggregation" className="bd-btn mt-2 !h-auto !whitespace-normal"
                 disabled={isViewer || opts.disabled || opts.isValidating || opts.isConfirming}
@@ -1992,7 +2016,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             }
             requestAnimationFrame(()=>document.getElementById(ai?'ai-review':'manual-review')?.scrollIntoView({block:'start'}));
           }}/>}
-          {opts.confirmTestId==='ai-confirm-btn' && !refreshingList && codeConflict && <AiConflictLink/>}
+          {!refreshingList && duplicate && <AiConflictLink/>}
           {interrupted===revisionKey(opts.activeDraft) && <p role="alert" data-testid="review-interrupted"
             className="text-sm text-amber-800 dark:text-amber-300">{revisionText('interrupted')}</p>}
           {!inconsistent && opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && canConfirm &&
@@ -2017,7 +2041,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               disabled={
                 inconsistent || isViewer || !act('features:feature:confirm') ||
                 (!opts.dryRun && (!canUseJob(boundJob) || checkingJobs || !availableSink(opts.activeDraft.sinkDatasourceId))) ||
-                (opts.confirmTestId==='ai-confirm-btn' && (refreshingList || codeConflict)) ||
+                (!!identityCheck && (refreshingList || duplicate)) ||
                 (opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && !fxAccepted) ||
                 blocked || opts.disabled || opts.isValidating ||
                 opts.isConfirming ||

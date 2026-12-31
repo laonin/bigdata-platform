@@ -6,8 +6,9 @@ import {startIsolatedUi} from './ai-isolated.browser.mjs';
 
 process.env.AI_TEST_EPHEMERAL='1';
 const {chromium}=createRequire(import.meta.url)('playwright');
-const dir='../target/qa220-aggregation-shots/';
-mkdirSync(dir,{recursive:true});
+const before=process.argv.includes('before');
+const dir='../target/qa222-shots/'+(before?'before-':'after-');
+mkdirSync("../target/qa222-shots",{recursive:true});
 const permissions=['menu:features','tab:features:feature','features:feature:view','tab:features:ai','features:ai:view',
   'datasources:datasource:view','features:feature:draft','button:features:feature:draft','features:feature:confirm',
   'button:features:feature:confirm','features:ai:dialogue','button:features:ai:dialogue','menu:jobs','tab:jobs:job','jobs:job:view'];
@@ -36,7 +37,16 @@ const job={id:143,environmentId:1,jobName:'QA 143',jobCode:'qa143',status:'RUNNI
 
 const site=await startIsolatedUi('dist','QA220-Aggregation');
 let browser;
-async function review(lang,width){
+async function review(lang,width,manual=false){
+  const oldName=manual?'手動 MAX 監控':'近3日每位用戶最大出金金額（逐筆折算 USD）';
+  const newName=before||manual?oldName:oldName.replace('最大','最小');
+  const oldCode=manual?'custom_max':code;
+  const newCode=before||manual?oldCode:code.replace('_max_', '_min_');
+  const names={featureCode:oldCode,featureName:oldName,naming:{
+    automaticCode:!manual,nameTemplate:manual?null:'zh-TW',alignedFrom:null,
+  }};
+  let current={...currentDraft,coreLogicSummary:{...summary,...names}};
+  const history={...session,currentDraft:current};
   const mobile=width===375;
   const ctx=await browser.newContext({viewport:{width,height:mobile?812:768},hasTouch:mobile,isMobile:mobile,serviceWorkers:'block'});
   const errors=[],edits=[];
@@ -44,11 +54,10 @@ async function review(lang,width){
   const data={
     '/auth/me':{id:1,username:'owner',role:'ADMIN',permissions},
     '/environments':[{id:1,envCode:'default',envName:'QA',status:'ACTIVE'}],
-    '/datasources':sources,'/ai/sessions':[session],'/ai/sessions/fixture':session,
+    '/datasources':sources,'/ai/sessions':[history],'/ai/sessions/fixture':history,
     '/ai/status':{environmentId:1,enabled:false,reachable:false,modelAvailable:false,localOnly:true},
     '/clusters':[], '/cluster-plugins':[], '/auth/csrf':{},'/features':[], '/jobs':[job],
   };
-  let current=currentDraft;
   await ctx.addInitScript(lang=>{
     localStorage.setItem('bdp.console.locale',lang);
   },lang);
@@ -71,8 +80,10 @@ async function review(lang,width){
         current={...current,revision:current.revision+1,groovyScript:body.editedGroovyScript,pythonScript:body.editedPythonScript};
         const realtime=current.groovyScript.includes('getCurrentMin')?'MIN':'MAX';
         const declared=body.alignAggregation??'MAX';
-        current={...current,scriptOrigin:'ADMIN_CUSTOM',coreLogicSummary:{...summary,metricType:declared,accumulatorType:declared},
-          aggregationReview:{declared,realtime,offline:'MIN',conflict:declared!=='MIN',canAlign:declared!=='MIN'&&realtime==='MIN'}};
+        current={...current,scriptOrigin:'ADMIN_CUSTOM',coreLogicSummary:{...summary,...names,metricType:declared,accumulatorType:declared,
+            ...(declared==='MIN'?{featureName:newName,featureCode:newCode,naming:{...names.naming,alignedFrom:'MAX'},
+              formulaDescription:summary.formulaDescription.replace('MAX(', 'MIN(')}:{})},
+          aggregationReview:{declared,realtime,suggestedName:newName,suggestedCode:newCode,offline:'MIN',conflict:declared!=='MIN',canAlign:declared!=='MIN'&&realtime==='MIN'}};
         return ok(current);
       }
     }
@@ -126,11 +137,30 @@ async function review(lang,width){
     assert.deepEqual(await alert.locator('dd').allTextContents(),['MAX','MIN','MIN']);
     assert(await save.isDisabled());
     assert.equal(edits[1].alignAggregation,undefined);
+    if(!before){
+      const preview=id('proposed-naming');
+      assert((await preview.innerText()).includes(newName));
+      assert((await preview.innerText()).includes(newCode));
+      assert(await preview.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+    }
     const [res]=await Promise.all([page.waitForResponse(r=>r.request().method()==='PUT'),press(id('align-aggregation'))]);
     assert.equal(res.status(),200);
     await alert.waitFor({state:'hidden'});
     assert.equal(edits[2].alignAggregation,'MIN');
     assert.equal(current.revision,4);
+    const review=id('ai-draft-review-panel');
+    const title=review.getByRole('heading').filter({hasText:newName}).first();
+    await title.waitFor();
+    assert((await review.innerText()).includes(newCode));
+    if(!before){
+      await id('aligned-naming').waitFor();
+      assert.equal(await id('retained-naming').count(),manual?1:0);
+      if(!manual)assert(!(await title.innerText()).includes('最大'));
+    }
+    assert.equal(await review.locator('.withdrawal-review').count(),0);
+    if(lang==='zh-TW')await page.locator('.toast-enter').first().waitFor({state:'hidden'});
+    await title.evaluate(n=>n.scrollIntoView({block:'center',behavior:'instant'}));
+    if(lang==='zh-TW')await page.screenshot({path:dir+width+(manual?'-manual':'')+'-aligned.png'});
     assert(await save.isEnabled());
     await preview.uncheck();
     const consent=id('ai-fx-consent').locator('input');
@@ -139,12 +169,32 @@ async function review(lang,width){
     assert(await save.isDisabled());
     await consent.check();
     await page.locator('[data-testid="ai-confirm-btn"]:enabled').waitFor();
+    if(!before&&!manual){
+      // The same visible name is advisory. The revised code, not the former code, blocks registration.
+      const duplicate={...common,featureName:newName,featureCode:oldCode,id:71,version:1,metricType:'MAX',status:0};
+      for(const kind of ['name','code']){
+        data['/features']=[{...duplicate,featureCode:kind==='name'?oldCode:newCode}];
+        await press(id('ai-list-refresh'));
+        await page.locator('[data-testid="ai-list-check"][data-state="'+kind+'"]').waitFor();
+        assert(!await consent.isChecked()); // A refreshed list requires a fresh FX acknowledgement.
+        await consent.check();
+        assert.equal(await save.isDisabled(),kind==='code');
+      }
+      await press(id('ai-list-compare'));
+      const dialog=id('ai-list-dialog');
+      await dialog.waitFor();
+      assert((await dialog.innerText()).includes(newCode));
+      if(lang==='zh-TW')await page.screenshot({path:dir+width+'-duplicate.png'});
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'hidden'});
+    }
     assert.deepEqual(edits.map(e=>e.expectedRevision),[1,2,3]);
     assert.deepEqual(errors,[]);
     console.log(lang,width,'PUT',edits.map(e=>e.expectedRevision),'last revision',current.revision,'zero confirms');
   }catch(e){console.log(errors);throw e}finally{await ctx.close()}
 }
 try{
-  browser=await chromium.launch({channel:'msedge',headless:true,args:['--disable-background-networking','--disable-gpu']});
-  for(const lang of ['zh-TW','zh-CN','en','ja'])for(const width of [375,1366])await review(lang,width);
+  browser=await chromium.launch({channel:'msedge',headless:true,args:['--disable-background-networking','--disable-gpu','--disable-component-update','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--renderer-process-limit=1']});
+  for(const lang of (before?['zh-TW']:['zh-TW','zh-CN','en','ja']))for(const width of [375,1366])await review(lang,width);
+  if(!before)await review('zh-TW',375,true);
 }finally{await browser?.close();site.close()}

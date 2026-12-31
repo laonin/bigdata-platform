@@ -35,6 +35,13 @@ public class CoreLogicSummary {
     private Long verifiedCutoverTs;
     public Long getVerifiedCutoverTs() { return verifiedCutoverTs; }
     public void setVerifiedCutoverTs(Long value) { verifiedCutoverTs = value; }
+    // Compiler-owned provenance in the draft snapshot. An absent marker (legacy draft)
+    // never gives permission to rename, even when the current text resembles a template.
+    public record Naming(String nameTemplate, boolean automaticCode, String alignedFrom) {}
+    private Naming naming;
+    public Naming getNaming() { return naming; }
+    public void setNaming(Naming naming) { this.naming = naming; }
+
     private String featureCode;
     private String featureName;
     private String sourceDatasourceCode;

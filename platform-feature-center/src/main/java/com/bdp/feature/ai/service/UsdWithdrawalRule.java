@@ -370,9 +370,7 @@ final class UsdWithdrawalRule {
         intent.setUseFxConversion(true);
         intent.setTargetCurrency("USD");
         intent.setFxLookupCode(rates.get(0).getDatasourceCode());
-        intent.setFeatureName(AiLocalizedTextBuilder.msg(locale,
-                "近"+days+"日每位用戶最大出金金額（逐筆折算 USD）","近"+days+"日每位用户最大出金金额（逐笔折算 USD）",
-                "過去"+days+"日間のユーザー別最大出金額（米ドル換算後）","Maximum USD withdrawal per user over "+days+" days"));
+        intent.setFeatureName(AiLocalizedTextBuilder.withdrawalName(locale, days, "MAX"));
         var output = new LlmDialogueOutput();
         output.setAction("PRODUCE_INTENT");
         output.setIntent(intent);

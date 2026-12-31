@@ -60,6 +60,30 @@ class FxQualifierTest {
         request.setSinkDatasourceId(4L);
     }
 
+    @Test void explicitNamesStayLiteralEvenWhenTheyMatchTheGeneratedText() {
+        request.setPrompt("withdraw by user_id");
+        request.setWindowType("ROLLING");
+        request.setWindowSizeSeconds(11L * 86400);
+        request.setMetricType("MAX");
+        request.setFxQualifier("usd_rate");
+        var generated = compiler.generate(request,metadata).summary();
+        var expected = "按 [user_id] ROLLING USD折算 MIN 特徵";
+        assertEquals(expected,FeatureScriptGeneratorService.alignedName(generated,"MIN"));
+        assertEquals("user_id_usd_withdraw_min",FeatureScriptGeneratorService.alignedCode(generated,"MIN"));
+        request.setFeatureName(generated.getFeatureName());
+        var manual = compiler.generate(request,metadata).summary();
+        assertEquals(generated.getFeatureName(),FeatureScriptGeneratorService.alignedName(manual,"MIN"));
+        assertEquals("user_id_usd_withdraw_min",FeatureScriptGeneratorService.alignedCode(manual,"MIN"));
+        request.setFeatureName(null);
+        request.setFeatureCode(generated.getFeatureCode());
+        var namedCode = compiler.generate(request,metadata).summary();
+        assertEquals(expected,FeatureScriptGeneratorService.alignedName(namedCode,"MIN"));
+        assertEquals(generated.getFeatureCode(),FeatureScriptGeneratorService.alignedCode(namedCode,"MIN"));
+        generated.setNaming(null); // old drafts have no trustworthy naming provenance
+        assertEquals(generated.getFeatureName(),FeatureScriptGeneratorService.alignedName(generated,"MIN"));
+        assertEquals(generated.getFeatureCode(),FeatureScriptGeneratorService.alignedCode(generated,"MIN"));
+    }
+
     private void expectError(String code) {
         var ex = assertThrows(BdpException.class, () -> compiler.generate(request, metadata));
         assertEquals(400, ex.getHttpStatus());

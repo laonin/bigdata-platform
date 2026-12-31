@@ -53,6 +53,7 @@ interface Props {
   check:FeatureCheck;
   draft:FeatureDraftResponse;
   reported:boolean;
+  blockedMessage?:string;
   busy:boolean;
   refresh:()=>Promise<void>;
 }
@@ -91,7 +92,7 @@ function Version({match,draft}:{match:FeatureMatch;draft:FeatureDraftResponse}){
   </article>;
 }
 
-export function AiFeatureCheck({check,draft,reported,busy,refresh}:Props){
+export function AiFeatureCheck({check,draft,reported,busy,refresh,blockedMessage}:Props){
   const {locale,t}=useI18n();
   const m=messages[locale];
   const [open,setOpen]=useState(false);
@@ -114,7 +115,7 @@ export function AiFeatureCheck({check,draft,reported,busy,refresh}:Props){
       <div className="min-w-0 flex-1">
         <p className={warn?'font-semibold':''}>{m[state]}</p>
         {first&&<p className="my-1">{first.featureName} · {first.featureCode} {first.version>0?'· v'+first.version:''}</p>}
-        {!busy&&conflict?<p>{m.blocked}</p>:first&&<p>{m.caution}</p>}
+        {!busy&&conflict?<p>{blockedMessage??m.blocked}</p>:first&&<p>{m.caution}</p>}
         {!busy&&(first||reported)&&incomplete&&<p>{first?m.incomplete:m[kind]}</p>}
       </div>
     </div>
