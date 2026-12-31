@@ -51,7 +51,22 @@ public class TaskController {
     @PostMapping("/folders")
     @RequirePermission("scheduler:task:create")
     ApiResponse<?> folder(@RequestBody Folder folder) {
-        return ApiResponse.ok(store.folder(access.environment(),folder));
+        return ApiResponse.ok(service.createFolder(folder));
+    }
+
+    /** 移動目錄本身，不重寫子目錄或任務。 */
+    @PutMapping("/folders/{id}")
+    @RequirePermission("scheduler:task:edit")
+    ApiResponse<?> moveFolder(@PathVariable long id,@RequestBody FolderMove move) {
+        return ApiResponse.ok(service.moveFolder(id,move));
+    }
+
+    /** 只刪除指定環境下仍為空的目錄。 */
+    @DeleteMapping("/folders/{id}")
+    @RequirePermission("scheduler:task:delete")
+    ApiResponse<?> deleteFolder(@PathVariable long id,@RequestParam long expectedParentId) {
+        service.deleteFolder(id,expectedParentId);
+        return ApiResponse.ok(null);
     }
 
     /** 僅提供不含憑證的執行來源。 */

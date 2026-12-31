@@ -18,6 +18,7 @@ import { EditorRun } from './EditorRun';
 import { executionTarget, requestKey, reviewWholeScript, runText } from './editorRunPolicy';
 import { Properties } from './Properties';
 import { TaskTree } from './TaskTree';
+import {folderCopy} from './folderCopy';
 import { HiveCheck } from './ReplayRisk';
 import {RunSummary} from './RunSummary';
 import {SavedTrialReceipt, savedInputs, trialRevision} from './SavedTrialReceipt';
@@ -155,7 +156,6 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [review,setReview] = useState<Review>();
   const [version,setVersion] = useState(0);
   const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>; trial?:boolean; ignoreSelection?:boolean; wholeAck?:boolean; retry?:boolean; binding?:string; publish?:boolean; analysis?:Lineage}>();
-  const [newFolder,setNewFolder] = useState<{parentId:number;name:string}>();
   const [runId,setRunId] = useState(0);
   const replaceSelection=useRef<ReplaceSelection|null>(null);
   const rangeReader=useRef<EditorRangeReader|null>(null);
@@ -565,6 +565,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     else if(duplicate) errors.code=t('ux.duplicate');
     if(!task.draft.name.trim() || task.draft.name.length>128) errors.name=t('ux.needName');
     if(!task.draft.owner.trim()) errors.owner=t('ux.required');
+    if(task.draft.folderId && !data.folders.some(f=>f.id===task.draft.folderId)) errors.folder=folderCopy[locale].missing;
     if(invalidSource) errors.source=t('ux.noSource');
     if(!task.draft.script.trim()) errors.script=t('ux.needScript');
   }
@@ -627,7 +628,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       <aside className="bd-side bd-panel" data-active={section==='tasks'}>
         <TaskTree storageKey={storageKey} catalog={data} active={task?.id} open={open}
           create={parent => open(newTask(actor,parent),true)} remove={remove}
-          folder={parentId => setNewFolder({parentId,name:''})}
+          dirtyFolders={buffers.filter(b=>b.dirty).map(b=>b.task.draft.folderId)}
           copy={source => open({...newTask(actor),draft:{...source.draft,owner:actor,confirmed:false}},true)}/>
       </aside>
       <Divider side="left" set={tree => setSizes({...sizes,tree})}/>
@@ -826,15 +827,6 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
           update={patch} code={code => change({...task,code})}/> : null}
       </aside>
     </div>
-    {newFolder && <WorkbenchDrawer title={t('off.newFolder')} close={() => setNewFolder(undefined)}>
-      <label className="bd-label">{t('off.folder')}<select value={newFolder.parentId} onChange={e => setNewFolder({...newFolder,parentId:Number(e.target.value)})}>
-        <option value={0}>{t('off.root')}</option>{data.folders.map(f => <option key={f.id} value={f.id}>{f.name} · #{f.id}</option>)}</select></label>
-      <label className="bd-label">{t('off.name')}<input maxLength={128} value={newFolder.name} onChange={e => setNewFolder({...newFolder,name:e.target.value})}/></label>
-      {data.error && <p className="bd-error">{data.error}</p>}
-      <button className="bd-btn primary" disabled={!newFolder.name.trim() || data.busy} onClick={() => data.execute(async () => {
-        await api.folder(newFolder.parentId,newFolder.name.trim());setNewFolder(undefined);
-      })}>{t('common.save')}</button>
-    </WorkbenchDrawer>}
     {task && review?.key === selected && (review.kind === 'lineage'
       ? <LineageReview suggestions={editable?targetNames(task,review.result,occupied):[]}
         adopt={(code,name)=>{change({...task,code,draft:{...task.draft,name}});setSection('basic');setFocused(false);reveal(selected);dismiss();}}

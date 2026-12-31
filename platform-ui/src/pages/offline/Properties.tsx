@@ -1,3 +1,4 @@
+import {folderCopy} from './folderCopy';
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
@@ -7,7 +8,7 @@ import { decisionKeys, engines, putEdge, taskLabel, type Catalog, type Task, typ
 type Props = {alternative?:string;errors?:Record<string,string>;cycle:number[];task:Task; catalog:Catalog; editable:boolean; update:(patch:Partial<Draft>)=>void; code:(value:string)=>void};
 /** 編輯草稿的排程、來源和依賴偏移，透過父層更新當前頁籤，已發佈版本不受影響。 */
 export function Properties({alternative,errors={},cycle,task,catalog,editable,update,code}: Props) {
-  const { t } = useI18n();
+  const { t,locale } = useI18n();
   const { act,has } = usePermission();
   const note=(field:string)=>errors[field] && <span role="alert" className="bd-error">{errors[field]}</span>;
   const draft = task.draft;
@@ -23,6 +24,7 @@ export function Properties({alternative,errors={},cycle,task,catalog,editable,up
   const status=(s:Catalog['sources'][number])=>t(s.availability==='UNVERIFIED'?'ux.srcInvalid':s.availability==='CONFLICT'?'ux.srcConflict':s.availability==='UNMAPPED'?'ux.unmapped':'ux.mapped');
   const blocked=sources.filter(s=>s.availability==='UNVERIFIED'||s.availability==='CONFLICT');
   const folders = catalog.folders;
+  const missingFolder=!!draft.folderId && !folders.some(f=>f.id===draft.folderId);
   return <div className="p-3 space-y-3">
     <fieldset disabled={!editable} className="space-y-3">
       <h3 className="bd-caption">{t('off.basic')}</h3>
@@ -33,7 +35,9 @@ export function Properties({alternative,errors={},cycle,task,catalog,editable,up
       }}>{t('ux.useFree')} · {alternative}</button>}
       <label className="bd-label">{t('off.name')}{note('name')}<input data-field="name" aria-invalid={!!errors.name} value={draft.name} required onChange={e => update({name:e.target.value})}/></label>
       <label className="bd-label">{t('off.owner')}{note('owner')}<input data-field="owner" aria-invalid={!!errors.owner} value={draft.owner} onChange={e => update({owner:e.target.value})}/></label>
-      <label className="bd-label">{t('off.folder')}<select value={draft.folderId} onChange={e => update({folderId:Number(e.target.value)})}>
+      <label className="bd-label">{t('off.folder')}{missingFolder && <span role="alert" className="bd-error">{folderCopy[locale].missing}</span>}
+        <select data-field="folder" aria-invalid={missingFolder} value={draft.folderId} onChange={e => update({folderId:Number(e.target.value)})}>
+        {missingFolder && <option disabled value={draft.folderId}>#{draft.folderId}</option>}
         <option value={0}>{t('off.root')}</option>{folders.map(f => <option key={f.id} value={f.id}>{f.name} · #{f.id}</option>)}
       </select></label>
       <label className="bd-label">{t('off.type')}<select value={draft.type} onChange={e => {
