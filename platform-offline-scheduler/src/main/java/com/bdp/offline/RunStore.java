@@ -79,7 +79,7 @@ public class RunStore {
         return get(env,id,false);
     }
 
-    private Run get(long env,long id,boolean lock) {
+    Run get(long env,long id,boolean lock) {
         return db.query(SELECT+" where t.environment_id=? and i.id=?"+(lock?" for update":""),this::map,env,id)
                 .stream().findFirst()
                 .orElseThrow(()->new BdpException("FORBIDDEN","不可存取此實例",403));

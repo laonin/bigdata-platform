@@ -1,3 +1,4 @@
+import {LostReport} from './LostReport';
 import {HiveCheck} from './ReplayRisk';
 import {RunSummary,recordedAffected} from './RunSummary';
 import { useEffect, useRef, useState } from 'react';
@@ -19,6 +20,7 @@ export function RunLogs({run,locate=false,engine,compact=false,hiveCheckAbove=fa
     has('tab:explorer:doris') && has('explorer:doris:view') && act('explorer:doris:sql');
   const [query,setQuery]=useState('');
   const search=useRef<HTMLInputElement>(null);
+  const readTail=useRef<()=>void>();
   const attemptLabel=(n:number)=>n>0?t('ux.attemptLabel',{count:n}):'—';
   const [retry,setRetry]=useState(0);
   const [choice,setChoice] = useState<{run:number;attempt:number}>();
@@ -40,10 +42,14 @@ export function RunLogs({run,locate=false,engine,compact=false,hiveCheckAbove=fa
     let stale = false;
     let cursor = 0;
     let timer:number|undefined;
+    let reading=false,requested=false;
     const timers=window;
     setPage({scope,chunks:[],loading:true,error:''});
     async function poll() {
       if (stale) return;
+      if(reading){requested=true;return;}
+      reading=true;
+      timers.clearTimeout(timer);
       try {
         const records = await offlineApi.logs(run.id,cursor,displayed);
         if (stale) return;
@@ -60,10 +66,15 @@ export function RunLogs({run,locate=false,engine,compact=false,hiveCheckAbove=fa
         if (!stale && !isAbortError(e)) {
           setPage(prev => prev?.scope!==scope ? prev : {...prev,loading:false,error:'read'});
         }
+      } finally {
+        reading=false;
+        if(requested&&!stale){requested=false;void poll();}
       }
     }
+    readTail.current=()=>void poll();
     void poll();
     return () => {
+      readTail.current=undefined;
       stale=true;
       if (timer!==undefined) timers.clearTimeout(timer);
     };
@@ -87,6 +98,8 @@ export function RunLogs({run,locate=false,engine,compact=false,hiveCheckAbove=fa
       {Array.from({length:run.attemptNo-1},(_,i) => <option key={i} value={i+1}>{attemptLabel(i+1)}</option>)}
     </select>}
     {latest && <RunSummary run={run}/>}
+    {latest && displayed>0 && run.state==='LOST' && has('scheduler:instance:view') && act('scheduler:instance:log') &&
+      <LostReport key={scope} id={run.id} attempt={displayed} readTail={()=>readTail.current?.()}/>}
     {changes && <p className="bd-muted">{browseDoris?'Doris SQL · '+t('ux.browseHint'):t('ux.queryTool')}</p>}
     {latest && !hiveCheckAbove && <HiveCheck run={run}/>}
     {partial && !hiveCheckAbove && <p className="bd-error">{t('ux.partialSql')}</p>}

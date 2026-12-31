@@ -22,9 +22,12 @@ public class RunController {
     private final OfflineAccess access;
     private final RunStore runs;
 
-    public RunController(OfflineAccess access,RunStore runs) {
+    private final LostReconciliation recovery;
+
+    public RunController(OfflineAccess access,RunStore runs,LostReconciliation recovery) {
         this.access=access;
         this.runs=runs;
+        this.recovery=recovery;
     }
 
     /** 依實例識別倒序分頁。 */
@@ -39,6 +42,13 @@ public class RunController {
     @RequirePermission("scheduler:instance:log")
     ApiResponse<?> logs(@PathVariable long id,@RequestParam(defaultValue="0") int attempt,@RequestParam(defaultValue="0") long after) {
         return ApiResponse.ok(runs.logs(access.environment(),id,attempt,after));
+    }
+
+    /** 人工核對失聯的原派發，僅附加缺失的日誌，不改寫實例或嘗試。 */
+    @PostMapping("/instances/{id}/reconcile")
+    @RequirePermission("scheduler:instance:log")
+    ApiResponse<?> reconcile(@PathVariable long id,@RequestParam int attempt) {
+        return ApiResponse.ok(recovery.check(id,attempt));
     }
 
     /** 申請終止指定實例。 */
