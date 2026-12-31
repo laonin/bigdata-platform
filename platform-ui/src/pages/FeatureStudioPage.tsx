@@ -3,6 +3,7 @@ import {requestsUsdCheck} from '../utils/featureExamples';
 import {AiFeatureCheck,AiConflictLink} from '../components/AiFeatureCheck';
 import {checkVisibleFeatures} from '../utils/aiFeatureMatches';
 import {DraftConflict, revisionKey, useRevisionText, validRevision} from '../components/FeatureRevision';
+import {AiWindowExample} from '../components/AiWindowExample';
 import {AiWithdrawalReview} from '../components/AiWithdrawalReview';
 import {withdrawalDays,nextReview,type LiveReview} from '../utils/aiWithdrawalReview';
 import {DraftScope,RuleExample} from '../components/RuleExample';
@@ -1796,6 +1797,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             </section>}
             </>}
 
+            {opts.confirmTestId==='ai-confirm-btn' && !opts.disabled && !archived && !blocked &&
+              opts.activeValidation?.valid && <AiWindowExample
+                key={'window:'+opts.activeDraft.draftId+':'+opts.activeDraft.revision}
+                draft={opts.activeDraft} groovy={opts.groovyVal} python={opts.pythonVal}/>}
             {opts.confirmTestId==='ai-confirm-btn' && listCheck &&
               <AiFeatureCheck key={opts.activeDraft.draftId} check={listCheck} draft={opts.activeDraft}
                 reported={serverConflict} busy={refreshingList} refresh={refreshReviewList}/>}

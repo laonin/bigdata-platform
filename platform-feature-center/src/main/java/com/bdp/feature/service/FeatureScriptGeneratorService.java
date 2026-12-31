@@ -264,6 +264,33 @@ public class FeatureScriptGeneratorService {
                 List.of(lookup), Objects.requireNonNullElse(summary.getWindowSizeSeconds(), 0L)).equals(script);
     }
 
+    // No catalogue lookups or script execution. A historical or inconsistent template gets no example.
+    Long reviewedBucketMs(CoreLogicSummary summary, String groovy, String python, boolean verifiedFx) {
+        if (summary == null || !AI_COMPILER_MODE.equals(summary.getGenerationMode())
+                || !"ROLLING".equals(summary.getWindowType()) || summary.isRequiresOfflineBackfill()
+                || summary.getWindowSizeSeconds() == null || python == null || groovy == null) return null;
+        long seconds = summary.getWindowSizeSeconds();
+        if (seconds < 60 || seconds > 365L * 86400) return null;
+        long bucket = resolveRollingBucketDurationMs("ROLLING", seconds);
+        if (bucket <= 0 || seconds * 1000 % bucket != 0) return null;
+        String header = "    \"window_type\": \"ROLLING\",\n"
+                + "    \"window_size_seconds\": " + seconds + ",\n"
+                + "    \"bucket_duration_ms\": " + bucket + ",\n";
+        if (!python.replace("\r\n", "\n").contains(header)) return null;
+        if (!verifiedFx) {
+            if (summary.getFxTable() != null || summary.getFxQualifier() != null
+                    || summary.getHbaseLookups() != null && !summary.getHbaseLookups().isEmpty()
+                    || summary.getSourceDatasourceCode() == null || summary.getMetricType() == null
+                    || summary.getAmountField() == null || summary.getDimensions() == null
+                    || summary.getDimensions().isEmpty()) return null;
+            var source = new CrossSourceMetadataContext.KafkaSourceSchema();
+            source.setDatasourceCode(summary.getSourceDatasourceCode());
+            if (!renderGroovyScript(summary, source, summary.getAmountField(), summary.getFilterBizType(),
+                    List.of(), seconds).equals(groovy)) return null;
+        }
+        return bucket;
+    }
+
     private String renderGroovyScript(CoreLogicSummary summary,
                                       CrossSourceMetadataContext.KafkaSourceSchema kafka,
                                       String amountField,

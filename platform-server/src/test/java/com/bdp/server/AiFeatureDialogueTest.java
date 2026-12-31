@@ -204,6 +204,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         assertEquals("DEPOSIT",compiled.path("filterTypeValue").asText());
         assertEquals(List.of("user_id","channel"),objectMapper.convertValue(compiled.path("dimensions"),List.class));
         assertEquals(432000,compiled.path("windowSizeSeconds").asInt());
+        assertEquals(86400000,turn.at("/draft/reviewedUtcBucketMs").asLong());
     }
 
     @Test
@@ -1185,6 +1186,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         assertEquals("COUNT",c.path("metricType").asText());
         assertEquals(List.of("user_id","channel"),objectMapper.convertValue(c.get("dimensions"),List.class));
         assertEquals(64800,c.get("windowSizeSeconds").asLong());
+        assertEquals(3600000,result.at("/draft/reviewedUtcBucketMs").asLong());
         assertFalse(result.get("assistantReply").asText().contains("UTC 日"));
     }
 
@@ -1195,11 +1197,13 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         var first=scoped(session,0,"按user_id 与 channel统计过去2天的提款累计金额，折Ｕ后统计",null,true);
         assertEquals("READY_FOR_DRAFT",first.path("status").asText(),first.path("assistantReply").asText());
         assertEquals(172800,first.at("/compiledDraftRequest/windowSizeSeconds").asLong());
+        assertEquals(86400000,first.at("/draft/reviewedUtcBucketMs").asLong());
         var pending=scoped(session,1,"改成最近15分鐘，其他不变。",null,true);
         assertTrue(pending.hasNonNull("bucketOfferId"),pending.path("assistantReply").asText());
         assertFalse(pending.hasNonNull("draft"));
         var accepted=scoped(session,2,"接受 UTC 分桶",pending.get("bucketOfferId").asText(),true);
         assertEquals("READY_FOR_DRAFT",accepted.path("status").asText(),accepted.path("assistantReply").asText());
+        assertEquals(60000,accepted.at("/draft/reviewedUtcBucketMs").asLong());
         var c=accepted.path("compiledDraftRequest");
         assertEquals(List.of("user_id","channel"),objectMapper.convertValue(c.path("dimensions"),List.class));
         assertEquals(900,c.path("windowSizeSeconds").asLong());

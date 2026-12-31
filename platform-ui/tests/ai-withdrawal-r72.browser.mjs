@@ -118,6 +118,28 @@ for(const [lang,width,height] of [['zh-TW',375,812],['en',1366,768],['ja',320,56
      const {inspectReview}=await import('./ai-review-r76.browser.mjs');
      await inspectReview(page,lang,process.env.R76_REVIEW);
    }
+   if(process.env.R197_WINDOW==='1'){
+     assert.equal(result.draft.reviewedUtcBucketMs,86400000);
+     const example=get('ai-window-example');
+     const title=example.locator('summary');
+     assert.equal(await title.innerText(),({'zh-TW':'查看時間範例','zh-CN':'查看时间示例',en:'View time example',ja:'時間の例を見る'})[lang]);
+     assert.equal(await example.evaluate(el=>el.open),false);
+     await title.scrollIntoViewIfNeeded();
+     if(width<=375) await title.tap();
+     else {await title.focus();await title.press('Enter')}
+     await example.locator('dl').waitFor();
+     assert.deepEqual(await example.locator('dd').allInnerTexts(),[
+       '2026-12-31 12:34:56 UTC','2026-12-29 00:00:00 UTC','2026-12-28 12:34:56 UTC'
+     ]);
+     assert.match(await example.innerText(),/72/);
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+     await example.evaluate(el=>el.scrollIntoView({block:'center'}));
+     await shot('example');
+     await title.press('Space');
+     assert.equal(await example.evaluate(el=>el.open),false);
+     assert.equal(messages.length,1);
+     assert.ok(await warning.isVisible());
+   }
    const consent=get('ai-fx-consent').locator('input');
    assert.equal(await consent.isChecked(),false);
    await consent.check();
@@ -129,6 +151,15 @@ for(const [lang,width,height] of [['zh-TW',375,812],['en',1366,768],['ja',320,56
    const edited=await submit(send);
    assert.equal(edited.status,'READY_FOR_DRAFT');
    assert.equal(edited.structuredIntent.windowValue,7);
+   if(process.env.R197_WINDOW==='1'){
+     const example=get('ai-window-example');
+     await example.locator('summary').waitFor();
+     assert.equal(await example.evaluate(el=>el.open),false);
+     await example.locator('summary').click();
+     await example.locator('dl').waitFor();
+     assert.equal(await example.locator('dd').nth(1).innerText(),'2026-12-25 00:00:00 UTC');
+     await example.locator('summary').click();
+   }
    await get('usd-scope').filter({hasText:'7'}).waitFor();
    assert.equal(await consent.isChecked(),false);
    await shot('edit');
@@ -152,8 +183,10 @@ for(const [lang,width,height] of [['zh-TW',375,812],['en',1366,768],['ja',320,56
    await get('usd-scope').waitFor();
    await back.click();
    await get('ai-binding').click();
+   assert.notEqual(source,'9001');
    await get('ai-source-select').selectOption('9001');
    assert.equal(await get('usd-scope').count(),0);
+   if(process.env.R197_WINDOW==='1')assert.equal(await get('ai-window-example').count(),0);
    assert.ok(await get('ai-confirm-btn').isDisabled());
    assert.equal(messages.length,4);
  }

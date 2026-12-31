@@ -1270,12 +1270,17 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         // Preserve the old response for historical rows, but never treat that default as evidence.
         resp.setValidationResult(validation != null ? validation : ScriptValidationResult.passed());
         if ("DRAFT_REVIEW".equals(resp.getStage()) && "COMPILER_TEMPLATE".equals(resp.getScriptOrigin())
-                && resp.getLookupDatasourceIds() != null && resp.getLookupDatasourceIds().size() == 1
+                && resp.getLookupDatasourceIds() != null
                 && validation != null && validation.isValid() && validation.getViolations().isEmpty()
                 && resp.getPythonScript() != null
-                && ScriptDigestHelper.sha256Normalized(resp.getPythonScript()).equals(resp.getTemplateDigest())
-                && scriptGenerator.matchesFxTemplate(resp.getCoreLogicSummary(), resp.getGroovyScript())) {
-            resp.setFxReviewPolicy("USD_PARITY_MISSING_ZERO_V1");
+                && ScriptDigestHelper.sha256Normalized(resp.getPythonScript()).equals(resp.getTemplateDigest())) {
+            boolean verifiedFx = resp.getLookupDatasourceIds().size() == 1
+                    && scriptGenerator.matchesFxTemplate(resp.getCoreLogicSummary(), resp.getGroovyScript());
+            if (verifiedFx) resp.setFxReviewPolicy("USD_PARITY_MISSING_ZERO_V1");
+            if (verifiedFx || resp.getLookupDatasourceIds().isEmpty()) {
+                resp.setReviewedUtcBucketMs(scriptGenerator.reviewedBucketMs(resp.getCoreLogicSummary(),
+                        resp.getGroovyScript(), resp.getPythonScript(), verifiedFx));
+            }
         }
         resp.setMetadataContext(metadata);
         resp.setCreatedAt(entity.getCreatedAt());

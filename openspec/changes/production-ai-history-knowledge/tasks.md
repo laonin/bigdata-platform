@@ -36,3 +36,5 @@
 - [x] R187 以當輪確認代替重打完整時間條件，見 docs/ux-review/r187/matrix.md。
 
 - [x] R192 保留已明示的原幣分組並核對後續修改與編譯結果，見 docs/ux-review/r192/matrix.md。
+
+- [x] R197 核對日窗轉分鐘的純規則對話與 UTC 分桶範例。見 docs/ux-review/r197/matrix.md。

@@ -354,6 +354,7 @@ export interface FeatureDraftResponse {
   environmentId?: number;
   fxReviewRequired?: boolean;
   fxReviewPolicy?: string | null;
+  reviewedUtcBucketMs?: number | null;
   draftId: string;
   stage: 'DRAFT_REVIEW' | 'CONFIRMED' | string;
   revision: number;
