@@ -411,12 +411,16 @@ public class AiFeatureDialogueService {
                 requestText = last.getUserMessage();
         }
         var lastTurn = sameBindings && !history.isEmpty() ? history.get(history.size()-1) : null;
-        // Knowledge turns never resolve or cancel a pending filter, even beyond the prompt history limit.
-        var instruction = sameBindings ? snap.lastInstruction() : null;
+        // A knowledge answer neither changes the metric under review nor authorizes undo.
+        // Keep parse/refill on the adjacent turn. Only display-only status review may look further back.
+        var instruction = snap.lastInstruction();
+        var reviewPrior = sameBindings && instruction != null && "READY_FOR_DRAFT".equals(instruction.getStatus())
+                ? snap.currentIntent() : null;
         List<String> issues = instruction != null && "NEEDS_CLARIFICATION".equals(instruction.getStatus())
                 && UsdWithdrawalRule.PROVIDER.equals(instruction.getProviderId())
                 ? readList(instruction.getValidationIssuesJson(), new TypeReference<>() {}) : List.of();
-        var statusReview = UsdWithdrawalRule.statusReview(userMessage, locale, metadata, preferredDsId, prior, issues);
+        var statusReview = UsdWithdrawalRule.statusReview(userMessage, locale, metadata, preferredDsId, reviewPrior,
+                sameBindings ? issues : UsdWithdrawalRule.withoutStatusScope(issues));
         boolean offerOriginalText = statusReview != null && prior != null && lastTurn != null && lastTurn.getTurnIndex() == expectedTurnCount
                 && lastTurn.getDraftId() != null && lastTurn.getDraftId().equals(sessionSnap.getCurrentDraftId())
                 && UsdWithdrawalRule.PROVIDER.equals(lastTurn.getProviderId())

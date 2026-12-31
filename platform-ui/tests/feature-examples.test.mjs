@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {requestsUsdCheck,localRule,originalCurrencyOption,requiredFields,evaluateExample,matchesRule} from '../src/utils/featureExamples.ts';
 
 test('route status revisions only after a platform rule',()=>{
-  for(const message of ['只看成功','只算成功订单','成功した出金のみ','Only successful withdrawals','status=1']){
+  for(const message of ['只看成功','只算成功订单','成功した出金のみ','Only successful withdrawals','status=1','order_state=1','state ＝ 0','只 看 成 功']){
     assert.equal(requestsUsdCheck(message,true),true);
     assert.equal(requestsUsdCheck(message,false),false);
     assert.equal(localRule(message),undefined);

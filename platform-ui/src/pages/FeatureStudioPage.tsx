@@ -1296,7 +1296,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const canChat = dialogue && aiReady && !aiStatusLoading && !aiModelSwitching;
   const allowLocal = dialogue && !isViewer;
   // Only route the offline request. The server verifies the entire instruction and every binding.
-  const usdHint = requestsUsdCheck(aiInput,aiTurns[aiTurns.length-1]?.providerId==='platform-rule');
+  const instruction = aiTurns.slice().reverse().find(turn=>turn.status!=='KNOWLEDGE_ANSWER');
+  const usdHint = requestsUsdCheck(aiInput,instruction?.providerId==='platform-rule');
   const localUsd = !canChat && allowLocal && usdHint && !aiStatusLoading && !aiModelSwitching;
   const aiSources=kafkaSources.filter(k=>k.status==='ACTIVE'&&k.physicalVerified!==false);
   const aiSource=aiSourcePick!=null ? aiSources.find(k=>k.id===aiSourcePick) : aiSources.length===1?aiSources[0]:undefined;
@@ -1323,7 +1324,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       job:aiJob?.id??aiJobPick,scope:aiScopeAtSend,reply});
   },[aiSessionId,aiInput,aiSourcePick,aiSinkPick,aiJobPick,aiScope,aiScopeAtSend,reply,notes,chats]);
   const latestTurn=aiTurns[aiTurns.length-1];
-  const statusPending=latestTurn?.validationIssues?.some(issue=>/^USD_WITHDRAWAL_(SUCCESS|STATUS)_PENDING:/.test(issue));
+  const statusPending=latestTurn?.validationIssues?.some(issue=>issue==='STATUS_SCOPE_REQUIRED'||/^USD_WITHDRAWAL_(SUCCESS|STATUS)_PENDING:/.test(issue));
   const bindingChanged=aiScopeAtSend!=null && aiScopeAtSend!==aiScope;
   const needsFreshSession=!!aiSessionId && ((conversationJob!=null && !aiJob) || bindingChanged);
   const canUndo=!!(undoText && statusPending && !needsFreshSession && aiScopeAtSend===aiScope &&

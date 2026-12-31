@@ -88,7 +88,7 @@ final class UsdWithdrawalRule {
     }
 
     private static final Pattern STATUS = Pattern.compile(
-            "成功|[狀状][態态]|失[敗败]|ステータス|success|succeed|status|result_code|failed");
+            "成功|[狀状][態态]|失[敗败]|ステータス|success|succeed|status|result_code|failed|order_state|state[=:<>!]");
     private static final Pattern ONLY_SUCCESS = Pattern.compile(
             "(?:只|僅|仅)(?:看|要|算|計|计|統計|统计|保留)?成功的?(?:出金|交易|訂單|订单)?"
             + "|成功(?:した)?(?:出金|取引|注文)?のみ"
@@ -96,6 +96,13 @@ final class UsdWithdrawalRule {
             + "|successful(?:withdrawals?|orders?|transactions?)only");
     private static final Pattern SUCCESS_SUFFIX = Pattern.compile("(?:" + ONLY_SUCCESS.pattern() + ")$");
     private static final Pattern PENDING_STATUS = Pattern.compile("USD_WITHDRAWAL_(SUCCESS|STATUS)_PENDING:([1-9][0-9]{0,2})");
+    private static final List<String> SCOPE_REQUIRED = List.of("STATUS_SCOPE_REQUIRED");
+
+    // A new binding invalidates the previous scope, never the fact that a filter was unresolved.
+    static List<String> withoutStatusScope(List<String> issues) {
+        return issues.equals(SCOPE_REQUIRED) || (issues.size() == 1 && PENDING_STATUS.matcher(issues.get(0)).matches())
+                ? SCOPE_REQUIRED : List.of();
+    }
 
     static boolean canRefill(String original, String correction, StructuredFeatureIntent prior,
                              StructuredIntentValidator.ValidationOutcome outcome) {
@@ -119,17 +126,18 @@ final class UsdWithdrawalRule {
         boolean blocked = pending.matches();
         boolean known = !combined && sameMetric(prior) && prior.isUseFxConversion() && "USD".equals(prior.getTargetCurrency());
         boolean success = combined || ONLY_SUCCESS.matcher(text).matches();
-        if (!blocked && !success && !(known && STATUS.matcher(text).find())) return null;
+        boolean scopeRequired = previousIssues.equals(SCOPE_REQUIRED);
+        if (!blocked && !scopeRequired && !success && !(known && STATUS.matcher(text).find())) return null;
         if (!combined && prior != null && !known && !blocked) return null; // keep other metrics on their original path
 
         if (!combined && !known && !blocked) {
             String missing = AiLocalizedTextBuilder.msg(locale,
-                    "無法在目前來源確認原需求。請選好來源，連同狀態條件一起描述完整需求。未產稿。",
-                    "无法在当前来源确认原需求。请选择来源，连同状态条件一起描述完整需求。未生成草稿。",
-                    "このソースで元の条件を確認できません。ソースを選び、状態を含む条件全体を再入力してください。下書きはありません。",
-                    "No verified request for this source. Select a source and restate the full request including status. No draft.");
+                    "狀態限制尚未套用，未產稿。無法確認目前來源的原需求。請重新指定期間、分組、交易類型和折算方式。若仍需只看成功，請先核實來源已篩選成功交易。",
+                    "状态限制尚未应用，未生成草稿。无法确认当前来源的原需求。请重新指定期间、分组、交易类型和折算方式。如仍需只看成功，请先核实来源已筛选成功交易。",
+                    "状態条件は未適用で、下書きはありません。期間、集計キー、取引種別、換算方法を再指定してください。成功のみが必要なら、ソースが成功取引に限定されているか確認してください。",
+                    "Status filter not applied. No draft. Restate the period, grouping, transaction type and conversion for this source. If success is required, first verify that the source contains only successful transactions.");
             return new StructuredIntentValidator.ValidationOutcome("NEEDS_CLARIFICATION", missing, List.of(missing),
-                    List.of(), List.of("STATUS_SCOPE_REQUIRED"), null, null, null);
+                    List.of(), SCOPE_REQUIRED, null, null, null);
         }
 
         int days = combined ? combinedDays : blocked ? Integer.parseInt(pending.group(2)) : prior.getWindowValue();
@@ -146,17 +154,8 @@ final class UsdWithdrawalRule {
                 "「只看成功」尚未套用。", "“只看成功”尚未应用。", "「成功のみ」は未適用です。", "Success only is not applied.")
                 : AiLocalizedTextBuilder.msg(locale, "狀態限制尚未套用。", "状态限制尚未应用。",
                         "状態条件は未適用です。", "The status condition is not applied.");
-        String reason = statusField ? AiLocalizedTextBuilder.msg(locale,
-                "有狀態欄，但未核實欄值含義，不能按值篩選。", "有状态字段，但未核实字段值含义，不能按值筛选。",
-                "状態列はありますが、値の意味が未確認で絞り込めません。", "A status column exists, but its values are unverified and cannot be filtered.")
-                : AiLocalizedTextBuilder.msg(locale,
-                "來源缺少可核對的狀態欄。", "来源缺少可核对的状态字段。",
-                "確認可能な状態列がありません。", "No verifiable status column was found.");
-        String next = AiLocalizedTextBuilder.msg(locale,
-                "請先核對來源的狀態欄和代碼，或改用已按條件篩選的來源再提交完整需求。目前無有效草稿。",
-                "请先核对来源的状态字段和代码，或改用已按条件筛选的来源再提交完整需求。当前无有效草稿。",
-                "状態列とコードを確認するか、絞り込み済みのソースで条件全体を再入力してください。有効な下書きはありません。",
-                "Verify the status field and codes, or select a prefiltered source and resubmit the full request. No active draft.");
+        String reason = StructuredIntentValidator.statusReason(locale, statusField);
+        String next = StructuredIntentValidator.statusRecovery(locale);
         var rates = rates(metadata);
         boolean rateOk = rates.size()==1 && singleRate(rates.get(0))
                 && (!known || rates.get(0).getDatasourceCode().equals(prior.getFxLookupCode()));
