@@ -62,3 +62,5 @@
 - [x] QA218 驗證明確撤銷的歷史範圍，見 docs/ux-review/qa218-history/matrix.md。
 
 - [x] QA218 分離篩選和指定的換算目標，見 docs/ux-review/qa218-filters/matrix.md。
+
+- [x] QA221 聚合替換、撤銷折算及重述維度的多輪核對，見 docs/ux-review/qa221-followup/matrix.md。
