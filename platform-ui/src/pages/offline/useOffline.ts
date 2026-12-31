@@ -25,10 +25,11 @@ export function useOffline(editing=true) {
   const [readFailed,failRead]=useState(false);
   const [selected,setSelected]=useState(0);
   const context=useRef({});
+  const [cyclePublishId,setCyclePublishId] = useState<number>();
   const [cycle,setCycle] = useState<ReturnType<typeof cyclePath>>([]);
   const [slotIssue,setSlotIssue]=useState<number>();
   const openSlotSettings=useRef<(consumer:number)=>void>();
-  const setError = useCallback((message:string) => { changeError(message); setCycle([]); setSlotIssue(undefined); }, []);
+  const setError = useCallback((message:string) => { changeError(message); setCycle([]); setCyclePublishId(undefined); setSlotIssue(undefined); }, []);
   const [message,setMessage] = useState('');
   // A response for an earlier tab must not become a diagnostic on the next one.
   const selectTask=useCallback((key:number)=>setSelected(key),[]);
@@ -39,7 +40,7 @@ export function useOffline(editing=true) {
   const [auto,setAuto] = useState(true);
   const reads = useRef({catalog:0,activity:0});
   const live = useRef(true);
-  const report = useCallback((e:unknown,kind:'trial'|'read'|'action'='read') => {
+  const report = useCallback((e:unknown,kind:'trial'|'read'|'action'='read',publishId?:number) => {
     if (isAbortError(e) || !live.current) return;
     const overlap=overlapMessage(e,locale);
     if(overlap){setError(overlap);return;}
@@ -66,6 +67,7 @@ export function useOffline(editing=true) {
       code==='INVALID_EDITOR_SQL'||code==='UNSUPPORTED_SQL'?text.invalid:text.denied;
     changeError(hint?t(hint):code==='DAG_CYCLE_DETECTED'?text.cycle:code==='STALE_REVISION'?text.stale:
       kind==='trial'?trial:kind==='read'?text.read:text.failed);
+    setCyclePublishId(e instanceof ApiError && e.status===409 && e.code==='DAG_CYCLE_DETECTED' ? publishId : undefined);
     setCycle(e instanceof ApiError && e.code === 'DAG_CYCLE_DETECTED' ? cyclePath(e.details) : []);
   },[t,locale,setError]);
   const polling = useRef(false);
@@ -136,7 +138,7 @@ export function useOffline(editing=true) {
     return () => window.clearInterval(timer);
   },[auto,busy,refreshActivity]);
 
-  async function execute(action:()=>Promise<unknown>, reload = true, trial = false) {
+  async function execute(action:()=>Promise<unknown>, reload = true, trial = false, publishId?:number) {
     if (busy) return;
     const origin=context.current;
     const trigger = document.activeElement;
@@ -150,7 +152,7 @@ export function useOffline(editing=true) {
       }
     } catch (e) {
       if(e instanceof PublishDenied && live.current)setRejection(e);
-      else if(origin===context.current)report(e,trial?'trial':reload?'action':'read');
+      else if(origin===context.current)report(e,trial?'trial':reload?'action':'read',publishId);
       if(origin!==context.current)return;
       if (e instanceof ApiError && e.status===403 && e.code==='CLUSTER_IDENTITY_UNAVAILABLE') {
         requestAnimationFrame(()=>{
@@ -166,6 +168,6 @@ export function useOffline(editing=true) {
   return {selectTask,slotIssue,openSlotSettings,runState,runRefresh,readFailed,clearRead:()=>failRead(false),
     rejection:editing&&selected===rejection?.taskId?rejection:undefined,clearRejection:()=>setRejection(undefined),
     // Dismissing a read error cannot certify an empty catalog. Activity is independent.
-    ...(catalog??emptyCatalog),catalogReady:!!catalog && !catalog.sourceError,...activity,auto,setAuto,refresh,execute,loading,busy,message,error,cycle,setError,report};
+    ...(catalog??emptyCatalog),catalogReady:!!catalog && !catalog.sourceError,...activity,auto,setAuto,refresh,execute,loading,busy,message,error,cycle,cyclePublishId,setError,report};
 }
 export type Workspace = ReturnType<typeof useOffline>;

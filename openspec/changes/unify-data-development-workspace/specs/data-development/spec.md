@@ -891,3 +891,10 @@ The authenticated worker bridge SHALL preserve HTTP 403 and expose only the fixe
 - **WHEN** 使用者在版本抽屜關閉後、下一次畫面更新前將焦點移回編輯器
 - **THEN** 工作台 MUST 保持使用者所選的焦點。只有同一工作區失去焦點時才回到原入口。
 - **AND** 有未儲存的輸入時，取消複製 SHALL 保留文字、未儲存狀態及版本抽屜。只有明確確認才能替換本地稿，且不能自動送出儲存。
+
+### Requirement: Explain publication cycles without mutating the graph
+The workspace SHALL distinguish the proposed links from the published upstream links on a publication cycle rejection and limit path disclosure to authorized visible tasks.
+
+#### Scenario: A draft removal has not replaced a published edge
+- **WHEN** a reverse dependency is rejected with a publication cycle
+- **THEN** explain the unchanged published graph and the required review order, without editing dependencies or retrying the operation

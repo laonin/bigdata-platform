@@ -1,3 +1,4 @@
+import {CycleNotice} from './CycleNotice';
 import {feedback} from './actionFeedback';
 import {WorkspaceVisible} from '../../hooks/useVisibleOverlay';
 import {ModuleBoundary} from '../../components/ModuleBoundary';
@@ -63,14 +64,11 @@ export default function OfflinePage({active=true,user,env,datasources,target,fin
         </span>
         <button aria-label={t('common.close')} onClick={data.clearRejection}><X size={15}/></button>
       </div>}
-    {data.error ? <div className="bd-row bd-error" role="alert" tabIndex={-1} data-testid={denial?"offline-refresh-error":"offline-action-error"}><div className="min-w-0 flex-1">
+    {data.error ? <div className="bd-row bd-error" role="alert" tabIndex={-1} data-testid={denial?"offline-refresh-error":"offline-action-error"}>
+      <div className={data.cyclePublishId!==undefined?"min-w-0 basis-full sm:flex-1":"min-w-0 flex-1"}>
         {data.error}
-        {!!data.cycle.length && <ol className="bd-row mt-1">
-          {data.cycle.map(({id,name},index) => <li key={index} className="bd-row">
-            {index>0 && <span aria-hidden="true" className="font-bold text-rose-600">→</span>}
-            <span className="rounded border border-rose-400 px-2 font-mono">{name} · #{id}</span>
-          </li>)}
-        </ol>}
+        {studio && (data.cycle.length>0 || data.cyclePublishId!==undefined) &&
+          <CycleNotice tasks={data.tasks} path={data.cycle} publishId={data.cyclePublishId}/>}
       </div>
       {editing && data.slotIssue!==undefined
         ? <button className="bd-btn" data-testid="open-slot-settings" disabled={data.busy}

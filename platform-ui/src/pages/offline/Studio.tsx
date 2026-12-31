@@ -890,6 +890,6 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       ' · ' + confirm.task.draft.type + ' · ' + confirm.task.draft.cron + ' · ' + confirm.task.draft.zone : ''}
       confirmLabel={confirm?.trial?runLabels.whole:t('common.confirm')} confirmDisabled={trialChanged || confirm?.wholeAck===false}
       cancelLabel={t('common.cancel')} busy={data.busy}
-      onCancel={() => setConfirm(undefined)} onConfirm={() => {if (confirm && !trialChanged && confirm.wholeAck!==false) void data.execute(confirm.ok,true,confirm.trial);setConfirm(undefined);}}/>
+      onCancel={() => setConfirm(undefined)} onConfirm={() => {if (confirm && !trialChanged && confirm.wholeAck!==false) void data.execute(confirm.ok,true,confirm.trial,confirm.publish?confirm.task.id:undefined);setConfirm(undefined);}}/>
   </>;
 }

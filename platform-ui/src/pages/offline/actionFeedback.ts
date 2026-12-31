@@ -7,7 +7,7 @@ export const feedback = {
   denied:'全稿試跑遭拒。請核對任務版本、來源和試跑權限。',
   stale:'此版本已過期。請讀取最新狀態並比對草稿，再決定是否執行。',
   failed:'操作未獲確認。請先核對最新狀態，避免重複提交。',
-  cycle:'依賴形成循環。請核對下列任務的上下游關係。'
+  cycle:'依賴形成循環。'
  },
  'zh-CN': {
   status:'重新读取状态',read:'读取失败。页面数据可能过期，请检查连接和读取权限。',
@@ -16,7 +16,7 @@ export const feedback = {
   denied:'全稿试跑被拒绝。请核对任务版本、来源和试跑权限。',
   stale:'此版本已过期。请读取最新状态并比对草稿，再决定是否执行。',
   failed:'操作未获确认。请先核对最新状态，避免重复提交。',
-  cycle:'依赖形成循环。请核对下列任务的上下游关系。'
+  cycle:'依赖形成循环。'
  },
  en: {
   status:'Refresh status',read:'Could not load data. Displayed values may be stale. Check your connection and read access.',
@@ -25,7 +25,7 @@ export const feedback = {
   denied:'Saved script rejected. Check the revision, data source and test run permissions.',
   stale:'This revision is out of date. Refresh status and compare drafts before running.',
   failed:'Action unconfirmed. Check current status before submitting again.',
-  cycle:'Circular dependency. Check the upstream and downstream tasks below.'
+  cycle:'Circular dependency.'
  },
  ja: {
   status:'状態を再取得',read:'読み込みに失敗しました。表示が古い可能性があります。接続と閲覧権限を確認してください。',
@@ -34,6 +34,6 @@ export const feedback = {
   denied:'全文の試行が拒否されました。版、データソース、試行権限を確認してください。',
   stale:'古い版です。実行前に状態を再取得し、下書きを比較してください。',
   failed:'操作結果が不明です。再送する前に現在の状態を確認してください。',
-  cycle:'循環依存があります。以下のタスクの依存関係を確認してください。'
+  cycle:'循環依存があります。'
  }
 } as const;
