@@ -26,8 +26,33 @@ final class TradeIntentCheck {
     private static final Map<String,Pattern> METRICS = Map.of(
             "MAX", Pattern.compile("最大|最高|max(?:imum)?"),
             "MIN", Pattern.compile("最小|最低|min(?:imum)?(?:amount|value|withdraw|deposit|\\b)"),
-            "SUM", Pattern.compile("[總总][額额]|加[總总]|合[計计]|[總总]和|累[計计]金[額额]|sum|totalamount"),
+            "SUM", Pattern.compile("[總总]金?[額额]|加[總总]|合[計计]|[總总]和|累[計计]金[額额]|sum|totalamount"),
             "COUNT", Pattern.compile("次[數数]|[筆笔][數数]|件数|count|numberof(?:transactions|deposits|withdrawals)"));
+
+    static String confirmedTerms(String text, TradeScope scope, String locale) {
+        var terms = new ArrayList<String>();
+        if (scope.direction()==TradeScope.Direction.DEPOSIT)
+            terms.add(AiLocalizedTextBuilder.msg(locale,"入金","入金","入金","deposit")+" (DEPOSIT)");
+        if (scope.direction()==TradeScope.Direction.WITHDRAW)
+            terms.add(AiLocalizedTextBuilder.msg(locale,"出金","出金","出金","withdrawal")+" (WITHDRAW)");
+        var metrics = METRICS.entrySet().stream().filter(e->e.getValue().matcher(text).find()).toList();
+        if (metrics.size()==1) {
+            String metric=metrics.get(0).getKey();
+            String label=switch(metric) {
+                case "MAX" -> AiLocalizedTextBuilder.msg(locale,"單筆最大值","单笔最大值","最大値","maximum");
+                case "MIN" -> AiLocalizedTextBuilder.msg(locale,"單筆最小值","单笔最小值","最小値","minimum");
+                case "SUM" -> AiLocalizedTextBuilder.msg(locale,"總額","总额","合計","total");
+                default -> AiLocalizedTextBuilder.msg(locale,"筆數","笔数","件数","count");
+            };
+            terms.add(label+" ("+metric+")");
+        }
+        if (USER.matcher(text).find()) terms.add(AiLocalizedTextBuilder.msg(locale,"用戶","用户","ユーザー","user")+" (user_id)");
+        if (scope.channel()) terms.add(AiLocalizedTextBuilder.msg(locale,"渠道","渠道","チャネル","channel")+" (channel)");
+        if (NATIVE.matcher(text).find()) terms.add(AiLocalizedTextBuilder.msg(locale,"原幣不折算","原币不折算","換算なし","no conversion"));
+        else if (CONVERT.matcher(text).find() && !scope.unsupportedTarget())
+            terms.add(AiLocalizedTextBuilder.msg(locale,"折算 USD","折算 USD","USD 換算","convert to USD"));
+        return terms.isEmpty() ? "" : String.join(" · ",terms)+"。";
+    }
 
     static Set<String> differences(String message, StructuredFeatureIntent previous, StructuredFeatureIntent raw,
                                    List<String> dimensions, String metric, String direction, String window,

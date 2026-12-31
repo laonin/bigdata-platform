@@ -63,7 +63,7 @@ record TradeWindow(String literal, long seconds, boolean days, boolean multiple)
         String boundary = size==86400 ? msg(loc,"UTC 日","UTC 日","UTC 日","UTC day")
                 : size==3600 ? msg(loc,"UTC 小時","UTC 小时","UTC 時間","UTC hour")
                 : msg(loc,"UTC 分鐘","UTC 分钟","UTC 分","UTC minute");
-        String display=literal;
+        String display=literal.replace("鍾","鐘");
         if ("zh-TW".equals(loc)) display=display.replace("小时","小時").replace("个","個").replace("分钟","分鐘");
         if ("zh-CN".equals(loc)) display=display.replace("小時","小时").replace("個","个").replace("分鐘","分钟");
         String start = msg(loc,
@@ -85,6 +85,13 @@ record TradeWindow(String literal, long seconds, boolean days, boolean multiple)
                 "如接受，请编辑完整需求并写明“近"+seconds/86400+"天”后重发。",
                 "同意する場合、依頼全体を「直近"+seconds/86400+"日」に修正して再送してください。",
                 " If acceptable, resubmit the full request specifying "+seconds/86400+" days.");
+        if (prior==1) {
+            range = msg(loc,
+                    "。只涵蓋前一整桶及當前桶至各組最近合格事件（回補至截止時刻），無法精確回推整段時長。",
+                    "。仅包括上一整桶和当前桶到各组最近合格事件（回补到截止时刻），无法精确回推整段时长。",
+                    "。直前の区間と現在の区間の最終対象イベントまで（再計算は締切まで）で、指定した経過時間より短くなります。",
+                    " buckets. Only the previous bucket and the current one through the latest eligible event (backfill cutoff) are included.");
+        }
         return start + range + msg(loc,
                 "若接受，請移除精確限制，在完整需求末加「，接受"+boundary+"分桶」重送。",
                 "如接受，请移除精确限制，在完整需求末加“，接受"+boundary+"分桶”重发。",

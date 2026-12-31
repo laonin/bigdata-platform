@@ -92,4 +92,31 @@ class TradeClarificationTest {
         assertEquals("CLARIFY",UsdWithdrawalRule.parse("截止現在的充值金額","en",ctx,11L,null,false).getAction());
         assertNull(UsdWithdrawalRule.parse("按用户核对近5日入金原币金额","zh-CN",ctx,11L,null,false));
     }
+    @ParameterizedTest @ValueSource(strings={
+            "不用统计入金。这次麻煩做个特征。我要看提現，口徑是最大一笔金额，金额都折算成美元，粒度是每个人的各个渠道，时间取过去120分鍾。",
+            "排除存款，按每個人的各個渠道算最近120分鐘提款最高金額，折算USD",
+            "近120分钟按用户、渠道统计出金最大金额，折成美元，不用算入金"})
+    void correctionKeepsPositiveDirectionAndOnlyQueriesTime(String text) {
+        for (var loc:List.of("zh-TW","zh-CN","ja","en")) {
+            for (boolean local:List.of(true,false)) {
+                var result=UsdWithdrawalRule.parse(text,loc,ctx,11L,null,local);
+                assertEquals("CLARIFY",result.getAction());
+                assertNull(result.getIntent());
+                String reply=result.getClarificationQuestions().get(0);
+                for(String token:List.of("WITHDRAW","MAX","USD","user_id","channel","UTC","120"))
+                    assertTrue(reply.contains(token),reply);
+                assertFalse(reply.contains("DEPOSIT")||reply.contains("入金"),reply);
+            }
+        }
+    }
+
+    @Test void contrastDoesNotInventDirectionOrReverseNegation() {
+        assertEquals(TradeScope.Direction.DEPOSIT,TradeScope.read("不用計算提款,改成入金").direction());
+        assertEquals(TradeScope.Direction.AMBIGUOUS,TradeScope.read("不要計算入金").direction());
+        assertEquals(TradeScope.Direction.AMBIGUOUS,TradeScope.read("提款和充值").direction());
+        var reply=clarification("不要統計入金，近120分鐘按用戶提現最大金額，不折美元","zh-TW",null);
+        assertTrue(reply.contains("原幣"),reply);
+        assertFalse(reply.contains("USD"),reply);
+    }
+
 }

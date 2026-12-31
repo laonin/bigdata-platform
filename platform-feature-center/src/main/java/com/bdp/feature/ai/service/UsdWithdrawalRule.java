@@ -263,8 +263,7 @@ final class UsdWithdrawalRule {
                         "バケットを確認しました。日単位の組み込み規則では未対応です。手動で設定を確認してください。",
                         "Buckets acknowledged. Built-in daily rules cannot create this draft. Review the period in manual rules."));
             }
-            String context = scope.direction()==TradeScope.Direction.DEPOSIT
-                    ? AiLocalizedTextBuilder.msg(locale,"入金","入金","入金","deposit")+" · " : "";
+            String context = TradeIntentCheck.confirmedTerms(text,scope,locale);
             if (sameMetric(prior) && scope.direction()==TradeScope.Direction.UNSPECIFIED
                     && window.seconds()>86400 && window.seconds()%86400==0)
                 return clarify(AiLocalizedTextBuilder.msg(locale,

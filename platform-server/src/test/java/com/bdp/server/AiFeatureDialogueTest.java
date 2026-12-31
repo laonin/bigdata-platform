@@ -253,6 +253,30 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void correctedWithdrawalNeedsOnlyBucketConsentAndKeepsAllKeys() throws Exception {
+        var session=createSession("zh-TW");
+        String full="不用统计入金。这次麻煩做个特征。我要看提現，口徑是最大一笔金额，金额都折算成美元，粒度是每个人的各个渠道，时间取过去120分鍾。";
+        MockProviderConfig.HANDLER.set(msgs->{throw new AssertionError("No model needed");});
+        var turn=sendTurn(session,full,"zh-TW");
+        assertEquals("NEEDS_CLARIFICATION",turn.path("status").asText());
+        assertFalse(turn.hasNonNull("draft"));
+        for (var key:List.of("MAX","WITHDRAW","user_id","channel","USD","UTC 小時","120分鐘"))
+            assertTrue(turn.path("assistantReply").asText().contains(key),turn.path("assistantReply").asText());
+        MockProviderConfig.HANDLER.set(msgs->okResult(intentJson("PRODUCE_INTENT","draft",
+                List.of("user_id","channel"),"MAX","amount","ROLLING",120,"MINUTE","WITHDRAW",
+                true,"dim_fx_rate","USD","HBASE","bdp_rt_feature_store","Synthetic")));
+        var ready=sendTurn(session,full+"，接受 UTC 小時分桶","zh-TW");
+        assertEquals("READY_FOR_DRAFT",ready.path("status").asText(),ready.path("assistantReply").asText());
+        var compiled=ready.path("compiledDraftRequest");
+        assertEquals(7200,compiled.path("windowSizeSeconds").asInt());
+        assertEquals("WITHDRAW",compiled.path("filterTypeValue").asText());
+        assertEquals("MAX",compiled.path("metricType").asText());
+        assertEquals(List.of("user_id","channel"),objectMapper.convertValue(compiled.get("dimensions"),List.class));
+        assertEquals("usd_rate",compiled.path("fxQualifier").asText());
+        assertTrue(ready.at("/draft/pythonScript").asText().contains("MAX(CASE WHEN UPPER(t.currency)"));
+    }
+
+    @Test
     void acknowledgedBucketsMatchCompiledPythonAcrossUtcBoundary() throws Exception {
         long midnight=java.time.Instant.parse("2026-12-31T00:00:00Z").toEpochMilli();
         for (int minutes:List.of(60,120,1440)) {
