@@ -23,7 +23,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ApiError, bdpApi, isAbortError, request } from '../api/client';
+import { ApiError, bdpApi, getActiveEnvironmentSignal, isAbortError, request } from '../api/client';
 import type {
   AuditLogItem,
   AuthUser,
@@ -102,6 +102,8 @@ interface AdminPageProps extends UsageData {
   clusters: ClusterItem[];
   onSwitchEnvironment: (envCode: string) => void;
   onRefreshEnvironments: () => Promise<void>;
+  onEnvironmentChanged: (id?: number) => void;
+  environmentRefreshPending: boolean;
   onRefreshClusters: () => Promise<void>;
   onRefreshOps: () => Promise<void>;
   onNavigate: (nav: NavModule) => void;
@@ -116,6 +118,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   clusters,
   onSwitchEnvironment,
   onRefreshEnvironments,
+  onEnvironmentChanged,
+  environmentRefreshPending,
   onRefreshClusters,
   onRefreshOps,
   onNavigate,
@@ -140,7 +144,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [envDescInput, setEnvDescInput] = useState('');
   const [envDefaultInput, setEnvDefaultInput] = useState(false);
   const [envStatusInput, setEnvStatusInput] = useState('ACTIVE');
-  const [envSaving, setEnvSaving] = useState(false);
+  const envForm = React.useRef(0);
+  const [savingForm, setSavingForm] = useState<number | null>(null);
+  const [envNotice, setEnvNotice] = useState<{code: string; saved: boolean}>();
+  const submitting = savingForm === envForm.current;
   const [deleteEnvTarget, setDeleteEnvTarget] = useState<EnvironmentItem | null>(null);
   const [envDeleting, setEnvDeleting] = useState(false);
   const envModalRef = useModalBehavior(envModalOpen, () => setEnvModalOpen(false));
@@ -403,6 +410,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   // ==================== Environment Handlers ====================
   const openCreateEnvModal = () => {
+    envForm.current++;
+    setEnvNotice(undefined);
     setEditingEnv(null);
     setEnvCodeInput('');
     setEnvNameInput('');
@@ -413,6 +422,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   };
 
   const openEditEnvModal = (env: EnvironmentItem) => {
+    envForm.current++;
+    setEnvNotice(undefined);
     setEditingEnv(env);
     setEnvCodeInput(env.envCode);
     setEnvNameInput(env.envName);
@@ -424,10 +435,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const handleSaveEnv = async (e: React.FormEvent) => {
     e.preventDefault();
-    setEnvSaving(true);
+    if (savingForm !== null) return;
+    const form = envForm.current;
+    const scope = getActiveEnvironmentSignal();
+    const code = envCodeInput.trim();
+    setEnvNotice(undefined);
+    setSavingForm(form);
     try {
       const payload: EnvironmentRequest = {
-        envCode: envCodeInput.trim(),
+        envCode: code,
         envName: envNameInput.trim(),
         description: envDescInput.trim() || undefined,
         defaultEnv: envDefaultInput,
@@ -439,26 +455,32 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       } else {
         await bdpApi.createEnvironment(payload);
       }
-      setEnvModalOpen(false);
-      await onRefreshEnvironments();
+      onEnvironmentChanged(editingEnv?.id);
+      if (scope?.aborted) return;
+      if (form === envForm.current) setEnvModalOpen(false);
+      else setEnvNotice({code, saved: true});
       onNotify('success', t('common.save'), `${payload.envName} (${payload.envCode})`);
     } catch (err) {
-      onNotify('error', t('common.loadFailed'), err instanceof Error ? err.message : String(err));
+      if (scope?.aborted) return;
+      setEnvNotice({code, saved: false});
+      onNotify('error', t('env.saveUnconfirmed', {code}), err instanceof Error ? err.message : String(err));
     } finally {
-      setEnvSaving(false);
+      setSavingForm(null);
     }
   };
 
   const handleConfirmDeleteEnv = async () => {
     if (!deleteEnvTarget) return;
+    const scope = getActiveEnvironmentSignal();
     setEnvDeleting(true);
     try {
       await bdpApi.deleteEnvironment(deleteEnvTarget.id);
+      onEnvironmentChanged(deleteEnvTarget.id);
+      if (scope?.aborted) return;
       setDeleteEnvTarget(null);
-      await onRefreshEnvironments();
       onNotify('info', t('common.delete'), deleteEnvTarget.envCode);
     } catch (err) {
-      onNotify('error', t('common.loadFailed'), err instanceof Error ? err.message : String(err));
+      if (!scope?.aborted) onNotify('error', t('common.loadFailed'), err instanceof Error ? err.message : String(err));
     } finally {
       setEnvDeleting(false);
     }
@@ -714,10 +736,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   };
 
   const handleVerifyPersistedCluster = async (cluster: ClusterItem) => {
+    const scope = getActiveEnvironmentSignal();
     setVerifyingClusterId(cluster.id);
     try {
       const healthOnly = cluster.status === 'ACTIVE';
       const probe = await bdpApi.verifyClusterConnection(cluster.id, true, healthOnly);
+      if (scope?.aborted) return;
       onNotify(
         probe.reachable && !probe.fencedCollision ? 'success' : 'error',
         `${cluster.clusterName}: ${probe.clusterStatus || probe.healthStatus}`,
@@ -725,7 +749,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       );
       await Promise.all([onRefreshClusters(), onRefreshOps()]);
     } catch (err) {
-      onNotify('error', t('ds.toastTestFail'), err instanceof Error ? err.message : String(err));
+      if (scope?.aborted || isAbortError(err)) return;
+      onNotify('error', `${t('ds.toastTestFail')} · ${activeEnvCode} / ${cluster.clusterCode}`, err instanceof Error ? err.message : String(err));
     } finally {
       setVerifyingClusterId(null);
     }
@@ -862,6 +887,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {tab === 'rbac' && <AccessPanel environments={environments} />}
       {tab === 'environments' && (
         <div className="space-y-4" data-testid="admin-environments-panel">
+          {environmentRefreshPending && <p role="status" data-testid="env-refresh-pending" className="text-sm">
+            {t('env.refreshPending')}
+          </p>}
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <button
               type="button"
@@ -1251,7 +1279,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               className="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
             >
               <div className="h-1 bg-gradient-to-r from-sky-500 to-indigo-500" />
-              <form onSubmit={handleSaveEnv} className="p-5 sm:p-6 space-y-4">
+              <form onSubmit={handleSaveEnv} className="p-5 sm:p-6 space-y-4 max-h-[95dvh] overflow-y-auto">
                 <div className="flex items-center justify-between">
                   <h2 className="text-lg font-bold text-slate-900 dark:text-white">
                     {editingEnv ? t('admin.envEditTitle') : t('admin.envCreateTitle')}
@@ -1272,7 +1300,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </label>
                     <input
                       required
-                      disabled={Boolean(editingEnv)}
+                      disabled={Boolean(editingEnv) || submitting}
                       value={envCodeInput}
                       onChange={(e) => setEnvCodeInput(e.target.value)}
                       placeholder="staging"
@@ -1286,6 +1314,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <input
                       required
                       value={envNameInput}
+                      disabled={submitting}
                       onChange={(e) => setEnvNameInput(e.target.value)}
                       placeholder="Staging Environment"
                       className={inputClass}
@@ -1299,6 +1328,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </label>
                   <input
                     value={envDescInput}
+                    disabled={submitting}
                     onChange={(e) => setEnvDescInput(e.target.value)}
                     className={inputClass}
                   />
@@ -1307,10 +1337,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
                   <div>
                     <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                      Status
+                      {t('env.status')}
                     </label>
                     <select
                       value={envStatusInput}
+                      disabled={submitting}
                       onChange={(e) => setEnvStatusInput(e.target.value)}
                       className={inputClass}
                     >
@@ -1322,6 +1353,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <input
                       type="checkbox"
                       checked={envDefaultInput}
+                      disabled={submitting}
                       onChange={(e) => setEnvDefaultInput(e.target.checked)}
                       className="w-4 h-4 rounded accent-sky-500"
                     />
@@ -1329,20 +1361,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </label>
                 </div>
 
+                {envNotice && <p role="status" data-testid="env-save-notice" className="text-sm break-words">
+                  {t(envNotice.saved ? 'env.saveConfirmed' : 'env.saveUnconfirmed', {code: envNotice.code})}
+                </p>}
+                {savingForm !== null && <p role="status" className="text-sm">
+                  {t(submitting ? 'env.savingBackground' : 'env.otherSaving')}
+                </p>}
                 <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => setEnvModalOpen(false)}
                     className="min-h-[42px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-medium"
                   >
-                    {t('common.cancel')}
+                    {t(submitting ? 'common.close' : 'common.cancel')}
                   </button>
                   <button
                     type="submit"
-                    disabled={envSaving}
+                    disabled={savingForm !== null}
                     className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-white text-sm font-semibold disabled:opacity-60"
                   >
-                    {envSaving ? t('common.saving') : t('common.save')}
+                    {submitting ? t('common.saving') : t('common.save')}
                   </button>
                 </div>
               </form>

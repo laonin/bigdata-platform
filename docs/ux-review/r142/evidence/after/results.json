@@ -1,0 +1,1663 @@
+{
+  "phase": "after",
+  "entry": "assets/index-DKoZszwN.js",
+  "sha256": "4fcfa4dffeb2c82c40a9e31af19d4af15a39bd8830def126acca2f511864aaf8",
+  "port": 52888,
+  "node": "v24.21.0",
+  "cases": [
+    {
+      "name": "list-reduced",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "GET list held",
+        "a GET /auth/me view",
+        "a GET /auth/me view",
+        "global GET /environments",
+        "global GET /cluster-plugins",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "current list ready before old reply",
+        "GET list 200 DISABLED",
+        "global GET /environments",
+        "reload",
+        "global GET /auth/me view",
+        "global GET /environments",
+        "a GET /auth/me view",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "1366-list-reduced-pending.png",
+        "1366-list-reduced-after.png",
+        "1366-list-reduced-reload.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "selectable": 0,
+      "reloaded": "QA b saved\nb\nDISABLED",
+      "result": "FIXED"
+    },
+    {
+      "name": "list-late",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "GET list held",
+        "c GET /auth/me view",
+        "global GET /environments",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "current list ready before old reply",
+        "GET list 200 DISABLED",
+        "global GET /environments",
+        "reload",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "c GET /auth/me view",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "global GET /cluster-plugins"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "1366-list-late-pending.png",
+        "1366-list-late-after.png",
+        "1366-list-late-reload.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "selectable": 0,
+      "reloaded": "QA b saved\nb\nDISABLED",
+      "result": "FIXED"
+    },
+    {
+      "name": "list-serial",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "GET list held",
+        "GET list 200 DISABLED",
+        "global GET /environments",
+        "c GET /auth/me view",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "reload",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "c GET /auth/me view",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "global GET /cluster-plugins"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "1366-list-serial-pending.png",
+        "1366-list-serial-after.png",
+        "1366-list-serial-reload.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "selectable": 0,
+      "reloaded": "QA b saved\nb\nDISABLED",
+      "result": "CONTROL"
+    },
+    {
+      "name": "late",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "c draft entered",
+        "PUT b 200",
+        "global GET /environments"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "ACTIVE",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "1366-late-background.png",
+        "1366-late-draft.png",
+        "1366-late-retained.png"
+      ],
+      "notice": "環境 b 已儲存。",
+      "noticeInView": true,
+      "dialogAfter": true,
+      "cValue": "QA c pending",
+      "result": "FIXED"
+    },
+    {
+      "name": "serial",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "global GET /environments",
+        "c draft entered"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "ACTIVE",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "1366-serial-draft.png",
+        "1366-serial-retained.png"
+      ],
+      "dialogAfter": true,
+      "cValue": "QA c pending",
+      "result": "CONTROL"
+    },
+    {
+      "name": "review-reduced",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "a GET /auth/me manage",
+        "a GET /clusters/12",
+        "a GET /datasources",
+        "a GET /jobs",
+        "a GET /auth/me view",
+        "a GET /auth/me view",
+        "global GET /cluster-plugins",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs"
+      ],
+      "writes": [],
+      "shots": [
+        "1366-review-reduced-pending.png",
+        "1366-review-reduced-after.png"
+      ],
+      "review": "removed, read only",
+      "result": "CONTROL"
+    },
+    {
+      "name": "review-same",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "a GET /auth/me manage",
+        "a GET /clusters/12",
+        "a GET /datasources",
+        "a GET /jobs",
+        "a GET /auth/me manage"
+      ],
+      "writes": [],
+      "shots": [
+        "1366-review-same-pending.png",
+        "1366-review-same-after.png"
+      ],
+      "review": "cancel retained draft",
+      "result": "CONTROL"
+    },
+    {
+      "name": "probe-switch",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "c GET /auth/me view",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "read only visible",
+        "probe mock released"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "1366-probe-switch-before-release.png",
+        "1366-probe-switch-after.png"
+      ],
+      "failureBefore": false,
+      "probeSuccess": false,
+      "failure": false,
+      "text": "平臺與集群管理\na · #2\nb · #3\nc · #4\nCtrl K\nQ\nQA\n環境管理\n3\n集群註冊中心\n1\n集群類型 · 全部\nKAFKA\n狀態 · 全部\n需處理\n待探測\n已驗證且連線正常\n預設\n直接引用\n1 / 1\n重新整理\n集群名稱\n集群類型\n註冊狀態\n最近探測\n直接引用\n使用條件\nQA Kafka c\n#14 · qa-c\nKAFKA\n啟用中\nUP\n—\n0\n先核對配置\n已切換至環境 QA c (c)",
+      "result": "FIXED"
+    },
+    {
+      "name": "probe-same",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "probe mock released",
+        "a GET /clusters",
+        "a GET /ops/components",
+        "a GET /ops/providers"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "1366-probe-same-after.png"
+      ],
+      "probeSuccess": true,
+      "failure": false,
+      "text": "平臺與集群管理\na · #2\nb · #3\nc · #4\nCtrl K\nQ\nQA\n環境管理\n3\n集群註冊中心\n1\n返回集群清單\nQA Kafka a\n#12 · qa-a\n重新整理\n註冊狀態\n啟用中 · v3\n最近探測\nUP\n—\n物理集群\n未鎖定實體 ID\nKAFKA\n先核對配置\n\n此環境已載入的直接引用，未包含間接依賴。\n\n數據源管理 · 0\n計算作業 · 0\n健康巡檢\n編輯\n管理操作\nQA Kafka a: ACTIVE\nQA probe A (5 ms)",
+      "result": "CONTROL"
+    },
+    {
+      "name": "list-reduced",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "GET list held",
+        "a GET /auth/me view",
+        "a GET /auth/me view",
+        "global GET /environments",
+        "global GET /cluster-plugins",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "current list ready before old reply",
+        "GET list 200 DISABLED",
+        "global GET /environments",
+        "reload",
+        "global GET /auth/me view",
+        "global GET /environments",
+        "a GET /auth/me view",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "375-list-reduced-pending.png",
+        "375-list-reduced-after.png",
+        "375-list-reduced-reload.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "selectable": 0,
+      "reloaded": "QA b saved\nb\nDISABLED",
+      "result": "FIXED"
+    },
+    {
+      "name": "list-late",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "GET list held",
+        "c GET /auth/me view",
+        "global GET /environments",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "current list ready before old reply",
+        "GET list 200 DISABLED",
+        "global GET /environments",
+        "reload",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "c GET /auth/me view",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "global GET /cluster-plugins"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "375-list-late-pending.png",
+        "375-list-late-after.png",
+        "375-list-late-reload.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "selectable": 0,
+      "reloaded": "QA b saved\nb\nDISABLED",
+      "result": "FIXED"
+    },
+    {
+      "name": "list-serial",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "GET list held",
+        "GET list 200 DISABLED",
+        "global GET /environments",
+        "c GET /auth/me view",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "reload",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "c GET /auth/me view",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "global GET /cluster-plugins"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "375-list-serial-pending.png",
+        "375-list-serial-after.png",
+        "375-list-serial-reload.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "selectable": 0,
+      "reloaded": "QA b saved\nb\nDISABLED",
+      "result": "CONTROL"
+    },
+    {
+      "name": "late",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "c draft entered",
+        "PUT b 200",
+        "global GET /environments"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "ACTIVE",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "375-late-background.png",
+        "375-late-draft.png",
+        "375-late-retained.png"
+      ],
+      "notice": "環境 b 已儲存。",
+      "noticeInView": true,
+      "dialogAfter": true,
+      "cValue": "QA c pending",
+      "result": "FIXED"
+    },
+    {
+      "name": "serial",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "global GET /environments",
+        "c draft entered"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "ACTIVE",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "375-serial-draft.png",
+        "375-serial-retained.png"
+      ],
+      "dialogAfter": true,
+      "cValue": "QA c pending",
+      "result": "CONTROL"
+    },
+    {
+      "name": "review-reduced",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "a GET /auth/me manage",
+        "a GET /clusters/12",
+        "a GET /datasources",
+        "a GET /jobs",
+        "a GET /auth/me view",
+        "a GET /auth/me view",
+        "global GET /cluster-plugins",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs"
+      ],
+      "writes": [],
+      "shots": [
+        "375-review-reduced-pending.png",
+        "375-review-reduced-after.png"
+      ],
+      "review": "removed, read only",
+      "result": "CONTROL"
+    },
+    {
+      "name": "review-same",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "a GET /auth/me manage",
+        "a GET /clusters/12",
+        "a GET /datasources",
+        "a GET /jobs",
+        "a GET /auth/me manage"
+      ],
+      "writes": [],
+      "shots": [
+        "375-review-same-pending.png",
+        "375-review-same-after.png"
+      ],
+      "review": "cancel retained draft",
+      "result": "CONTROL"
+    },
+    {
+      "name": "probe-switch",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "c GET /auth/me view",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "read only visible",
+        "probe mock released"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "375-probe-switch-before-release.png",
+        "375-probe-switch-after.png"
+      ],
+      "failureBefore": false,
+      "probeSuccess": false,
+      "failure": false,
+      "text": "平臺與集群管理\na · #2\nb · #3\nc · #4\n環境管理\n3\n集群註冊中心\n1\n集群類型 · 全部\nKAFKA\n狀態 · 全部\n需處理\n待探測\n已驗證且連線正常\n預設\n直接引用\n1 / 1\n重新整理\nQA Kafka c\n#14 · qa-c\nKAFKA\n註冊狀態 啟用中\n最近探測 UP\n—\n直接引用 0\n先核對配置\n概覽\n數據源\n作業\n平臺管理\n更多\n已切換至環境 QA c (c)",
+      "result": "FIXED"
+    },
+    {
+      "name": "probe-same",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "global GET /cluster-plugins",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "probe held",
+        "probe mock released",
+        "a GET /clusters",
+        "a GET /ops/components",
+        "a GET /ops/providers"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "375-probe-same-after.png"
+      ],
+      "probeSuccess": true,
+      "failure": false,
+      "text": "平臺與集群管理\na · #2\nb · #3\nc · #4\n環境管理\n3\n集群註冊中心\n1\n返回集群清單\nQA Kafka a\n#12 · qa-a\n重新整理\n註冊狀態\n啟用中 · v3\n最近探測\nUP\n—\n物理集群\n未鎖定實體 ID\nKAFKA\n先核對配置\n\n此環境已載入的直接引用，未包含間接依賴。\n\n數據源管理 · 0\n計算作業 · 0\n健康巡檢\n編輯\n管理操作\n概覽\n數據源\n作業\n平臺管理\n更多\nQA Kafka a: ACTIVE\nQA probe A (5 ms)",
+      "result": "CONTROL"
+    },
+    {
+      "name": "probe-reduced",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "a GET /auth/me view",
+        "a GET /auth/me view",
+        "global GET /cluster-plugins",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "read only visible",
+        "probe mock released"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "1366-probe-reduced-before-release.png",
+        "1366-probe-reduced-after.png"
+      ],
+      "failureBefore": false,
+      "probeSuccess": false,
+      "failure": false,
+      "text": "平臺與集群管理\na · #2\nb · #3\nc · #4\nCtrl K\nQ\nQA\n環境管理\n3\n集群註冊中心\n1\n集群類型 · 全部\nKAFKA\n狀態 · 全部\n需處理\n待探測\n已驗證且連線正常\n預設\n直接引用\n1 / 1\n重新整理\n集群名稱\n集群類型\n註冊狀態\n最近探測\n直接引用\n使用條件\nQA Kafka a\n#12 · qa-a\nKAFKA\n啟用中\nUP\n—\n0\n先核對配置",
+      "result": "FIXED"
+    },
+    {
+      "name": "probe-error",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "probe mock released"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "1366-probe-error-after.png"
+      ],
+      "probeSuccess": false,
+      "failure": true,
+      "text": "平臺與集群管理\na · #2\nb · #3\nc · #4\nCtrl K\nQ\nQA\n環境管理\n3\n集群註冊中心\n1\n返回集群清單\nQA Kafka a\n#12 · qa-a\n重新整理\n註冊狀態\n啟用中 · v3\n最近探測\nUP\n—\n物理集群\n未鎖定實體 ID\nKAFKA\n先核對配置\n\n此環境已載入的直接引用，未包含間接依賴。\n\n數據源管理 · 0\n計算作業 · 0\n健康巡檢\n編輯\n管理操作\n連通性測試失敗 · a / qa-a\nQA probe unavailable",
+      "result": "CONTROL"
+    },
+    {
+      "name": "list-failed",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "GET list held",
+        "GET list 503",
+        "global GET /environments"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "1366-list-failed-pending.png",
+        "1366-list-failed-failed.png",
+        "1366-list-failed-retried.png"
+      ],
+      "result": "CONTROL"
+    },
+    {
+      "name": "probe-reduced",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "a GET /auth/me view",
+        "a GET /auth/me view",
+        "global GET /cluster-plugins",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "read only visible",
+        "probe mock released"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "375-probe-reduced-before-release.png",
+        "375-probe-reduced-after.png"
+      ],
+      "failureBefore": false,
+      "probeSuccess": false,
+      "failure": false,
+      "text": "平臺與集群管理\na · #2\nb · #3\nc · #4\n環境管理\n3\n集群註冊中心\n1\n集群類型 · 全部\nKAFKA\n狀態 · 全部\n需處理\n待探測\n已驗證且連線正常\n預設\n直接引用\n1 / 1\n重新整理\nQA Kafka a\n#12 · qa-a\nKAFKA\n註冊狀態 啟用中\n最近探測 UP\n—\n直接引用 0\n先核對配置\n概覽\n數據源\n作業\n平臺管理\n更多",
+      "result": "FIXED"
+    },
+    {
+      "name": "probe-error",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "probe mock released"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "375-probe-error-after.png"
+      ],
+      "probeSuccess": false,
+      "failure": true,
+      "text": "平臺與集群管理\na · #2\nb · #3\nc · #4\n環境管理\n3\n集群註冊中心\n1\n返回集群清單\nQA Kafka a\n#12 · qa-a\n重新整理\n註冊狀態\n啟用中 · v3\n最近探測\nUP\n—\n物理集群\n未鎖定實體 ID\nKAFKA\n先核對配置\n\n此環境已載入的直接引用，未包含間接依賴。\n\n數據源管理 · 0\n計算作業 · 0\n健康巡檢\n編輯\n管理操作\n概覽\n數據源\n作業\n平臺管理\n更多\n連通性測試失敗 · a / qa-a\nQA probe unavailable",
+      "result": "CONTROL"
+    },
+    {
+      "name": "list-failed",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "GET list held",
+        "GET list 503",
+        "global GET /environments"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "375-list-failed-pending.png",
+        "375-list-failed-failed.png",
+        "375-list-failed-retried.png"
+      ],
+      "result": "CONTROL"
+    },
+    {
+      "name": "late",
+      "width": 375,
+      "locale": "en",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "c draft entered",
+        "PUT b 200",
+        "global GET /environments"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "ACTIVE",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "en-375-late-background.png",
+        "en-375-late-draft.png",
+        "en-375-late-retained.png"
+      ],
+      "notice": "Environment b was saved.",
+      "noticeInView": true,
+      "dialogAfter": true,
+      "cValue": "QA c pending",
+      "result": "FIXED"
+    },
+    {
+      "name": "list-late",
+      "width": 375,
+      "locale": "en",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "GET list held",
+        "c GET /auth/me view",
+        "global GET /environments",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "current list ready before old reply",
+        "GET list 200 DISABLED",
+        "global GET /environments",
+        "reload",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "c GET /auth/me view",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "global GET /cluster-plugins"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "en-375-list-late-pending.png",
+        "en-375-list-late-after.png",
+        "en-375-list-late-reload.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "selectable": 0,
+      "reloaded": "QA b saved\nb\nDISABLED",
+      "result": "FIXED"
+    },
+    {
+      "name": "probe-switch",
+      "width": 375,
+      "locale": "en",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "c GET /auth/me view",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "read only visible",
+        "probe mock released"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "en-375-probe-switch-before-release.png",
+        "en-375-probe-switch-after.png"
+      ],
+      "failureBefore": false,
+      "probeSuccess": false,
+      "failure": false,
+      "text": "Platform Administration\na · #2\nb · #3\nc · #4\nEnvironments\n3\nClusters\n1\nCluster type · All\nKAFKA\nStatus · All\nNeeds attention\nNot probed\nVerified and reachable\nDefault\nDirect references\n1 / 1\nRefresh\nQA Kafka c\n#14 · qa-c\nKAFKA\nRegistration Active\nLast probe UP\n—\nDirect references 0\nCheck configuration\nOverview\nSources\nJobs\nAdmin\nMore\nSwitched to environment QA c (c)",
+      "result": "FIXED"
+    },
+    {
+      "name": "probe-error",
+      "width": 375,
+      "locale": "en",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "probe mock released"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "en-375-probe-error-after.png"
+      ],
+      "probeSuccess": false,
+      "failure": true,
+      "text": "ters\nQA Kafka a\n#12 · qa-a\nRefresh\nRegistration\nActive · v3\nLast probe\nUP\n—\nPhysical cluster\nUnverified Physical ID\nKAFKA\nCheck configuration\n\nLoaded direct bindings in this environment. Indirect dependencies are excluded.\n\nData Sources · 0\nCompute Jobs · 0\nProbe Health\nEdit\nManage cluster\nOverview\nSources\nJobs\nAdmin\nMore\nConnectivity test failed · a / qa-a\nQA probe unavailable",
+      "result": "CONTROL"
+    },
+    {
+      "name": "late",
+      "width": 375,
+      "locale": "ja",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "c draft entered",
+        "PUT b 200",
+        "global GET /environments"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "ACTIVE",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "ja-375-late-background.png",
+        "ja-375-late-draft.png",
+        "ja-375-late-retained.png"
+      ],
+      "notice": "環境 b を保存しました。",
+      "noticeInView": true,
+      "dialogAfter": true,
+      "cValue": "QA c pending",
+      "result": "FIXED"
+    },
+    {
+      "name": "list-late",
+      "width": 375,
+      "locale": "ja",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "GET list held",
+        "c GET /auth/me view",
+        "global GET /environments",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "current list ready before old reply",
+        "GET list 200 DISABLED",
+        "global GET /environments",
+        "reload",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "c GET /auth/me view",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "global GET /cluster-plugins"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "ja-375-list-late-pending.png",
+        "ja-375-list-late-after.png",
+        "ja-375-list-late-reload.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "selectable": 0,
+      "reloaded": "QA b saved\nb\nDISABLED",
+      "result": "FIXED"
+    },
+    {
+      "name": "probe-switch",
+      "width": 375,
+      "locale": "ja",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "c GET /auth/me view",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "read only visible",
+        "probe mock released"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "ja-375-probe-switch-before-release.png",
+        "ja-375-probe-switch-after.png"
+      ],
+      "failureBefore": false,
+      "probeSuccess": false,
+      "failure": false,
+      "text": "プラットフォーム管理\na · #2\nb · #3\nc · #4\n環境管理\n3\nクラスタ管理\n1\nクラスタ種別 · すべて\nKAFKA\n状態 · すべて\n要対応\n未測定\n検証済み・疎通正常\nデフォルト\n直接参照\n1 / 1\n再読み込み\nQA Kafka c\n#14 · qa-c\nKAFKA\n登録状態 有効\n最終確認 UP\n—\n直接参照 0\n設定を確認\n概要\nソース\nジョブ\n管理\nその他\n環境 QA c (c) に切り替えました",
+      "result": "FIXED"
+    },
+    {
+      "name": "probe-error",
+      "width": 375,
+      "locale": "ja",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "probe mock released"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "ja-375-probe-error-after.png"
+      ],
+      "probeSuccess": false,
+      "failure": true,
+      "text": "プラットフォーム管理\na · #2\nb · #3\nc · #4\n環境管理\n3\nクラスタ管理\n1\nクラスタ一覧に戻る\nQA Kafka a\n#12 · qa-a\n再読み込み\n登録状態\n有効 · v3\n最終確認\nUP\n—\n物理クラスタ\n物理ID未検証\nKAFKA\n設定を確認\n\nこの環境で取得した直接参照のみを表示します。間接依存は含みません。\n\nデータソース管理 · 0\n計算ジョブ · 0\nヘルスチェック\n編集\nクラスタ管理\n概要\nソース\nジョブ\n管理\nその他\n接続テストに失敗しました · a / qa-a\nQA probe unavailable",
+      "result": "CONTROL"
+    },
+    {
+      "name": "late",
+      "width": 375,
+      "locale": "zh-CN",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "c draft entered",
+        "PUT b 200",
+        "global GET /environments"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "ACTIVE",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "zh-CN-375-late-background.png",
+        "zh-CN-375-late-draft.png",
+        "zh-CN-375-late-retained.png"
+      ],
+      "notice": "环境 b 已保存。",
+      "noticeInView": true,
+      "dialogAfter": true,
+      "cValue": "QA c pending",
+      "result": "FIXED"
+    },
+    {
+      "name": "list-late",
+      "width": 375,
+      "locale": "zh-CN",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "PUT b 200",
+        "GET list held",
+        "c GET /auth/me view",
+        "global GET /environments",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "current list ready before old reply",
+        "GET list 200 DISABLED",
+        "global GET /environments",
+        "reload",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "c GET /auth/me view",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "global GET /cluster-plugins"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "zh-CN-375-list-late-pending.png",
+        "zh-CN-375-list-late-after.png",
+        "zh-CN-375-list-late-reload.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "selectable": 0,
+      "reloaded": "QA b saved\nb\nDISABLED",
+      "result": "FIXED"
+    },
+    {
+      "name": "probe-switch",
+      "width": 375,
+      "locale": "zh-CN",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "c GET /auth/me view",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "read only visible",
+        "probe mock released"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "zh-CN-375-probe-switch-before-release.png",
+        "zh-CN-375-probe-switch-after.png"
+      ],
+      "failureBefore": false,
+      "probeSuccess": false,
+      "failure": false,
+      "text": "平台与集群管理\na · #2\nb · #3\nc · #4\n环境管理\n3\n集群注册中心\n1\n集群类型 · 全部\nKAFKA\n状态 · 全部\n需处理\n待探测\n已验证且连接正常\n默认\n直接引用\n1 / 1\n刷新\nQA Kafka c\n#14 · qa-c\nKAFKA\n注册状态 启用中\n最近探测 UP\n—\n直接引用 0\n先核对配置\n概览\n数据源\n作业\n平台管理\n更多\n已切换至环境 QA c (c)",
+      "result": "FIXED"
+    },
+    {
+      "name": "probe-error",
+      "width": 375,
+      "locale": "zh-CN",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "probe held",
+        "probe mock released"
+      ],
+      "writes": [
+        {
+          "scope": "a",
+          "method": "POST",
+          "path": "/clusters/12/test-connection",
+          "query": "?activate=true&healthOnly=true"
+        }
+      ],
+      "shots": [
+        "zh-CN-375-probe-error-after.png"
+      ],
+      "probeSuccess": false,
+      "failure": true,
+      "text": "平台与集群管理\na · #2\nb · #3\nc · #4\n环境管理\n3\n集群注册中心\n1\n返回集群列表\nQA Kafka a\n#12 · qa-a\n刷新\n注册状态\n启用中 · v3\n最近探测\nUP\n—\n物理集群\n未锁定实体 ID\nKAFKA\n先核对配置\n\n此环境已加载的直接引用，不含间接依赖。\n\n数据源管理 · 0\n计算作业 · 0\n健康巡检\n编辑\n管理操作\n概览\n数据源\n作业\n平台管理\n更多\n连通性测试失败 · a / qa-a\nQA probe unavailable",
+      "result": "CONTROL"
+    }
+  ],
+  "errors": [],
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

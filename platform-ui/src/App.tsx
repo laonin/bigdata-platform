@@ -142,7 +142,11 @@ export default function App() {
   const defaultLanding = useRef(false);
 
   // ==================== Global Environment & Anti-Race Epoch State ====================
-  const [environments, setEnvironments] = useState<EnvironmentItem[]>([]);
+  const [environmentList, setEnvironments] = useState<EnvironmentItem[]>([]);
+  const [pendingEnvironments, setPendingEnvironments] = useState<number[] | null>(null);
+  const environments = pendingEnvironments
+    ? environmentList.filter(env => !pendingEnvironments.includes(env.id)) : environmentList;
+  const loginGeneration = useRef(0);
   const [activeEnvCode, setActiveEnvCode] = useState<string>(() => getActiveEnvironment() || '');
   const [envReady, setEnvReady] = useState<boolean>(false);
   const envEpochRef = useRef<number>(0);
@@ -242,6 +246,8 @@ export default function App() {
     envEpochRef.current += 1;
     switchEnvironmentContext(getActiveEnvironment() ?? '');
     setCurrentUser(null);
+    loginGeneration.current++;
+    setPendingEnvironments(null);
     setEnvironments([]);
     activeEnvId.current = null;
     setEnvReady(false);
@@ -483,11 +489,12 @@ export default function App() {
       const envs = await bdpApi.listEnvironments();
       if (sequence !== refreshSequence.current || epoch !== envEpochRef.current) return;
       setEnvironments(envs);
+      setPendingEnvironments(null);
       const next = reconcileEnvironment(envs, getActiveEnvironment());
       applyEnvironment(next, envs.find(env => env.envCode === next)?.id ?? null);
     } catch (err) {
       if (sequence !== refreshSequence.current || epoch !== envEpochRef.current || isAbortError(err)) return;
-      notify('error', t('env.none'), err instanceof Error ? err.message : String(err));
+      notify('error', t('common.loadFailed'), err instanceof Error ? err.message : String(err));
     }
   }, [applyEnvironment, notify, t]);
 
@@ -496,6 +503,18 @@ export default function App() {
     void refreshEnvironments();
     return () => { refreshSequence.current += 1; };
   }, [currentUser, refreshEnvironments]);
+
+  // A global write may finish after a switch. Invalidate only within the same login.
+  // Quarantine changed rows from all switchers until a current read succeeds.
+  const sessionAtRender = loginGeneration.current;
+  const environmentChanged = (id?: number) => {
+    if (sessionAtRender !== loginGeneration.current) return;
+    refreshSequence.current++;
+    setPendingEnvironments(previous => id == null ? [...(previous ?? [])] : [...(previous ?? []), id]);
+  };
+  useEffect(() => {
+    if (currentUser && pendingEnvironments) void refreshEnvironments();
+  }, [currentUser, pendingEnvironments, envGeneration, refreshEnvironments]);
 
   const handleSwitchEnvironment = useCallback(
     (nextEnvCode: string) => {
@@ -992,11 +1011,13 @@ export default function App() {
               <select
                 aria-label={t('env.selectAria')}
                 data-testid="header-env-switcher"
-                title={selectableEnvs.find(e=>e.envCode===activeEnvCode)?.envName+' · '+activeEnvCode}
+                title={[selectableEnvs.find(e=>e.envCode===activeEnvCode)?.envName,activeEnvCode].filter(Boolean).join(' · ')}
                 value={activeEnvCode}
                 onChange={(e) => handleSwitchEnvironment(e.target.value)}
                 className="min-h-[36px] sm:min-h-[38px] max-w-[92px] sm:max-w-[124px] xl:max-w-[180px] pl-6 pr-2 sm:pr-6 py-1 rounded-xl bg-emerald-50/90 hover:bg-emerald-100/80 dark:bg-emerald-950/85 dark:hover:bg-emerald-900/75 border border-emerald-300/80 dark:border-emerald-500/40 text-xs font-mono font-semibold text-emerald-900 dark:text-emerald-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 cursor-pointer truncate"
               >
+                {selectableEnvs.length > 0 && !selectableEnvs.some(e => e.envCode === activeEnvCode) &&
+                  <option disabled value={activeEnvCode}>{activeEnvCode || t('env.none')}</option>}
                 {selectableEnvs.length > 0 ? (
                   selectableEnvs.map((env) => (
                     <option
@@ -1349,6 +1370,8 @@ export default function App() {
               clusters={clusters}
               onSwitchEnvironment={handleSwitchEnvironment}
               onRefreshEnvironments={refreshEnvironments}
+              onEnvironmentChanged={environmentChanged}
+              environmentRefreshPending={pendingEnvironments !== null}
               onRefreshClusters={refreshClusters}
               onRefreshOps={refreshOps}
               onNavigate={navigate}

@@ -1,0 +1,426 @@
+{
+  "phase": "extra",
+  "entry": "assets/index-DKoZszwN.js",
+  "sha256": "4fcfa4dffeb2c82c40a9e31af19d4af15a39bd8830def126acca2f511864aaf8",
+  "port": 54314,
+  "node": "v24.21.0",
+  "cases": [
+    {
+      "name": "put-switch",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "c GET /auth/me view",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "scope changed before PUT response",
+        "PUT b 200",
+        "global GET /environments"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "1366-put-switch-background.png",
+        "1366-put-switch-after.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "result": "CONTROL"
+    },
+    {
+      "name": "put-reduced",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "a GET /auth/me view",
+        "a GET /auth/me view",
+        "global GET /cluster-plugins",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "scope changed before PUT response",
+        "PUT b 200",
+        "global GET /environments"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "1366-put-reduced-background.png",
+        "1366-put-reduced-after.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "result": "CONTROL"
+    },
+    {
+      "name": "late-conflict",
+      "width": 1366,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "c draft entered",
+        "PUT b 409"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "ACTIVE",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "1366-late-conflict-background.png",
+        "1366-late-conflict-draft.png",
+        "1366-late-conflict-retained.png"
+      ],
+      "notice": "無法確認環境 b 已儲存，請重新整理後核對。",
+      "noticeInView": true,
+      "dialogAfter": true,
+      "cValue": "QA c pending",
+      "result": "CONTROL"
+    },
+    {
+      "name": "put-switch",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "c GET /auth/me view",
+        "global GET /cluster-plugins",
+        "c GET /ops/components",
+        "c GET /ops/providers",
+        "c GET /clusters",
+        "c GET /datasources",
+        "c GET /jobs",
+        "scope changed before PUT response",
+        "PUT b 200",
+        "global GET /environments"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "375-put-switch-background.png",
+        "375-put-switch-after.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "result": "CONTROL"
+    },
+    {
+      "name": "put-reduced",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "a GET /auth/me view",
+        "a GET /auth/me view",
+        "global GET /cluster-plugins",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "scope changed before PUT response",
+        "PUT b 200",
+        "global GET /environments"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "DISABLED",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "375-put-reduced-background.png",
+        "375-put-reduced-after.png"
+      ],
+      "card": "QA b saved\nb\nDISABLED",
+      "result": "CONTROL"
+    },
+    {
+      "name": "late-conflict",
+      "width": 375,
+      "locale": "zh-TW",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "c draft entered",
+        "PUT b 409"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "ACTIVE",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "375-late-conflict-background.png",
+        "375-late-conflict-draft.png",
+        "375-late-conflict-retained.png"
+      ],
+      "notice": "無法確認環境 b 已儲存，請重新整理後核對。",
+      "noticeInView": true,
+      "dialogAfter": true,
+      "cValue": "QA c pending",
+      "result": "CONTROL"
+    },
+    {
+      "name": "late-conflict",
+      "width": 375,
+      "locale": "en",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "c draft entered",
+        "PUT b 409"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "ACTIVE",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "en-375-late-conflict-background.png",
+        "en-375-late-conflict-draft.png",
+        "en-375-late-conflict-retained.png"
+      ],
+      "notice": "Could not confirm the save for environment b. Refresh and check its status.",
+      "noticeInView": true,
+      "dialogAfter": true,
+      "cValue": "QA c pending",
+      "result": "CONTROL"
+    },
+    {
+      "name": "late-conflict",
+      "width": 375,
+      "locale": "ja",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "c draft entered",
+        "PUT b 409"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "ACTIVE",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "ja-375-late-conflict-background.png",
+        "ja-375-late-conflict-draft.png",
+        "ja-375-late-conflict-retained.png"
+      ],
+      "notice": "環境 b の保存を確認できません。再読み込みして確認してください。",
+      "noticeInView": true,
+      "dialogAfter": true,
+      "cValue": "QA c pending",
+      "result": "CONTROL"
+    },
+    {
+      "name": "late-conflict",
+      "width": 375,
+      "locale": "zh-CN",
+      "events": [
+        "global GET /auth/me manage",
+        "global GET /auth/me manage",
+        "global GET /environments",
+        "a GET /auth/me manage",
+        "a GET /ops/components",
+        "a GET /ops/providers",
+        "a GET /clusters",
+        "a GET /datasources",
+        "a GET /jobs",
+        "global GET /cluster-plugins",
+        "PUT b held",
+        "c draft entered",
+        "PUT b 409"
+      ],
+      "writes": [
+        {
+          "scope": "global",
+          "method": "PUT",
+          "path": "/environments/3",
+          "body": {
+            "envCode": "b",
+            "envName": "QA b saved",
+            "defaultEnv": false,
+            "status": "ACTIVE",
+            "optVersion": 7
+          }
+        }
+      ],
+      "shots": [
+        "zh-CN-375-late-conflict-background.png",
+        "zh-CN-375-late-conflict-draft.png",
+        "zh-CN-375-late-conflict-retained.png"
+      ],
+      "notice": "无法确认环境 b 已保存，请刷新后核对。",
+      "noticeInView": true,
+      "dialogAfter": true,
+      "cValue": "QA c pending",
+      "result": "CONTROL"
+    }
+  ],
+  "errors": [],
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}
