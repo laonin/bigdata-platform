@@ -311,7 +311,7 @@ class ClientTest(unittest.TestCase):
                         acc.migration()
 
     def test_worker_dispatch_task_id_and_executor_correlation_gate(self):
-        args = argparse.Namespace(username="admin", base_url="http://127.0.0.1:18080", environment="default")
+        args = argparse.Namespace(username="admin", base_url=self.url, environment="default")
         cfg = {
             "BDP_DORIS_DB": "bdp_demo",
             "BDP_HBASE_FEATURE_TABLE": "bdp_rt_feature_store",
@@ -333,13 +333,14 @@ class ClientTest(unittest.TestCase):
                 def fake_api(method, path, body=None, **kw):
                     if method == "POST" and path == "/features/draft":
                         return {
-                            "draftId": "d-1", "stage": "DRAFT_REVIEW",
+                            "draftId": "d-1", "stage": "DRAFT_REVIEW", "revision": 3,
                             "validationResult": {"valid": True}, "sinkDatasourceId": 53,
                             "coreLogicSummary": {"targetTable": "bdp_rt_feature_store"},
                         }
                     if method == "GET" and path == "/features":
                         return []
                     if method == "POST" and path == "/features/draft/d-1/confirm":
+                        self.assertEqual(3, body["expectedRevision"])
                         return {
                             "id": 101, "featureCode": spec[0], "metricType": spec[1],
                             "windowType": spec[2], "dimensions": spec[3], "jobId": 8,

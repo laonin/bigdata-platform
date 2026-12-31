@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import {useRevisionText, validRevision} from './FeatureRevision';
 import {FeatureJob,lifecycleHint,type JobAccess} from './FeatureJob';
 import { LoaderCircle, RotateCcw } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
@@ -8,14 +9,27 @@ import { canUseJob, matchSourceJobs } from '../utils/jobContracts';
 
 export interface BackfillActions extends JobAccess {
   retryingId: number | null;
+  rejectedRebuilds?: ReadonlySet<string>;
+  refreshFeatures?: () => Promise<void>;
   onRetry?: (feature: FeatureMeta, request: RebackfillRequest) => void;
 }
 
 type Props = BackfillActions & { feature: FeatureMeta; inDrawer?: boolean };
 
-export function FeatureBackfillNotice({ feature, jobs, jobRead='ready', changedJob, refreshJobs, retryingId, onRetry, inDrawer }: Props) {
+export function FeatureBackfillNotice({ feature, jobs, jobRead='ready', changedJob, refreshJobs, retryingId, rejectedRebuilds, refreshFeatures, onRetry, inDrawer }: Props) {
   const { t } = useI18n();
+  const label = useRevisionText();
   const [selected,select]=useState(0);
+  const [cutoff,setCutoff]=useState('');
+  const [editingVersion,setEditingVersion]=useState<number>();
+  const [loading,setLoading]=useState(false);
+  const changed = editingVersion != null && editingVersion !== feature.version;
+  const rejected = !validRevision(feature.version) || rejectedRebuilds?.has(feature.id+':'+feature.version);
+  const blocked = changed || rejected || loading;
+  const refresh = async () => {
+    setLoading(true);
+    try { await refreshFeatures?.(); } finally { setLoading(false); }
+  };
   const source={id:feature.datasourceId,environmentId:feature.environmentId};
   const {job}=matchSourceJobs(jobRead==='ready'?jobs:[],source,feature.jobId??selected);
   const eligible=canUseJob(job,true);
@@ -53,28 +67,38 @@ export function FeatureBackfillNotice({ feature, jobs, jobRead='ready', changedJ
           className="mt-2 flex flex-wrap items-end gap-2"
           onSubmit={event => {
             event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            const cutoff = form.get('cutoffTs');
-            if (!eligible || !job || retryingId!==null) return;
+            if (!eligible || !job || retryingId!==null || blocked) return;
+            setEditingVersion(feature.version);
             onRetry(feature, rebackfillRequest(feature,job.id,cutoff ? Number(cutoff) : undefined));
           }}
         >
-          <FeatureJob mode="rebuild" changedJob={changedJob} jobs={jobs} jobRead={jobRead} refreshJobs={refreshJobs} disabled={busy}
-            source={source} sinkId={feature.sinkDatasourceId} bound={feature.jobId} selected={selected} change={select}/>
+          <div className="w-full break-words">
+            {validRevision(feature.version) && <p>v{feature.version} · {t('feat.retryCutoff')} {feature.cutoffTs ?? '—'}</p>}
+            {blocked && <div role="alert" data-testid="rebuild-conflict">
+              <p>{label(rejected ? 'retry' : 'changed')}</p>
+              {rejected ? <button type="button" className="bd-btn" data-testid="rebuild-refresh"
+                disabled={loading || !refreshFeatures} onClick={refresh}>{label('read')}</button> :
+                <button type="button" className="bd-btn" data-testid="rebuild-use-latest"
+                  disabled={loading} onClick={()=>{select(0); setCutoff(''); setEditingVersion(undefined);}}>{label('reset')}</button>}
+            </div>}
+          </div>
+          <FeatureJob mode="rebuild" changedJob={changedJob} jobs={jobs} jobRead={jobRead} refreshJobs={refreshJobs} disabled={busy || blocked}
+            source={source} sinkId={feature.sinkDatasourceId} bound={feature.jobId} selected={selected} change={id=>{setEditingVersion(feature.version);select(id)}}/>
           {inDrawer && (
             <label className="min-w-0 text-xs">
               {t('feat.retryCutoff')}
               <input
                 type="number" name="cutoffTs" min="1" max={Number.MAX_SAFE_INTEGER} step="1"
                 placeholder={feature.cutoffTs && feature.cutoffTs > 0 ? String(feature.cutoffTs) : undefined}
-                disabled={busy}
+                disabled={busy || blocked} value={cutoff}
+                onChange={e=>{setEditingVersion(feature.version);setCutoff(e.target.value)}}
                 className="mt-1 block w-full min-h-[40px] px-3 rounded-lg border border-current bg-white dark:bg-slate-950 font-mono text-sm"
               />
             </label>
           )}
           <button
             type="submit"
-            disabled={retryingId !== null || !eligible}
+            disabled={retryingId !== null || !eligible || blocked}
             data-testid={`${inDrawer ? 'inspect' : 'feature'}-rebackfill-btn-${feature.id}`}
             className="min-h-[40px] px-3 rounded-lg border border-current inline-flex items-center gap-2 font-medium hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-60"
           >

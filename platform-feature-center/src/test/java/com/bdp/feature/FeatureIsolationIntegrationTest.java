@@ -148,24 +148,25 @@ class FeatureIsolationIntegrationTest {
         legacy.setSinkDatasourceId(null); legacy.setTargetTable("not_registered");
         error("SINK_DATASOURCE_REQUIRED",400,() -> service.createDraft(legacy));
         error("CROSS_ENV_REFERENCE_DENIED",400,() -> service.getDraft(2L, draft.getDraftId(), null));
-        var meta = service.confirmDraft(draft.getDraftId(), new FeatureConfirmRequest());
+        var meta = service.confirmDraft(draft.getDraftId(), reviewed(1));
         assertEquals(1L, meta.getEnvironmentId()); assertEquals(14L,meta.getSinkDatasourceId());
         assertTrue(service.listFeatures(2L,null).isEmpty()); assertTrue(knowledge.search(2L,null,null,50).isEmpty());
     }
     @Test void pythonEditsRequireAdminAndKeepCompilerDigest() {
         var draft = service.createDraft(request(12)); String digest = draft.getTemplateDigest();
-        FeatureDraftUpdateRequest update = new FeatureDraftUpdateRequest(); update.setEditedPythonScript(draft.getPythonScript() + "\n# changed");
+        FeatureDraftUpdateRequest update = editOf(1); update.setEditedPythonScript(draft.getPythonScript() + "\n# changed");
         when(actor.isAdmin()).thenReturn(false);
         error("CUSTOM_SCRIPT_REQUIRES_ADMIN",403,() -> service.reviseDraft(draft.getDraftId(), update));
         assertEquals("COMPILER_TEMPLATE", service.getDraft(draft.getDraftId()).getScriptOrigin());
         update.setEditedPythonScript("\r\n" + draft.getPythonScript().replace("\n", "\r\n") + "  ");
         assertEquals("COMPILER_TEMPLATE", service.reviseDraft(draft.getDraftId(), update).getScriptOrigin());
+        update.setExpectedRevision(2);
         update.setEditedPythonScript(draft.getPythonScript() + "\n# changed"); when(actor.isAdmin()).thenReturn(true);
         assertEquals("ADMIN_CUSTOM", service.reviseDraft(draft.getDraftId(), update).getScriptOrigin());
         assertEquals(digest, service.getDraft(draft.getDraftId()).getTemplateDigest());
     }
     private Long featureWithAttempt() {
-        Long id = service.confirmDraft(service.createDraft(request(12)).getDraftId(), new FeatureConfirmRequest()).getId();
+        Long id = service.confirmDraft(service.createDraft(request(12)).getDraftId(), reviewed(1)).getId();
         startAttempt();
         return id;
     }
@@ -215,7 +216,7 @@ class FeatureIsolationIntegrationTest {
         mvc.perform(get("/api/v1/features").param("environment","other")).andExpect(status().isOk());
         mvc.perform(get("/api/v1/features").header("X-BDP-Environment","default").param("environment","other")).andExpect(status().isBadRequest());
         mvc.perform(post("/api/v1/features/draft").contentType("application/json").content(mapper.writeValueAsString(request(12)))).andExpect(status().isBadRequest());
-        Long id = service.confirmDraft(service.createDraft(request(12)).getDraftId(),new FeatureConfirmRequest()).getId();
+        Long id = service.confirmDraft(service.createDraft(request(12)).getDraftId(),reviewed(1)).getId();
         when(storage.readOnlineValue(1L,12L,"same_code","user_id=u")).thenReturn(Optional.empty());
         mvc.perform(post("/api/v1/features/"+id+"/query-value").contentType("application/json").content("{\"compositeKey\":\"user_id=u\"}")).andExpect(status().isOk());
         assertNull(EnvironmentContextHolder.get());
@@ -244,7 +245,7 @@ class FeatureIsolationIntegrationTest {
         var realValidator = new ScriptPreFlightValidator(mapper, System.getProperty("os.name").startsWith("Windows") ? "python" : "python3");
         assertTrue(realValidator.validateDualScripts(draft.getGroovyScript(), draft.getPythonScript()).isValid());
         assertFalse(draft.getPythonScript().contains("INSERT INTO"));
-        assertEquals(12L, service.confirmDraft(draft.getDraftId(),new FeatureConfirmRequest()).getSinkDatasourceId());
+        assertEquals(12L, service.confirmDraft(draft.getDraftId(),reviewed(1)).getSinkDatasourceId());
     }
     @Test void startupKnowledgeSyncSkipsMaintenanceAndAckTerminalAttemptIsRejected() {
         Long id = featureWithAttempt();
@@ -259,7 +260,7 @@ class FeatureIsolationIntegrationTest {
         sync.onApplicationReady(); verifyNoInteractions(mockRepository);
     }
     @Test void aiRequiresExplicitSinkAndRetainsVerifiedIdAcrossReset() {
-        service.confirmDraft(service.createDraft(request(12)).getDraftId(),new FeatureConfirmRequest());
+        service.confirmDraft(service.createDraft(request(12)).getDraftId(),reviewed(1));
         var req = new AiSessionCreateRequest(); req.setTargetTable("dwd_events");
         error("SINK_DATASOURCE_REQUIRED",400,() -> dialogue.createSession("legacy",req));
         req.setSinkDatasourceId(12L);
@@ -298,7 +299,7 @@ class FeatureIsolationIntegrationTest {
                 "dryRun",true,"cutoffTs",1000L,"dorisHost","unused","dorisPort",9030,"dorisUser","test"));
         assertEquals("DRY_RUN_COMPLETED",dryResult.get("backfill_status"));
         assertNotEquals("READY",dryResult.get("status"));
-        var confirm = new FeatureConfirmRequest();
+        var confirm = reviewed(1);
         confirm.setCutoffTs(1000L);
         confirm.setDryRunBackfill(true);
         when(executor.execute(anyMap())).thenReturn(dryResult);
@@ -348,11 +349,11 @@ class FeatureIsolationIntegrationTest {
 
     @Test void windowPreviewAndLegacyDryRunCannotBecomeOnline() {
         var draft = service.createDraft(request(12));
-        var preview = new FeatureConfirmRequest();
+        var preview = reviewed(1);
         preview.setDryRunBackfill(true);
         assertEquals("DRY_RUN_COMPLETED", service.confirmDraft(draft.getDraftId(),preview).getLifecycleStage());
         assertEquals(0,features.count());
-        var id = service.confirmDraft(draft.getDraftId(),new FeatureConfirmRequest()).getId();
+        var id = service.confirmDraft(draft.getDraftId(),reviewed(1)).getId();
         startAttempt();
         jdbc.update("UPDATE bdp_feature_meta SET backfill_status='READY',backfill_message='Offline backfill completed (dryRun=true)'");
         assertTrue(service.buildMetadataSnapshotForJob(1L,10L,100L).getFeatures().isEmpty());
@@ -370,7 +371,7 @@ class FeatureIsolationIntegrationTest {
                         .andExpect(status().isBadRequest()).andExpect(r -> assertTrue(r.getResponse().getContentAsString().contains("ENV_CONTEXT_MISMATCH")));
         }
         var draft = service.createDraft(request(12));
-        var confirm = new FeatureConfirmRequest();
+        var confirm = reviewed(1);
         confirm.setTargetTable("override");
         error("INVALID_TARGET_TABLE_OVERRIDE",400,() -> service.confirmDraft(draft.getDraftId(),confirm));
         confirm.setTargetTable(null);
@@ -385,13 +386,13 @@ class FeatureIsolationIntegrationTest {
         when(actor.isAdmin()).thenReturn(false);
         var draft = service.createDraft(request(12));
         jdbc.update("UPDATE bdp_feature_draft SET python_script='modified'");
-        error("CUSTOM_SCRIPT_REQUIRES_ADMIN",403,() -> service.confirmDraft(draft.getDraftId(),new FeatureConfirmRequest()));
-        var regenerate = new FeatureDraftUpdateRequest();
+        error("CUSTOM_SCRIPT_REQUIRES_ADMIN",403,() -> service.confirmDraft(draft.getDraftId(),reviewed(1)));
+        var regenerate = editOf(1);
         regenerate.setWindowSizeSeconds(120L);
         error("CUSTOM_SCRIPT_REQUIRES_ADMIN",403,() -> service.reviseDraft(draft.getDraftId(),regenerate));
         jdbc.update("UPDATE bdp_feature_draft SET python_script=?,template_digest=NULL",draft.getPythonScript());
-        error("CUSTOM_SCRIPT_REQUIRES_ADMIN",403,() -> service.confirmDraft(draft.getDraftId(),new FeatureConfirmRequest()));
-        error("CUSTOM_SCRIPT_REQUIRES_ADMIN",403,() -> service.reviseDraft(draft.getDraftId(),new FeatureDraftUpdateRequest()));
+        error("CUSTOM_SCRIPT_REQUIRES_ADMIN",403,() -> service.confirmDraft(draft.getDraftId(),reviewed(1)));
+        error("CUSTOM_SCRIPT_REQUIRES_ADMIN",403,() -> service.reviseDraft(draft.getDraftId(),editOf(1)));
         verifyNoInteractions(executor);
     }
 
@@ -401,9 +402,9 @@ class FeatureIsolationIntegrationTest {
         error("DATASOURCE_VERIFICATION_REQUIRED",409,() -> service.createDraft(lookup));
         var draft = service.createDraft(request(12));
         jdbc.update("UPDATE bdp_datasource SET physical_verified=false WHERE id=11");
-        error("DATASOURCE_VERIFICATION_REQUIRED",409,() -> service.confirmDraft(draft.getDraftId(),new FeatureConfirmRequest()));
+        error("DATASOURCE_VERIFICATION_REQUIRED",409,() -> service.confirmDraft(draft.getDraftId(),reviewed(1)));
         jdbc.update("UPDATE bdp_datasource SET physical_verified=true WHERE id=11");
-        service.confirmDraft(draft.getDraftId(),new FeatureConfirmRequest());
+        service.confirmDraft(draft.getDraftId(),reviewed(1));
         startAttempt();
         jdbc.update("UPDATE bdp_datasource SET physical_verified=false WHERE id=11");
         error("DATASOURCE_VERIFICATION_REQUIRED",409,() -> service.buildMetadataSnapshotForJob(1L,10L,100L));
@@ -476,7 +477,7 @@ class FeatureIsolationIntegrationTest {
         var req = request(12);
         req.setWindowType("TUMBLING");
         req.setAmountField("volume");
-        var id = service.confirmDraft(service.createDraft(req).getDraftId(),new FeatureConfirmRequest()).getId();
+        var id = service.confirmDraft(service.createDraft(req).getDraftId(),reviewed(1)).getId();
         var verify = new FeatureVerifyRequest();
         error("FEATURE_NOT_READY_FOR_VERIFICATION",409,() -> inspection.verifyFeature(id,verify));
         verify.setDiagnosticOnly(true);
@@ -505,7 +506,7 @@ class FeatureIsolationIntegrationTest {
         req.setWindowType("LIFETIME");
         var draft = service.createDraft(req);
         jdbc.update("UPDATE bdp_datasource SET connection_config='{\"database\":\"other_db\"}' WHERE id=13");
-        error("OFFLINE_BINDING_CHANGED",409,() -> service.confirmDraft(draft.getDraftId(),new FeatureConfirmRequest()));
+        error("OFFLINE_BINDING_CHANGED",409,() -> service.confirmDraft(draft.getDraftId(),reviewed(1)));
         verifyNoInteractions(executor,storage);
     }
 
@@ -533,7 +534,7 @@ class FeatureIsolationIntegrationTest {
 
     @Test void fxReviewLegacyAmbiguityCannotPublishOrDryRun() throws Exception {
         var id = fxDraft(true, "points", "usd_rate");
-        var confirm = new FeatureConfirmRequest();
+        var confirm = reviewed(1);
         error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, confirm));
         confirm.setDryRunBackfill(true);
         error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, confirm));
@@ -545,7 +546,7 @@ class FeatureIsolationIntegrationTest {
 
     @Test void fxReviewCannotPinLegacyFirstColumnThroughScriptEdit() throws Exception {
         var id = fxDraft(true, "points", "usd_rate");
-        var update = new FeatureDraftUpdateRequest();
+        var update = editOf(1);
         update.setEditedGroovyScript("// note\n" + service.getDraft(id).getGroovyScript());
         error("FX_REVIEW_REQUIRED", 409, () -> service.reviseDraft(id, update));
         assertEquals(1, service.getDraft(id).getRevision());
@@ -555,19 +556,19 @@ class FeatureIsolationIntegrationTest {
     @Test void fxReviewPinnedReorderAllowedButRemovedOrMismatchedColumnBlocked() throws Exception {
         var id = fxDraft(false, "usd_rate", "points");
         fxColumns("points");
-        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, new FeatureConfirmRequest()));
+        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, reviewed(1)));
         fxColumns("points", "usd_rate");
         var draft = drafts.findById(id).orElseThrow();
         var snapshot = draft.getRequestSnapshotJson();
         draft.setRequestSnapshotJson(snapshot.replace("usd_rate", "points"));
         drafts.save(draft);
-        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, new FeatureConfirmRequest()));
+        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, reviewed(1)));
         draft = drafts.findById(id).orElseThrow();
         draft.setRequestSnapshotJson(snapshot);
         drafts.save(draft);
-        assertNotNull(service.confirmDraft(id, new FeatureConfirmRequest()).getId());
+        assertNotNull(service.confirmDraft(id, reviewed(1)).getId());
         fxColumns("points");
-        error("DRAFT_ALREADY_CONFIRMED", 409, () -> service.confirmDraft(id, new FeatureConfirmRequest()));
+        error("DRAFT_ALREADY_CONFIRMED", 409, () -> service.confirmDraft(id, reviewed(1)));
     }
 
     @Test void fxReviewOwnerCheckedBeforeLegacyBinding() throws Exception {
@@ -575,10 +576,10 @@ class FeatureIsolationIntegrationTest {
         var draft = drafts.findById(id).orElseThrow();
         draft.setOwnerKey("dialogue-owner");
         drafts.save(draft);
-        error("AI_DRAFT_FORBIDDEN", 403, () -> service.confirmDraft(id, new FeatureConfirmRequest(), "other"));
+        error("AI_DRAFT_FORBIDDEN", 403, () -> service.confirmDraft(id, reviewed(1), "other"));
         error("AI_DRAFT_FORBIDDEN", 403, () -> service.getDraft(id, "other"));
-        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, new FeatureConfirmRequest(), "dialogue-owner"));
-        var regenerate = new FeatureDraftUpdateRequest();
+        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, reviewed(1), "dialogue-owner"));
+        var regenerate = editOf(1);
         regenerate.setWindowSizeSeconds(120L);
         error("FX_REVIEW_REQUIRED", 409, () -> service.reviseDraft(id, regenerate, "dialogue-owner"));
         assertEquals(0, features.count());
@@ -593,22 +594,22 @@ class FeatureIsolationIntegrationTest {
         drafts.save(draft);
         assertFalse(service.getDraft(id).isFxReviewRequired());
         fxColumns("usd_rate", "points");
-        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, new FeatureConfirmRequest()));
+        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, reviewed(1)));
         fxColumns("usd_rate");
         jdbc.update("UPDATE bdp_datasource SET storage_binding_json='{\"offlineTable\":\"other_rates\"}' WHERE id=17");
-        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, new FeatureConfirmRequest()));
+        error("FX_REVIEW_REQUIRED", 409, () -> service.confirmDraft(id, reviewed(1)));
     }
 
     @Test void fxReviewDoesNotChangeNoLookupFlow() {
         var draft = service.createDraft(request(12));
         assertFalse(service.getDraft(draft.getDraftId()).isFxReviewRequired());
-        assertNotNull(service.confirmDraft(draft.getDraftId(), new FeatureConfirmRequest()).getId());
+        assertNotNull(service.confirmDraft(draft.getDraftId(), reviewed(1)).getId());
     }
 
     @Test void fxReviewLegacyMatchingSingleColumnCompatible() throws Exception {
         var id = fxDraft(true, "usd_rate");
         assertFalse(service.getDraft(id).isFxReviewRequired());
-        assertNotNull(service.confirmDraft(id, new FeatureConfirmRequest()).getId());
+        assertNotNull(service.confirmDraft(id, reviewed(1)).getId());
     }
 
     @Test void lookupFailureIsPropagatedBeforeVerificationAndSnapshot() {
@@ -617,7 +618,7 @@ class FeatureIsolationIntegrationTest {
         var request = request(12);
         request.setLookupDatasourceIds(List.of(17L));
         var draft = service.createDraft(request);
-        var id = service.confirmDraft(draft.getDraftId(),new FeatureConfirmRequest()).getId();
+        var id = service.confirmDraft(draft.getDraftId(),reviewed(1)).getId();
         startAttempt();
         var diagnostic = new FeatureVerifyRequest();
         diagnostic.setDiagnosticOnly(true);
@@ -632,7 +633,7 @@ class FeatureIsolationIntegrationTest {
 
     @Test void invalidDraftRevisionCannotRebindToOrdinaryDorisOrAnotherEnvironment() throws Exception {
         var draft = service.createDraft(request(12));
-        var update = new FeatureDraftUpdateRequest();
+        var update = editOf(1);
         update.setSinkDatasourceId(13L);
         error("SINK_DATASOURCE_REQUIRED",400,() -> service.reviseDraft(draft.getDraftId(),update));
         update.setEnvironmentId(2L);
@@ -684,7 +685,7 @@ class FeatureIsolationIntegrationTest {
         assertEquals(15000L,log.getAsOfTs());
         var next = request(12);
         next.setFeatureCode("new_feature");
-        var second = service.confirmDraft(service.createDraft(next).getDraftId(),new FeatureConfirmRequest()).getId();
+        var second = service.confirmDraft(service.createDraft(next).getDraftId(),reviewed(1)).getId();
         error("FEATURE_NOT_READY_FOR_VERIFICATION",409,() -> inspection.verifyFeature(id,request));
         for (int i=0;i<2;i++) assertEquals(0,service.handleLoadAck(ack(second,i,true)).getStatus());
         for (int i=0;i<2;i++) {
@@ -734,7 +735,7 @@ class FeatureIsolationIntegrationTest {
     @Test void automaticReplayUsesLaunchForWindowsAndRequiresAllLifetimeProofsToAgree() throws Exception {
         long launch = 5_000_000L;
         assertTrue(service.automaticReplay(1L,10L,launch).isEmpty());
-        service.confirmDraft(service.createDraft(request(12)).getDraftId(),new FeatureConfirmRequest());
+        service.confirmDraft(service.createDraft(request(12)).getDraftId(),reviewed(1));
         var windows = service.automaticReplay(1L,10L,launch).orElseThrow();
         assertEquals(launch, windows.offlineWatermarkMs());
         assertEquals(60_000L, windows.requiredLookbackMs());
@@ -746,7 +747,7 @@ class FeatureIsolationIntegrationTest {
         });
         var life = request(14);
         life.setWindowType("LIFETIME");
-        var confirm = new FeatureConfirmRequest();
+        var confirm = reviewed(1);
         for (long cutoff : List.of(2_000_000L, 3_000_000L)) {
             life.setFeatureCode("lifetime_" + cutoff);
             confirm.setCutoffTs(cutoff);
@@ -877,7 +878,7 @@ class FeatureIsolationIntegrationTest {
         versionedWorker();
         var req = request(sink);
         req.setWindowType("LIFETIME");
-        var confirm = new FeatureConfirmRequest();
+        var confirm = reviewed(1);
         confirm.setCutoffTs(1000L);
         var v1 = service.confirmDraft(service.createDraft(req).getDraftId(), confirm);
         assertTrue(v1.isBaselineValid());
@@ -906,6 +907,7 @@ class FeatureIsolationIntegrationTest {
         assertExternal(live, sink, 2, 200);
         assertBlocked(id, 2);
 
+        confirm.setExpectedVersion(2);
         confirm.setCutoffTs(3000L);
         var v3 = service.rebackfill(id, confirm);
         assertEquals(3, v3.getVersion());
@@ -923,7 +925,7 @@ class FeatureIsolationIntegrationTest {
         var req = request(12);
         req.setWindowType("LIFETIME");
         var draft = service.createDraft(req);
-        var confirm = new FeatureConfirmRequest();
+        var confirm = reviewed(1);
         confirm.setCutoffTs(1000L);
         var fault = new IllegalStateException("commit rejected");
         doAnswer(call -> {
@@ -947,7 +949,7 @@ class FeatureIsolationIntegrationTest {
     @Test void concurrentReplacementIsRejectedAndPhysicalDriftFailsClosed() throws Exception {
         var req = request(12);
         req.setWindowType("LIFETIME");
-        var confirm = new FeatureConfirmRequest();
+        var confirm = reviewed(1);
         confirm.setCutoffTs(1000L);
         versionedWorker();
         when(storage.resolveCutover(eq(1L), any(), anyLong())).thenReturn(1000L);
@@ -962,8 +964,26 @@ class FeatureIsolationIntegrationTest {
         assertBlocked(features.findAll().get(0).getId(), 1);
     }
 
-    private static FeatureConfirmRequest cutoff(long time) {
+    private static FeatureDraftUpdateRequest editOf(int revision) {
+        var edit = new FeatureDraftUpdateRequest();
+        edit.setExpectedRevision(revision);
+        return edit;
+    }
+
+    private static FeatureConfirmRequest reviewed(int revision) {
         var request = new FeatureConfirmRequest();
+        request.setExpectedRevision(revision);
+        request.setExpectedVersion(1);
+        return request;
+    }
+
+    private static FeatureConfirmRequest cutoff(long time) {
+        return cutoff(time, 1);
+    }
+
+    private static FeatureConfirmRequest cutoff(long time, int reviewedVersion) {
+        var request = reviewed(1);
+        request.setExpectedVersion(reviewedVersion);
         request.setCutoffTs(time);
         return request;
     }
@@ -1046,13 +1066,13 @@ class FeatureIsolationIntegrationTest {
                 session.drop();
                 recovery.recoverOrphanedRunningBackfills();
                 assertBlocked(id, 2);
-                var replacement = service.rebackfill(id, cutoff(3000));
+                var replacement = service.rebackfill(id, cutoff(3000, 2));
                 assertEquals(3, replacement.getVersion());
                 assertEquals("READY", replacement.getBackfillStatus());
                 assertTrue(replacement.isBaselineValid());
                 assertExternal(live, sink, 3, 300);
                 if (empty) {
-                    var cleared = service.rebackfill(id, cutoff(4000));
+                    var cleared = service.rebackfill(id, cutoff(4000, 3));
                     assertEquals(4, cleared.getVersion());
                     assertEquals("READY", cleared.getBackfillStatus());
                     assertTrue(cleared.isBaselineValid());
@@ -1192,7 +1212,7 @@ class FeatureIsolationIntegrationTest {
                 String expired = expireHeartbeat(id);
                 for (var node : List.of(service, peer)) {
                     node.recoverOrphanedRunningBackfills();
-                    error("BACKFILL_IN_PROGRESS", 409, () -> node.rebackfill(id, cutoff(3000)));
+                    error("BACKFILL_IN_PROGRESS", 409, () -> node.rebackfill(id, cutoff(3000, 2)));
                     assertRunningFence(id, 2);
                 }
                 service.renewBackfillLeases();
@@ -1226,7 +1246,7 @@ class FeatureIsolationIntegrationTest {
         }
         assertRunningFence(id, 2);
         assertExternal(live, 12, 2, 200);
-        var recovered = service.rebackfill(id, cutoff(3000));
+        var recovered = service.rebackfill(id, cutoff(3000, 2));
         assertEquals(3, recovered.getVersion());
         assertEquals("READY", recovered.getBackfillStatus());
         assertTrue(recovered.isBaselineValid());
@@ -1379,10 +1399,10 @@ class FeatureIsolationIntegrationTest {
         var draft = service.createDraft(req);
         assertTrue(draft.getPythonScript().contains("\"feature_version\": 1,"));
         String custom = draft.getPythonScript().replace("str(base_val)", "str(base_val + Decimal('50'))");
-        var edit = new FeatureDraftUpdateRequest();
+        var edit = editOf(1);
         edit.setEditedPythonScript(custom);
         assertEquals("ADMIN_CUSTOM", service.reviseDraft(draft.getDraftId(), edit).getScriptOrigin());
-        var confirm = new FeatureConfirmRequest();
+        var confirm = reviewed(2);
         confirm.setCutoffTs(1000L);
         var v1 = service.confirmDraft(draft.getDraftId(), confirm);
         assertTrue(v1.isBaselineValid());
@@ -1393,6 +1413,7 @@ class FeatureIsolationIntegrationTest {
         assertExternal(live, 12, 1, 250);
         when(actor.isAdmin()).thenReturn(true);
         for (int version : List.of(2, 3)) {
+            confirm.setExpectedVersion(version - 1);
             confirm.setCutoffTs(1000L * version);
             var rebuilt = service.rebackfill(v1.getId(), confirm);
             assertEquals(version, rebuilt.getVersion());
@@ -1409,7 +1430,7 @@ class FeatureIsolationIntegrationTest {
     @Test void failedFormalRunCanBeRebuiltInPlaceAndStorageDriftInvalidatesEvidence() throws Exception {
         var request = request(14);
         request.setWindowType("LIFETIME");
-        var confirm = new FeatureConfirmRequest();
+        var confirm = reviewed(1);
         confirm.setCutoffTs(1000L);
         when(storage.resolveCutover(eq(1L),any(),eq(1000L))).thenReturn(900L);
         when(executor.execute(anyMap())).thenReturn(Map.of("status","FAILED")).thenAnswer(call ->
@@ -1439,6 +1460,7 @@ class FeatureIsolationIntegrationTest {
         assertEquals("OFFLINE_CUTOVER_MISMATCH",service.getFeature(id).getBaselineInvalidReason());
         error("OFFLINE_CUTOVER_MISMATCH",409,() -> service.automaticReplay(1L,10L,1000L));
         jdbc.update("UPDATE bdp_datasource SET table_name='ns:moved' WHERE id=14");
+        confirm.setExpectedVersion(rebuilt.getVersion());
         assertEquals("ns:moved", service.rebackfill(id, confirm).getTargetTable());
         assertEquals(900L, service.verifiedCutoverForJob(1L,10L).orElseThrow());
         jdbc.update("UPDATE bdp_cluster SET physical_cluster_id='moved' WHERE id=10");
@@ -1447,10 +1469,12 @@ class FeatureIsolationIntegrationTest {
         jdbc.update("UPDATE bdp_datasource SET version=version+1 WHERE id=13");
         error("OFFLINE_CUTOVER_MISMATCH",409,() -> service.verify(1L,10L,1000L));
         jdbc.update("UPDATE bdp_datasource SET table_name='renamed_fact' WHERE id=13");
+        confirm.setExpectedVersion(3);
         assertEquals("renamed_fact",service.rebackfill(id,confirm).getCoreLogicSummary().getOfflineTable());
         jdbc.update("UPDATE bdp_datasource SET table_name='dwd_events' WHERE id=13");
         jdbc.update("UPDATE bdp_feature_meta SET baseline_proof_json=NULL,core_logic_summary='{}',job_id=NULL");
         confirm.setJobId(10L);
+        confirm.setExpectedVersion(4);
         mvc.perform(post("/api/v1/features/"+id+"/rebackfill").header("X-BDP-Environment","default")
                 .contentType("application/json").content(mapper.writeValueAsString(confirm))).andExpect(status().isOk());
         assertEquals(900L, service.verifiedCutoverForJob(1L,10L).orElseThrow());
@@ -1469,7 +1493,7 @@ class FeatureIsolationIntegrationTest {
         var draft = service.createDraft(req);
         assertEquals("market:rates",draft.getCoreLogicSummary().getFxTable());
         assertTrue(draft.getPythonScript().contains(".dwd_fx AS fx"));
-        var f = service.confirmDraft(draft.getDraftId(),new FeatureConfirmRequest());
+        var f = service.confirmDraft(draft.getDraftId(),reviewed(1));
         assertEquals(target,features.findById(f.getId()).orElseThrow().getTargetTable());
         assertEquals(target,jdbc.queryForObject("SELECT target_table FROM bdp_feature_knowledge WHERE feature_id=?",String.class,f.getId()));
         var diagnostic = new FeatureVerifyRequest();
@@ -1580,7 +1604,7 @@ class FeatureIsolationIntegrationTest {
         var req = request(12);
         req.setJobId(null);
         var draft = service.createDraft(req);
-        var confirm = new FeatureConfirmRequest();
+        var confirm = reviewed(1);
         error("FEATURE_JOB_REQUIRED",400,() -> service.confirmDraft(draft.getDraftId(),confirm));
         confirm.setJobId(10L);
         assertEquals(10L, service.confirmDraft(draft.getDraftId(),confirm).getJobId());

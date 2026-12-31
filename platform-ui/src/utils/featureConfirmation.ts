@@ -46,6 +46,7 @@ export function needsBackfillRetry(feature: FeatureMeta): boolean {
 export function rebackfillRequest(feature: FeatureMeta, jobId: number, cutoffTs?: number): RebackfillRequest {
   const previous = feature.cutoffTs;
   return {
+    expectedVersion: feature.version,
     cutoffTs: cutoffTs ?? (previous != null && previous > 0 ? previous : Date.now()),
     ...(feature.jobId == null ? { jobId } : {}),
   };

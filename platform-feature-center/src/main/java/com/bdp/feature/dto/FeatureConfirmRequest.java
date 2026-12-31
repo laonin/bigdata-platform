@@ -5,6 +5,15 @@ package com.bdp.feature.dto;
  * and trigger Doris offline baseline backfill.
  */
 public class FeatureConfirmRequest extends EnvironmentRequest {
+    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = ReviewedVersionDeserializer.class)
+    private Integer expectedRevision;
+    public Integer getExpectedRevision() { return expectedRevision; }
+    public void setExpectedRevision(Integer value) { this.expectedRevision = value; }
+    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = ReviewedVersionDeserializer.class)
+    private Integer expectedVersion;
+    public Integer getExpectedVersion() { return expectedVersion; }
+    public void setExpectedVersion(Integer value) { this.expectedVersion = value; }
+
     private Long jobId;
     public Long getJobId() { return jobId; }
     public void setJobId(Long value) { jobId = value; }

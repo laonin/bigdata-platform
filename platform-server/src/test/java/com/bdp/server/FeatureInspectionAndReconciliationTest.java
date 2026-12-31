@@ -234,7 +234,9 @@ class FeatureInspectionAndReconciliationTest extends BackfillTestAssets {
         window.setWindowSizeSeconds(3600L);
         window.setMetricType("SUM");
         var draft = featureService.createDraft(window);
-        featureService.confirmDraft(draft.getDraftId(), new FeatureConfirmRequest());
+        var reviewed = new FeatureConfirmRequest();
+        reviewed.setExpectedRevision(draft.getRevision());
+        featureService.confirmDraft(draft.getDraftId(), reviewed);
         jdbc.update("UPDATE bdp_job_submission_attempt SET status='CANCELED' WHERE job_id=10");
         jdbc.update("""
                 INSERT INTO bdp_cluster(environment_id,cluster_code,cluster_name,cluster_type,deployment_mode,
@@ -497,6 +499,8 @@ class FeatureInspectionAndReconciliationTest extends BackfillTestAssets {
                 .path("data").path("draftId").asText();
 
         FeatureConfirmRequest confirmReq = new FeatureConfirmRequest();
+        confirmReq.setExpectedRevision(objectMapper.readTree(draftRes.getResponse().getContentAsString())
+                .path("data").path("revision").asInt());
         confirmReq.setCutoffTs(1766400000000L);
         confirmReq.setDryRunBackfill(false);
 

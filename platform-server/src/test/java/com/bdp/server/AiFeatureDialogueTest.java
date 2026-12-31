@@ -265,7 +265,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         MvcResult confirmRes = mockMvc.perform(post("/api/v1/features/draft/" + freshDraftId + "/confirm").header("X-BDP-Environment", "default")
                         .cookie(ownerCookie)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("confirmedBy","qa-reviewer","dryRunBackfill",false,"jobId",jobId))))
+                        .content(objectMapper.writeValueAsString(Map.of("expectedRevision",t5.path("draft").path("revision").asInt(),"confirmedBy","qa-reviewer","dryRunBackfill",false,"jobId",jobId))))
                 .andExpect(status().isOk())
                 .andReturn();
         assertEquals(2592000L, objectMapper.readTree(confirmRes.getResponse().getContentAsString()).path("data").path("windowSizeSeconds").asLong());
@@ -687,7 +687,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         String path = "/api/v1/features/draft/" + draft.path("draftId").asText();
         var response = mockMvc.perform(post(path + "/confirm").header("X-BDP-Environment","default")
                 .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("confirmedBy","fixture","dryRunBackfill",true))))
+                .content(objectMapper.writeValueAsString(Map.of("expectedRevision",draft.path("revision").asInt(),"confirmedBy","fixture","dryRunBackfill",true))))
                 .andExpect(status().isConflict()).andReturn().getResponse();
         assertEquals("FEATURE_DUPLICATE_CODE",objectMapper.readTree(response.getContentAsByteArray()).path("code").asText());
         var retained = featureMetaRepository.findById(id).orElseThrow();

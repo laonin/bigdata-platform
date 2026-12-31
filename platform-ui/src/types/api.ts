@@ -390,6 +390,7 @@ export interface FeatureDraftRequest {
 }
 
 export interface RebackfillRequest {
+  expectedVersion: number;
   cutoffTs?: number;
   jobId?: number;
 }

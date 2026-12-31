@@ -6,6 +6,11 @@ import java.util.List;
  * Request to revise a DRAFT_REVIEW feature via prompt adjustment or direct code editing before confirmation.
  */
 public class FeatureDraftUpdateRequest extends EnvironmentRequest {
+    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = ReviewedVersionDeserializer.class)
+    private Integer expectedRevision;
+    public Integer getExpectedRevision() { return expectedRevision; }
+    public void setExpectedRevision(Integer value) { this.expectedRevision = value; }
+
     private String targetTable;
     private String storageType;
 

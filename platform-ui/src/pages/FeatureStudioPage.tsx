@@ -2,6 +2,7 @@ import { UnavailableSinks } from '../components/CatalogIssue';
 import {requestsUsdCheck} from '../utils/featureExamples';
 import {AiFeatureCheck,AiConflictLink} from '../components/AiFeatureCheck';
 import {checkVisibleFeatures} from '../utils/aiFeatureMatches';
+import {DraftConflict, revisionKey, useRevisionText, validRevision} from '../components/FeatureRevision';
 import {AiWithdrawalReview} from '../components/AiWithdrawalReview';
 import {withdrawalDays,nextReview,type LiveReview} from '../utils/aiWithdrawalReview';
 import {DraftScope,RuleExample} from '../components/RuleExample';
@@ -962,6 +963,43 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   };
 
+  const revisionText = useRevisionText();
+  const [rejectedReviews, setRejectedReviews] = useState<ReadonlySet<string>>(new Set());
+  const [rejectedRebuilds, setRejectedRebuilds] = useState<ReadonlySet<string>>(new Set());
+  const activeReviews = useRef({aiDraft,draft});
+  React.useLayoutEffect(() => { activeReviews.current = {aiDraft,draft}; }, [aiDraft,draft]);
+  const stillReviewing = (review: FeatureDraftResponse, ai: boolean) => attached.current &&
+    (ai ? activeReviews.current.aiDraft : activeReviews.current.draft) === review;
+  const reviewBlocked = (review: FeatureDraftResponse) => !validRevision(review.revision) ||
+    rejectedReviews.has(revisionKey(review));
+  const blockConflict = (err: unknown, review: FeatureDraftResponse, ai: boolean) => {
+    if (!stillReviewing(review,ai)) return true;
+    if (!(err instanceof ApiError) || !['DRAFT_REVISION_REQUIRED','DRAFT_REVISION_CONFLICT',
+        'DRAFT_ALREADY_CONFIRMED','DRAFT_NOT_FOUND','OPTIMISTIC_LOCK_CONFLICT'].includes(err.code ?? '')) return false;
+    setRejectedReviews(prev => new Set(prev).add(revisionKey(review)));
+    (ai ? setAiValidation : setValidation)(null);
+    return true;
+  };
+  const saveScripts = async (review:FeatureDraftResponse, ai:boolean, groovy:string, python:string) => {
+    if (!stillReviewing(review,ai) || reviewBlocked(review)) return;
+    const revised = await bdpApi.reviseDraft(review.draftId, {
+      expectedRevision:review.revision, editedGroovyScript:groovy, editedPythonScript:isAdmin ? python : undefined,
+    });
+    if (!stillReviewing(review,ai)) return;
+    if (revised?.draftId !== review.draftId || revised.environmentId !== review.environmentId ||
+        revised.stage !== 'DRAFT_REVIEW' || revised.revision !== review.revision+1) {
+      throw new ApiError('Unverified draft revision','DRAFT_REVISION_CONFLICT');
+    }
+    if (ai) applyAiDraftState(revised);
+    else {
+      setDraft(revised);
+      setEditedGroovy(revised.groovyScript);
+      setEditedPython(revised.pythonScript);
+      setValidation(revised.validationResult);
+    }
+    return revised;
+  };
+
   const needsFxReview = (err: unknown, review: FeatureDraftResponse, ai: boolean) => {
     if (!(err instanceof ApiError) || err.code !== 'FX_REVIEW_REQUIRED') return false;
     const mark = (current: FeatureDraftResponse | null) => current?.draftId === review.draftId
@@ -972,22 +1010,20 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleValidateAiScripts = async () => {
-    if (isViewer || aiDraft?.fxReviewRequired) return;
+    if (isViewer || !aiDraft || reviewBlocked(aiDraft) || aiValidating || aiConfirming || aiDraft.fxReviewRequired) return;
     setAiValidating(true);
     try {
       const effectivePython = isAdmin ? aiEditedPython : aiDraft?.pythonScript || aiEditedPython;
       const res = await bdpApi.validateScripts(aiEditedGroovy, effectivePython);
+      if (!stillReviewing(aiDraft,true)) return;
       setAiValidation(res);
       if (res.valid && aiDraft) {
         try {
-          const revised = await bdpApi.reviseDraft(aiDraft.draftId, {
-            editedGroovyScript: aiEditedGroovy,
-            editedPythonScript: isAdmin ? aiEditedPython : undefined,
-          });
-          setAiDraft(revised);
+          const revised = await saveScripts(aiDraft,true,aiEditedGroovy,aiEditedPython);
+          if (!revised) return;
           onNotify('success', t('feat.toastValidateOk'), t('feat.toastValidateOkDetail', { rev: revised.revision }));
         } catch (revErr) {
-          if (needsFxReview(revErr, aiDraft, true)) return;
+          if (blockConflict(revErr,aiDraft,true) || needsFxReview(revErr, aiDraft, true)) return;
           onNotify('error', t('ai.toastReviseFail'), revErr instanceof Error ? revErr.message : String(revErr));
         }
       } else if (!res.valid) {
@@ -1013,6 +1049,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const review = ai ? aiDraft : draft;
     if (ai && (refreshingList || codeConflict || outdated || (fxPreview && !aiDryRunBackfill && !fxAccepted)))return;
     if ((!ai && (staleDraft || generating)) || !review || review.fxReviewRequired || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
+    if (reviewBlocked(review) || (ai ? aiValidating : validating)) return;
     const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
     const boundJob = draftJob(review);
     if (checking.current || checkingJobs)return;
@@ -1030,18 +1067,28 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       const groovyChanged = groovy !== review.groovyScript;
       const pythonChanged = isAdmin && python !== review.pythonScript;
       if (groovyChanged || pythonChanged) {
-        await bdpApi.reviseDraft(review.draftId, {
-          editedGroovyScript: groovyChanged ? groovy : undefined,
-          editedPythonScript: pythonChanged ? python : undefined,
-        });
+        // A save returns a new revision. Never approve it on behalf of the reviewer.
+        const revised = await saveScripts(review,ai,groovy,python);
+        if (revised) {
+          (ai ? setAiDryRunBackfill : setDryRunBackfill)(true);
+          onNotify('info',revisionText('next'), 'r'+revised.revision);
+          requestAnimationFrame(() => {
+            const panel = document.getElementById(ai ? 'ai-review' : 'manual-review');
+            panel?.focus({preventScroll:true});
+            panel?.scrollIntoView({block:'start'});
+          });
+        }
+        return;
       }
-      if(!attached.current)return;
+      if (!stillReviewing(review,ai)) return;
       const response = await bdpApi.confirmDraft(review.draftId, {
+        expectedRevision:review.revision,
         confirmedBy: 'platform-engineer',
         jobId: dryRun ? undefined : boundJob?.id,
         cutoffTs: Date.now(),
         dryRunBackfill: dryRun,
       });
+      if (!stillReviewing(review,ai)) return;
       const result = classifyConfirmationResult(response, dryRun);
       if (result.kind === 'preview') {
         onNotify('success', t('feat.previewDone'), t('feat.previewRetained'));
@@ -1066,7 +1113,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       setInspectState({ feature: created, tab: result.kind === 'backfill_failed' ? 'scripts' : 'query' });
       await onRefreshFeatures();
     } catch (err) {
-      if (isAbortError(err) || needsFxReview(err, review, ai)) return;
+      if (isAbortError(err) || blockConflict(err,review,ai) || needsFxReview(err, review, ai)) return;
       if (ai && err instanceof ApiError && err.code==='FEATURE_DUPLICATE_CODE') {
         setRejectedDraft({id:review.draftId,rows:features});
         requestAnimationFrame(()=>document.getElementById('ai-list-check')?.focus());
@@ -1161,24 +1208,22 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const handleValidateScripts = async () => {
-    if (isViewer || draft?.fxReviewRequired || staleDraft || generating) return;
+    if (isViewer || !draft || reviewBlocked(draft) || validating || confirming || draft.fxReviewRequired || staleDraft || generating) return;
     setValidating(true);
     try {
       const effectivePython = isAdmin ? editedPython : draft?.pythonScript || editedPython;
       const res = await bdpApi.validateScripts(editedGroovy, effectivePython);
+      if (!stillReviewing(draft,false)) return;
       setValidation(res);
       if (res.valid && draft) {
-        const revised = await bdpApi.reviseDraft(draft.draftId, {
-          editedGroovyScript: editedGroovy,
-          editedPythonScript: isAdmin ? editedPython : undefined,
-        });
-        setDraft(revised);
+        const revised = await saveScripts(draft,false,editedGroovy,editedPython);
+        if (!revised) return;
         onNotify('success', t('feat.toastValidateOk'), t('feat.toastValidateOkDetail', { rev: revised.revision }));
       } else if (!res.valid) {
         onNotify('error', t('feat.toastValidateFail', { count: res.violations.length }), res.violations[0]?.message);
       }
     } catch (err) {
-      if (draft && needsFxReview(err, draft, false)) return;
+      if (blockConflict(err,draft,false) || needsFxReview(err, draft, false)) return;
       if (err instanceof ApiError && err.details && typeof err.details === 'object') {
         const det = err.details as ScriptValidationResult;
         if (Array.isArray(det.violations)) setValidation(det);
@@ -1191,6 +1236,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   const retryBackfill = async (feature: FeatureMeta, request: RebackfillRequest) => {
     if (!act('features:feature:backfill') || retryingId !== null || !needsBackfillRetry(feature)) return;
+    if (!validRevision(feature.version) || request.expectedVersion !== feature.version ||
+        rejectedRebuilds.has(feature.id+':'+feature.version)) return;
     const job=matchSourceJobs(visibleJobs,{id:feature.datasourceId,environmentId:feature.environmentId},feature.jobId??request.jobId??0).job;
     if(!job || !canUseJob(job,true) || checking.current || checkingJobs)return;
     checking.current=true;
@@ -1199,7 +1246,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       if(!await recheck(job,feature.datasourceId,true))return;
       const updated = await bdpApi.rebackfillFeature(feature.id, request);
       const result = classifyConfirmationResult(updated);
-      if (updated.id !== feature.id || result.kind === 'preview' || result.kind === 'failed') {
+      if (updated.id !== feature.id || updated.version !== request.expectedVersion + 1) {
+        setRejectedRebuilds(prev=>new Set(prev).add(feature.id+':'+feature.version));
+        onNotify('error',revisionText('retry'));
+        return;
+      }
+      if (result.kind === 'preview' || result.kind === 'failed') {
         onNotify('error', t('feat.backfillFailed', { code: feature.featureCode }), backfillErrorDetail(updated));
         return;
       }
@@ -1213,7 +1265,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       }
       await onRefreshFeatures();
     } catch (err) {
-      if(err instanceof ApiError && err.code==='JOB_ACTIVE_ATTEMPT_EXISTS'){
+      if(err instanceof ApiError && ['FEATURE_VERSION_CONFLICT','FEATURE_VERSION_REQUIRED','FEATURE_NOT_FOUND'].includes(err.code ?? '')){
+        setRejectedRebuilds(prev=>new Set(prev).add(feature.id+':'+feature.version));
+        onNotify('error',revisionText('retry'));
+      }else if(err instanceof ApiError && err.code==='JOB_ACTIVE_ATTEMPT_EXISTS'){
         onNotify('error',t('ux.ajStop'));await readJobs?.();
       }else if (!isAbortError(err)) {
         onNotify('error', t('feat.backfillFailed', { code: feature.featureCode }),
@@ -1225,7 +1280,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   };
 
-  const backfillActions = { ...jobAccess, retryingId, onRetry: !act('features:feature:backfill') ? undefined : retryBackfill };
+  const backfillActions = { ...jobAccess, retryingId, rejectedRebuilds, refreshFeatures:onRefreshFeatures, onRetry: !act('features:feature:backfill') ? undefined : retryBackfill };
 
   const featureStatusMeta = (status: number, lifecycleStage?: string | null) => {
     if (lifecycleStage === 'REPLAYING') {
@@ -1544,7 +1599,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const directRule = sum.providerId === 'platform-rule';
     const isAiCompiled = sum.generationMode === 'AI_STRUCTURED_COMPILER';
     const impact = fxReviewImpact(opts.activeDraft, opts.groovyVal, opts.pythonVal);
-    const blocked = impact === 'blocked';
+    const conflict = reviewBlocked(opts.activeDraft);
+    const blocked = impact === 'blocked' || conflict;
     const isCount = sum.metricType === 'COUNT';
     const hasLookup = !!opts.activeDraft.lookupDatasourceIds?.length;
     const business = sum.filterBizType?.trim().toUpperCase();
@@ -1608,7 +1664,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             </div>
 
             {impact && <section className="fx-impact" data-testid="fx-impact">
-              {blocked ? <p role="alert" tabIndex={-1} id={'fx-blocked-'+opts.activeDraft.draftId}>{t('ux.fxBlocked')}</p> :
+              {impact === 'blocked' ? <p role="alert" tabIndex={-1} id={'fx-blocked-'+opts.activeDraft.draftId}>{t('ux.fxBlocked')}</p> :
                 <>
                   {impact === 'edited' || impact === 'unverified' ?
                     <p>{t(isCount ? 'ux.countOld' : impact === 'edited' ? 'ux.fxCustom' : 'ux.fxUnverified')}</p> : <>
@@ -1636,7 +1692,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 <summary>{t('ux.fxFormula')}</summary>
                 <code>{sum.formulaDescription}</code>
               </details>}
-              {!isViewer && (blocked || hasLookup) && (!isAiCompiled || blocked) &&
+              {!isViewer && !conflict && (blocked || hasLookup) && (!isAiCompiled || blocked) &&
                 <button type="button" className="bd-btn" data-testid="fx-return"
                   disabled={opts.isValidating || opts.isConfirming} onClick={editRate}>
                   {t(isAiCompiled ? 'ux.fxManual' : 'ux.fxReturn')}
@@ -1717,12 +1773,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             <button
               type="button"
               onClick={opts.onValidate}
-              disabled={isViewer || blocked || opts.disabled || opts.isValidating}
+              disabled={isViewer || blocked || opts.disabled || opts.isValidating || opts.isConfirming}
               data-testid={opts.validateTestId}
               className="min-h-[40px] px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-sm font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-50"
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>{opts.isValidating ? t('feat.validatingBtn') : t('feat.validateBtn')}</span>
+              <span>{opts.isValidating ? t('feat.validatingBtn') : revisionText('validate')}</span>
             </button>
           </div>
 
@@ -1782,6 +1838,21 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             violations={opts.activeViolations}
           />
 
+          {conflict && <DraftConflict key={revisionKey(opts.activeDraft)} draft={opts.activeDraft} adopt={latest=>{
+            const ai = opts.confirmTestId==='ai-confirm-btn';
+            if (!stillReviewing(opts.activeDraft,ai)) return;
+            if (ai) {
+              applyAiDraftState(latest);
+              setAiDryRunBackfill(true);
+            } else {
+              setDraft(latest);
+              setEditedGroovy(latest.groovyScript);
+              setEditedPython(latest.pythonScript);
+              setValidation(latest.validationResult);
+              setDryRunBackfill(true);
+            }
+            requestAnimationFrame(()=>document.getElementById(ai?'ai-review':'manual-review')?.scrollIntoView({block:'start'}));
+          }}/>}
           {opts.confirmTestId==='ai-confirm-btn' && !refreshingList && codeConflict && <AiConflictLink/>}
           {opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && canConfirm &&
             <label className="ai-fx-consent" data-testid="ai-fx-consent">
@@ -1816,7 +1887,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               className="bd-btn primary"
             >
               <Rocket className="w-4 h-4" />
-              <span>{opts.isConfirming ? t('feat.confirmingBtn') : opts.dryRun ? t('ux.onlyPreview') : t((sum.requiresOfflineBackfill ?? sum.windowType==='LIFETIME')?'ux.ajConfirmBase':'ux.ajConfirm')}</span>
+              <span>{opts.isConfirming ? t('feat.confirmingBtn') :
+                hasScriptEdits(opts.activeDraft,opts.groovyVal,opts.pythonVal) ? revisionText('save') : opts.dryRun ? t('ux.onlyPreview') : t((sum.requiresOfflineBackfill ?? sum.windowType==='LIFETIME')?'ux.ajConfirmBase':'ux.ajConfirm')}</span>
             </button>
           </div>
         </div>

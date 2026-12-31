@@ -447,11 +447,12 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
         String route = API + "features/draft/" + draft.path("draftId").asText();
         assertEquals("COMPILER_TEMPLATE", draft.path("scriptOrigin").asText());
         String python = draft.path("pythonScript").asText();
-        call(operator, put(route), Map.of("editedPythonScript", python), 200);
-        var custom = Map.of("editedPythonScript", python + "\n# reviewed-custom-code-marker\n");
+        var saved = call(operator, put(route), Map.of("expectedRevision", draft.path("revision").asInt(),
+                "editedPythonScript", python), 200).path("data");
+        var custom = Map.of("expectedRevision", saved.path("revision").asInt(), "editedPythonScript", python + "\n# reviewed-custom-code-marker\n");
         assertEquals("CUSTOM_SCRIPT_REQUIRES_ADMIN", call(operator, put(route), custom, 403).path("code").asText());
         assertEquals("ADMIN_CUSTOM", call(admin, put(route), custom, 200).path("data").path("scriptOrigin").asText());
-        assertEquals("CUSTOM_SCRIPT_REQUIRES_ADMIN", call(operator, post(route + "/confirm"), Map.of(), 403).path("code").asText());
+        assertEquals("CUSTOM_SCRIPT_REQUIRES_ADMIN", call(operator, post(route + "/confirm"), Map.of("expectedRevision",3), 403).path("code").asText());
         assertFalse(auditRows().contains("reviewed-custom-code-marker"));
     }
 
@@ -464,7 +465,7 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
         var operator = account("OPERATOR");
         var draft = draft(operator);
         var feature = call(operator, post(API + "features/draft/" + draft.path("draftId").asText() + "/confirm"),
-                Map.of("cutoffTs", 1766400000000L, "jobId", 10), 200).path("data");
+                Map.of("expectedRevision",draft.path("revision").asInt(),"cutoffTs", 1766400000000L, "jobId", 10), 200).path("data");
         long id = feature.path("id").asLong();
         jdbc.update("UPDATE bdp_job_submission_attempt SET status='CANCELED' WHERE id=100");
         clearInvocations(executor, storageAccessor);
@@ -472,7 +473,7 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
             jdbc.update("UPDATE bdp_feature_meta SET template_digest=? WHERE id=?", digest, id);
             var before = jdbc.queryForMap("SELECT * FROM bdp_feature_meta WHERE id=?", id);
             var result = call(operator, post(API + "features/" + id + "/rebackfill"),
-                    Map.of("cutoffTs", 1766400001000L), 403);
+                    Map.of("expectedVersion",feature.path("version").asInt(),"cutoffTs", 1766400001000L), 403);
             assertEquals("CUSTOM_SCRIPT_REQUIRES_ADMIN", result.path("code").asText());
             assertEquals(before, jdbc.queryForMap("SELECT * FROM bdp_feature_meta WHERE id=?", id));
             verifyNoInteractions(executor, storageAccessor);
@@ -563,7 +564,7 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
         var operator = account("OPERATOR");
         var draft = draft(operator);
         String confirm = API + "features/draft/" + draft.path("draftId").asText() + "/confirm";
-        var feature = call(operator, post(confirm), Map.of("cutoffTs", 1766400000000L, "jobId", 10), 200).path("data");
+        var feature = call(operator, post(confirm), Map.of("expectedRevision",draft.path("revision").asInt(),"cutoffTs", 1766400000000L, "jobId", 10), 200).path("data");
         long featureId = feature.path("id").asLong();
         var viewer = account("VIEWER");
         call(viewer, post(API + "features/" + featureId + "/query-value"), Map.of("compositeKey", "user_id=U1"), 200);

@@ -120,6 +120,7 @@ class FeatureReviewGateAndBackfillTest extends BackfillTestAssets {
 
         // Step 2: Reject unsafe manual edit during code review
         FeatureDraftUpdateRequest unsafeEdit = new FeatureDraftUpdateRequest();
+        unsafeEdit.setExpectedRevision(draftData.path("revision").asInt());
         unsafeEdit.setEditedGroovyScript(draftData.path("groovyScript").asText()
                 .replace("return enriched", "System.exit(0)\n    return enriched"));
 
@@ -131,6 +132,7 @@ class FeatureReviewGateAndBackfillTest extends BackfillTestAssets {
 
         // Step 3: Valid revision expanding dimensions to ["user_id", "currency"]
         FeatureDraftUpdateRequest validRevision = new FeatureDraftUpdateRequest();
+        validRevision.setExpectedRevision(draftData.path("revision").asInt());
         validRevision.setDimensions(List.of("user_id", "currency"));
 
         MvcResult revisedRes = mockMvc.perform(put("/api/v1/features/draft/" + draftId).header("X-BDP-Environment", "default")
@@ -146,6 +148,7 @@ class FeatureReviewGateAndBackfillTest extends BackfillTestAssets {
 
         // Step 4: Explicit user confirmation -> persists status = 0, locks T0, runs Python backfill -> READY
         FeatureConfirmRequest confirmReq = new FeatureConfirmRequest();
+        confirmReq.setExpectedRevision(revisedData.path("revision").asInt());
         confirmReq.setConfirmedBy("lead-engineer");
         confirmReq.setCutoffTs(1766400000000L);
         confirmReq.setDryRunBackfill(true);

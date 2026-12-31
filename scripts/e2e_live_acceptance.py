@@ -763,7 +763,7 @@ DROP TABLE IF EXISTS bdp_etl_watermark;
               and draft["pythonScript"], "Expected a preflighted operator template")
         path = "/features/draft/" + draft["draftId"]
         expect(self.operator, "PUT", path, 403, "CUSTOM_SCRIPT_REQUIRES_ADMIN",
-               {"editedPythonScript": draft["pythonScript"] + "\n# Wave 5 custom change\n"})
+               {"expectedRevision": draft["revision"], "editedPythonScript": draft["pythonScript"] + "\n# Wave 5 custom change\n"})
         unchanged = self.operator.api("GET", path)
         check(unchanged["revision"] == draft["revision"] and unchanged["pythonScript"] == draft["pythonScript"],
               "Denied script edit was persisted")
@@ -814,7 +814,8 @@ DROP TABLE IF EXISTS bdp_etl_watermark;
         if window == "LIFETIME":
             before_count = worker_health(self.args)["dispatchedSuccessCount"]
         feature = self.api("POST", f"/features/draft/{draft['draftId']}/confirm",
-                           dict(cutoffTs=self.t0, dryRunBackfill=False, confirmedBy=self.args.username), timeout=180)
+                           dict(expectedRevision=draft["revision"], cutoffTs=self.t0,
+                                dryRunBackfill=False, confirmedBy=self.args.username), timeout=180)
         check(feature["featureCode"] == code and feature["metricType"] == metric and feature["windowType"] == window
               and feature["dimensions"] == dims and feature["jobId"] == self.job_id
               and feature["sinkDatasourceId"] == self.sink_id and feature["targetTable"] == self.store

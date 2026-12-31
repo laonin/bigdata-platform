@@ -193,7 +193,7 @@ test('rebackfillFeature posts to the existing feature, preserves the environment
   const previous = getActiveEnvironment();
   t.after(() => switchEnvironmentContext(previous));
   switchEnvironmentContext('ui-test');
-  const feature = { id: 42, jobId: 7, cutoffTs: 1234, backfillStatus: 'FAILED' };
+  const feature = { id: 42, version: 3, jobId: 7, cutoffTs: 1234, backfillStatus: 'FAILED' };
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => Response.json({ success: true, data: feature }));
   const result = await bdpApi.rebackfillFeature(42, rebackfillRequest(feature, 7));
   assert.equal(classifyConfirmationResult(result).kind, 'backfill_failed');
@@ -202,19 +202,31 @@ test('rebackfillFeature posts to the existing feature, preserves the environment
   assert.equal(init.method, 'POST');
   assert.equal(init.headers.get('Content-Type'), 'application/json');
   assert.equal(init.headers.get('X-BDP-Environment'), 'ui-test');
-  assert.deepEqual(JSON.parse(init.body), { cutoffTs: 1234 });
+  assert.deepEqual(JSON.parse(init.body), { expectedVersion: 3, cutoffTs: 1234 });
   await bdpApi.rebackfillFeature(42, rebackfillRequest({ ...feature, jobId: null }, 9, 5678));
-  assert.deepEqual(JSON.parse(fetchMock.mock.calls[1].arguments[1].body), { cutoffTs: 5678, jobId: 9 });
+  assert.deepEqual(JSON.parse(fetchMock.mock.calls[1].arguments[1].body), { expectedVersion: 3, cutoffTs: 5678, jobId: 9 });
   assert.ok(rebackfillRequest({ ...feature, cutoffTs: null }, 7).cutoffTs > 0);
-  await bdpApi.rebackfillFeature(42);
-  assert.deepEqual(JSON.parse(fetchMock.mock.calls[2].arguments[1].body), {});
+  await bdpApi.rebackfillFeature(42, {expectedVersion: 4});
+  assert.deepEqual(JSON.parse(fetchMock.mock.calls[2].arguments[1].body), {expectedVersion: 4});
+});
+
+test('reviewed writes fail locally on missing or invalid versions, including preview', async t => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => {throw Error('unexpected write')});
+  await assert.rejects(bdpApi.rebackfillFeature(42), {code:'FEATURE_VERSION_REQUIRED'});
+  for (const version of [undefined, null, '1', 0, -1, 1.1, 2147483648]) {
+    await assert.rejects(bdpApi.rebackfillFeature(42, {expectedVersion:version}), {code:'FEATURE_VERSION_REQUIRED'});
+    await assert.rejects(bdpApi.reviseDraft('draft', {expectedRevision:version}), {code:'DRAFT_REVISION_REQUIRED'});
+    for (const dryRunBackfill of [true,false])
+      await assert.rejects(bdpApi.confirmDraft('draft', {expectedRevision:version,dryRunBackfill}), {code:'DRAFT_REVISION_REQUIRED'});
+  }
+  assert.equal(fetchMock.mock.calls.length, 0);
 });
 
 test('a rejected retry propagates the server error instead of reporting completion', async t => {
   t.mock.method(globalThis, 'fetch', async () => Response.json({
     success: false, code: 'JOB_ACTIVE_ATTEMPT_EXISTS', message: 'Stop the job before rebuilding its baseline',
   }, { status: 409 }));
-  await assert.rejects(bdpApi.rebackfillFeature(42, { cutoffTs: 1234 }), {
+  await assert.rejects(bdpApi.rebackfillFeature(42, { expectedVersion: 3, cutoffTs: 1234 }), {
     status: 409, code: 'JOB_ACTIVE_ATTEMPT_EXISTS', message: 'Stop the job before rebuilding its baseline',
   });
 });

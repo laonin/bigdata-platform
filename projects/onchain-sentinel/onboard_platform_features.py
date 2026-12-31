@@ -299,7 +299,8 @@ def main() -> int:
                 fid = int(existing_features[code]["id"])
                 cur = existing_features[code]
                 if spec["windowType"] == "LIFETIME" or cur.get("status") == 2 or cur.get("lifecycleStage") == "FAILED":
-                    rebuilt = api.api("POST", f"/features/{fid}/rebackfill", {"cutoffTs": cutoff_t0}, timeout=180)
+                    rebuilt = api.api("POST", f"/features/{fid}/rebackfill",
+                                      {"expectedVersion": cur["version"], "cutoffTs": cutoff_t0}, timeout=180)
                     print(f"  Re-published existing {code} (#{fid}) -> backfill={rebuilt.get('backfillStatus')} stage={rebuilt.get('lifecycleStage')}")
                 feature_ids.append(fid)
                 continue
@@ -328,7 +329,8 @@ def main() -> int:
             confirmed = api.api(
                 "POST",
                 f"/features/draft/{draft['draftId']}/confirm",
-                {"jobId": job_id, "cutoffTs": cutoff_t0, "dryRunBackfill": False, "confirmedBy": args.username},
+                {"expectedRevision": draft["revision"], "jobId": job_id, "cutoffTs": cutoff_t0,
+                 "dryRunBackfill": False, "confirmedBy": args.username},
                 timeout=180,
             )
             fid = int(confirmed["id"])

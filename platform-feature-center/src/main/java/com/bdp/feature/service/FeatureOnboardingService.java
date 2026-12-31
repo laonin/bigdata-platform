@@ -187,7 +187,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         }
 
         BdpFeatureDraftEntity entity = existingDraftId != null
-                ? draftRepository.findById(existingDraftId).orElse(null)
+                ? draftRepository.findByIdForUpdate(existingDraftId).orElse(null)
                 : null;
         if (entity != null) environment.check(entity.getEnvironmentId(), "DRAFT", existingDraftId);
         if (entity != null && "DRAFT_REVIEW".equals(entity.getStage())
@@ -226,7 +226,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         if (draftId == null || draftId.isBlank()) {
             return false;
         }
-        Optional<BdpFeatureDraftEntity> opt = draftRepository.findById(draftId);
+        Optional<BdpFeatureDraftEntity> opt = draftRepository.findByIdForUpdate(draftId);
         opt.ifPresent(d -> environment.check(d.getEnvironmentId(), "DRAFT", draftId));
         if (opt.isPresent() && !"CONFIRMED".equals(opt.get().getStage())) {
             draftRepository.delete(opt.get());
@@ -247,7 +247,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
 
     @Transactional(readOnly = true)
     public FeatureDraftResponse getDraft(String draftId, String requesterOwnerKey) {
-        BdpFeatureDraftEntity entity = requireDraftForOwner(draftId, requesterOwnerKey);
+        BdpFeatureDraftEntity entity = requireDraftForOwner(draftId, requesterOwnerKey, false);
         var response = toDraftResponse(entity, null);
         if ("DRAFT_REVIEW".equals(entity.getStage())) {
             try {
@@ -270,13 +270,14 @@ public class FeatureOnboardingService implements JobCutoverProvider {
     public FeatureDraftResponse reviseDraft(String draftId, FeatureDraftUpdateRequest update, String requesterOwnerKey) {
         environment.mutation();
         if (update == null) throw new BdpException("DRAFT_INVALID_REQUEST", "Draft update is required", 400);
-        BdpFeatureDraftEntity entity = requireDraftForOwner(draftId, requesterOwnerKey);
+        BdpFeatureDraftEntity entity = requireDraftForOwner(draftId, requesterOwnerKey, true);
         if ("CONFIRMED".equals(entity.getStage())) {
             throw new BdpException("DRAFT_ALREADY_CONFIRMED", "Draft is already confirmed: " + draftId, 409);
         }
 
         boolean admin = actor.isAdmin();
         ScriptAuthorization.authorize(entity.getPythonScript(), entity.getTemplateDigest(), entity.getScriptOrigin(), admin);
+        requireRevision(update.getExpectedRevision(), entity);
         FeatureDraftRequest originalRequest = readDraftRequest(entity.getRequestSnapshotJson());
         if (update.getSinkDatasourceId() == null) validateRequest(originalRequest);
         String nextGroovy = entity.getGroovyScript();
@@ -373,13 +374,14 @@ public class FeatureOnboardingService implements JobCutoverProvider {
                                      UUID batch) {
         environment.mutation();
         lockBindings();
-        BdpFeatureDraftEntity draftEntity = requireDraftForOwner(draftId, requesterOwnerKey);
+        BdpFeatureDraftEntity draftEntity = requireDraftForOwner(draftId, requesterOwnerKey, true);
         if ("CONFIRMED".equals(draftEntity.getStage())) {
             throw new BdpException("DRAFT_ALREADY_CONFIRMED", "Draft is already confirmed: " + draftId, 409);
         }
 
         String origin = ScriptAuthorization.authorize(draftEntity.getPythonScript(), draftEntity.getTemplateDigest(),
                 draftEntity.getScriptOrigin(), actor.isAdmin());
+        requireRevision(confirmReq == null ? null : confirmReq.getExpectedRevision(), draftEntity);
         ScriptValidationResult validation = preFlightValidator.validateDualScripts(
                 draftEntity.getGroovyScript(), draftEntity.getPythonScript());
         if (!validation.isValid()) {
@@ -676,6 +678,10 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         environment.check(f.getEnvironmentId(), "FEATURE", id);
         // Authorize the locked, persisted version before recovering a lease or replacing any baseline.
         ScriptAuthorization.authorize(f.getPythonScript(), f.getTemplateDigest(), f.getScriptOrigin(), actor.isAdmin());
+        if (req.getExpectedVersion() == null || req.getExpectedVersion() < 1)
+            throw new BdpException("FEATURE_VERSION_REQUIRED", "Review the feature and supply expectedVersion", 400);
+        if (!req.getExpectedVersion().equals(f.getVersion()))
+            throw new BdpException("FEATURE_VERSION_CONFLICT", "Feature changed. Review the latest version before rebuilding", 409);
         f.setJobId(confirmedJob(f.getJobId(), req));
         if ("RUNNING".equals(f.getBackfillStatus())) {
             if (isRunningBatchStillAlive(f))
@@ -1192,8 +1198,16 @@ public class FeatureOnboardingService implements JobCutoverProvider {
                 .toList();
     }
 
-    private BdpFeatureDraftEntity requireDraftForOwner(String draftId, String requesterOwnerKey) {
-        BdpFeatureDraftEntity entity = draftRepository.findById(draftId)
+    private static void requireRevision(Integer expected, BdpFeatureDraftEntity draft) {
+        if (expected == null || expected < 1)
+            throw new BdpException("DRAFT_REVISION_REQUIRED", "Review the draft and supply expectedRevision", 400);
+        if (!expected.equals(draft.getRevision()))
+            throw new BdpException("DRAFT_REVISION_CONFLICT", "Draft changed. Review the latest revision before proceeding", 409);
+    }
+
+    private BdpFeatureDraftEntity requireDraftForOwner(String draftId, String requesterOwnerKey, boolean forUpdate) {
+        var row = forUpdate ? draftRepository.findByIdForUpdate(draftId) : draftRepository.findById(draftId);
+        BdpFeatureDraftEntity entity = row
                 .orElseThrow(() -> new BdpException("DRAFT_NOT_FOUND", "Feature draft not found: " + draftId, 404));
         environment.check(entity.getEnvironmentId(), "DRAFT", draftId);
         if (entity.getOwnerKey() != null && !entity.getOwnerKey().isBlank()) {

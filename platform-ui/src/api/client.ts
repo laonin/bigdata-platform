@@ -261,6 +261,14 @@ export async function request<T>(url: string, options?: RequestInit, onHeaders?:
 let featureRead = 0;
 let settledFeatureRead = 0;
 
+async function reviewedWrite<T>(url: string, method: 'PUT'|'POST', body: object,
+                                version: number, missing: 'DRAFT_REVISION_REQUIRED'|'FEATURE_VERSION_REQUIRED') {
+  if (!Number.isSafeInteger(version) || version < 1 || version > 2147483647) {
+    throw new ApiError('Review a valid version before submitting', missing, undefined, 400);
+  }
+  return request<T>(url, {method, body: JSON.stringify(body)});
+}
+
 export const bdpApi = {
   // 0. Authentication & CSRF (/api/v1/auth/*)
   refreshCsrf: refreshCsrfCookie,
@@ -393,13 +401,16 @@ export const bdpApi = {
     });
   },
   getFeature: (id: number) => request<FeatureMeta>(`/api/v1/features/${id}`),
-  rebackfillFeature: (id: number, body: RebackfillRequest = {}) =>
-    request<FeatureMeta>(`/api/v1/features/${id}/rebackfill`, { method: 'POST', body: JSON.stringify(body) }),
+  rebackfillFeature: (id: number, body: RebackfillRequest) =>
+    reviewedWrite<FeatureMeta>(`/api/v1/features/${id}/rebackfill`, 'POST', body, body?.expectedVersion, 'FEATURE_VERSION_REQUIRED'),
   createDraft: (body: FeatureDraftRequest) =>
     request<FeatureDraftResponse>('/api/v1/features/draft', { method: 'POST', body: JSON.stringify(body) }),
+  getDraft: (draftId: string) =>
+    request<FeatureDraftResponse>(`/api/v1/features/draft/${encodeURIComponent(draftId)}`, {cache: 'no-store'}),
   reviseDraft: (
     draftId: string,
     body: {
+      expectedRevision: number;
       promptAdjustment?: string;
       dimensions?: string[];
       metricType?: string;
@@ -408,17 +419,14 @@ export const bdpApi = {
       editedGroovyScript?: string;
       editedPythonScript?: string;
     },
-  ) => request<FeatureDraftResponse>(`/api/v1/features/draft/${draftId}`, { method: 'PUT', body: JSON.stringify(body) }),
+  ) => reviewedWrite<FeatureDraftResponse>(`/api/v1/features/draft/${draftId}`, 'PUT', body, body?.expectedRevision, 'DRAFT_REVISION_REQUIRED'),
   validateScripts: (groovyScript: string, pythonScript: string) =>
     request<ScriptValidationResult>('/api/v1/features/validate', {
       method: 'POST',
       body: JSON.stringify({ groovyScript, pythonScript }),
     }),
-  confirmDraft: (draftId: string, body: { confirmedBy?: string; cutoffTs?: number; dryRunBackfill?: boolean; jobId?: number }) =>
-    request<FeatureConfirmation>(`/api/v1/features/draft/${draftId}/confirm`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+  confirmDraft: (draftId: string, body: { expectedRevision: number; confirmedBy?: string; cutoffTs?: number; dryRunBackfill?: boolean; jobId?: number }) =>
+    reviewedWrite<FeatureConfirmation>(`/api/v1/features/draft/${draftId}/confirm`, 'POST', body, body?.expectedRevision, 'DRAFT_REVISION_REQUIRED'),
   queryFeatureValue: (featureId: number, body: { dimensions?: Record<string, string>; compositeKey?: string }) =>
     request<FeatureValueQueryResponse>(`/api/v1/features/${featureId}/query-value`, {
       method: 'POST',

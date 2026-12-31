@@ -133,13 +133,15 @@ export async function activation(page,shot){
       const payload=req.postDataJSON();
       if(path==='/features/draft'){generated.push(payload);return {...draft,jobId:payload.jobId}}
       if(path==='/features/draft/review-60/confirm'){
+        assert.equal(payload.expectedRevision,draft.revision);
         confirmations.push(payload);
         if(payload.dryRunBackfill)return {backfillStatus:'DRY_RUN_COMPLETED',lifecycleStage:'DRY_RUN_COMPLETED'};
         features=[{...meta,errorMessage:'REDEPLOY_REQUIRED'}];return features[0];
       }
       if(path==='/features/7/rebackfill'){
         retries.push(payload);
-        features=[{...meta,id:7}];return features[0];
+        assert.equal(payload.expectedVersion,meta.version);
+        features=[{...meta,id:7,version:meta.version+1}];return features[0];
       }
     }
   });
