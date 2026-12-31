@@ -1209,13 +1209,17 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     private JsonNode scoped(String session, int count, String message, String proposal, boolean rulesOnly) throws Exception {
+        return scoped(session,count,message,proposal,rulesOnly,"zh-TW");
+    }
+
+    private JsonNode scoped(String session, int count, String message, String proposal, boolean rulesOnly, String locale) throws Exception {
         var request = new LinkedHashMap<String, Object>();
         request.put("rulesOnly",rulesOnly);
         request.put("expectedTurnCount", count);
         request.put("datasourceId", kafkaId);
         request.put("sinkDatasourceId", hbaseSinkId);
         request.put("message", message);
-        request.put("locale", "zh-TW");
+        request.put("locale", locale);
         if (proposal != null) request.put("bucketOfferId", proposal);
         var res=mockMvc.perform(post("/api/v1/ai/sessions/"+session+"/turns").header("X-BDP-Environment","default")
                 .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
@@ -1266,6 +1270,38 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         assertEquals("WITHDRAW",another.at("/compiledDraftRequest/filterTypeValue").asText());
         var blocked=scoped(session,2,"只要成功的交易",null,true);
         assertFalse(blocked.hasNonNull("draft"));
+    }
+
+    @Test
+    void naturalScopeLabelsCompileLikeTheirShortForms() throws Exception {
+        MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Rules only");});
+        var pairs=List.of(
+            List.of("zh-TW","按渠道統計最近128日的提款單筆最高金額，逐筆折U",
+                    "幫我建一個特徵，針對近128天的提款，按渠道分組，以逐筆換算為美元後取單筆最大值作為計算口徑。"),
+            List.of("zh-TW","按渠道統計最近34日的提現單筆最高金額，逐筆折U",
+                    "建一個提現特徵：最近34日，逐筆換算為美元後取單筆最大值，並按渠道分組。"),
+            List.of("zh-CN","按用户统计最近224日的提款单笔最低金额，逐笔折U",
+                    "帮我新建一个特征，围绕提款来统计，按用户分组，时间范围取近224日，口径为逐笔换算为美元后取单笔最小值。"),
+            List.of("zh-CN","按渠道统计最近100日的出金单笔最高金额，逐笔折U",
+                    "请创建一个特征，先按渠道分组，再针对出金执行逐笔换算为美元后取单笔最大值，覆盖最近100日。"));
+        for(var pair:pairs){
+            var locale=pair.get(0);
+            var shortForm=scoped(createSession(locale),0,pair.get(1),null,true,locale);
+            var session=createSession(locale);
+            var natural=scoped(session,0,pair.get(2),null,true,locale);
+            for(var response:List.of(shortForm,natural)){
+                assertEquals("READY_FOR_DRAFT",response.path("status").asText(),response.path("assistantReply").asText());
+                assertTrue(response.hasNonNull("draft"));
+                assertEquals("usd_rate",response.at("/compiledDraftRequest/fxQualifier").asText());
+            }
+            for(var key:List.of("dimensions","filterTypeValue","windowSizeSeconds","metricType","fxQualifier")){
+                var path="/compiledDraftRequest/"+key;
+                assertFalse(shortForm.at(path).isMissingNode(),path);
+                assertEquals(shortForm.at(path),natural.at(path),pair.get(2)+" "+key);
+            }
+            var restricted=scoped(session,1,"仅保留已成功的订单。",null,true,locale);
+            assertFalse(restricted.hasNonNull("draft"));
+        }
     }
 
     @Test

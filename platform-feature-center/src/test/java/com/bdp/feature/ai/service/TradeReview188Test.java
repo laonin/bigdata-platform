@@ -323,6 +323,72 @@ class TradeReview188Test {
         compositionalDailyFx(text,keys,days,direction,metric);
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter='|',value={
+            "幫我建一個特徵，針對近128天的提款，按渠道分組，以逐筆換算為美元後取單筆最大值作為計算口徑。|channel|128|WITHDRAW|MAX",
+            "建一個提現特徵：最近34日，逐筆換算為美元後取單筆最大值，並按渠道分組。|channel|34|WITHDRAW|MAX",
+            "帮我新建一个特征，围绕提款来统计，按用户分组，时间范围取近224日，口径为逐笔换算为美元后取单笔最小值。|user_id|224|WITHDRAW|MIN",
+            "请创建一个特征，先按渠道分组，再针对出金执行逐笔换算为美元后取单笔最大值，覆盖最近100日。|channel|100|WITHDRAW|MAX",
+            "新增一個存款交易特徵：時間範圍為過去8天，先按用戶與渠道分組，再以每筆折U後將金額加總作為計算方式。|user_id,channel|8|DEPOSIT|SUM",
+            "围绕充值统计，计算方式是逐笔折算成美元后求最小值，覆盖近7日，按渠道分组。|channel|7|DEPOSIT|MIN",
+            "請建立提現特徵，按使用者分組，採用逐筆換算成美元再求最大值的口徑，統計期間為最近30日。|user_id|30|WITHDRAW|MAX",
+            "请帮我做一个特征，针对最近29天的入金交易，逐笔折U后将金额加总，再按用户分组。|user_id|29|DEPOSIT|SUM"})
+    void labeledClausesCompile(String text,String keys,int days,String direction,String metric) {
+        compositionalDailyFx(text,keys,days,direction,metric);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"大額","已完成的","非失敗的","APP 的","非美元","人民幣","不足10元的","第一筆","扣除退款的",
+            "境外","夜間","最新一筆","含手續費的","只看 VIP 的","非","沒有取消的","疑似","昨天的","週末","排名前十的"})
+    void neverTreatRestrictedTradeAsAnUnqualifiedHeader(String qualifier) {
+        for (String text:List.of(
+            "做一個"+qualifier+"提款特徵，覆蓋最近8天，按用戶分組，口徑為逐筆折U再取最大值",
+            "新增特徵：圍繞"+qualifier+"提款來統計，按用戶分組，時間範圍取近8天，以逐筆折U再取最大值作為口徑")) {
+            assertNull(DailyFxPhrase.parse(UsdWithdrawalRule.compact(text)),text);
+            var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true);
+            if(out!=null)assertNull(review(text,"zh-TW",out,null).validatedIntent(),text);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"不含今天","有效日","整整8天","期间待定","精确到秒","仅限web渠道","不算失败","先求总额再换算",
+            "再折欧元","按渠道分组","只取前10名","仅按部分用户","无手续费","且满50元","汇率以昨天为准","近8天","同时看充值","只看提款"})
+    void fullHeaderDoesNotPermitExtraRestrictions(String suffix) {
+        String text="新增提款特征：覆盖近8天，按用户分组，口径是逐笔折U后求最低金额，"+suffix;
+        assertNull(DailyFxPhrase.parse(UsdWithdrawalRule.compact(text)),text);
+        var out=UsdWithdrawalRule.parse(text,"zh-CN",ctx,22L,null,true);
+        if(out!=null)assertNull(review(text,"zh-CN",out,null).validatedIntent(),text);
+    }
+
+    @Test void headerBindsDirectionAcrossClausePermutations(){
+        for (String direction:List.of("入金","提現")) {
+            var group="按用戶分組";
+            var period="時間範圍取近9日";
+            var basis="以每筆折U後算最大值作為口徑";
+            for(var parts:List.of(List.of(group,period,basis),List.of(period,group,basis),
+                    List.of(period,basis,group),List.of(basis,period,group),
+                    List.of(group,basis,period),List.of(basis,group,period))){
+                String text="請建立"+direction+"特徵："+String.join("，",parts);
+                var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true);
+                var result=review(text,"zh-TW",out,null);
+                assertNotNull(result.validatedIntent(),text);
+                assertEquals(direction.equals("入金")?"DEPOSIT":"WITHDRAW",result.validatedIntent().getFilterBizType());
+                assertEquals(List.of("user_id"),result.validatedIntent().getDimensions());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"以逐筆折U後取最大值","以逐筆折U後取最大值作為門檻","以逐筆折U後取最大值作為口徑只算已結算",
+            "逐筆折U後取最大值作為口徑","以加總後折U作為口徑","口徑為逐筆折U後扣除手續費再取最大值",
+            "執行逐筆折U後取最大值但略過低額","先取最大值再逐筆折U","口徑為逐筆折U後取最小值再取最大值"})
+    void requireAnUnambiguousCalculation(String basis){
+        String text="建立入金特徵：覆蓋近8日，按渠道分組，"+basis;
+        assertNull(DailyFxPhrase.parse(UsdWithdrawalRule.compact(text)));
+        var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true);
+        if(out!=null)assertNull(review(text,"zh-TW",out,null).validatedIntent());
+    }
+
     @Test void conversationalWordingCannotSupplyMissingMetadata(){
         String text="新增特征：按渠道分组，针对取款，取最近15日，每笔折算为美元后把金额加总";
         var proposal=UsdWithdrawalRule.parse(text,"zh-CN",ctx,22L,null,true);
