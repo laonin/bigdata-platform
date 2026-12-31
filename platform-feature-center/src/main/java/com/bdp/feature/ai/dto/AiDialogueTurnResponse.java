@@ -11,7 +11,11 @@ import java.util.List;
 public class AiDialogueTurnResponse {
     private String sessionId;
     private int turnIndex;
-    // Ephemeral permission to offer the immediately preceding text. Never restores an intent or draft.
+    // Response-only evidence for the current page. Never restores an intent or draft.
+    public record ReviewVersions(int source, int sink) {}
+    private ReviewVersions reviewVersions;
+    public ReviewVersions getReviewVersions() { return reviewVersions; }
+    public void setReviewVersions(ReviewVersions versions) { reviewVersions = versions; }
     private Integer restorableTurnIndex;
     public Integer getRestorableTurnIndex() { return restorableTurnIndex; }
     public void setRestorableTurnIndex(Integer value) { restorableTurnIndex = value; }

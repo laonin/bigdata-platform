@@ -104,6 +104,19 @@ final class UsdWithdrawalRule {
                 ? SCOPE_REQUIRED : List.of();
     }
 
+    // The general knowledge router also accepts substrings and feature codes. Only a
+    // whole list question can sit between a reviewed instruction and its correction.
+    private static final Pattern LIST_ONLY = Pattern.compile(
+            "(?:(?:目前|當前|当前|現在|现在)?(?:有哪些|列出)(?:已上線|已上线|現有|现有)?(?:特徵|特征)"
+            + "|(?:特徵清單|特征清单|特徵列表|特征列表)"
+            + "|(?:現在稼働中の|既存の)?特徴量一覧(?:を教えてください)?"
+            + "|what +features +(?:exist|are +online|do +we +have)"
+            + "|(?:list|show) +(?:all +)?(?:existing +|online +)?features)[?？。]?", Pattern.CASE_INSENSITIVE);
+
+    static boolean listQuestion(String text) {
+        return text != null && LIST_ONLY.matcher(text.strip()).matches();
+    }
+
     static boolean canRefill(String original, String correction, StructuredFeatureIntent prior,
                              StructuredIntentValidator.ValidationOutcome outcome) {
         Integer days = completeDays(compact(original));

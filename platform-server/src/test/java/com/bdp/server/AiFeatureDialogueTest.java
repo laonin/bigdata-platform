@@ -797,7 +797,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
-    void knowledgeBeforeSuccessDoesNotLoseTheMetricOrEnableUndo() throws Exception {
+    void knowledgeBeforeSuccessAllowsOnlyTheOriginalTextAndNeverRevivesTheDraft() throws Exception {
         String session = createSession("zh-CN");
         MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
         var initial = selectedTurn(session, "近3日每位用戶出金折U金額的最大值");
@@ -806,11 +806,49 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
             var turn = selectedTurn(session,edit);
             assertEquals("USD_WITHDRAWAL_SUCCESS_PENDING:3",turn.path("validationIssues").path(0).asText());
             assertTrue(turn.path("assistantReply").asText().contains("UTC"));
-            for (String key : List.of("draft","compiledDraftRequest","structuredIntent","restorableTurnIndex"))
+            if ("只看成功".equals(edit)) assertEquals(1,turn.path("restorableTurnIndex").asInt());
+            else assertFalse(turn.hasNonNull("restorableTurnIndex"));
+            for (String key : List.of("draft","compiledDraftRequest","structuredIntent"))
                 assertFalse(turn.hasNonNull(key));
         }
         mockMvc.perform(get("/api/v1/features/draft/" + initial.path("draft").path("draftId").asText())
                 .cookie(ownerCookie)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void mixedKnowledgeQuestionsAndRevisedDraftsCannotOfferText() throws Exception {
+        MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
+        for (String question : List.of("目前有哪些已上線特徵？改成7天", "目前有哪些已上線特徵？order_state=1", "目前有哪些已上線特徵？")) {
+            String session = createSession("zh-CN");
+            var first = selectedTurn(session,"我需要统计最近3天用户出金的最大折U金额");
+            var answer = selectedTurn(session,question);
+            assertEquals("KNOWLEDGE_ANSWER",answer.path("status").asText());
+            if (question.endsWith("？")) {
+                var edited = draftRepository.findById(first.path("draft").path("draftId").asText()).orElseThrow();
+                edited.setRevision(2);
+                draftRepository.saveAndFlush(edited);
+            }
+            var blocked = selectedTurn(session,"只看成功");
+            assertEquals("NEEDS_CLARIFICATION",blocked.path("status").asText());
+            assertFalse(blocked.hasNonNull("restorableTurnIndex"));
+            assertFalse(blocked.hasNonNull("draft"));
+        }
+    }
+
+    @Test
+    void followUpAcrossListQuestionsRequiresACompleteOriginalAndSimpleSuccess() throws Exception {
+        MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
+        for (String edit : List.of("只看成功","order_state=1","只看成功，改成7天")) {
+            String session = createSession("zh-CN");
+            selectedTurn(session,"我需要统计最近3天用户出金的最大折U金额");
+            for (String question : List.of("List existing features", "現在稼働中の特徴量一覧を教えてください"))
+                assertEquals("KNOWLEDGE_ANSWER",selectedTurn(session,question).path("status").asText());
+            var blocked = selectedTurn(session,edit);
+            assertEquals("NEEDS_CLARIFICATION",blocked.path("status").asText());
+            if ("只看成功".equals(edit)) assertEquals(1,blocked.path("restorableTurnIndex").asInt());
+            else assertFalse(blocked.hasNonNull("restorableTurnIndex"));
+            assertFalse(blocked.hasNonNull("draft"));
+        }
     }
 
     @Test

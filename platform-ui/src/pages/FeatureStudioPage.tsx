@@ -3,7 +3,7 @@ import {requestsUsdCheck} from '../utils/featureExamples';
 import {AiFeatureCheck,AiConflictLink} from '../components/AiFeatureCheck';
 import {checkVisibleFeatures} from '../utils/aiFeatureMatches';
 import {AiWithdrawalReview} from '../components/AiWithdrawalReview';
-import {withdrawalDays} from '../utils/aiWithdrawalReview';
+import {withdrawalDays,nextReview,type LiveReview} from '../utils/aiWithdrawalReview';
 import {DraftScope,RuleExample} from '../components/RuleExample';
 import {localRule,originalCurrencyOption,matchesRule,requiredFields} from '../utils/featureExamples';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -247,11 +247,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [chats]=useState(()=>notes?.chats??new Map<string,ChatNote>());
   const [reply,setReply]=useState<PendingReply>();
   // An undo offer lives only in the tab that reviewed this unmodified draft.
-  const lastLiveDraft=useRef<string|undefined>(undefined);
+  const liveReview=useRef<LiveReview|undefined>(undefined);
   const [undoText,setUndoText]=useState<string>();
   const [undoOpen,setUndoOpen]=useState(false);
   function resetUndo(){
-    lastLiveDraft.current=undefined;
+    liveReview.current=undefined;
     setUndoOpen(false);
     setUndoText(undefined);
   }
@@ -864,13 +864,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         latencyMs: resp.latencyMs,
         createdAt: resp.createdAt,
       };
-      const canRestore=resp.restorableTurnIndex!=null && resp.restorableTurnIndex===latestTurn?.turnIndex &&
-        resp.turnIndex===latestTurn.turnIndex+1 && aiSessionId===sid && aiScopeAtSend===aiScope &&
-        aiDraft && aiDraft.revision===1 && aiDraft.draftId===lastLiveDraft.current &&
-        latestTurn.draftId===aiDraft.draftId && !aiDraft.fxReviewRequired &&
-        withdrawalDays(aiDraft,aiEditedGroovy,aiEditedPython)!=null;
-      setUndoText(canRestore?latestTurn.userMessage:undefined);
-      lastLiveDraft.current=resp.draft?.draftId;
+      const proof=liveReview.current;
+      const review=nextReview(proof,resp,sid,aiScope,{
+        source:aiSource?.id,sourceVersion:aiSource?.version,sink:aiOutput?.id,sinkVersion:aiOutput?.version,job:aiJob?.id,
+      });
+      const original=review.offer && aiSessionId===sid && aiScopeAtSend===aiScope
+        ? aiTurns[review.offer-1] : undefined;
+      setUndoText(original && original.turnIndex===review.offer && original.draftId===proof?.draftId
+        ? original.userMessage : undefined);
+      liveReview.current=review.live;
       setModelRequired(undefined);
       setAiTurns((prev) => [...prev, turnRec]);
       setAiInput('');
@@ -1374,6 +1376,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const originalAmount=originalCurrencyOption(aiTurns);
   const missing = exampleRule && aiSource ? requiredFields(exampleRule,aiSource) : [];
   const edited = hasScriptEdits(aiDraft,aiEditedGroovy,aiEditedPython);
+  // A transient change also ends the offer, even if the previous selection returns.
+  React.useLayoutEffect(()=>{
+    if(bindingChanged || edited || !catalogReady || !dialogue ||
+      (aiDraft && (aiDraft.revision!==1 || aiDraft.fxReviewRequired || picks[aiDraft.draftId]!=null ||
+        aiDraft.draftId!==liveReview.current?.draftId))) resetUndo();
+  },[bindingChanged,edited,catalogReady,dialogue,aiDraft,picks]);
   const localResult = !!aiDraft && localId===aiDraft.draftId;
   const outdated = !!aiDraft && (!!reply || !catalogReady || (localResult ? localKey!==requestScope :
     aiDraft.datasourceId!==aiSource?.id || aiDraft.sinkDatasourceId!==aiOutput?.id ||

@@ -361,10 +361,16 @@ public class AiFeatureDialogueService {
         Long preferredSink = req.getSinkDatasourceId() != null ? req.getSinkDatasourceId() : sessionSnap.getDefaultSinkDatasourceId();
         String requestedStorage = req.getStorageType();
         String requestedTarget = req.getTargetTable();
-        if (preferredDsId != null) com.bdp.feature.service.FeatureBindings.require(datasources, environment.id(), preferredDsId, "KAFKA");
+        var sourceSpec = preferredDsId == null ? null :
+                com.bdp.feature.service.FeatureBindings.require(datasources, environment.id(), preferredDsId, "KAFKA");
         environment.job(environment.id(), preferredJobId);
         var preferredSpec = preferredSink != null || (requestedTarget != null && !requestedTarget.isBlank())
                 ? sinks.resolve(environment.id(), preferredSink, requestedStorage, requestedTarget) : null;
+        boolean sameBindings = Objects.equals(preferredDsId, sessionSnap.getDefaultDatasourceId())
+                && Objects.equals(preferredSink, sessionSnap.getDefaultSinkDatasourceId())
+                && Objects.equals(preferredJobId, sessionSnap.getDefaultJobId());
+        var versions = sourceSpec == null || preferredSpec == null ? null :
+                new AiDialogueTurnResponse.ReviewVersions(sourceSpec.getDatasourceVersion(), preferredSpec.getDatasourceVersion());
         String preferredStorage = preferredSpec == null ? requestedStorage : "HBASE_SINK".equals(preferredSpec.getDatasourceType()) ? "HBASE" : "DORIS";
         String preferredTarget = preferredSpec == null ? requestedTarget : preferredSpec.getTableName();
         String effectiveLocale = req.getLocale() != null && !req.getLocale().isBlank()
@@ -380,10 +386,12 @@ public class AiFeatureDialogueService {
             AiRuntimeConfigService.EffectiveAiConfig kbConfig = runtimeConfigService.resolveEffectiveConfig();
             long kbLatency = Math.max(1L, System.currentTimeMillis() - startMs);
             FeatureKnowledgeService.KnowledgeAnswerResult kbAnswer = kbOpt.get();
-            return persistKnowledgeAnswerTurn(
+            var answer = persistKnowledgeAnswerTurn(
                     ownerKey, sessionId, expectedSessionOptVersion, expectedTurnCount,
                     userMessage, kbAnswer,
-                    "knowledge-base", "knowledge-base", kbConfig.optVersion(), skill, kbLatency);
+                    "knowledge-base", "knowledge-base", kbConfig.optVersion(), skill, kbLatency, sameBindings);
+            if (sameBindings) answer.setReviewVersions(versions);
+            return answer;
         }
 
         // Phase 3: Prepare privacy-safe metadata + compact KB catalog + bounded history,
@@ -391,9 +399,6 @@ public class AiFeatureDialogueService {
         // execution settings can never tear across mixed revisions (concurrent switches apply immediately
         // to any turn that has not yet begun HTTP inference).
         CrossSourceMetadataContext metadata = metadataRetriever.retrieve(userMessage, preferredDsId, List.of());
-        boolean sameBindings = Objects.equals(preferredDsId, sessionSnap.getDefaultDatasourceId())
-                && Objects.equals(preferredSink, sessionSnap.getDefaultSinkDatasourceId())
-                && Objects.equals(preferredJobId, sessionSnap.getDefaultJobId());
         StructuredFeatureIntent previous = sameBindings && StructuredIntentValidator.maximumFieldCorrection(userMessage)
                 ? continuation(snap.currentIntent(), snap.recentTurns(), metadata, preferredDsId) : null;
         boolean recovered = previous != null && previous != snap.currentIntent();
@@ -410,9 +415,8 @@ public class AiFeatureDialogueService {
                     && UsdWithdrawalRule.completeDays(UsdWithdrawalRule.compact(last.getUserMessage())) != null)
                 requestText = last.getUserMessage();
         }
-        var lastTurn = sameBindings && !history.isEmpty() ? history.get(history.size()-1) : null;
-        // A knowledge answer neither changes the metric under review nor authorizes undo.
-        // Keep parse/refill on the adjacent turn. Only display-only status review may look further back.
+        // Only status review and a text-only offer may look past knowledge answers.
+        // Compilation and model context retain their existing rules.
         var instruction = snap.lastInstruction();
         var reviewPrior = sameBindings && instruction != null && "READY_FOR_DRAFT".equals(instruction.getStatus())
                 ? snap.currentIntent() : null;
@@ -421,11 +425,12 @@ public class AiFeatureDialogueService {
                 ? readList(instruction.getValidationIssuesJson(), new TypeReference<>() {}) : List.of();
         var statusReview = UsdWithdrawalRule.statusReview(userMessage, locale, metadata, preferredDsId, reviewPrior,
                 sameBindings ? issues : UsdWithdrawalRule.withoutStatusScope(issues));
-        boolean offerOriginalText = statusReview != null && prior != null && lastTurn != null && lastTurn.getTurnIndex() == expectedTurnCount
-                && lastTurn.getDraftId() != null && lastTurn.getDraftId().equals(sessionSnap.getCurrentDraftId())
-                && UsdWithdrawalRule.PROVIDER.equals(lastTurn.getProviderId())
-                && "usd-withdrawal-v1".equals(lastTurn.getModelName())
-                && UsdWithdrawalRule.canRefill(lastTurn.getUserMessage(), userMessage, prior, statusReview);
+        boolean offerOriginalText = statusReview != null && reviewPrior != null
+                && instruction.getDraftId() != null && instruction.getDraftId().equals(sessionSnap.getCurrentDraftId())
+                && UsdWithdrawalRule.PROVIDER.equals(instruction.getProviderId())
+                && "usd-withdrawal-v1".equals(instruction.getModelName())
+                && UsdWithdrawalRule.canRefill(instruction.getUserMessage(), userMessage, reviewPrior, statusReview)
+                && onlyListAnswersSince(instruction, history, expectedTurnCount);
         var rule = statusReview == null
                 ? UsdWithdrawalRule.parse(requestText, locale, metadata, preferredDsId, prior, req.isRulesOnly()) : null;
         FeatureLlmProvider.LlmChatResult chatResult;
@@ -478,6 +483,16 @@ public class AiFeatureDialogueService {
             locked.setSkillId(skill.skillId());
             locked.setSkillVersion(skill.qualifiedVersion());
 
+            // Check the live draft before the rejection discards it, including revisions
+            // made elsewhere without sending a conversation turn.
+            boolean refill = offerOriginalText && draftRepository.findById(instruction.getDraftId())
+                    .filter(d -> Objects.equals(d.getEnvironmentId(), environment.id())
+                            && ownerKey.equals(d.getOwnerKey()) && sessionId.equals(d.getSessionId())
+                            && "DRAFT_REVIEW".equals(d.getStage()) && Integer.valueOf(1).equals(d.getRevision())
+                            && "COMPILER_TEMPLATE".equals(d.getScriptOrigin())
+                            && (preferredDsId == null || preferredDsId.equals(d.getDatasourceId()))
+                            && Objects.equals(preferredSink, d.getSinkDatasourceId())
+                            && Objects.equals(preferredJobId, d.getJobId())).isPresent();
             FeatureDraftResponse draft = null;
             FeatureDraftRequest compiledDraftRequest = null;
             StructuredFeatureIntent intentForResponse = null;
@@ -556,7 +571,8 @@ public class AiFeatureDialogueService {
             resp.setClarificationQuestions(new ArrayList<>(outcome.clarificationQuestions()));
             resp.setUnsupportedConstraints(new ArrayList<>(outcome.unsupportedConstraints()));
             resp.setValidationIssues(new ArrayList<>(outcome.validationIssues()));
-            if (offerOriginalText) resp.setRestorableTurnIndex(expectedTurnCount);
+            if (refill) resp.setRestorableTurnIndex(instruction.getTurnIndex());
+            if (UsdWithdrawalRule.PROVIDER.equals(chatResult.providerId())) resp.setReviewVersions(versions);
             resp.setReferencedKnowledge(List.of());
             resp.setStructuredIntent(intentForResponse);
             resp.setCompiledDraftRequest(compiledDraftRequest);
@@ -573,6 +589,20 @@ public class AiFeatureDialogueService {
         });
     }
 
+    private static boolean onlyListAnswersSince(BdpFeatureAiTurnEntity original,
+                                                List<BdpFeatureAiTurnEntity> recent, int count) {
+        int index = original.getTurnIndex();
+        for (var turn : recent) {
+            if (turn.getTurnIndex() <= original.getTurnIndex()) continue;
+            if (turn.getTurnIndex() != ++index || !"KNOWLEDGE_ANSWER".equals(turn.getStatus())
+                    || !"knowledge-base".equals(turn.getProviderId()) || !"knowledge-base".equals(turn.getModelName())
+                    || turn.getDraftId() != null || turn.getStructuredIntentJson() == null
+                    || !turn.getStructuredIntentJson().equals(original.getStructuredIntentJson())
+                    || !UsdWithdrawalRule.listQuestion(turn.getUserMessage())) return false;
+        }
+        return index == count;
+    }
+
     private AiDialogueTurnResponse persistKnowledgeAnswerTurn(String ownerKey,
                                                               String sessionId,
                                                               Long expectedSessionOptVersion,
@@ -583,7 +613,7 @@ public class AiFeatureDialogueService {
                                                               String modelName,
                                                               Long configOptVersion,
                                                               FeatureDevSkillRegistry.SkillDefinition skill,
-                                                              long latencyMs) {
+                                                              long latencyMs, boolean sameBindings) {
         return transactionTemplate.execute(status -> {
             BdpFeatureAiSessionEntity locked = requireOwnedSessionForUpdate(ownerKey, sessionId);
             assertLockedSessionFreshAndWithinTurnLimit(locked, expectedSessionOptVersion, expectedTurnCount);
@@ -605,7 +635,7 @@ public class AiFeatureDialogueService {
             turnEntity.setClarificationQuestionsJson("[]");
             turnEntity.setUnsupportedConstraintsJson("[]");
             turnEntity.setValidationIssuesJson("[]");
-            turnEntity.setStructuredIntentJson(locked.getCurrentIntentJson());
+            turnEntity.setStructuredIntentJson(sameBindings ? locked.getCurrentIntentJson() : null);
             turnEntity.setDraftId(null);
             turnEntity.setProviderId(providerId);
             turnEntity.setModelName(modelName);
