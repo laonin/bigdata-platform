@@ -1475,6 +1475,8 @@ export const en: Record<TranslationKey, string> = {
   'env.savingBackground': 'Saving. Closing this window will not cancel the change.',
   'env.otherSaving': 'A previous change is still saving. You can save this draft when it finishes.',
   'env.saveConfirmed': 'Environment {code} was saved.',
+  'env.conflict': 'Settings changed. Your changes to {code} were not saved. Copy any edits you need, close this form and check the latest default before editing again.',
+  'env.inUse': 'Environment {code} is in use. Review clusters, assets, offline tasks and role assignments. Remove references before deleting.',
   'env.saveUnconfirmed': 'Could not confirm the save for environment {code}. Refresh and check its status.',
   'env.status': 'Status',
   'env.selectAria': 'Switch active environment',

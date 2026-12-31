@@ -34,3 +34,14 @@
 #### Scenario: 含多次歷史部署不同遠端 JobID 之 ACK 資料無損完成 V3 遷移
 - **WHEN** 既有庫中同一 `(feature_id, feature_version, subtask_index)` 存在多筆不同遠端 `job_id` 之 ACK 紀錄並執行 `V3` 遷移
 - **THEN** 遷移後 ACK 總筆數不減、無未映射列且新唯一鍵零衝突通過
+
+### Requirement: 環境預設值衝突和刪除保護
+系統 SHALL 在管理員同時變更預設值而遇到樂觀鎖衝突時回傳可復原的 HTTP 409。系統 MUST 保護仍由離線資產或特定環境角色分派引用的環境，禁止留下孤立關聯。
+
+#### Scenario: 兩名管理員競爭修改預設環境
+- **WHEN** 雙方更新不同環境，但在撤銷同一原預設值時發生樂觀鎖衝突
+- **THEN** 失敗端收到 OPTIMISTIC_LOCK_CONFLICT，保留輸入並重讀清單，不自動重送，已提交的啟用預設仍只有一筆
+
+#### Scenario: 離線資產或角色仍指向環境
+- **WHEN** 管理員刪除非預設環境且有離線任務、目錄、補算批次或該環境 ID 的角色分派
+- **THEN** 回應 ENVIRONMENT_IN_USE 並保留原關聯，解除全部引用後才可刪除，ALL 指派不單獨阻擋

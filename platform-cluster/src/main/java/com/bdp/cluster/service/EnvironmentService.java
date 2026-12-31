@@ -146,6 +146,9 @@ public class EnvironmentService {
 
     @Transactional
     public void delete(Long id) {
+        // Task creation and scoped role grants take this same row lock.
+        // Take it before opening a read snapshot, including on MySQL.
+        jdbcTemplate.queryForList("select id from bdp_environment where id=? for update", Long.class, id);
         BdpEnvironmentEntity entity = requireEntity(id);
         if (entity.isDefaultEnv()) {
             throw new BdpException(
@@ -160,7 +163,7 @@ public class EnvironmentService {
             throw new BdpException(
                     "ENVIRONMENT_IN_USE",
                     "Cannot delete environment '" + entity.getEnvCode() + "' while "
-                            + clusterCount + " cluster(s) and " + assetCount + " business asset(s) exist in it",
+                            + clusterCount + " cluster(s) and " + assetCount + " resource or role reference(s) exist in it",
                     409
             );
         }
@@ -183,29 +186,26 @@ public class EnvironmentService {
     }
 
     private long countEnvironmentAssets(Long environmentId) {
-        long total = 0L;
-        String[] tables = {
-                "bdp_datasource",
-                "bdp_compute_job",
-                "bdp_feature_meta",
-                "bdp_feature_draft",
-                "bdp_feature_ai_session"
-        };
-        for (String table : tables) {
-            try {
-                Long c = jdbcTemplate.queryForObject(
-                        "SELECT COUNT(1) FROM " + table + " WHERE environment_id = ?",
-                        Long.class,
-                        environmentId
-                );
-                if (c != null) {
-                    total += c;
-                }
-            } catch (Exception ignored) {
-                // Table may not exist in minimal unit-test slice schemas
-            }
+        long total = 0;
+        for (String table : List.of("bdp_datasource", "bdp_compute_job", "bdp_feature_meta",
+                "bdp_feature_draft", "bdp_feature_ai_session", "bdp_offline_task",
+                "bdp_offline_task_folder", "bdp_offline_backfill_batch")) {
+            total += countReferences("SELECT COUNT(*) FROM " + table + " WHERE environment_id = ?", environmentId);
         }
-        return total;
+        // env_scope is a decimal string or ALL. Do not coerce ALL to a number.
+        return total + countReferences("SELECT COUNT(*) FROM bdp_user_role WHERE env_scope = ?", environmentId.toString());
+    }
+
+    private long countReferences(String sql, Object value) {
+        try {
+            return jdbcTemplate.queryForObject(sql, Long.class, value);
+        } catch (org.springframework.jdbc.BadSqlGrammarException ex) {
+            // Module-only test schemas can omit a table. Permissions, malformed
+            // SQL, unavailable connections and other errors must still abort.
+            int code = ex.getSQLException().getErrorCode();
+            if (code == 1146 || code == 42102 || code == 42104) return 0;
+            throw ex;
+        }
     }
 
     private static String validateEnvCode(String rawCode) {

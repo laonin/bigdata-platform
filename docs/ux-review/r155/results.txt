@@ -1,0 +1,42 @@
+Before (MockMvc)
+R155 defaults round=0 HTTP=[500/INTERNAL_ERROR, 200/OK] activeDefault=[blue]
+R155 defaults round=1 HTTP=[200/OK, 200/OK] activeDefault=[red]
+R155 defaults round=2 HTTP=[200/OK, 200/OK] activeDefault=[blue]
+R155 defaults round=3 HTTP=[200/OK, 500/INTERNAL_ERROR] activeDefault=[red]
+R155 defaults round=4 HTTP=[200/OK, 200/OK] activeDefault=[blue]
+R155 defaults round=5 HTTP=[200/OK, 200/OK] activeDefault=[red]
+R155 defaults round=6 HTTP=[200/OK, 200/OK] activeDefault=[red]
+R155 defaults round=7 HTTP=[500/INTERNAL_ERROR, 200/OK] activeDefault=[blue]
+After
+R155 role next normal user read 401/UNAUTHORIZED UNAUTHORIZED
+R155 role next normal user read 401/UNAUTHORIZED UNAUTHORIZED
+R155 password next normal user read 401/UNAUTHORIZED UNAUTHORIZED
+R155 password next normal user read 401/UNAUTHORIZED UNAUTHORIZED
+R155 status next normal user read 401/UNAUTHORIZED UNAUTHORIZED
+R155 status next normal user read 401/UNAUTHORIZED UNAUTHORIZED
+R155 published synthetic metadata task=1 v1
+R155 published metadata env delete 409/ENVIRONMENT_IN_USE orphan tasks=0
+R155 role-only reference env=4 delete=409/ENVIRONMENT_IN_USE remaining=1 PLATFORM_OPS bindings=1
+R155 default disable active=1 400/CANNOT_DISABLE_DEFAULT_ENV
+R155 defaults round=0 HTTP=[200/OK, 200/OK] activeDefault=[red]
+R155 defaults round=1 HTTP=[200/OK, 409/OPTIMISTIC_LOCK_CONFLICT] activeDefault=[red]
+R155 defaults round=2 HTTP=[200/OK, 409/OPTIMISTIC_LOCK_CONFLICT] activeDefault=[red]
+R155 defaults round=3 HTTP=[200/OK, 409/OPTIMISTIC_LOCK_CONFLICT] activeDefault=[red]
+R155 defaults round=4 HTTP=[200/OK, 409/OPTIMISTIC_LOCK_CONFLICT] activeDefault=[red]
+R155 defaults round=5 HTTP=[200/OK, 200/OK] activeDefault=[blue]
+R155 defaults round=6 HTTP=[409/OPTIMISTIC_LOCK_CONFLICT, 200/OK] activeDefault=[blue]
+R155 defaults round=7 HTTP=[200/OK, 200/OK] activeDefault=[red]
+R155 bound cluster deletion 409/ENVIRONMENT_IN_USE joined=1 unused disable/delete 200/200 read=404
+[INFO] BUILD SUCCESS
+loopback 50778
+zh-TW 375 409 edits kept, list refreshed, delete blocked, 401 sign-in notice
+zh-TW 1366 409 edits kept, list refreshed, delete blocked, 401 sign-in notice
+zh-CN 375 409 edits kept, list refreshed, delete blocked, 401 sign-in notice
+zh-CN 1366 409 edits kept, list refreshed, delete blocked, 401 sign-in notice
+en 375 409 edits kept, list refreshed, delete blocked, 401 sign-in notice
+en 1366 409 edits kept, list refreshed, delete blocked, 401 sign-in notice
+ja 375 409 edits kept, list refreshed, delete blocked, 401 sign-in notice
+ja 1366 409 edits kept, list refreshed, delete blocked, 401 sign-in notice
+[INFO] Tests run: 28, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 75.46 s -- in com.bdp.server.PlatformSecurityRbacAndWorkloadIntegrationTest
+[INFO] Tests run: 28, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS

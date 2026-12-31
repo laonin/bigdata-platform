@@ -147,7 +147,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [envStatusInput, setEnvStatusInput] = useState('ACTIVE');
   const envForm = React.useRef(0);
   const [savingForm, setSavingForm] = useState<number | null>(null);
-  const [envNotice, setEnvNotice] = useState<{code: string; saved: boolean}>();
+  const [envNotice, setEnvNotice] = useState<{code: string; saved: boolean; conflict?: boolean}>();
   const submitting = savingForm === envForm.current;
   const [deleteEnvTarget, setDeleteEnvTarget] = useState<EnvironmentItem | null>(null);
   const [envDeleting, setEnvDeleting] = useState(false);
@@ -436,7 +436,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const handleSaveEnv = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (savingForm !== null) return;
+    if (savingForm !== null || envNotice?.conflict) return;
     const form = envForm.current;
     const scope = getActiveEnvironmentSignal();
     const code = envCodeInput.trim();
@@ -463,6 +463,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       onNotify('success', t('common.save'), `${payload.envName} (${payload.envCode})`);
     } catch (err) {
       if (scope?.aborted) return;
+      if (err instanceof ApiError && err.code === 'OPTIMISTIC_LOCK_CONFLICT') {
+        if (form === envForm.current) setEnvNotice({code, saved: false, conflict: true});
+        onNotify('error', t('env.conflict', {code}));
+        onEnvironmentChanged();
+        return;
+      }
       setEnvNotice({code, saved: false});
       onNotify('error', t('env.saveUnconfirmed', {code}), err instanceof Error ? err.message : String(err));
     } finally {
@@ -481,7 +487,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       setDeleteEnvTarget(null);
       onNotify('info', t('common.delete'), deleteEnvTarget.envCode);
     } catch (err) {
-      if (!scope?.aborted) onNotify('error', t('common.loadFailed'), err instanceof Error ? err.message : String(err));
+      if (scope?.aborted) return;
+      if (err instanceof ApiError && err.code === 'ENVIRONMENT_IN_USE') {
+        setDeleteEnvTarget(null);
+        onNotify('error', t('env.inUse', {code: deleteEnvTarget.envCode}));
+      } else onNotify('error', t('common.loadFailed'), err instanceof Error ? err.message : String(err));
     } finally {
       setEnvDeleting(false);
     }
@@ -1363,7 +1373,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
 
                 {envNotice && <p role="status" data-testid="env-save-notice" className="text-sm break-words">
-                  {t(envNotice.saved ? 'env.saveConfirmed' : 'env.saveUnconfirmed', {code: envNotice.code})}
+                  {t(envNotice.conflict ? 'env.conflict' : envNotice.saved ? 'env.saveConfirmed' : 'env.saveUnconfirmed', {code: envNotice.code})}
                 </p>}
                 {savingForm !== null && <p role="status" className="text-sm">
                   {t(submitting ? 'env.savingBackground' : 'env.otherSaving')}
@@ -1378,7 +1388,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={savingForm !== null}
+                    disabled={savingForm !== null || envNotice?.conflict}
                     className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-white text-sm font-semibold disabled:opacity-60"
                   >
                     {submitting ? t('common.saving') : t('common.save')}

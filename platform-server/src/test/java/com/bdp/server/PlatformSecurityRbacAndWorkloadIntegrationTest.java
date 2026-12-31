@@ -201,6 +201,155 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
 
     record Browser(MockHttpSession session, Cookie cookie, JsonNode user) {}
 
+    private String promotionResult(MvcResult r) throws Exception {
+        return r.getResponse().getStatus()+"/"+json(r).path("code").asText("-");
+    }
+
+    private List<String> raceDefaultWrites(MockHttpServletRequestBuilder left, MockHttpServletRequestBuilder right) throws Exception {
+        var pool=java.util.concurrent.Executors.newFixedThreadPool(2);
+        var barrier=new java.util.concurrent.CyclicBarrier(2);
+        try {
+            var both=pool.invokeAll(List.of(left,right).stream().map(req ->
+                (java.util.concurrent.Callable<String>) () -> {
+                    barrier.await(10,java.util.concurrent.TimeUnit.SECONDS);
+                    return promotionResult(mvc.perform(req).andReturn());
+                }).toList());
+            return List.of(both.get(0).get(),both.get(1).get());
+        } finally { pool.shutdownNow(); }
+    }
+
+    private JsonNode createPromotionFixture(String code) throws Exception {
+        return call(admin,post(API+"environments"),Map.of("envCode",code,"envName","QA "+code),200).path("data");
+    }
+
+
+    // Other tests legitimately add environments. Start with the one-env
+    // Flyway fixture so the last-default guard is independent of test order.
+    @org.springframework.test.annotation.DirtiesContext(methodMode =
+            org.springframework.test.annotation.DirtiesContext.MethodMode.BEFORE_METHOD)
+    @Test
+    void concurrentDefaultChangesRemainRecoverable() throws Exception {
+        var colleague=account("ADMIN");
+        String path=API+"environments/";
+        long first=jdbc.queryForObject("select id from bdp_environment where env_code='default'",Long.class);
+        int active=jdbc.queryForObject("select count(*) from bdp_environment where status='ACTIVE'",Integer.class);
+        assertEquals(1,active);
+        var last=call(admin,put(path+first),Map.of("status","DISABLED"),400);
+        System.out.println("R155 default disable active="+active+" 400/"+last.path("code").asText());
+        assertEquals("CANNOT_DISABLE_DEFAULT_ENV",last.path("code").asText());
+        var a=createPromotionFixture("red");
+        var b=createPromotionFixture("blue");
+        long red=a.path("id").asLong(),blue=b.path("id").asLong();
+        boolean serverError=false;
+        for(int round=0;round<8;round++){
+            long vr=call(admin,get(path+red),null,200).path("data").path("optVersion").asLong();
+            long vb=call(admin,get(path+blue),null,200).path("data").path("optVersion").asLong();
+            var responses=raceDefaultWrites(as(admin,body(put(path+red),Map.of("defaultEnv",true,"optVersion",vr))),
+                as(colleague,body(put(path+blue),Map.of("defaultEnv",true,"optVersion",vb))));
+            var defaults=jdbc.queryForList("select env_code from bdp_environment where status='ACTIVE' and is_default=1",String.class);
+            System.out.println("R155 defaults round="+round+" HTTP="+responses+" activeDefault="+defaults);
+            serverError |= responses.stream().anyMatch(s -> !s.startsWith("200/") && !s.equals("409/OPTIMISTIC_LOCK_CONFLICT"));
+            assertEquals(1,defaults.size());
+            assertTrue(responses.stream().anyMatch(s->s.startsWith("200/")));
+            call(admin,put(path+first),Map.of("defaultEnv",true),200);
+        }
+        jdbc.update("insert into bdp_cluster(environment_id,cluster_code,cluster_name,cluster_type,connection_config) values(?,'lab_asset','Lab','KAFKA','{}')",red);
+        var inUse=call(admin,delete(path+red),null,409);
+        assertEquals("ENVIRONMENT_IN_USE",inUse.path("code").asText());
+        assertEquals(1,jdbc.queryForObject("select count(*) from bdp_cluster c join bdp_environment e on e.id=c.environment_id where c.environment_id=?",Integer.class,red));
+        call(admin,put(path+blue),Map.of("status","DISABLED"),200);
+        call(admin,delete(path+blue),null,200);
+        call(admin,get(path+blue),null,404);
+        System.out.println("R155 bound cluster deletion 409/ENVIRONMENT_IN_USE joined=1 unused disable/delete 200/200 read=404");
+        jdbc.update("delete from bdp_cluster where environment_id=? and cluster_code='lab_asset'",red);
+        call(admin,delete(path+red),null,200);
+        assertFalse(serverError,"Environment update returned 5xx");
+    }
+
+    @Test
+    void epochInvalidationIsGeneric() throws Exception {
+        var first=account("VIEWER");
+        var second=login("viewer",PASSWORD);
+        var name="viewer";
+        String changed=UUID.randomUUID().toString()+"-A1";
+        var pass=PASSWORD;
+        var path=API+"users/"+first.user().path("id").asLong();
+        for(String op:List.of("role","password","status")){
+            var change=op.equals("role")?Map.of("role","OPERATOR"):op.equals("password")?
+                Map.of("password",changed):Map.of("status","DISABLED");
+            call(admin,put(path),change,200);
+            for(var client:List.of(first,second)){
+                var old=expect(as(client,get(API+"auth/me")),401);
+                assertTrue(client.session().isInvalid());
+                assertEquals("UNAUTHORIZED",json(old).path("code").asText());
+                System.out.println("R155 "+op+" next normal user read "+promotionResult(old)+" "+json(old).path("message").asText());
+            }
+            if(!op.equals("status")){
+                if(op.equals("password"))pass=changed;
+                first=login(name,pass);
+                second=login(name,pass);
+            }
+        }
+    }
+    private MockHttpServletRequestBuilder promotionScope(Browser user, MockHttpServletRequestBuilder request,String env) {
+        return as(user,request).with(r->{r.removeHeader("X-BDP-Environment");r.addHeader("X-BDP-Environment",env);return r;});
+    }
+
+    @Test
+    void protectEnvironmentRoleBinding() throws Exception {
+        var user=account("VIEWER");
+        var id=user.user().path("id").asLong();
+        var bound=createPromotionFixture("bound").path("id").asText();
+        call(admin,put(API+"rbac/users/"+id),Map.of("revision",revision(),"bindings",List.of(
+                Map.of("envScope","ALL","roleCode","VIEWER"),Map.of("envScope",bound,"roleCode","PLATFORM_OPS"))),200);
+        var response=mvc.perform(as(admin,delete(API+"environments/"+bound))).andReturn();
+        var remaining=jdbc.queryForObject("select count(*) from bdp_environment where id=?",Integer.class,Long.parseLong(bound));
+        var bindings=jdbc.queryForObject("select count(*) from bdp_user_role where env_scope=? and user_id=?",Integer.class,bound,id);
+        System.out.println("R155 role-only reference env="+bound+" delete="+promotionResult(response)+" remaining="+remaining+" PLATFORM_OPS bindings="+bindings);
+        assertEquals("409/ENVIRONMENT_IN_USE", promotionResult(response));
+        assertEquals(1,remaining);
+        assertEquals(1,bindings);
+        call(admin,put(API+"rbac/users/"+id),Map.of("revision",revision(),"bindings",List.of(
+                Map.of("envScope","ALL","roleCode","VIEWER"))),200);
+        call(admin,delete(API+"environments/"+bound),null,200);
+    }
+
+    @Test
+    void protectPublishedEnvironment() throws Exception {
+        // Only local control-plane metadata. No master, dispatch, worker or execution.
+        String area="lab_batch";
+        long env=createPromotionFixture(area).path("id").asLong();
+        String path=API+"offline-tasks";
+        var d=new com.bdp.offline.Tasks.Draft("Sample",0,"qa","PYTHON",null,"pass",
+            "0 0 0 * * *","Asia/Taipei",2,30,0,0,false,1,true,Map.of(),"","",List.of(),true);
+        var created=json(expect(promotionScope(admin,body(post(path).header("X-Request-Id","r155-task"),
+            new com.bdp.offline.Tasks.Edit("sample79",0,d)),area),200)).path("data");
+        long task=created.path("id").asLong();
+        var published=json(expect(promotionScope(admin,post(path+"/"+task+"/publish?revision="+created.path("revision").asLong())
+            .header("X-Request-Id","r155-publish"),area),200)).path("data");
+        assertEquals(1,published.path("publishedNo").asInt());
+        System.out.println("R155 published synthetic metadata task="+task+" v1");
+        var request=new java.util.HashMap<String,Object>(Map.of("taskId",task,"from","2024-02-29","to","2024-02-29",
+            "cascade",false,"parallel",1,"serial",true,"selected",List.of()));
+        var preview=json(expect(promotionScope(admin,body(post(path+"/batches/preview").header("X-Request-Id","r155-preview"),request),area),200)).path("data");
+        request.put("fingerprint",preview.path("fingerprint").asText());
+        var admitted=json(expect(promotionScope(admin,body(post(path+"/batches").header("X-Request-Id","r155-batch"),request),area),200)).path("data");
+        long batch=admitted.path("id").asLong();
+        assertTrue(batch>0);
+        expect(promotionScope(admin,post(path+"/batches/"+batch+"/cancel").header("X-Request-Id","r155-cancel"),area),200);
+        assertEquals("CANCELLED",jdbc.queryForObject("select state from bdp_offline_backfill_batch where id=?",String.class,batch));
+        var deletion=mvc.perform(as(admin,delete(API+"environments/"+env))).andReturn();
+        int orphan=jdbc.queryForObject("select count(*) from bdp_offline_task t left join bdp_environment e on t.environment_id=e.id where e.id is null and t.id=?",Integer.class,task);
+        System.out.println("R155 published metadata env delete "+promotionResult(deletion)+" orphan tasks="+orphan);
+        assertEquals(0,orphan);
+        assertEquals("409/ENVIRONMENT_IN_USE",promotionResult(deletion));
+        assertEquals(1,jdbc.queryForObject("select count(*) from bdp_offline_task_version where task_id=?",Integer.class,task));
+        jdbc.update("delete from bdp_offline_backfill_batch where id=?",batch);
+        jdbc.update("delete from bdp_offline_task_version where task_id=?",task);
+        jdbc.update("delete from bdp_offline_task where id=?",task);
+        call(admin,delete(API+"environments/"+env),null,200);
+    }
+
     @BeforeEach
     void setupSecurity() throws Exception {
         for (String table : List.of("bdp_feature_load_ack", "bdp_feature_meta", "bdp_feature_draft",

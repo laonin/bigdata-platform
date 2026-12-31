@@ -1475,6 +1475,8 @@ export const ja: Record<TranslationKey, string> = {
   'env.savingBackground': '保存中です。画面を閉じても変更は取り消されません。',
   'env.otherSaving': '前の変更を保存中です。完了後にこの下書きを保存できます。',
   'env.saveConfirmed': '環境 {code} を保存しました。',
+  'env.conflict': '環境設定が変更されたため、{code} の編集内容を保存できませんでした。必要な内容をコピーし、閉じて最新の既定環境を確認してから再編集してください。',
+  'env.inUse': '環境 {code} は使用中です。クラスター、資産、オフラインタスクとロール割り当てを確認し、参照を解除してから削除してください。',
   'env.saveUnconfirmed': '環境 {code} の保存を確認できません。再読み込みして確認してください。',
   'env.status': '状態',
   'env.selectAria': '実行環境を切り替え',

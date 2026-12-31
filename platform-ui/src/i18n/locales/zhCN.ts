@@ -1475,6 +1475,8 @@ export const zhCN: Record<TranslationKey, string> = {
   'env.savingBackground': '正在保存，关闭窗口不会取消本次更改。',
   'env.otherSaving': '上一项更改仍在保存。完成后即可保存此草稿。',
   'env.saveConfirmed': '环境 {code} 已保存。',
+  'env.conflict': '环境设置已变更，{code} 本次修改未保存。请保留需要的内容，关闭后核对最新默认环境再编辑。',
+  'env.inUse': '环境 {code} 仍在使用中。请核对集群、资产、离线任务与角色分配，解除引用后再删除。',
   'env.saveUnconfirmed': '无法确认环境 {code} 已保存，请刷新后核对。',
   'env.status': '状态',
   'env.selectAria': '切换运行环境',

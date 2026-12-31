@@ -84,8 +84,8 @@ public class RbacService {
             validate(b!=null && roles.contains(b.roleCode()) && b.envScope()!=null);
             if (!"ALL".equals(b.envScope())) {
                 validate(!"SUPER_ADMIN".equals(b.roleCode()) && b.envScope().matches("[1-9][0-9]{0,17}"));
-                validate(db.queryForObject("select count(*) from bdp_environment where id=? and status='ACTIVE'",
-                        Integer.class,Long.valueOf(b.envScope()))==1);
+                validate(db.queryForList("select id from bdp_environment where id=? and status='ACTIVE' for update",
+                        Long.class,Long.valueOf(b.envScope())).size()==1);
             }
             db.update("insert into bdp_user_role(user_id,env_scope,role_code) values(?,?,?)",user,b.envScope(),b.roleCode());
         }

@@ -6,6 +6,10 @@ import com.bdp.cluster.dto.EnvironmentRequest;
 import com.bdp.cluster.dto.EnvironmentResponse;
 import com.bdp.cluster.service.EnvironmentService;
 import com.bdp.common.api.ApiResponse;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,6 +29,14 @@ import java.util.List;
 public class EnvironmentController {
 
     private final EnvironmentService environmentService;
+
+    // The previous default can change after both clients passed their target
+    // row version checks. The service transaction has already rolled back.
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ApiResponse<Void> concurrentUpdate() {
+        return ApiResponse.fail("OPTIMISTIC_LOCK_CONFLICT", "Environment changed. Refresh and review the current default.");
+    }
 
     public EnvironmentController(EnvironmentService environmentService) {
         this.environmentService = environmentService;

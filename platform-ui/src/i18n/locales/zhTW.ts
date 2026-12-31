@@ -1473,6 +1473,8 @@ export const zhTW = {
   'env.savingBackground': '正在儲存，關閉視窗不會取消這次變更。',
   'env.otherSaving': '上一筆變更仍在儲存。完成後即可儲存此草稿。',
   'env.saveConfirmed': '環境 {code} 已儲存。',
+  'env.conflict': '環境設定已變更，{code} 本次修改未儲存。請保留需要的內容，關閉後核對最新預設環境再編輯。',
+  'env.inUse': '環境 {code} 仍在使用中。請核對叢集、資產、離線任務與角色指派，解除引用後再刪除。',
   'env.saveUnconfirmed': '無法確認環境 {code} 已儲存，請重新整理後核對。',
   'env.status': '狀態',
   'env.selectAria': '切換執行環境',
