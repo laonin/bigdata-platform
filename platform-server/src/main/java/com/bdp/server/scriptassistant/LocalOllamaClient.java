@@ -8,7 +8,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.time.Duration;
@@ -57,11 +60,15 @@ class LocalOllamaClient {
         }
         URI base = check.normalizedUri();
         if (!base.getPath().isEmpty() && !"/".equals(base.getPath())) throw localOnly();
-        // Pin localhost without consulting DNS. Never let a JVM proxy receive prompt or SQL.
-        if ("localhost".equalsIgnoreCase(base.getHost())) {
-            base = URI.create(base.getScheme() + "://127.0.0.1" + (base.getPort() < 0 ? "" : ":" + base.getPort()));
+        if (!"localhost".equalsIgnoreCase(base.getHost())) return base;
+
+        // Keep localhost on IPv4 even when the JVM prefers IPv6. No host lookup or reverse DNS.
+        try {
+            InetAddress loopback = InetAddress.getByAddress(new byte[] {127, 0, 0, 1});
+            return new URI(base.getScheme(), null, loopback.getHostAddress(), base.getPort(), null, null, null);
+        } catch (UnknownHostException | URISyntaxException invalidEndpoint) {
+            throw localOnly();
         }
-        return base;
     }
 
     private JsonNode post(HttpClient http, URI uri, Map<String, ?> payload, long deadline)
