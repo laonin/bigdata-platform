@@ -106,26 +106,55 @@ class CrossAccountFeatureRaceAndRevisionTest extends BackfillTestAssets {
     }
 
     @Test
-    void concurrentSameNameRegistrationAcrossTwoAccountsYieldsSingleRowAnd409FeatureNameConflict() throws Exception {
-        String draftA = createRollingDraft(alice, "race_name_code_a", "User 7d Withdraw Sum", "SUM", 604800L);
-        // Same normalized name (case + whitespace variation), different featureCode
-        String draftB = createRollingDraft(bob, "race_name_code_b", "  user   7D  withdraw   sum ", "SUM", 604800L);
-
-        List<HttpOutcome> outcomes = runConcurrently(
-                () -> confirmDraft(alice, draftA, 1),
-                () -> confirmDraft(bob, draftB, 1)
+    void concurrentPostAlignmentSameCodeAcrossTwoAccountsBlocksDuplicateWhileAllowingSameNameDifferentCode() throws Exception {
+        // 1) Same name with DIFFERENT featureCode across two accounts is allowed (#21 同名異碼通過)
+        String sameNameA = createRollingDraft(alice, "race_name_code_7d", "User Rolling Withdraw Max USD", "MAX", 604800L);
+        String sameNameB = createRollingDraft(bob, "race_name_code_8d", "User Rolling Withdraw Max USD", "MAX", 691200L);
+        List<HttpOutcome> sameNameOutcomes = runConcurrently(
+                () -> confirmDraft(alice, sameNameA, 1),
+                () -> confirmDraft(bob, sameNameB, 1)
         );
+        assertEquals(List.of(200, 200), sameNameOutcomes.stream().map(HttpOutcome::status).toList(),
+                "Same name with distinct featureCode must succeed for both accounts: " + sameNameOutcomes);
+        assertEquals(2, featureMetaRepository.count());
 
-        assertEquals(Set.of(200, 409), Set.of(outcomes.get(0).status(), outcomes.get(1).status()),
-                "Expected 1x200 and 1x409, got: " + outcomes);
-        HttpOutcome conflict = outcomes.stream().filter(o -> o.status() == 409).findFirst().orElseThrow();
-        assertEquals("FEATURE_NAME_CONFLICT", conflict.code());
-        assertEquals("featureName", conflict.body().at("/data/conflictField").asText());
-        assertEquals(1, featureMetaRepository.count(), "Exactly one feature row must be persisted");
+        // 2) Two accounts both align 7-day MAX drafts to MIN -> identical aligned compiler code -> 1x200 + 1x409 FEATURE_DUPLICATE_CODE
+        JsonNode alignedA = alignMaxDraftToMin(alice);
+        JsonNode alignedB = alignMaxDraftToMin(bob);
+        assertEquals(alignedA.at("/coreLogicSummary/featureCode").asText(),
+                alignedB.at("/coreLogicSummary/featureCode").asText());
+
+        List<HttpOutcome> alignedRace = runConcurrently(
+                () -> confirmDraft(alice, alignedA.path("draftId").asText(), alignedA.path("revision").asInt()),
+                () -> confirmDraft(bob, alignedB.path("draftId").asText(), alignedB.path("revision").asInt())
+        );
+        assertEquals(Set.of(200, 409), Set.of(alignedRace.get(0).status(), alignedRace.get(1).status()),
+                "Expected 1x200 and 1x409 on post-alignment code race, got: " + alignedRace);
+        HttpOutcome conflict = alignedRace.stream().filter(o -> o.status() == 409).findFirst().orElseThrow();
+        assertEquals("FEATURE_DUPLICATE_CODE", conflict.code());
+        assertEquals("featureCode", conflict.body().at("/data/conflictField").asText());
+        assertEquals(3, featureMetaRepository.count(), "Only one aligned MIN feature must be persisted");
+    }
+
+    private JsonNode alignMaxDraftToMin(AuthenticatedSession actor) throws Exception {
+        JsonNode initial = createRollingDraftNode(actor, null, null, "MAX", 604800L);
+        String draftId = initial.path("draftId").asText();
+        FeatureDraftUpdateRequest edit = new FeatureDraftUpdateRequest();
+        edit.setExpectedRevision(1);
+        edit.setEditedGroovyScript(initial.path("groovyScript").asText().replace("getCurrentMax", "getCurrentMin"));
+        edit.setEditedPythonScript(initial.path("pythonScript").asText().replace("MAX(", "MIN("));
+        HttpOutcome rev2 = send(actor, put("/api/v1/features/draft/" + draftId), edit);
+        assertEquals(200, rev2.status());
+        FeatureDraftUpdateRequest align = new FeatureDraftUpdateRequest();
+        align.setExpectedRevision(2);
+        align.setAlignAggregation("MIN");
+        HttpOutcome rev3 = send(actor, put("/api/v1/features/draft/" + draftId), align);
+        assertEquals(200, rev3.status());
+        return rev3.body().path("data");
     }
 
     @Test
-    void concurrentSameCodeRegistrationAcrossTwoAccountsYieldsSingleRowAnd409FeatureCodeConflict() throws Exception {
+    void concurrentSameCodeRegistrationAcrossTwoAccountsYieldsSingleRowAnd409FeatureDuplicateCode() throws Exception {
         String draftA = createRollingDraft(alice, "shared_race_code_7d", "Alice Unique Feature Name", "MAX", 604800L);
         // Same normalized featureCode (case variation), different featureName
         String draftB = createRollingDraft(bob, "SHARED_RACE_CODE_7D", "Bob Distinct Feature Name", "MAX", 604800L);
@@ -138,7 +167,7 @@ class CrossAccountFeatureRaceAndRevisionTest extends BackfillTestAssets {
         assertEquals(Set.of(200, 409), Set.of(outcomes.get(0).status(), outcomes.get(1).status()),
                 "Expected 1x200 and 1x409, got: " + outcomes);
         HttpOutcome conflict = outcomes.stream().filter(o -> o.status() == 409).findFirst().orElseThrow();
-        assertEquals("FEATURE_CODE_CONFLICT", conflict.code());
+        assertEquals("FEATURE_DUPLICATE_CODE", conflict.code());
         assertEquals("featureCode", conflict.body().at("/data/conflictField").asText());
         assertEquals(1, featureMetaRepository.count(), "Exactly one feature row must be persisted");
     }

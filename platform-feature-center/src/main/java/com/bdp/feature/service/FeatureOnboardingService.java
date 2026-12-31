@@ -501,42 +501,27 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         return Normalizer.normalize(raw, Normalizer.Form.NFKC).trim().toLowerCase(Locale.ROOT);
     }
 
-    static String normalizeFeatureName(String raw) {
-        if (raw == null) return "";
-        return Normalizer.normalize(raw, Normalizer.Form.NFKC)
-                .toLowerCase(Locale.ROOT)
-                .replaceAll("\\s+", "");
-    }
-
+    /**
+     * Enforces atomic per-environment NFKC/case-normalized uniqueness on {@code feature_code}
+     * (throwing {@code 409 FEATURE_DUPLICATE_CODE}), while intentionally permitting same-name /
+     * different-code ({@code 同名異碼}) registrations per #21 and compiler day-variant drafts.
+     */
     private void assertUniqueFeatureIdentity(Long envId, String featureCode, String featureName) {
         String normalizedCode = normalizeFeatureCode(featureCode);
-        String normalizedName = normalizeFeatureName(featureName);
-        record ExistingIdentity(long id, String code, String name) {}
+        if (normalizedCode.isEmpty()) return;
+        record ExistingIdentity(long id, String code) {}
         List<ExistingIdentity> existing = jdbc.query(
-                "SELECT id, feature_code, feature_name FROM bdp_feature_meta WHERE environment_id = ?",
-                (rs, idx) -> new ExistingIdentity(rs.getLong(1), rs.getString(2), rs.getString(3)),
+                "SELECT id, feature_code FROM bdp_feature_meta WHERE environment_id = ?",
+                (rs, idx) -> new ExistingIdentity(rs.getLong(1), rs.getString(2)),
                 envId);
         for (ExistingIdentity row : existing) {
-            if (!normalizedCode.isEmpty() && normalizedCode.equals(normalizeFeatureCode(row.code()))) {
+            if (normalizedCode.equals(normalizeFeatureCode(row.code()))) {
                 Map<String, Object> details = new LinkedHashMap<>();
                 details.put("conflictField", "featureCode");
                 details.put("featureCode", featureCode);
                 details.put("existingFeatureId", row.id());
-                throw new BdpException("FEATURE_CODE_CONFLICT",
-                        "Feature code already exists in this environment: " + featureCode, 409, details);
-            }
-        }
-        if (!normalizedName.isEmpty()) {
-            for (ExistingIdentity row : existing) {
-                if (normalizedName.equals(normalizeFeatureName(row.name()))) {
-                    Map<String, Object> details = new LinkedHashMap<>();
-                    details.put("conflictField", "featureName");
-                    details.put("featureName", featureName);
-                    details.put("existingFeatureId", row.id());
-                    details.put("existingFeatureCode", row.code());
-                    throw new BdpException("FEATURE_NAME_CONFLICT",
-                            "Feature name already exists in this environment: " + featureName, 409, details);
-                }
+                throw new BdpException("FEATURE_DUPLICATE_CODE",
+                        "Feature code already exists in bdp_feature_meta: " + featureCode, 409, details);
             }
         }
     }
@@ -618,14 +603,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
     }
 
     private static BdpException translateFeatureConflict(DataIntegrityViolationException ex) {
-        String msg = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage();
-        String lower = msg == null ? "" : msg.toLowerCase(Locale.ROOT);
-        if (lower.contains("feature_name") || lower.contains("uk_bdp_env_feature_name")) {
-            return new BdpException("FEATURE_NAME_CONFLICT",
-                    "Feature name already exists in this environment", 409,
-                    Map.of("conflictField", "featureName"));
-        }
-        return new BdpException("FEATURE_CODE_CONFLICT",
+        return new BdpException("FEATURE_DUPLICATE_CODE",
                 "Feature code already exists in this environment", 409,
                 Map.of("conflictField", "featureCode"));
     }

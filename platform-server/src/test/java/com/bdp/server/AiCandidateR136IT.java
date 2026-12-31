@@ -263,7 +263,7 @@ class AiCandidateR136IT extends FeatureTestAssets {
         for (boolean dry : List.of(true,false)) {
             var denied = call(post(path+"/confirm"),approval(dry));
             assertEquals(409,denied.status());
-            assertEquals("FEATURE_CODE_CONFLICT",denied.body().path("code").asText());
+            assertEquals("FEATURE_DUPLICATE_CODE",denied.body().path("code").asText());
         }
         assertEquals(1,features.count());
         var kept = features.findById(existing.getId()).orElseThrow();
