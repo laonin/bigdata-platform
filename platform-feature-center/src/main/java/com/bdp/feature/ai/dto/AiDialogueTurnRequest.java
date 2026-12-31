@@ -11,7 +11,16 @@ public class AiDialogueTurnRequest extends com.bdp.feature.dto.EnvironmentReques
     // One request only. Never persisted on a session or copied into model messages.
     public record ModelConsent(boolean confirmed, Long environmentId, Long optVersion, String providerId,
                                String modelName, String destination, String sessionId, Integer turnCount,
-                               Long datasourceId, Long sinkDatasourceId, Long jobId) {}
+                               Long datasourceId, Long sinkDatasourceId, Long jobId,
+                               Integer datasourceVersion, Integer sinkDatasourceVersion,
+                               Long lookupDatasourceId, Integer lookupDatasourceVersion) {
+        public ModelConsent(boolean confirmed, Long environmentId, Long optVersion, String providerId,
+                            String modelName, String destination, String sessionId, Integer turnCount,
+                            Long datasourceId, Long sinkDatasourceId, Long jobId) {
+            this(confirmed, environmentId, optVersion, providerId, modelName, destination,
+                    sessionId, turnCount, datasourceId, sinkDatasourceId, jobId, null, null, null, null);
+        }
+    }
     private ModelConsent modelConsent;
     public ModelConsent getModelConsent() { return modelConsent; }
     public void setModelConsent(ModelConsent value) { modelConsent = value; }

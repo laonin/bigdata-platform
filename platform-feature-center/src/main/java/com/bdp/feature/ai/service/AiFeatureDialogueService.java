@@ -514,13 +514,14 @@ public class AiFeatureDialogueService {
                         "Local CLI providers are disabled by machine policy.", 503);
             }
             requireModelConsent(req, sessionId, expectedTurnCount, preferredDsId, preferredSink, preferredJobId,
-                    config, bound, providerRouter.destination(config));
+                    sourceSpec, preferredSpec, metadata, config, bound, providerRouter.destination(config));
             var messages = buildPromptMessages(skill, metadata, knowledgeService.buildCompactPromptCatalog(20),
                     recovered ? previous : sameBindings ? snap.currentIntent() : null,
                     sameBindings ? history : List.of(), userMessage, effectiveLocale, recovered);
             chatResult = bound.chatStructured(messages, skill.responseJsonSchema());
             parsedOutput = intentValidator.parseStrictJson(
                     chatResult.rawJsonContent(), chatResult.providerId(), chatResult.modelName());
+            JointDimensionReconciler.reconcile(userMessage, parsedOutput, metadata, preferredDsId);
         }
 
         // Validate a fully consumed proposal before offering it. Only the separately acknowledged turn
@@ -847,6 +848,9 @@ public class AiFeatureDialogueService {
 
     private static void requireModelConsent(AiDialogueTurnRequest request, String session, int turns,
                                             Long source, Long sink, Long job,
+                                            com.bdp.common.dto.flink.ResolvedStorageSpecDto sourceSpec,
+                                            com.bdp.common.dto.flink.ResolvedStorageSpecDto sinkSpec,
+                                            CrossSourceMetadataContext metadata,
                                             AiRuntimeConfigService.EffectiveAiConfig config,
                                             FeatureLlmProviderRouter.BoundProvider bound,
                                             FeatureLlmProviderRouter.Destination destination) {
@@ -867,6 +871,37 @@ public class AiFeatureDialogueService {
                 !Objects.equals(source, consent.datasourceId()) || !Objects.equals(sink, consent.sinkDatasourceId()) ||
                 !Objects.equals(job, consent.jobId())) {
             throw new BdpException("AI_MODEL_ROUTE_CHANGED", "Model or conversation changed. Review again.", 412);
+        }
+        if (consent.datasourceVersion() != null) {
+            if (sourceSpec == null || !Objects.equals(sourceSpec.getDatasourceVersion(), consent.datasourceVersion())) {
+                throw new BdpException("AI_MODEL_ROUTE_CHANGED",
+                        "Source datasource schema or version changed. Re-verify source dimensions and confirm consent again.", 412);
+            }
+        }
+        if (consent.sinkDatasourceVersion() != null) {
+            if (sinkSpec == null || !Objects.equals(sinkSpec.getDatasourceVersion(), consent.sinkDatasourceVersion())) {
+                throw new BdpException("AI_MODEL_ROUTE_CHANGED",
+                        "Sink datasource schema or version changed. Re-verify target output and confirm consent again.", 412);
+            }
+        }
+        if (consent.lookupDatasourceId() != null || consent.lookupDatasourceVersion() != null) {
+            List<CrossSourceMetadataContext.HBaseLookupSchema> lookups =
+                    metadata != null && metadata.getHbaseLookups() != null ? metadata.getHbaseLookups() : List.of();
+            CrossSourceMetadataContext.HBaseLookupSchema matchedLookup = null;
+            if (consent.lookupDatasourceId() != null) {
+                matchedLookup = lookups.stream()
+                        .filter(h -> consent.lookupDatasourceId().equals(h.getDatasourceId()))
+                        .findFirst()
+                        .orElse(null);
+            } else if (lookups.size() == 1) {
+                matchedLookup = lookups.get(0);
+            }
+            if (matchedLookup == null
+                    || (consent.lookupDatasourceVersion() != null
+                    && matchedLookup.getVersion() != consent.lookupDatasourceVersion())) {
+                throw new BdpException("AI_MODEL_ROUTE_CHANGED",
+                        "Lookup datasource or FX schema changed. Re-verify lookup qualifiers and confirm consent again.", 412);
+            }
         }
     }
 

@@ -17,6 +17,7 @@ export const disclosure={
     settings:'切換或儲存會影響此環境的即時特徵 AI。掃描或驗證可聯絡服務並傳送固定測試訊息，不會附帶對話。',
     rule:'平台規則不呼叫模型。模型生成可能傳送對話、元資料及特徵摘要。',
     changed:'模型或上下文需重新核對，未送至模型。請查看目前選擇後再送出。',
+    schemaDrift:'來源數據源、維度或匯率查表結構已變更，先前的同意已失效，請重新確認維度與匯率欄位後再送出。',
   },
   'zh-CN':{
     LOOPBACK:'服务器回环端点',LOCAL_ONLY:'本机模型',MAY_LEAVE:'可能外发',UNKNOWN:'目的地未核实',DISABLED:'模型已停用',
@@ -30,6 +31,7 @@ export const disclosure={
     settings:'切换或保存会影响此环境的实时特征 AI。扫描或验证可联系服务并发送固定测试消息，不会附带对话。',
     rule:'平台规则不调用模型。模型生成可能发送对话、元数据和特征摘要。',
     changed:'模型或上下文需要重新核对，未发送至模型。请检查当前选择后重新发送。',
+    schemaDrift:'来源数据源、维度或汇率查表结构已变更，先前的同意已失效，请重新确认维度与汇率字段后再发送。',
   },
   en:{
     LOOPBACK:'Server loopback',LOCAL_ONLY:'Local model',MAY_LEAVE:'May leave server',UNKNOWN:'Destination unverified',DISABLED:'Model disabled',
@@ -43,6 +45,7 @@ export const disclosure={
     settings:'Switching or saving affects feature AI in this environment. Scans or checks may contact services and send a fixed test message without chat content.',
     rule:'Platform rules skip models. Generation may send chat, metadata and feature summaries.',
     changed:'Model or context needs review. Nothing went to the model. Check the selection and send again.',
+    schemaDrift:'Source datasource, dimensions, or FX lookup schema changed. Prior consent has been invalidated; re-verify selections before submitting.',
   },
   ja:{
     LOOPBACK:'サーバーループバック',LOCAL_ONLY:'ローカルモデル',MAY_LEAVE:'外部送信の可能性',UNKNOWN:'送信先未確認',DISABLED:'モデル無効',
@@ -56,6 +59,7 @@ export const disclosure={
     settings:'切替・保存はこの環境の特徴量 AI に適用されます。スキャンや検証でサービスに接続し、会話を含まない定型テスト文を送る場合があります。',
     rule:'組み込みルールはモデルを使いません。生成時に会話、メタデータ、特徴量の要約を送る場合があります。',
     changed:'モデルまたは条件の再確認が必要です。モデルには未送信です。選択を確認して再送してください。',
+    schemaDrift:'ソース、ディメンション、または為替参照テーブルの構造が変更されたため以前の同意は無効になりました。再選択後に再確認してください。',
   },
 };
 
@@ -75,8 +79,8 @@ export function modelDestination(status?:AiStatusResponse|null) {
   return 'UNKNOWN';
 }
 
-export function ModelConsent({status,source,onCancel,onAllow}:{
-  status:AiStatusResponse;source?:string;onCancel:()=>void;onAllow:()=>void;
+export function ModelConsent({status,source,sourceVersion,schemaWarning,onCancel,onAllow}:{
+  status:AiStatusResponse;source?:string;sourceVersion?:number;schemaWarning?:string;onCancel:()=>void;onAllow:()=>void;
 }){
   const {locale}=useI18n();
   const m=disclosure[locale];
@@ -105,7 +109,12 @@ export function ModelConsent({status,source,onCancel,onAllow}:{
       <h2 id="model-consent-title" className="px-5 pt-5 pb-3 text-lg font-semibold">{m.title}</h2>
       <div id="model-consent-scope" className="overflow-y-auto px-5 pb-2 space-y-3 [overflow-wrap:anywhere]">
         <p className="font-semibold text-amber-800 dark:text-amber-300">{m[modelDestination(status)]} · {status.providerId} / {status.modelName}</p>
-        <p>#{status.environmentId} · {status.environmentCode} {source&&' / '+source}</p>
+        <p>#{status.environmentId} · {status.environmentCode} {source&&(' / '+source+(sourceVersion!=null?` (v${sourceVersion})`:''))}</p>
+        {schemaWarning && (
+          <p role="alert" data-testid="ai-consent-schema-warning" className="rounded-lg border border-rose-300 bg-rose-50 p-2.5 text-rose-900 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200 font-medium">
+            {schemaWarning}
+          </p>
+        )}
         {isCliProvider(status.providerId) && (
           <p data-testid="ai-cli-cloud-disclosure" className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200 font-medium">
             {m.cliCloud}

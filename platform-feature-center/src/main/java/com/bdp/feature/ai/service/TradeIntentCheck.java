@@ -21,7 +21,7 @@ final class TradeIntentCheck {
             + "|換算しない|換算なし|(?:no|without)(?:fx|conversion)|donotconvert|unconverted|nativecurrency|originalcurrency");
     private static final Pattern CONVERT = Pattern.compile(
             "(?:折(?:合|算)?|[換换]算)(?:[為为成]|到)?(?:usd|u|美[金元])|(?:convert(?:ed)?to|in)usd|米ドル換算");
-    private static final Pattern USER = Pattern.compile("用[戶户]|使用者|每[個个]?人|ユーザ|user(?:_?id)?");
+    private static final Pattern USER = Pattern.compile("用[戶户]|客[戶户]|使用者|每[個个]?人|ユーザ|user(?:_?id)?");
     private static final Pattern EDIT = Pattern.compile("改[為为成用看]|修改|增加|新增|加上|改到|其他不[變变]|其餘|其余|保留|instead|keep|change|変更|追加");
     private static final Map<String,Pattern> METRICS = Map.of(
             "MAX", Pattern.compile("最大|最高|max(?:imum)?"),

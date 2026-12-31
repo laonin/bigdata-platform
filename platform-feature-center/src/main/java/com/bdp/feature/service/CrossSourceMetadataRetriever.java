@@ -74,6 +74,7 @@ public class CrossSourceMetadataRetriever {
             ks.setDiscriminatorField(ds.getDiscriminatorField());
             ks.setCandidateDimensions(new ArrayList<>(ds.getCandidateDimensions()));
             ks.setTableSchemas(publicSchema(ds.getSchemaMetadata()));
+            ks.setVersion(ds.getVersion());
             Object offlineId = ds.getStorageBinding().get("offlineDatasourceId");
             if (offlineId != null && offlineId.toString().matches("[1-9][0-9]{0,17}"))
                 ks.setStorageBinding(Map.of("offlineDatasourceId", Long.valueOf(offlineId.toString())));

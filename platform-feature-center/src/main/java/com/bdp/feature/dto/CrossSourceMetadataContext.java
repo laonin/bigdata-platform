@@ -25,6 +25,7 @@ public class CrossSourceMetadataContext {
         private List<String> candidateDimensions = new ArrayList<>();
         private Map<String, Object> tableSchemas = new LinkedHashMap<>();
         private Map<String, Object> storageBinding = new LinkedHashMap<>();
+        private int version;
 
         public Long getDatasourceId() { return datasourceId; }
         public void setDatasourceId(Long datasourceId) { this.datasourceId = datasourceId; }
@@ -42,6 +43,8 @@ public class CrossSourceMetadataContext {
         public void setTableSchemas(Map<String, Object> tableSchemas) { this.tableSchemas = tableSchemas; }
         public Map<String, Object> getStorageBinding() { return storageBinding; }
         public void setStorageBinding(Map<String, Object> storageBinding) { this.storageBinding = storageBinding; }
+        public int getVersion() { return version; }
+        public void setVersion(int version) { this.version = version; }
     }
 
     public static class DorisTableSchema {

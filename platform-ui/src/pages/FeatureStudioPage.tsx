@@ -12,6 +12,13 @@ import {localRule,originalCurrencyOption,matchesRule,requiredFields} from '../ut
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import {assetProbeKey} from '../utils/assetStatus';
 import {usableLookup, lookupMissing, lookupFields, selectRate, selectedRate, type RateSelection} from '../utils/featureLookups';
+import {
+  buildConsentScopeFingerprint,
+  buildModelConsentPayload,
+  detectAmbiguousFxLookup,
+  detectAmbiguousFxLookupsInCatalog,
+  detectInvalidatedDimensions,
+} from '../utils/featureSchemaConsent';
 import {fxReviewImpact, hasScriptEdits} from '../utils/featureConfirmation';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -720,18 +727,22 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   const activeKafka = kafkaSources.find((k) => k.id === selectedKafkaId) || (selectedKafkaId==null ? kafkaSources[0] : undefined);
   const candidateDimensions = activeKafka?.candidateDimensions ?? [];
+  const invalidatedDims = detectInvalidatedDimensions(selectedDims, candidateDimensions);
   const template = TEMPLATE_PRESETS.find(p => t(p.promptKey) === prompt);
   const templateDims = template?.dimensions;
   const missingDims=templateDims?.filter(d=>!candidateDimensions.includes(d)||!selectedDims.includes(d))??[];
   const lookup = hbaseLookups.find(asset => asset.id === selectedLookups[0]);
   const fxQualifier = selectedRate(lookup, rate);
+  const ambiguousFx = detectAmbiguousFxLookup(lookup, fxQualifier);
+  const ambiguousCatalogLookups = detectAmbiguousFxLookupsInCatalog(hbaseLookups);
   useEffect(() => {
     if (rate && !fxQualifier) setRate(undefined);
   }, [rate, fxQualifier]);
   const missingFx=lookupMissing(prompt,selectedLookups,hbaseLookups);
   const sourceIssue=!activeKafka?t('ux.noStream'):!activeSink?t('feat.formNoVerifiedSinks'):'';
-  const draftIssue=sourceIssue || (missingFx ? t(hbaseLookups.length?'ux.fxChoose':'ux.fxMissing')
-    : lookup && !fxQualifier ? t('ux.selectRate')
+  const draftIssue=sourceIssue || (invalidatedDims.length ? t('ux.missingDims')+' · '+invalidatedDims.join(', ')
+    : missingFx ? t(hbaseLookups.length?'ux.fxChoose':'ux.fxMissing')
+    : (ambiguousFx.ambiguous || (lookup && !fxQualifier)) ? t('ux.selectRate')
     : missingDims.length ? t('ux.missingDims')+' · '+missingDims.join(', ') : '');
   const sinkHealth=(id?:number|null)=>{
     const asset=verifiedSinks.find(s=>s.id===id);
@@ -861,11 +872,16 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         ...aiBindings(),
         bucketOfferId: accept || isBucketReply ? activeOffer?.id : undefined,
         rulesOnly: accept || isBucketReply || !canChat || (tryRule && !aiStatus?.modelDestination),
-        modelConsent: approval && aiStatus ? {
-          confirmed:true, environmentId:aiStatus.environmentId, optVersion:aiStatus.optVersion,
-          providerId:aiStatus.providerId, modelName:aiStatus.modelName, destination,
-          sessionId:sid, turnCount:count, datasourceId:aiSource?.id, sinkDatasourceId:aiOutput?.id, jobId:aiJob?.id,
-        } : undefined,
+        modelConsent: approval && aiStatus ? buildModelConsentPayload({
+          status: aiStatus,
+          destination,
+          sessionId: sid,
+          turnCount: count,
+          source: aiSource,
+          sink: aiOutput,
+          jobId: aiJob?.id,
+          lookups: hbaseLookups,
+        }) : undefined,
         expectedTurnCount:count,
       },request.signal);
       request.signal.throwIfAborted();
@@ -1220,12 +1236,20 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   // ==================== Manual Rule-Template Handlers ====================
   const toggleDim = (dim: string) => {
-    setSelectedDims((prev) =>
-      prev.includes(dim) ? (prev.length > 1 ? prev.filter((x) => x !== dim) : prev) : [...prev, dim],
-    );
+    setReviewSend(undefined);
+    setFxAccepted(false);
+    setSelectedDims((prev) => {
+      const validPrev = prev.filter((x) => candidateDimensions.includes(x));
+      if (validPrev.includes(dim)) {
+        return validPrev.length > 1 ? validPrev.filter((x) => x !== dim) : validPrev;
+      }
+      return [...validPrev, dim];
+    });
   };
 
   const toggleLookup = (id: number) => {
+    setReviewSend(undefined);
+    setFxAccepted(false);
     const next = selectedLookups.includes(id) ? undefined : hbaseLookups.find(h => h.id === id);
     setSelectedLookups(next ? [id] : []);
     setRate(next && selectRate(next));
@@ -1462,7 +1486,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   // readJobs temporarily hides the list. Keep the selected identity for comparison
   // only. Eligibility still requires the live job and sameJobAttempt on return.
   const scopeJobId=aiConfirming && jobRead==='loading' ? aiJobPick : aiJob?.id;
-  const aiScope=JSON.stringify([aiSource?.id,aiSource?.version,aiOutput?.id,aiOutput?.version,aiTable,scopeJobId]);
+  const aiScope=buildConsentScopeFingerprint({
+    source: aiSource,
+    sink: aiOutput,
+    targetTable: aiTable,
+    jobId: scopeJobId,
+    lookups: hbaseLookups,
+  });
   // Same lifetime and environment boundary as the existing feature scratchpad.
   React.useLayoutEffect(()=>{
     if(notes){
@@ -1515,6 +1545,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   function invalidateBinding(){
     resetUndo();
     cancelDetail();
+    setReviewSend(undefined);
     if (aiTurns.length || aiDraft) setAiScopeAtSend('');
     setFxAccepted(false);
     setLocalCheck(undefined);
@@ -1528,9 +1559,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const sendScope=JSON.stringify([aiInput,aiScope,aiSessionId,aiTurns.length,needsFreshSession,locale,subTab,
     aiStatus?.environmentId,aiStatus?.optVersion,aiStatus?.providerId,aiStatus?.modelName,destination,canChat,catalogReady]);
   useEffect(()=>{
-    if(reviewSend && reviewSend!==sendScope)setReviewSend(undefined);
+    if(reviewSend && (reviewSend!==sendScope || invalidatedDims.length>0 || ambiguousFx.ambiguous))setReviewSend(undefined);
     if(modelRequired && modelRequired!==aiInput.trim())setModelRequired(undefined);
-  },[reviewSend,sendScope,modelRequired,aiInput]);
+  },[reviewSend,sendScope,modelRequired,aiInput,invalidatedDims.length,ambiguousFx.ambiguous]);
+  useEffect(()=>{
+    if(invalidatedDims.length>0 || ambiguousFx.ambiguous)setFxAccepted(false);
+  },[invalidatedDims.length,ambiguousFx.ambiguous,activeKafka?.id,activeKafka?.version,activeSink?.id,activeSink?.version,lookup?.id,lookup?.version]);
   const checked = localCheck===requestScope;
   const exampleRule = localRule(aiInput);
   const originalAmount=originalCurrencyOption(aiTurns);
@@ -2870,6 +2904,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                         const nextId = Number(e.target.value);
                         setSelectedKafkaId(nextId);
                         setSelectedJobId(undefined);
+                        setReviewSend(undefined);
+                        setFxAccepted(false);
                         const nextSrc = kafkaSources.find((k) => k.id === nextId);
                         setSelectedDims(nextSrc?.candidateDimensions?.slice(0, 2) ?? []);
                       }}
@@ -2893,6 +2929,26 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {templateDims && <p className="w-full text-xs">{t('ux.templateDimensions')} {templateDims.join(' + ')}</p>}
+                      {invalidatedDims.length > 0 && (
+                        <div role="alert" data-testid="invalidated-dims-warning" className="w-full rounded-lg border border-rose-300 bg-rose-50 dark:border-rose-500/40 dark:bg-rose-500/10 px-3 py-2 text-xs text-rose-900 dark:text-rose-200 flex flex-wrap items-center justify-between gap-2">
+                          <span>{t('ux.missingDims')} · {invalidatedDims.join(', ')} — {disclosure[locale].schemaDrift}</span>
+                          {candidateDimensions.length > 0 && (
+                            <button
+                              type="button"
+                              data-testid="reselect-valid-dims-btn"
+                              className="ops-link font-semibold"
+                              onClick={() => {
+                                setReviewSend(undefined);
+                                setFxAccepted(false);
+                                const remaining = selectedDims.filter((d) => candidateDimensions.includes(d));
+                                setSelectedDims(remaining.length > 0 ? remaining : candidateDimensions.slice(0, 1));
+                              }}
+                            >
+                              {t('common.confirm')}
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {!candidateDimensions.length && <p className="text-sm text-slate-600 dark:text-slate-300" role="status">{t('ux.emptyDimensions')}</p>}
                       {candidateDimensions.map((dim) => {
                         const active = selectedDims.includes(dim);
@@ -2956,6 +3012,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                         <option value="">{t('ux.selectRate')}</option>
                         {lookupFields(lookup).map(field => <option key={field} value={field}>{field}</option>)}
                       </select>
+                      {ambiguousFx.ambiguous && (
+                        <p role="alert" data-testid="ambiguous-fx-warning" className="bd-error">
+                          {t('ux.selectRate')} ({ambiguousFx.qualifiers.join(', ')})
+                        </p>
+                      )}
                       {rateError && <p role="alert" className="bd-error">{t('ux.rateChanged')}</p>}
                       <p id="fx-notice" className="bd-muted">{t(metricOverride === 'COUNT' ? 'ux.countLookup' : 'ux.rateNote')}</p>
                     </div>}
@@ -2975,7 +3036,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                       <>
                       <select aria-label={t('feat.formSinkDatasource')}
                           value={activeSink?.id || ''}
-                          onChange={(e) => setSelectedSinkId(Number(e.target.value))}
+                          onChange={(e) => {
+                            setSelectedSinkId(Number(e.target.value));
+                            setReviewSend(undefined);
+                            setFxAccepted(false);
+                          }}
                           data-testid="studio-sink-datasource-select"
                           className={`${inputClass} font-mono`}
                         >
@@ -3177,7 +3242,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         )}
 
       {reviewSend && reviewSend===sendScope && aiStatus && canChat &&
-        <ModelConsent status={aiStatus} source={aiSource?.datasourceCode} onCancel={()=>setReviewSend(undefined)}
+        <ModelConsent status={aiStatus} source={aiSource?.datasourceCode} sourceVersion={aiSource?.version}
+          schemaWarning={ambiguousCatalogLookups.length > 0 ? disclosure[locale].schemaDrift : undefined}
+          onCancel={()=>setReviewSend(undefined)}
           onAllow={()=>void handleSendAiTurn(reviewSend)}/>}
 
       {/* AI Feature Model & Provider Runtime Configuration Modal */}

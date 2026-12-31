@@ -30,6 +30,10 @@ record TradeScope(Direction direction, boolean originalCurrency, boolean unsuppo
     private static final Pattern SUB_DAY = Pattern.compile("[0-9]{1,6}(?:分[鐘钟]|小[時时]|時間|分間|秒|hours?|hrs?|minutes?|mins?)");
     private static final Pattern DAY = Pattern.compile("([1-9][0-9]{0,2})(?:天|日|days?)");
     private static final Pattern CHANNEL = Pattern.compile("渠道|通道|channel|チャネル");
+    private static final Pattern NEGATED_CHANNEL = Pattern.compile(
+            "(?:不(?:要|用|再|需|得)?(?:按|依|分|區分|区分|加|含|包括)?|取消|移除|去掉|去除|排除|剔除|刪[除掉]|删[除掉]|忽略|無需|无需|"
+                    + "without|not(?:by|groupedby)|nogroupingby|exclude|remove|drop)"
+                    + "(?:按(?:照)?|依(?:據|据)?|每[個个]?|各[個个]?)?(?:渠道|通道|channel|チャネル)(?:分[組组]|[維维]度)?");
 
     static TradeScope read(String compact) {
         boolean deposit = false, withdrawal = false, noDeposit = false, noWithdrawal = false;
@@ -49,9 +53,10 @@ record TradeScope(Direction direction, boolean originalCurrency, boolean unsuppo
                 : deposit || withdrawal || noWithdrawal || noDeposit ? Direction.AMBIGUOUS : Direction.UNSPECIFIED;
         var day = DAY.matcher(compact);
         var subDay = SUB_DAY.matcher(compact);
+        boolean hasChannel = CHANNEL.matcher(NEGATED_CHANNEL.matcher(compact).replaceAll(" ")).find();
         return new TradeScope(type, NATIVE.matcher(compact).find(), OTHER_TARGET.matcher(compact).find(),
                 CUTOFF.matcher(WithdrawalCutoffText.forDetection(compact)).find(), subDay.find() ? subDay.group() : "",
-                day.find() ? day.group(1) : "", CHANNEL.matcher(compact).find());
+                day.find() ? day.group(1) : "", hasChannel);
     }
 
     boolean conflictsWithWithdrawal() {

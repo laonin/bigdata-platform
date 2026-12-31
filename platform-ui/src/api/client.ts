@@ -512,6 +512,8 @@ export const bdpApi = {
         confirmed: true; environmentId?: number | null; optVersion?: number | null;
         providerId: string; modelName: string; destination: string; sessionId: string; turnCount: number;
         datasourceId?: number; sinkDatasourceId?: number; jobId?: number;
+        datasourceVersion?: number; sinkDatasourceVersion?: number;
+        lookupDatasourceId?: number; lookupDatasourceVersion?: number;
       };
       expectedTurnCount?: number;
       bucketOfferId?: string;

@@ -342,6 +342,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         String origin = update.getEditedPythonScript() == null ? entity.getScriptOrigin() : "COMPILER_TEMPLATE";
         entity.setScriptOrigin(ScriptAuthorization.authorize(nextPython, entity.getTemplateDigest(), origin, admin));
         validateInputs(nextDatasourceId, nextLookupIds);
+        validateDraftDimensions(nextDatasourceId, nextSummary);
         validateOffline(nextSummary);
 
         ScriptValidationResult validation = preFlightValidator.validateDualScripts(nextGroovy, nextPython);
@@ -437,6 +438,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
             sinks.resolve(environment.id(), sinkId, confirmReq.getStorageType(), confirmReq.getTargetTable());
         List<Long> lookupIds = readList(draftEntity.getLookupDatasourceIdsJson(), new TypeReference<>() {});
         validateInputs(draftEntity.getDatasourceId(), lookupIds);
+        validateDraftDimensions(draftEntity.getDatasourceId(), summary);
         verifyDraftFx(originalRequest, lookupIds, summary);
         validateOffline(summary);
         if ("LIFETIME".equals(summary.getWindowType()) != summary.isRequiresOfflineBackfill())
@@ -1511,7 +1513,25 @@ public class FeatureOnboardingService implements JobCutoverProvider {
 
     private void validateCompiled(FeatureScriptGeneratorService.GeneratedFeatureBundle bundle) {
         validateInputs(bundle.datasourceId(), bundle.lookupDatasourceIds());
+        validateDraftDimensions(bundle.datasourceId(), bundle.summary());
         validateOffline(bundle.summary());
+    }
+
+    private void validateDraftDimensions(Long datasourceId, CoreLogicSummary summary) {
+        if (datasourceId == null || summary == null || summary.getDimensions() == null || summary.getDimensions().isEmpty()) {
+            return;
+        }
+        var current = datasources.getById(environment.id(), datasourceId);
+        Set<String> allowed = current.getCandidateDimensions() == null
+                ? Set.of() : new LinkedHashSet<>(current.getCandidateDimensions());
+        List<String> invalid = summary.getDimensions().stream()
+                .filter(d -> d != null && !d.isBlank() && !allowed.contains(d))
+                .toList();
+        if (!invalid.isEmpty()) {
+            throw new BdpException("DIMENSION_INVALIDATED",
+                    "Draft dimensions " + invalid + " are no longer in candidateDimensions " + allowed
+                            + ". Re-select dimensions and regenerate the draft.", 409);
+        }
     }
 
     // A qualifier in the compiled summary alone may be the pre-selection compiler's first column.
