@@ -51,11 +51,27 @@ public class EditorRunService {
         }
     }
     public record ReadTarget(long environment,String cluster,String database,String physicalClusterId) {}
+    public record ReconcileResult(String status,long taskId,String requestId,Long instanceId,String instanceState) {}
 
     private void requireEditor(){
         access.require("scheduler:task:testrun");
         access.require("scheduler:task:edit");
         access.require("scheduler:instance:view");
+    }
+
+    /** 唯讀查回編輯器試跑是否已在斷線前入隊受理，絕不探測 Worker 或重複入隊。 */
+    public ReconcileResult reconcile(long id, UUID requestId) {
+        requireEditor();
+        long env = access.environment();
+        store.task(env, id);
+        String slot = slot(env, requestId);
+        return store.db.query("""
+                select id,state from bdp_offline_task_instance
+                where task_id=? and version_no=0 and slot=?
+                """, (row, index) -> new ReconcileResult("ACCEPTED", id, requestId.toString(),
+                        row.getLong("id"), row.getString("state")), id, slot)
+                .stream().findFirst()
+                .orElseGet(() -> new ReconcileResult("NOT_ACCEPTED", id, requestId.toString(), null, null));
     }
 
     public Preview preview(long id,Input input) {

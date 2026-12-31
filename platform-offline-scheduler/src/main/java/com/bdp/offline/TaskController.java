@@ -139,6 +139,17 @@ public class TaskController {
         return ApiResponse.ok(service.reconcilePublish(id,revision,key));
     }
 
+    /** 試跑逾時或斷線後唯讀對帳該 requestId 是否已入隊受理。 */
+    @GetMapping("/{id}/testrun-reconcile")
+    @RequirePermission("scheduler:task:testrun")
+    ApiResponse<TaskService.TrialReconcileResult> reconcileTrial(
+            @PathVariable long id,
+            @RequestParam(name="requestId",required=false) String requestId) {
+        check(requestId!=null && requestId.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"),
+                "INVALID_TRIAL_REQUEST");
+        return ApiResponse.ok(service.reconcileTrial(id,UUID.fromString(requestId)));
+    }
+
     /** 預檢後建立試跑實例。 */
     @PostMapping("/{id}/testrun")
     @RequirePermission("scheduler:task:testrun")

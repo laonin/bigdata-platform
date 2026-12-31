@@ -2,7 +2,7 @@ import {quality,qualityLabel} from './quality';
 import { useState, useEffect } from 'react';
 import { offlineApi } from '../../api/offline';
 import { useI18n } from '../../i18n/I18nContext';
-import type { Source, Task, Table, Lineage } from './model';
+import { historicalSelfOffsets, selfDependencyBootstrapCopy, type Source, type Task, type Table, type Lineage } from './model';
 
 export interface PublishRetryInfo {
   requestId: string;
@@ -28,6 +28,7 @@ export function PublishReview({task,sources,lineage,analysis,retryInfo}:{task:Ta
       : `前回の公開が完了しませんでした（${retryInfo?.code ?? 'WORKER_UNAVAILABLE'}）。保存済み下書き r${task.revision} は保持されているため、再保存せずに直接再公開できます。`,
   }[locale];
   const draft=task.draft;
+  const selfOffsets=historicalSelfOffsets(task);
   const sql=draft.type.endsWith('_SQL');
   const source=sources.find(s=>s.id===draft.datasourceId && s.type===draft.type);
   const [times,setTimes]=useState<number[]>();
@@ -49,6 +50,9 @@ export function PublishReview({task,sources,lineage,analysis,retryInfo}:{task:Ta
   return <span className="block space-y-2 [overflow-wrap:anywhere]">
     {retryInfo && <span role="status" data-testid="publish-retry-notice" className="block rounded border border-amber-500/50 bg-amber-500/10 p-2 text-xs">
       {retryText}
+    </span>}
+    {selfOffsets.length > 0 && <span role="note" data-testid="self-dep-bootstrap-hint" className="block rounded border border-sky-500/50 bg-sky-500/10 p-2 text-xs">
+      {selfDependencyBootstrapCopy(locale, selfOffsets)}
     </span>}
     <strong className="block">#{task.id} · r{task.revision} · {task.code} · {draft.name}</strong>
     <span className="block">{draft.type} {sql && <> · {t('off.source')} #{draft.datasourceId} {source?[source.name,source.cluster,source.database].filter(Boolean).join(' / '):t('ux.unavailablePreview')}</>}</span>

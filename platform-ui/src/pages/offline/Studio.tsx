@@ -24,7 +24,7 @@ import {RunSummary} from './RunSummary';
 import {SavedTrialReceipt, savedInputs, trialRevision} from './SavedTrialReceipt';
 import { RunLogs } from './RunLogs';
 import { LineageReview } from './LineageReview';
-import { sameSource, copyLocal, availableCode, targetNames, newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
+import { sameSource, copyLocal, availableCode, targetNames, newTask, utcInput, historicalSelfOffsets, selfDependencyBootstrapCopy, type Task, type Draft, type Version, type Lineage } from './model';
 import type { Workspace } from './useOffline';
 
 // The API marks long cells separately from its row limit. Keep the returned text intact.
@@ -178,6 +178,10 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const wholeRequests=useRef(new Map<string,string>());
   const publishRequests=useRef(new Map<string,string>());
   const [failedPublish,setFailedPublish]=useState<{taskId:number;revision:number;code?:string;unknownOutcome:boolean;requestId:string}>();
+  const [uncertainTrial,setUncertainTrial]=useState<{
+    taskId:number;revision:number;intent:string;requestId:string;reconciling?:boolean;
+    reconcile?:{status:'ACCEPTED'|'NOT_ACCEPTED'|'UNKNOWN';instanceId?:number|null;instanceState?:string|null};
+  }>();
   const sending=useRef(new Set<string>());
   const viewIdentity=useRef({});
   useLayoutEffect(()=>{viewIdentity.current={};},[selected,runId,storageKey,scope]);
@@ -305,6 +309,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     wholeRequests.current.clear();
     publishRequests.current.clear();
     uncertainRuns.current.clear();
+    setUncertainTrial(undefined);
   },[storageKey]);
   const last=task && recallAllowed && data.tasks.some(t=>t.id===task.id) ? receipts.current.get(task.id) : undefined;
   const receipt=last && last.scope===scope && run && last.id===run.id &&
@@ -478,15 +483,21 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         wholeRequests.current.set(intent,key);
         try {
           const id=await api.action(task,type,key);
-          if(typeof id!=='number'||!Number.isSafeInteger(id)||id<=0)throw new Error(words.wholeUnknown);
+          if(typeof id!=='number'||!Number.isSafeInteger(id)||id<=0){
+            setUncertainTrial({taskId:task.id,revision:task.revision,intent,requestId:key});
+            throw new Error(words.wholeUnknown);
+          }
           wholeRequests.current.delete(intent);
+          setUncertainTrial(prev=>prev?.intent===intent?undefined:prev);
           if(viewIdentity.current===origin && historyAllowed)showRun(id,
             savedTask?.revision===task.revision && savedTask.draft.type.endsWith('_SQL')?{saved:savedTask.draft}:undefined);
         }catch(e){
           if(e instanceof ApiError && e.status && e.status>=400 && e.status<500 && e.status!==408 && e.code && e.code!=='HTTP_ERROR'){
             wholeRequests.current.delete(intent);
+            setUncertainTrial(prev=>prev?.intent===intent?undefined:prev);
             throw e;
           }
+          setUncertainTrial({taskId:task.id,revision:task.revision,intent,requestId:key});
           throw new Error(words.wholeUnknown);
         }finally{sending.current.delete(intent);}
         // Queue acceptance is not completion. Let the instance status speak for
@@ -649,6 +660,38 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const persisted = !!task?.id && !current?.dirty && !latest;
   const activeFailedPublish = !!task && persisted && !publishBlocked &&
     failedPublish?.taskId===task.id && failedPublish.revision===task.revision ? failedPublish : undefined;
+  const activeUncertainTrial = !!task && persisted &&
+    uncertainTrial?.taskId===task.id && uncertainTrial.revision===task.revision ? uncertainTrial : undefined;
+  const selfOffsets = task ? historicalSelfOffsets(task) : [];
+  async function reconcileTrial() {
+    if (!activeUncertainTrial || activeUncertainTrial.reconciling || typeof api.reconcileTrial !== 'function') return;
+    const { taskId, intent, requestId } = activeUncertainTrial;
+    setUncertainTrial(prev => prev?.intent === intent ? { ...prev, reconciling: true } : prev);
+    try {
+      const res = await api.reconcileTrial(taskId, requestId);
+      if (res?.status === 'ACCEPTED' && typeof res.instanceId === 'number' && Number.isSafeInteger(res.instanceId) && res.instanceId > 0) {
+        wholeRequests.current.delete(intent);
+        setUncertainTrial(prev => prev?.intent === intent
+          ? { ...prev, reconciling: false, reconcile: { status: 'ACCEPTED', instanceId: res.instanceId, instanceState: res.instanceState } }
+          : prev);
+        if (historyAllowed) void data.refresh();
+        return;
+      }
+      if (res?.status === 'NOT_ACCEPTED') {
+        setUncertainTrial(prev => prev?.intent === intent
+          ? { ...prev, reconciling: false, reconcile: { status: 'NOT_ACCEPTED', instanceId: null, instanceState: null } }
+          : prev);
+        return;
+      }
+      setUncertainTrial(prev => prev?.intent === intent
+        ? { ...prev, reconciling: false, reconcile: { status: 'UNKNOWN' } }
+        : prev);
+    } catch {
+      setUncertainTrial(prev => prev?.intent === intent
+        ? { ...prev, reconciling: false, reconcile: { status: 'UNKNOWN' } }
+        : prev);
+    }
+  }
   const retryPublishCopy = {
     'zh-TW': {
       banner: (rev:number, code?:string) => `發佈暫時失敗（${code ?? 'NETWORK'}）。已儲存草稿 r${rev} 完整保留，無須重新儲存即可重試發佈。`,
@@ -691,6 +734,44 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       <span className="min-w-0 flex-1">{retryPublishCopy.banner(task.revision, activeFailedPublish.code)}</span>
       <button type="button" className="bd-btn primary" data-testid="publish-retry-btn" disabled={data.busy || needsLineage || unavailable}
         onClick={()=>action(task,'publish')}>{retryPublishCopy.action}</button>
+    </div>}
+    {activeUncertainTrial && task && act('scheduler:task:testrun') && <div
+      role={activeUncertainTrial.reconcile?.status==='ACCEPTED'||activeUncertainTrial.reconcile?.status==='NOT_ACCEPTED'?'status':'alert'}
+      data-testid="trial-reconcile-banner"
+      data-reconcile-status={activeUncertainTrial.reconcile?.status ?? 'PENDING'}
+      className="bd-row p-2 text-xs border-l-4 border-amber-500 bg-amber-500/10">
+      <span className="min-w-0 flex-1">
+        {activeUncertainTrial.reconcile?.status === 'ACCEPTED'
+          ? `${runLabels.reconcileAccepted} · #${activeUncertainTrial.reconcile.instanceId}${activeUncertainTrial.reconcile.instanceState ? ' · ' + activeUncertainTrial.reconcile.instanceState : ''}`
+          : activeUncertainTrial.reconcile?.status === 'NOT_ACCEPTED'
+          ? runLabels.reconcileNotAccepted
+          : activeUncertainTrial.reconcile?.status === 'UNKNOWN'
+          ? runLabels.reconcileUnknown
+          : words.wholeUnknown}
+      </span>
+      {activeUncertainTrial.reconcile?.status === 'ACCEPTED' && activeUncertainTrial.reconcile.instanceId && <button type="button"
+        className="bd-btn primary" data-testid="trial-reconcile-open"
+        onClick={()=>{
+          const id=activeUncertainTrial.reconcile!.instanceId!;
+          if(historyAllowed)showRun(id,savedTask?.revision===task.revision && savedTask.draft.type.endsWith('_SQL')?{saved:savedTask.draft}:undefined);
+          setUncertainTrial(undefined);
+        }}>{runLabels.reconcileOpen} #{activeUncertainTrial.reconcile.instanceId}</button>}
+      {activeUncertainTrial.reconcile?.status === 'NOT_ACCEPTED' && <button type="button"
+        className="bd-btn primary" data-testid="trial-reconcile-retry" disabled={data.busy || unavailable}
+        onClick={()=>action(task,'testrun')}>{runLabels.reconcileRetry}</button>}
+      {activeUncertainTrial.reconcile?.status !== 'ACCEPTED' && <button type="button"
+        className="bd-btn" data-testid="trial-reconcile-btn" disabled={activeUncertainTrial.reconciling || data.busy}
+        onClick={()=>void reconcileTrial()}>{activeUncertainTrial.reconciling ? runLabels.reconciling : runLabels.reconcile}</button>}
+      {activeUncertainTrial.reconcile?.status === 'ACCEPTED' && <button type="button" className="bd-btn"
+        onClick={()=>setUncertainTrial(undefined)}>{t('common.close')}</button>}
+    </div>}
+    {data.cycle.length > 1 && has('scheduler:lineage:view') && <div role="alert" data-testid="studio-cycle-chain"
+      className="bd-row p-2 text-xs border-l-4 border-rose-500 bg-rose-500/10 font-mono break-all">
+      {data.cycle.map(node => data.tasks.find(item => item.id === node.id)?.code ?? node.name).join(' → ')}
+    </div>}
+    {task && selfOffsets.length > 0 && <div role="note" data-testid="studio-self-dep-hint"
+      className="bd-row p-2 text-xs border-l-4 border-sky-500 bg-sky-500/10">
+      {selfDependencyBootstrapCopy(locale, selfOffsets)}
     </div>}
     {latest && task && <div role="status" className="bd-row p-2 text-xs border-l-4 border-amber-500 bg-amber-500/10">
       <strong>{task.code} · r{task.revision} → r{latest.revision}</strong>

@@ -24,6 +24,12 @@ interface Review {
   original:string; from?:number; to?:number; selected:boolean; task:Task; target:string;
   business:string; candidates?:string; adjusting?:boolean; preview?:Preview; fingerprint:string; requestId:string;
 }
+interface ReconcileOutcome {
+  status:'ACCEPTED'|'NOT_ACCEPTED'|'UNKNOWN';
+  requestId:string;
+  instanceId?:number|null;
+  instanceState?:string|null;
+}
 
 export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,busy,onSubmitted,uncertain,
   business,canQuery,runButton,statement,onQueryStart,onResult,copySource,sources=[],adjustDate}:Props) {
@@ -37,6 +43,8 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   const [ack,setAck]=useState(false);
   const [sending,setSending]=useState(false);
   const [loading,setLoading]=useState(false);
+  const [reconciling,setReconciling]=useState(false);
+  const [reconcileOutcome,setReconcileOutcome]=useState<ReconcileOutcome>();
   const [error,setError]=useState('');
   const [rejected,setRejected]=useState(false);
   const sendingRef=useRef(false), sequence=useRef(0),alive=useRef(true);
@@ -44,7 +52,7 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   const target=JSON.stringify([task.draft.datasourceId,source?.id,source?.type,source?.physicalClusterId,source?.database,saved?.draft.zone]);
   const available=executionTarget(task,saved,source);
   const doris=task.draft.type==='DORIS_SQL';
-  useEffect(()=>{setError('');},[target,task.draft.script,selected]);
+  useEffect(()=>{setError('');setReconcileOutcome(undefined);},[target,task.draft.script,selected]);
   const edited=saved?.draft.script!==task.draft.script;
   const bound=useRef(target);
   bound.current=target;
@@ -81,7 +89,9 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   },[catalogChanged,c.outdated]);
   const issue=!available ? l.saved+' '+c.source : stale ? c.outdated :
     direct ? (!canQuery || !source?.cluster || !onResult ? c.denied : '') : blocked ? l.noWorker : '';
-  const cannotRun=!!issue||!op||!checked||checked.limited||checked.mysqlCast||rejected||(write&&!ack)||busy||sending||loading;
+  const activeReconcile=review && reconcileOutcome?.requestId===review.requestId ? reconcileOutcome : undefined;
+  const hasUncertain=!direct && !!review && !stale && (pending.get(review.fingerprint)===review.requestId || activeReconcile!==undefined);
+  const cannotRun=!!issue||!op||!checked||checked.limited||checked.mysqlCast||rejected||(write&&!ack)||busy||sending||loading||reconciling||activeReconcile?.status==='ACCEPTED';
   const keyFor=(text:string)=>JSON.stringify([task.id,task.revision,task.draft.type,target,text]);
   const path='/api/v1/offline-tasks/'+task.id;
   function input(r:Review){
@@ -105,7 +115,7 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   async function expand(r:Review){
     if(!matches(r)||!Number.isFinite(Date.parse(r.business+'Z')))return;
     const seq=++sequence.current;
-    setLoading(true);setChosen('');setAck(false);setError('');setRejected(false);
+    setLoading(true);setChosen('');setAck(false);setError('');setRejected(false);setReconcileOutcome(undefined);
     try{
       const result=await request<Preview>(path+'/editor-preview',{method:'POST',body:JSON.stringify(input(r))});
       if(!alive.current||seq!==sequence.current)return;
@@ -136,7 +146,7 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
       original!==(previous.from===undefined ? previous.original : previous.original.slice(previous.from,previous.to))))return false;
     const fingerprint=keyFor(original);
     const outstanding=pending.get(fingerprint);
-    setError(outstanding?l.unknown:'');setAck(false);setRejected(false);setLoading(false);
+    setError(outstanding?l.unknown:'');setAck(false);setRejected(false);setLoading(false);setReconcileOutcome(undefined);
     const plan:Review={original,from:range?.from,to:range?.to,selected,task,target,fingerprint,requestId:outstanding??requestKey(),
       business:previous?.business!==undefined?new Date(previous.business).toISOString().slice(0,16):
         business??new Date().toISOString().slice(0,16)};
@@ -165,12 +175,12 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   });
   function changeBusiness(value:string){
     if(!review)return;
-    sequence.current++;setLoading(false);setAck(false);setRejected(false);
+    sequence.current++;setLoading(false);setAck(false);setRejected(false);setReconcileOutcome(undefined);
     setError(value?'':c.badDate);
     setReview({...review,business:value,candidates:undefined,preview:undefined});
   }
   function close() {
-    if(!sendingRef.current){sequence.current++;setReview(undefined);}
+    if(!sendingRef.current && !reconciling){sequence.current++;setReconcileOutcome(undefined);setReview(undefined);}
   }
   function makeCopy(to?:Source) {
     if(!review||!copySource||sendingRef.current||busy||loading)return;
@@ -233,10 +243,40 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
       if(alive.current)setSending(false);
     }
   }
+  async function reconcileSubmission() {
+    if(!review||direct||sendingRef.current||reconciling||loading)return;
+    if(!matches(review)){setRejected(true);setError(c.outdated);return;}
+    setReconciling(true);
+    try {
+      const res=await request<{status:'ACCEPTED'|'NOT_ACCEPTED';taskId:number;requestId:string;instanceId:number|null;instanceState:string|null}>(
+        path+'/editor-runs/reconcile?requestId='+encodeURIComponent(review.requestId),{cache:'no-store'});
+      if(!alive.current)return;
+      if(res?.status==='ACCEPTED' && typeof res.instanceId==='number' && Number.isSafeInteger(res.instanceId) && res.instanceId>0){
+        if(pending.get(review.fingerprint)===review.requestId)pending.delete(review.fingerprint);
+        setError('');
+        setReconcileOutcome({status:'ACCEPTED',requestId:review.requestId,instanceId:res.instanceId,instanceState:res.instanceState});
+        return;
+      }
+      if(res?.status==='NOT_ACCEPTED'){
+        if(pending.get(review.fingerprint)===review.requestId)pending.delete(review.fingerprint);
+        setError('');
+        setReconcileOutcome({status:'NOT_ACCEPTED',requestId:review.requestId,instanceId:null,instanceState:null});
+        return;
+      }
+      setReconcileOutcome({status:'UNKNOWN',requestId:review.requestId});
+      setError(l.reconcileUnknown);
+    } catch(e) {
+      if(isAbortError(e)||!alive.current)return;
+      setReconcileOutcome({status:'UNKNOWN',requestId:review.requestId});
+      setError(l.reconcileUnknown);
+    } finally {
+      if(alive.current)setReconciling(false);
+    }
+  }
   async function submit() {
     if(!review||cannotRun||sendingRef.current)return;
     if(!matches(review)){setRejected(true);setError(c.outdated);return;}
-    sendingRef.current=true;setSending(true);setError('');
+    sendingRef.current=true;setSending(true);setError('');setReconcileOutcome(undefined);
     try {
       if(direct){
         await queryRows(review,sql,parameters,false);
@@ -322,7 +362,15 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
             <strong>{l.write}</strong>
             <label className="flex min-h-10 items-center gap-2"><input type="checkbox" disabled={sending} checked={ack} onChange={e=>setAck(e.target.checked)}/>{l.ack}</label>
           </div>}
-          {(issue||!op||error) && <p className="bd-error break-words" role="alert">{issue || (!op?l.invalid:error)}</p>}
+          {activeReconcile && activeReconcile.status!=='UNKNOWN' && <p role="status" data-testid="editor-reconcile-status"
+            data-reconcile-status={activeReconcile.status} className="rounded-md border border-sky-500/50 bg-sky-500/10 p-2 text-xs break-words">
+            {activeReconcile.status==='ACCEPTED'
+              ? `${l.reconcileAccepted} · #${activeReconcile.instanceId}${activeReconcile.instanceState?' · '+activeReconcile.instanceState:''}`
+              : l.reconcileNotAccepted}
+          </p>}
+          {(issue||!op||error) && <p className="bd-error break-words" role="alert"
+            data-testid={activeReconcile?.status==='UNKNOWN'?'editor-reconcile-status':undefined}
+            data-reconcile-status={activeReconcile?.status==='UNKNOWN'?'UNKNOWN':undefined}>{issue || (!op?l.invalid:error)}</p>}
           {!issue && !checked && !error && !loading && <p role="status">{c.refresh}</p>}
           {mismatch && !stale && copySource && choices.length>0 && <div className="bd-doris-copy">
             {choices.length===1 ? <b>#{destination!.id} · {destination!.name} / {destination!.database} · {destination!.cluster}</b> :
@@ -346,9 +394,19 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
           <details><summary className="cursor-pointer">{c.rules}</summary><p>{l.scope}</p><p>{c.settings}</p></details>
         </div>
         <div className="bd-review-actions">
-          <button className="bd-btn" type="button" onClick={close} disabled={sending}>{issue||rejected||checked?.limited||checked?.mysqlCast?c.edit:t('common.cancel')}</button>
+          <button className="bd-btn" type="button" onClick={close} disabled={sending||reconciling}>{issue||rejected||checked?.limited||checked?.mysqlCast?c.edit:t('common.cancel')}</button>
+          {hasUncertain && activeReconcile?.status==='ACCEPTED' && activeReconcile.instanceId && <button className="bd-btn primary" type="button"
+            data-testid="editor-reconcile-open" disabled={sending||reconciling}
+            onClick={()=>{const id=activeReconcile.instanceId!;setReconcileOutcome(undefined);setReview(undefined);onSubmitted(id,sql,review.from,review.to);}}>
+            {l.reconcileOpen} #{activeReconcile.instanceId}
+          </button>}
+          {hasUncertain && activeReconcile?.status!=='ACCEPTED' && <button className="bd-btn" type="button"
+            data-testid="editor-reconcile" disabled={sending||reconciling||loading}
+            onClick={()=>void reconcileSubmission()}>
+            {reconciling?l.reconciling:l.reconcile}
+          </button>}
           <button className="bd-btn primary" type="button" onClick={()=>void submit()} data-testid="confirm-sql" disabled={cannotRun}>
-            {sending?l.submitting:direct?c.query:l.submit}
+            {sending?l.submitting:direct?c.query:activeReconcile?.status==='NOT_ACCEPTED'?l.reconcileRetry:l.submit}
           </button>
         </div>
       </section>
