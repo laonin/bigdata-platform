@@ -8,6 +8,7 @@ public class AiModelConfigUpdateRequest extends EnvironmentRequest {
     private Boolean verifyConnectivity;
     private OllamaPatch ollama;
     private OpenAiPatch openai;
+    private LocalCliPatch localCli;
 
     public static class OllamaPatch {
         private String baseUrl;
@@ -56,6 +57,19 @@ public class AiModelConfigUpdateRequest extends EnvironmentRequest {
         public void setStructuredOutputMode(String structuredOutputMode) { this.structuredOutputMode = structuredOutputMode; }
     }
 
+    public static class LocalCliPatch {
+        private String agyModel;
+        private String codexModel;
+        private String claudeModel;
+
+        public String getAgyModel() { return agyModel; }
+        public void setAgyModel(String agyModel) { this.agyModel = agyModel; }
+        public String getCodexModel() { return codexModel; }
+        public void setCodexModel(String codexModel) { this.codexModel = codexModel; }
+        public String getClaudeModel() { return claudeModel; }
+        public void setClaudeModel(String claudeModel) { this.claudeModel = claudeModel; }
+    }
+
     public Long getOptVersion() { return optVersion; }
     public void setOptVersion(Long optVersion) { this.optVersion = optVersion; }
     public String getProvider() { return provider; }
@@ -66,4 +80,6 @@ public class AiModelConfigUpdateRequest extends EnvironmentRequest {
     public void setOllama(OllamaPatch ollama) { this.ollama = ollama; }
     public OpenAiPatch getOpenai() { return openai; }
     public void setOpenai(OpenAiPatch openai) { this.openai = openai; }
+    public LocalCliPatch getLocalCli() { return localCli; }
+    public void setLocalCli(LocalCliPatch localCli) { this.localCli = localCli; }
 }

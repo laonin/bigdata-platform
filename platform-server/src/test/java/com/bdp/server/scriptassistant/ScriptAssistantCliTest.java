@@ -33,6 +33,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.bdp.server.scriptassistant.LocalScriptAssistant.JSON;
 import static org.junit.jupiter.api.Assertions.*;
@@ -167,7 +168,96 @@ class ScriptAssistantCliTest {
             assertEquals("MAY_LEAVE", p.destination());
             assertTrue(p.requiresConsent());
             assertTrue(p.available());
+            assertTrue(p.models().size() >= 3);
         }
+        assertEquals(
+                List.of("gemini-4-neon-low", "gemini-helium-low", "gemini-4-hydrogen-low", "claude-sonnet-5-5-low", "gemini-4-neon-medium"),
+                statusOn.providers().get(1).models());
+        assertEquals(List.of("codex-cli", "gpt-5.1-codex-mini", "o4-mini"), statusOn.providers().get(2).models());
+        assertEquals(List.of("haiku", "sonnet", "claude-cli"), statusOn.providers().get(3).models());
+    }
+
+    @Test
+    void cliFastModelSelectionBindsConsentRejectsStaleOrInvalidModelAndPassesExactArgv(@TempDir Path temp) throws Exception {
+        String candidateJson = "{\"script\":\"SELECT 1\",\"summary\":\"快速模型候選，未執行。\"}";
+        AtomicReference<List<String>> capturedCmd = new AtomicReference<>();
+        var h = createHarness(temp, true, pb -> {
+            List<String> cmd = List.copyOf(pb.command());
+            capturedCmd.set(cmd);
+            if (cmd.contains("--print=")) {
+                String wire = "{\"event\":\"init\"}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":"
+                        + JSON.writeValueAsString(candidateJson) + "}}\n";
+                return fakeImmediate(0, wire.getBytes(StandardCharsets.UTF_8));
+            }
+            if (cmd.contains("exec")) {
+                Files.writeString(pb.directory().toPath().resolve("last-message.txt"), candidateJson, StandardCharsets.UTF_8);
+                return fakeImmediate(0, new byte[0]);
+            }
+            String claude = "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":"
+                    + JSON.writeValueAsString(candidateJson) + "}";
+            return fakeImmediate(0, claude.getBytes(StandardCharsets.UTF_8));
+        });
+
+        // 1. Flag injection & unsupported models rejected with 400 INVALID_ARGUMENT before CLI invocation
+        for (String badModel : List.of("--evil", "-m", "unknown-model", "haiku;id")) {
+            Map<String, Object> badBody = new LinkedHashMap<>();
+            badBody.put("taskId", 12);
+            badBody.put("engine", "DORIS_SQL");
+            badBody.put("datasourceId", 99);
+            badBody.put("prompt", "select 1");
+            badBody.put("script", "");
+            badBody.put("provider", "agy");
+            badBody.put("model", badModel);
+            badBody.put("consent", validConsent("agy", badModel, 12, 99L, "DORIS_SQL", ""));
+            var err = assertThrows(BdpException.class, () -> h.controller().suggest(postReq(badBody)));
+            assertEquals(400, err.getHttpStatus());
+            assertEquals("INVALID_ARGUMENT", err.getErrorCode());
+        }
+        assertEquals(0, h.cliCalls().get());
+
+        // 2. Mismatched consent modelName for fast model -> 412 SCRIPT_AI_CONSENT_STALE
+        Map<String, Object> staleBody = new LinkedHashMap<>();
+        staleBody.put("taskId", 12);
+        staleBody.put("engine", "DORIS_SQL");
+        staleBody.put("datasourceId", 99);
+        staleBody.put("prompt", "select 1");
+        staleBody.put("script", "");
+        staleBody.put("provider", "agy");
+        staleBody.put("model", "gemini-4-neon-low");
+        staleBody.put("consent", validConsent("agy", "gemini-4-neon-medium", 12, 99L, "DORIS_SQL", ""));
+        var staleErr = assertThrows(BdpException.class, () -> h.controller().suggest(postReq(staleBody)));
+        assertEquals(412, staleErr.getHttpStatus());
+        assertEquals("SCRIPT_AI_CONSENT_STALE", staleErr.getErrorCode());
+        assertEquals(0, h.cliCalls().get());
+
+        // 3. Valid fast model + bound consent executes exact argv for agy, codex-cli, claude-cli
+        Map<String, Object> agyReq = new LinkedHashMap<>(staleBody);
+        agyReq.put("consent", validConsent("agy", "gemini-4-neon-low", 12, 99L, "DORIS_SQL", ""));
+        var agyResp = h.controller().suggest(postReq(agyReq));
+        assertTrue(agyResp.isSuccess());
+        assertEquals("gemini-4-neon-low", agyResp.getData().model());
+        assertEquals("gemini-4-neon-low", capturedCmd.get().get(capturedCmd.get().indexOf("--model") + 1));
+
+        Map<String, Object> codexReq = new LinkedHashMap<>(staleBody);
+        codexReq.put("provider", "codex-cli");
+        codexReq.put("model", "o4-mini");
+        codexReq.put("consent", validConsent("codex-cli", "o4-mini", 12, 99L, "DORIS_SQL", ""));
+        var codexResp = h.controller().suggest(postReq(codexReq));
+        assertTrue(codexResp.isSuccess());
+        assertEquals("o4-mini", codexResp.getData().model());
+        assertEquals("o4-mini", capturedCmd.get().get(capturedCmd.get().indexOf("-m") + 1));
+
+        Map<String, Object> claudeReq = new LinkedHashMap<>(staleBody);
+        claudeReq.put("provider", "claude-cli");
+        claudeReq.put("model", "haiku");
+        claudeReq.put("consent", validConsent("claude-cli", "haiku", 12, 99L, "DORIS_SQL", ""));
+        var claudeResp = h.controller().suggest(postReq(claudeReq));
+        assertTrue(claudeResp.isSuccess());
+        assertEquals("haiku", claudeResp.getData().model());
+        assertEquals("haiku", capturedCmd.get().get(capturedCmd.get().indexOf("--model") + 1));
+
+        assertEquals(3, h.cliCalls().get());
+        verifyNoInteractions(h.ollamaMock());
     }
 
     @Test

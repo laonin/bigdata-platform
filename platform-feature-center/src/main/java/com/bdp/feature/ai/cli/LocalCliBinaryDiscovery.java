@@ -11,6 +11,7 @@ import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -44,8 +45,27 @@ public class LocalCliBinaryDiscovery {
             boolean available,
             Path executablePath,
             String endpointSummary,
-            String disclosure
-    ) {}
+            String disclosure,
+            List<String> models
+    ) {
+        public DetectedCli {
+            models = models == null ? List.of() : List.copyOf(models);
+        }
+
+        public DetectedCli(
+                String providerId,
+                String cliKey,
+                String displayName,
+                String defaultModel,
+                boolean available,
+                Path executablePath,
+                String endpointSummary,
+                String disclosure
+        ) {
+            this(providerId, cliKey, displayName, defaultModel, available, executablePath, endpointSummary, disclosure,
+                    (defaultModel == null || defaultModel.isBlank()) ? List.of() : List.of(defaultModel));
+        }
+    }
 
     private static final int MAX_SCAN_SUBDIRS = 32;
 
@@ -93,6 +113,49 @@ public class LocalCliBinaryDiscovery {
         };
     }
 
+    public static boolean isValidCliModelToken(String model) {
+        if (model == null) {
+            return false;
+        }
+        String trimmed = model.trim();
+        return !trimmed.isEmpty()
+                && !trimmed.startsWith("-")
+                && trimmed.matches("[a-zA-Z0-9._-]{1,64}");
+    }
+
+    public List<String> supportedModelsFor(String providerId) {
+        String canonical = LocalProviderPolicy.canonicalProviderId(providerId);
+        if (canonical == null || LocalProviderPolicy.PROVIDER_OLLAMA.equals(canonical)) {
+            return List.of();
+        }
+        List<String> fastFirst = switch (canonical) {
+            case LocalProviderPolicy.PROVIDER_AGY -> List.of(
+                    "gemini-4-neon-low",
+                    "gemini-helium-low",
+                    "gemini-4-hydrogen-low",
+                    "claude-sonnet-5-5-low",
+                    "gemini-4-neon-medium"
+            );
+            case LocalProviderPolicy.PROVIDER_CODEX_CLI -> List.of(
+                    "codex-cli",
+                    "gpt-5.1-codex-mini",
+                    "o4-mini"
+            );
+            case LocalProviderPolicy.PROVIDER_CLAUDE_CLI -> List.of(
+                    "haiku",
+                    "sonnet",
+                    "claude-cli"
+            );
+            default -> List.of();
+        };
+        LinkedHashSet<String> dedup = new LinkedHashSet<>(fastFirst);
+        String defaultModel = defaultModelFor(canonical);
+        if (isValidCliModelToken(defaultModel)) {
+            dedup.add(defaultModel.trim());
+        }
+        return List.copyOf(dedup);
+    }
+
     public String defaultModelFor(String providerId) {
         AiProperties.LocalCliConfig cfg = properties.getLocalCli();
         String canonical = LocalProviderPolicy.canonicalProviderId(providerId);
@@ -128,18 +191,21 @@ public class LocalCliBinaryDiscovery {
             default -> canonical;
         };
         String model = defaultModelFor(canonical);
+        List<String> models = supportedModelsFor(canonical);
         if (!isMachineGateEnabled()) {
             return new DetectedCli(
                     canonical, cliKey, displayName, model, false, null,
                     "local-cli://" + canonical + " (disabled by machine policy)",
-                    CLOUD_DISCLOSURE
+                    CLOUD_DISCLOSURE,
+                    models
             );
         }
         if (!isProviderFlagEnabled(canonical)) {
             return new DetectedCli(
                     canonical, cliKey, displayName, model, false, null,
                     "local-cli://" + canonical + " (disabled)",
-                    CLOUD_DISCLOSURE
+                    CLOUD_DISCLOSURE,
+                    models
             );
         }
         Optional<Path> found = findFirstValidExecutable(candidatePaths(canonical));
@@ -147,13 +213,15 @@ public class LocalCliBinaryDiscovery {
             return new DetectedCli(
                     canonical, cliKey, displayName, model, true, found.get(),
                     "local-cli://" + canonical + " (cloud-backed)",
-                    CLOUD_DISCLOSURE
+                    CLOUD_DISCLOSURE,
+                    models
             );
         }
         return new DetectedCli(
                 canonical, cliKey, displayName, model, false, null,
                 "local-cli://" + canonical + " (not installed)",
-                CLOUD_DISCLOSURE
+                CLOUD_DISCLOSURE,
+                models
         );
     }
 

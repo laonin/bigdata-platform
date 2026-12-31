@@ -379,3 +379,181 @@ test('Admin AiModelConfigModal hides CLI cards when gate disabled, shows detecte
   assert.equal(savedBodies[0].provider, 'agy');
   act(() => root.unmount());
 });
+
+test('ScriptAssistant fast CLI model picker binds model into request and consent and invalidates review on change', async t => {
+  const dom = installDomEnv(t, 'en');
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    const { promise, resolve } = Promise.withResolvers();
+    calls.push({ url, init, body: JSON.parse(init.body), resolve });
+    return promise;
+  });
+
+  const providersStatus = {
+    environmentId: 57,
+    environmentCode: 'staging',
+    defaultProvider: 'ollama',
+    localCliEnabled: true,
+    providers: [
+      {
+        providerId: 'ollama',
+        displayName: 'Ollama',
+        modelName: 'qwen3.5:9b',
+        models: ['qwen3.5:9b'],
+        available: true,
+        localOnly: true,
+        destination: 'LOOPBACK',
+        requiresConsent: false,
+        disclosure: 'Local Ollama',
+      },
+      {
+        providerId: 'agy',
+        displayName: 'agy',
+        modelName: 'gemini-4-neon-medium',
+        models: ['gemini-4-neon-low', 'gemini-helium-low', 'gemini-4-hydrogen-low', 'claude-sonnet-5-5-low', 'gemini-4-neon-medium'],
+        available: true,
+        localOnly: false,
+        destination: 'MAY_LEAVE',
+        requiresConsent: true,
+        disclosure: 'Cloud-backed CLI',
+      },
+      {
+        providerId: 'claude-cli',
+        displayName: 'Claude CLI',
+        modelName: 'claude-cli',
+        models: ['haiku', 'sonnet', 'claude-cli'],
+        available: true,
+        localOnly: false,
+        destination: 'MAY_LEAVE',
+        requiresConsent: true,
+        disclosure: 'Cloud-backed CLI',
+      },
+    ],
+  };
+
+  const task = newTask('fixture');
+  Object.assign(task, { id: 17, revision: 4 });
+  Object.assign(task.draft, { type: 'DORIS_SQL', script: 'SELECT id FROM orders', datasourceId: 9 });
+  const source = { id: 9, type: 'DORIS_SQL', database: 'demo_db', name: 'fixture', physicalClusterId: 'syn' };
+
+  let root;
+  act(() => {
+    root = create(
+      h(I18nProvider, null, h(ScriptAssistant, { task, source, providersStatus, onApply: () => {} })),
+      { createNodeMock: dom.createNodeMock },
+    );
+  });
+  dom.flushFrames();
+
+  act(() => root.root.findByType('button').props.onClick());
+  dom.flushFrames();
+
+  // Ollama selected -> no CLI model select
+  assert.equal(root.root.findAllByProps({ 'data-testid': 'script-ai-cli-model-select' }).length, 0);
+
+  // Switch to agy -> model select appears with fast models
+  act(() => root.root.findByProps({ 'data-testid': 'assistant-provider-select' }).props.onChange({ target: { value: 'agy' } }));
+  const modelSelect = root.root.findByProps({ 'data-testid': 'script-ai-cli-model-select' });
+  assert.equal(modelSelect.props.value, 'gemini-4-neon-medium');
+  assert.deepEqual(
+    modelSelect.findAllByType('option').map(o => o.props.value),
+    ['gemini-4-neon-low', 'gemini-helium-low', 'gemini-4-hydrogen-low', 'claude-sonnet-5-5-low', 'gemini-4-neon-medium'],
+  );
+
+  // Pick fast model gemini-4-neon-low, enter review, confirm consent, send
+  act(() => modelSelect.props.onChange({ target: { value: 'gemini-4-neon-low' } }));
+  act(() => root.root.findByType('textarea').props.onChange({ target: { value: 'sum amount' } }));
+  act(() => root.root.findByProps({ 'data-testid': 'assistant-prepare' }).props.onClick());
+  assert.match(text(root.root.findByProps({ 'data-testid': 'assistant-review-route' })), /gemini-4-neon-low/);
+  act(() => root.root.findByProps({ 'data-testid': 'assistant-cli-consent' }).props.onChange({ target: { checked: true } }));
+  act(() => { void root.root.findByProps({ 'data-testid': 'assistant-send' }).props.onClick(); });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.provider, 'agy');
+  assert.equal(calls[0].body.model, 'gemini-4-neon-low');
+  assert.equal(calls[0].body.consent.modelName, 'gemini-4-neon-low');
+  act(() => root.unmount());
+});
+
+test('AiModelConfigModal lets admins pick fast CLI models from allowlisted dropdown and sends localCli patch with zero text inputs', async t => {
+  const dom = installDomEnv(t, 'en');
+  const mockCfg = {
+    environmentId: 1,
+    environmentCode: 'default',
+    configSource: 'SERVER_DEFAULT',
+    optVersion: 4,
+    provider: 'agy',
+    availableProviders: ['ollama', 'openai-compatible', 'disabled', 'agy', 'codex-cli', 'claude-cli'],
+    localCliEnabled: true,
+    localCli: { agyModel: 'gemini-4-neon-medium', codexModel: 'codex-cli', claudeModel: 'claude-cli' },
+    cliProviders: [
+      {
+        providerId: 'agy',
+        displayName: 'agy',
+        modelName: 'gemini-4-neon-medium',
+        models: ['gemini-4-neon-low', 'gemini-helium-low', 'gemini-4-neon-medium'],
+        enabled: true,
+        available: true,
+        localOnly: false,
+        destination: 'MAY_LEAVE',
+        endpointSummary: 'local-cli://agy (cloud-backed)',
+        disclosure: 'Cloud',
+      },
+      {
+        providerId: 'claude-cli',
+        displayName: 'Claude CLI',
+        modelName: 'claude-cli',
+        models: ['haiku', 'sonnet', 'claude-cli'],
+        enabled: true,
+        available: true,
+        localOnly: false,
+        destination: 'MAY_LEAVE',
+        endpointSummary: 'local-cli://claude-cli (cloud-backed)',
+        disclosure: 'Cloud',
+      },
+    ],
+    ollama: { baseUrl: 'http://127.0.0.1:11434', model: 'qwen3.5:9b', timeoutSeconds: 180, numCtx: 8192, temperature: 0, think: false, allowedHosts: ['127.0.0.1'] },
+    openai: { baseUrl: '', model: '', hasApiKey: false, apiKeyMasked: '', timeoutSeconds: 60, temperature: 0, maxTokens: 2048, structuredOutputMode: 'json_schema', allowInsecureHttp: false, allowedHosts: [] },
+  };
+  const savedBodies = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (String(url).includes('/api/v1/ai/config') && (!init?.method || init.method === 'GET')) {
+      return Response.json({ success: true, data: mockCfg });
+    }
+    if (String(url).includes('/api/v1/ai/models')) {
+      return Response.json({ success: true, data: [] });
+    }
+    if (String(url).includes('/api/v1/ai/config') && init?.method === 'PUT') {
+      const body = JSON.parse(init.body);
+      savedBodies.push(body);
+      return Response.json({ success: true, data: { ...mockCfg, provider: body.provider, localCli: body.localCli, optVersion: 5 } });
+    }
+    return Response.json({ success: true, data: {} });
+  });
+
+  let root;
+  await act(async () => {
+    root = create(
+      h(I18nProvider, null, h(AiModelConfigModal, {
+        open: true,
+        onClose: () => {},
+        onSaved: () => {},
+        onNotify: () => {},
+      })),
+      { createNodeMock: dom.createNodeMock },
+    );
+  });
+
+  const cliSelect = root.root.findByProps({ 'data-testid': 'ai-cli-model-select' });
+  assert.equal(cliSelect.props.value, 'gemini-4-neon-medium');
+  act(() => cliSelect.props.onChange({ target: { value: 'gemini-4-neon-low' } }));
+  assert.equal(root.root.findAllByType('input').filter(i => i.props.type === 'text').length, 0);
+
+  await act(async () => {
+    await root.root.findByProps({ 'data-testid': 'ai-config-save-btn' }).props.onClick();
+  });
+  assert.equal(savedBodies.length, 1);
+  assert.equal(savedBodies[0].provider, 'agy');
+  assert.deepEqual(savedBodies[0].localCli, { agyModel: 'gemini-4-neon-low' });
+  act(() => root.unmount());
+});

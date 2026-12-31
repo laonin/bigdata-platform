@@ -8,6 +8,7 @@ import com.bdp.feature.ai.cli.LocalProviderPolicy;
 import com.bdp.feature.ai.dto.AiDiscoveredModelDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -56,7 +57,13 @@ public class LocalCliFeatureLlmProvider implements FeatureLlmProvider {
 
     @Override
     public LlmProviderStatus checkStatus() {
+        return checkStatus(null);
+    }
+
+    public LlmProviderStatus checkStatus(String effectiveModelName) {
         LocalCliBinaryDiscovery.DetectedCli info = executor.detect(providerId);
+        String resolvedModel = (effectiveModelName != null && !effectiveModelName.isBlank())
+                ? effectiveModelName.trim() : info.defaultModel();
         boolean gateEnabled = executor.isMachineGateEnabled();
         if (!gateEnabled) {
             return new LlmProviderStatus(
@@ -65,7 +72,7 @@ public class LocalCliFeatureLlmProvider implements FeatureLlmProvider {
                     false,
                     false,
                     providerId,
-                    info.defaultModel(),
+                    resolvedModel,
                     info.endpointSummary(),
                     "Local CLI assistants are disabled by machine policy (bdp.ai.local-cli.enabled=false)."
             );
@@ -77,9 +84,21 @@ public class LocalCliFeatureLlmProvider implements FeatureLlmProvider {
                     false,
                     false,
                     providerId,
-                    info.defaultModel(),
+                    resolvedModel,
                     info.endpointSummary(),
                     info.displayName() + " binary not found in fixed allowlisted paths. " + info.disclosure()
+            );
+        }
+        if (!LocalCliBinaryDiscovery.isValidCliModelToken(resolvedModel)) {
+            return new LlmProviderStatus(
+                    true,
+                    true,
+                    false,
+                    false,
+                    providerId,
+                    resolvedModel,
+                    info.endpointSummary(),
+                    "Invalid local CLI model identifier for " + info.displayName() + "."
             );
         }
         return new LlmProviderStatus(
@@ -88,7 +107,7 @@ public class LocalCliFeatureLlmProvider implements FeatureLlmProvider {
                 true,
                 false,
                 providerId,
-                info.defaultModel(),
+                resolvedModel,
                 info.endpointSummary(),
                 info.displayName() + " detected. " + info.disclosure()
         );
@@ -100,20 +119,34 @@ public class LocalCliFeatureLlmProvider implements FeatureLlmProvider {
         if (!executor.isMachineGateEnabled() || !info.available()) {
             return List.of();
         }
-        return List.of(new AiDiscoveredModelDto(
-                info.defaultModel(),
-                providerId,
-                "local-cli-cloud",
-                null,
-                null,
-                null,
-                null,
-                false
-        ));
+        List<String> models = info.models().isEmpty() ? List.of(info.defaultModel()) : info.models();
+        List<AiDiscoveredModelDto> out = new ArrayList<>(models.size());
+        for (String model : models) {
+            if (!LocalCliBinaryDiscovery.isValidCliModelToken(model)) {
+                continue;
+            }
+            out.add(new AiDiscoveredModelDto(
+                    model,
+                    providerId,
+                    "local-cli-cloud",
+                    null,
+                    null,
+                    null,
+                    null,
+                    false
+            ));
+        }
+        return List.copyOf(out);
     }
 
     @Override
     public LlmChatResult chatStructured(List<LlmMessage> messages, Map<String, Object> jsonSchema) {
+        return chatStructuredWithModel(null, messages, jsonSchema);
+    }
+
+    public LlmChatResult chatStructuredWithModel(String effectiveModelName,
+                                                 List<LlmMessage> messages,
+                                                 Map<String, Object> jsonSchema) {
         if (!executor.isMachineGateEnabled()) {
             throw new LlmInvocationException(
                     "LLM_CLI_DISABLED",
@@ -121,6 +154,8 @@ public class LocalCliFeatureLlmProvider implements FeatureLlmProvider {
                     503
             );
         }
+        String resolvedModel = (effectiveModelName != null && !effectiveModelName.isBlank())
+                ? effectiveModelName.trim() : modelName();
         var envCtx = EnvironmentContextHolder.get();
         long envId = (envCtx != null && envCtx.environmentId() != null && envCtx.environmentId() > 0)
                 ? envCtx.environmentId() : 1L;
@@ -131,6 +166,7 @@ public class LocalCliFeatureLlmProvider implements FeatureLlmProvider {
                 envId,
                 "feature",
                 providerId,
+                resolvedModel,
                 true,
                 true,
                 true,
@@ -141,11 +177,13 @@ public class LocalCliFeatureLlmProvider implements FeatureLlmProvider {
             throw mapFailure(outcome.code());
         }
         String rawJson = extractJsonPayload(outcome.candidate());
-        return new LlmChatResult(providerId, modelName(), rawJson, latencyMs, null, null);
+        return new LlmChatResult(providerId, resolvedModel, rawJson, latencyMs, null, null);
     }
 
     private LlmInvocationException mapFailure(String code) {
         return switch (code == null ? "" : code) {
+            case "MODEL_INVALID" -> new LlmInvocationException(
+                    "LLM_MODEL_INVALID", "Invalid local CLI model identifier.", 400);
             case "CLI_DISABLED" -> new LlmInvocationException(
                     "LLM_CLI_DISABLED", "Local CLI provider is disabled by machine policy.", 503);
             case "CLI_BUSY" -> new LlmInvocationException(

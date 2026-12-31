@@ -124,6 +124,11 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
   const [openaiMaxTokens, setOpenaiMaxTokens] = useState(2048);
   const [openaiStructuredMode, setOpenaiStructuredMode] = useState<'json_schema' | 'json_object'>('json_schema');
 
+  // Local CLI model fields (allowlisted dropdown selection only; never executable paths)
+  const [cliAgyModel, setCliAgyModel] = useState('');
+  const [cliCodexModel, setCliCodexModel] = useState('');
+  const [cliClaudeModel, setCliClaudeModel] = useState('');
+
   const hydrateFromResponse = (cfg: AiModelConfigResponse, models: AiDiscoveredModel[]) => {
     setLoadedConfig(cfg);
     const p: ProviderChoice =
@@ -153,6 +158,12 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
     setOpenaiTemp(cfg.openai.temperature ?? 0);
     setOpenaiMaxTokens(cfg.openai.maxTokens || 2048);
     setOpenaiStructuredMode(cfg.openai.structuredOutputMode === 'json_object' ? 'json_object' : 'json_schema');
+    const agyInfo = (cfg.cliProviders || []).find((c) => c.providerId === 'agy');
+    const codexInfo = (cfg.cliProviders || []).find((c) => c.providerId === 'codex-cli');
+    const claudeInfo = (cfg.cliProviders || []).find((c) => c.providerId === 'claude-cli');
+    setCliAgyModel(cfg.localCli?.agyModel || agyInfo?.modelName || agyInfo?.models?.[0] || '');
+    setCliCodexModel(cfg.localCli?.codexModel || codexInfo?.modelName || codexInfo?.models?.[0] || '');
+    setCliClaudeModel(cfg.localCli?.claudeModel || claudeInfo?.modelName || claudeInfo?.models?.[0] || '');
     baselineModelsRef.current = models;
     setDiscoveredModels(models);
     setCatalogSignatureByProvider({
@@ -220,7 +231,7 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
     };
   }, [open]);
 
-  useEffect(()=>setProbeStatus(null),[provider,ollamaBaseUrl,openaiBaseUrl,ollamaModel,openaiModel,openaiKeyMode,openaiApiKeyInput]);
+  useEffect(()=>setProbeStatus(null),[provider,ollamaBaseUrl,openaiBaseUrl,ollamaModel,openaiModel,openaiKeyMode,openaiApiKeyInput,cliAgyModel,cliCodexModel,cliClaudeModel]);
   if (!open) return null;
 
   const savedOrigin = normalizeOriginKey(loadedConfig?.openai.baseUrl || '');
@@ -315,6 +326,14 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
               structuredOutputMode: openaiStructuredMode,
             }
           : undefined,
+      localCli:
+        provider === 'agy' && cliAgyModel.trim()
+          ? { agyModel: cliAgyModel.trim() }
+          : provider === 'codex-cli' && cliCodexModel.trim()
+            ? { codexModel: cliCodexModel.trim() }
+            : provider === 'claude-cli' && cliClaudeModel.trim()
+              ? { claudeModel: cliClaudeModel.trim() }
+              : undefined,
     };
   };
 
@@ -336,14 +355,36 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
         ? buildCatalogEndpointSignature('openai-compatible', openaiBaseUrl, openaiKeyMode, openaiApiKeyInput)
         : '';
 
+  const selectedCliInfo = (loadedConfig?.cliProviders || []).find((c) => c.providerId === provider) ?? null;
+  const activeCliModel =
+    provider === 'agy'
+      ? cliAgyModel
+      : provider === 'codex-cli'
+        ? cliCodexModel
+        : provider === 'claude-cli'
+          ? cliClaudeModel
+          : '';
+  const setActiveCliModel = (val: string) => {
+    if (provider === 'agy') setCliAgyModel(val);
+    else if (provider === 'codex-cli') setCliCodexModel(val);
+    else if (provider === 'claude-cli') setCliClaudeModel(val);
+  };
+  const selectedCliModels = (() => {
+    const base = (selectedCliInfo?.models || []).filter(Boolean);
+    if (activeCliModel && !base.includes(activeCliModel)) {
+      return [...base, activeCliModel];
+    }
+    return base;
+  })();
+
   const activeUnchanged=loadedConfig && activeStatus && activeStatus.environmentId!=null &&
     loadedConfig.environmentId===activeStatus.environmentId && loadedConfig.optVersion===activeStatus.optVersion &&
     provider===loadedConfig.provider && provider===activeStatus.providerId &&
     (provider==='ollama' ? ollamaBaseUrl===loadedConfig.ollama.baseUrl && ollamaModel===activeStatus.modelName :
       provider==='openai-compatible' ? openaiBaseUrl===loadedConfig.openai.baseUrl && openaiModel===activeStatus.modelName :
+      isCliProvider(provider) ? activeCliModel===activeStatus.modelName :
       true);
   const destination=provider==='disabled'?'DISABLED':isCliProvider(provider)?'MAY_LEAVE':modelDestination(probeStatus??(activeUnchanged?activeStatus:null));
-  const selectedCliInfo = (loadedConfig?.cliProviders || []).find((c) => c.providerId === provider) ?? null;
 
   const probeCandidateAndRefreshCatalog = async (updateBanner: boolean) => {
     if (!loadedConfig || provider === 'disabled') return;
@@ -651,7 +692,7 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold inline-flex items-center gap-1.5">
                   <Terminal className="w-3.5 h-3.5 shrink-0" />
-                  <span>{selectedCliInfo?.displayName || provider} · {selectedCliInfo?.modelName || provider}</span>
+                  <span>{selectedCliInfo?.displayName || provider} · {activeCliModel || selectedCliInfo?.modelName || provider}</span>
                 </span>
                 <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${
                   selectedCliInfo?.available
@@ -661,6 +702,26 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
                   {selectedCliInfo?.available ? t('ai.cfgCliDetected') : t('ai.cfgCliNotDetected')}
                 </span>
               </div>
+              {selectedCliModels.length > 0 && (
+                <div className="space-y-1 pt-0.5">
+                  <label className="block text-xs font-semibold text-amber-950 dark:text-amber-100">
+                    {t('ai.cfgSelectUsableModel')}
+                  </label>
+                  <select
+                    value={activeCliModel || selectedCliModels[0]}
+                    onChange={(e) => setActiveCliModel(e.target.value)}
+                    disabled={busy || !configReady}
+                    data-testid="ai-cli-model-select"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-amber-300 dark:border-amber-500/40 text-xs font-mono font-semibold text-slate-900 dark:text-white"
+                  >
+                    {selectedCliModels.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <p className="font-medium leading-relaxed">{t('ai.cfgCliCloudBanner')}</p>
               <p className="text-[11px] text-amber-800/90 dark:text-amber-200/85">{t('ai.cfgCliFixedPathNotice')}</p>
             </div>

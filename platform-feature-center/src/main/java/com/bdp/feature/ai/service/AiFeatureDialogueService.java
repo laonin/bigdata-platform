@@ -184,7 +184,9 @@ public class AiFeatureDialogueService {
         resp.setAvailableProviders(providerRouter.availableProviderIds());
         boolean cliGateEnabled = properties.getLocalCli() != null && properties.getLocalCli().isEnabled();
         resp.setLocalCliEnabled(cliGateEnabled);
-        resp.setCliProviders(cliExecutor != null ? cliExecutor.listCliProviders() : List.of());
+        resp.setCliProviders(cliExecutor != null
+                ? cliExecutor.listCliProviders(cfg != null ? cfg::cliModelFor : null)
+                : List.of());
         resp.setModelName(status.modelName());
         resp.setEndpointSummary(status.endpointSummary());
         resp.setConfigSource(configSource);

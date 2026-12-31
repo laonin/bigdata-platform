@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -127,8 +128,8 @@ public final class LocalCliTransport {
         this.timeout = timeout;
         this.processStarter = processStarter;
         this.concurrencySlots = new Semaphore(maxConcurrency);
-        this.agyModel = (agyModel == null || agyModel.isBlank() || !agyModel.matches("[a-zA-Z0-9._-]{1,64}"))
-                ? DEFAULT_AGY_MODEL : agyModel.trim();
+        this.agyModel = LocalCliBinaryDiscovery.isValidCliModelToken(agyModel)
+                ? agyModel.trim() : DEFAULT_AGY_MODEL;
     }
 
     /**
@@ -169,6 +170,10 @@ public final class LocalCliTransport {
     }
 
     public Result execute(String provider, String prompt) {
+        return execute(provider, prompt, null);
+    }
+
+    public Result execute(String provider, String prompt, String requestedModel) {
         String cliKey = LocalProviderPolicy.cliKey(provider);
         if (cliKey == null || !ALLOWED_PROVIDERS.contains(cliKey)) {
             throw new IllegalArgumentException("Unsupported provider");
@@ -179,6 +184,13 @@ public final class LocalCliTransport {
         }
         if (prompt == null || prompt.isEmpty()) {
             throw new IllegalArgumentException("Prompt must not be empty");
+        }
+        String normalizedModel = null;
+        if (requestedModel != null && !requestedModel.isBlank()) {
+            if (!LocalCliBinaryDiscovery.isValidCliModelToken(requestedModel)) {
+                throw new IllegalArgumentException("Invalid CLI model identifier");
+            }
+            normalizedModel = requestedModel.trim();
         }
         byte[] inputBytes = prompt.getBytes(StandardCharsets.UTF_8);
         if (inputBytes.length > MAX_INPUT_BYTES) {
@@ -195,7 +207,7 @@ public final class LocalCliTransport {
         try {
             workDir = Files.createTempDirectory("bdp-local-cli-");
             Path codexOutFile = workDir.resolve(CODEX_LAST_MESSAGE_FILE).normalize();
-            List<String> command = buildFixedCommand(cliKey, executable, workDir, codexOutFile);
+            List<String> command = buildFixedCommand(cliKey, executable, workDir, codexOutFile, normalizedModel);
 
             ProcessBuilder pb = new ProcessBuilder(command);
             pb.directory(workDir.toFile());
@@ -322,39 +334,68 @@ public final class LocalCliTransport {
         }
     }
 
-    private List<String> buildFixedCommand(String cliKey, Path executable, Path workDir, Path codexOutFile) {
+    private List<String> buildFixedCommand(String cliKey,
+                                           Path executable,
+                                           Path workDir,
+                                           Path codexOutFile,
+                                           String requestedModel) {
         String exe = executable.toString();
         long printTimeoutSec = Math.max(5L, Math.min(300L, Math.max(1L, timeout.toSeconds() - 10L)));
         return switch (cliKey) {
-            case "agy" -> List.of(
-                    exe,
-                    "--no-server",
-                    "--sandbox",
-                    "--mode", "plan",
-                    "--disable-slash-commands",
-                    "--model", agyModel,
-                    "--input-format", "stream-json",
-                    "--output-format", "stream-json",
-                    "--print-timeout", printTimeoutSec + "s",
-                    "--print=");
-            case "codex" -> List.of(
-                    exe,
-                    "exec",
-                    "--ephemeral",
-                    "--ignore-user-config",
-                    "-s", "read-only",
-                    "-C", workDir.toAbsolutePath().normalize().toString(),
-                    "--skip-git-repo-check",
-                    "--output-last-message", codexOutFile.toString(),
-                    "-");
-            case "claude" -> List.of(
-                    exe,
-                    "-p",
-                    "--output-format", "json",
-                    "--no-session-persistence",
-                    "--disable-slash-commands",
-                    "--strict-mcp-config",
-                    "--tools", "");
+            case "agy" -> {
+                String resolvedModel = (requestedModel != null && !requestedModel.isBlank())
+                        ? requestedModel.trim() : agyModel;
+                yield List.of(
+                        exe,
+                        "--no-server",
+                        "--sandbox",
+                        "--mode", "plan",
+                        "--disable-slash-commands",
+                        "--model", resolvedModel,
+                        "--input-format", "stream-json",
+                        "--output-format", "stream-json",
+                        "--print-timeout", printTimeoutSec + "s",
+                        "--print=");
+            }
+            case "codex" -> {
+                List<String> cmd = new ArrayList<>();
+                cmd.add(exe);
+                cmd.add("exec");
+                cmd.add("--ephemeral");
+                cmd.add("--ignore-user-config");
+                cmd.add("-s");
+                cmd.add("read-only");
+                cmd.add("-C");
+                cmd.add(workDir.toAbsolutePath().normalize().toString());
+                cmd.add("--skip-git-repo-check");
+                if (requestedModel != null && !requestedModel.isBlank()
+                        && !"codex-cli".equalsIgnoreCase(requestedModel.trim())) {
+                    cmd.add("-m");
+                    cmd.add(requestedModel.trim());
+                }
+                cmd.add("--output-last-message");
+                cmd.add(codexOutFile.toString());
+                cmd.add("-");
+                yield List.copyOf(cmd);
+            }
+            case "claude" -> {
+                List<String> cmd = new ArrayList<>();
+                cmd.add(exe);
+                cmd.add("-p");
+                cmd.add("--output-format");
+                cmd.add("json");
+                cmd.add("--no-session-persistence");
+                cmd.add("--disable-slash-commands");
+                cmd.add("--strict-mcp-config");
+                cmd.add("--tools");
+                cmd.add("");
+                if (requestedModel != null && !requestedModel.isBlank()
+                        && !"claude-cli".equalsIgnoreCase(requestedModel.trim())) {
+                    cmd.add("--model");
+                    cmd.add(requestedModel.trim());
+                }
+                yield List.copyOf(cmd);
+            }
             default -> throw new IllegalArgumentException("Unsupported provider");
         };
     }

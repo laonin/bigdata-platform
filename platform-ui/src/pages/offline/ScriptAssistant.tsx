@@ -11,6 +11,7 @@ export interface ScriptAssistantProviderOption {
   providerId: string;
   displayName: string;
   modelName: string;
+  models?: string[];
   available: boolean;
   localOnly: boolean;
   destination: string;
@@ -185,11 +186,24 @@ function Conversation({ task, source, providersStatus, onApply, restart, input, 
     : [];
   const ollamaOption = (providersStatus?.providers || []).find(p => p.providerId === 'ollama');
   const [selectedProvider, setSelectedProvider] = useState<string>('ollama');
+  const [selectedCliModels, setSelectedCliModels] = useState<Record<string, string>>({});
   const activeCliOption = selectableCliProviders.find(p => p.providerId === selectedProvider);
   const effectiveProvider = activeCliOption ? activeCliOption.providerId : 'ollama';
   const isCli = CLI_PROVIDERS.has(effectiveProvider);
   const providerEnvironmentId = providersStatus?.environmentId ?? null;
-  const providerModelName = activeCliOption?.modelName ?? ollamaOption?.modelName ?? '';
+  const activeCliModels = (activeCliOption?.models || []).filter(Boolean);
+  const defaultCliModel = activeCliOption
+    ? (activeCliModels.length > 0
+        ? (activeCliModels.includes(activeCliOption.modelName) ? activeCliOption.modelName : activeCliModels[0])
+        : activeCliOption.modelName)
+    : '';
+  const selectedCliModel = activeCliOption
+    ? (selectedCliModels[activeCliOption.providerId] &&
+        (activeCliModels.length === 0 || activeCliModels.includes(selectedCliModels[activeCliOption.providerId]))
+          ? selectedCliModels[activeCliOption.providerId]
+          : defaultCliModel)
+    : '';
+  const providerModelName = isCli ? selectedCliModel : (ollamaOption?.modelName ?? '');
 
   // Only opening the drawer chooses a target. Later reads can veto it, never redirect it.
   function targetValid() {
@@ -268,6 +282,15 @@ function Conversation({ task, source, providersStatus, onApply, restart, input, 
     setCancelled(false);
   }
 
+  function changeCliModel(nextModel: string) {
+    if (!activeCliOption) return;
+    setSelectedCliModels(prev => ({ ...prev, [activeCliOption.providerId]: nextModel }));
+    setReview(undefined);
+    setCliConfirmed(false);
+    setFailure(undefined);
+    setCancelled(false);
+  }
+
   function cancel() {
     pending.current?.abort();
     pending.current = undefined;
@@ -318,6 +341,9 @@ function Conversation({ task, source, providersStatus, onApply, restart, input, 
     };
     if (submission.requiresConsent) {
       payload.provider = submission.provider;
+      if (submission.modelName) {
+        payload.model = submission.modelName;
+      }
       payload.consent = {
         confirmed: true,
         providerId: submission.provider,
@@ -444,8 +470,24 @@ function Conversation({ task, source, providersStatus, onApply, restart, input, 
             <option value="ollama">Ollama</option>
             {selectableCliProviders.map(p => (
               <option key={p.providerId} value={p.providerId}>
-                {p.displayName} ({p.modelName}) · MAY_LEAVE
+                {p.displayName} ({selectedCliModels[p.providerId] || p.modelName}) · MAY_LEAVE
               </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {isCli && activeCliModels.length > 1 && (
+        <label className="sa-provider-picker">
+          <span>{labels.cliModelLabel}</span>
+          <select
+            aria-label={labels.cliModelLabel}
+            data-testid="script-ai-cli-model-select"
+            value={providerModelName}
+            disabled={busy || stale}
+            onChange={e => changeCliModel(e.target.value)}
+          >
+            {activeCliModels.map(m => (
+              <option key={m} value={m}>{m}</option>
             ))}
           </select>
         </label>

@@ -16,6 +16,7 @@ public class AiModelConfigResponse {
     private List<AiCliProviderDto> cliProviders = new ArrayList<>();
     private OllamaProfileDto ollama = new OllamaProfileDto();
     private OpenAiProfileDto openai = new OpenAiProfileDto();
+    private LocalCliProfileDto localCli = new LocalCliProfileDto();
 
     public static class OllamaProfileDto {
         private String baseUrl;
@@ -80,6 +81,19 @@ public class AiModelConfigResponse {
         }
     }
 
+    public static class LocalCliProfileDto {
+        private String agyModel;
+        private String codexModel;
+        private String claudeModel;
+
+        public String getAgyModel() { return agyModel; }
+        public void setAgyModel(String agyModel) { this.agyModel = agyModel; }
+        public String getCodexModel() { return codexModel; }
+        public void setCodexModel(String codexModel) { this.codexModel = codexModel; }
+        public String getClaudeModel() { return claudeModel; }
+        public void setClaudeModel(String claudeModel) { this.claudeModel = claudeModel; }
+    }
+
     public Long getEnvironmentId() { return environmentId; }
     public void setEnvironmentId(Long environmentId) { this.environmentId = environmentId; }
     public String getEnvironmentCode() { return environmentCode; }
@@ -108,4 +122,6 @@ public class AiModelConfigResponse {
     public void setOllama(OllamaProfileDto ollama) { this.ollama = ollama; }
     public OpenAiProfileDto getOpenai() { return openai; }
     public void setOpenai(OpenAiProfileDto openai) { this.openai = openai; }
+    public LocalCliProfileDto getLocalCli() { return localCli; }
+    public void setLocalCli(LocalCliProfileDto localCli) { this.localCli = localCli; }
 }

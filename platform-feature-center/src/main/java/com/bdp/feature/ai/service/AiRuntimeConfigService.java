@@ -5,6 +5,7 @@ import com.bdp.cluster.context.EnvironmentContextResolver;
 import com.bdp.common.exception.BdpException;
 import com.bdp.common.security.SecretCipher;
 import com.bdp.feature.ai.cli.LocalCliAssistantExecutor;
+import com.bdp.feature.ai.cli.LocalCliBinaryDiscovery;
 import com.bdp.feature.ai.cli.LocalProviderPolicy;
 import com.bdp.feature.ai.config.AiProperties;
 import com.bdp.feature.ai.dto.AiModelConfigResponse;
@@ -86,6 +87,12 @@ public class AiRuntimeConfigService {
             List<String> allowedHosts
     ) {}
 
+    public record LocalCliSettings(
+            String agyModel,
+            String codexModel,
+            String claudeModel
+    ) {}
+
     public record EffectiveAiConfig(
             Long environmentId,
             String environmentCode,
@@ -95,8 +102,38 @@ public class AiRuntimeConfigService {
             String updatedAt,
             String provider,
             OllamaSettings ollama,
-            OpenAiSettings openai
-    ) {}
+            OpenAiSettings openai,
+            LocalCliSettings localCli
+    ) {
+        public EffectiveAiConfig(
+                Long environmentId,
+                String environmentCode,
+                String configSource,
+                long optVersion,
+                String updatedBy,
+                String updatedAt,
+                String provider,
+                OllamaSettings ollama,
+                OpenAiSettings openai
+        ) {
+            this(environmentId, environmentCode, configSource, optVersion, updatedBy, updatedAt,
+                    provider, ollama, openai, null);
+        }
+
+        public String cliModelFor(String providerId) {
+            String canonical = LocalProviderPolicy.canonicalProviderId(providerId);
+            if (canonical == null || LocalProviderPolicy.PROVIDER_OLLAMA.equals(canonical) || localCli == null) {
+                return "";
+            }
+            String raw = switch (canonical) {
+                case LocalProviderPolicy.PROVIDER_AGY -> localCli.agyModel();
+                case LocalProviderPolicy.PROVIDER_CODEX_CLI -> localCli.codexModel();
+                case LocalProviderPolicy.PROVIDER_CLAUDE_CLI -> localCli.claudeModel();
+                default -> "";
+            };
+            return raw == null ? "" : raw.trim();
+        }
+    }
 
     /** Internal JSON structure stored in bdp_system_state.detail_json (secrets encrypted via SecretCipher). */
     public static class PersistedOverridePayload {
@@ -121,6 +158,10 @@ public class AiRuntimeConfigService {
         public Double openaiTemperature;
         public Integer openaiMaxTokens;
         public String openaiStructuredOutputMode;
+
+        public String cliAgyModel;
+        public String cliCodexModel;
+        public String cliClaudeModel;
     }
 
     private static final int MAX_DEADLOCK_RETRIES = 4;
@@ -329,7 +370,15 @@ public class AiRuntimeConfigService {
         resp.setAvailableProviders(availableProviders == null ? List.of() : new ArrayList<>(availableProviders));
         boolean cliGateEnabled = properties.getLocalCli() != null && properties.getLocalCli().isEnabled();
         resp.setLocalCliEnabled(cliGateEnabled);
-        resp.setCliProviders(cliExecutor != null ? cliExecutor.listCliProviders() : List.of());
+        resp.setCliProviders(cliExecutor != null
+                ? cliExecutor.listCliProviders(cfg::cliModelFor)
+                : List.of());
+
+        AiModelConfigResponse.LocalCliProfileDto cliDto = new AiModelConfigResponse.LocalCliProfileDto();
+        cliDto.setAgyModel(cfg.cliModelFor(LocalProviderPolicy.PROVIDER_AGY));
+        cliDto.setCodexModel(cfg.cliModelFor(LocalProviderPolicy.PROVIDER_CODEX_CLI));
+        cliDto.setClaudeModel(cfg.cliModelFor(LocalProviderPolicy.PROVIDER_CLAUDE_CLI));
+        resp.setLocalCli(cliDto);
 
         AiModelConfigResponse.OllamaProfileDto ol = new AiModelConfigResponse.OllamaProfileDto();
         ol.setBaseUrl(cfg.ollama().baseUrl());
@@ -610,6 +659,24 @@ public class AiRuntimeConfigService {
             next.openaiApiKeyCiphertext = secretCipher.encryptString(incomingKey.trim());
         }
 
+        // 3. Controlled local CLI per-provider model overrides
+        AiModelConfigUpdateRequest.LocalCliPatch cliPatch = req.getLocalCli();
+        if (cliPatch != null && cliPatch.getAgyModel() != null) {
+            next.cliAgyModel = cleanCliModelName(cliPatch.getAgyModel(), "localCli.agyModel");
+        } else {
+            next.cliAgyModel = activeOverride != null ? activeOverride.cliAgyModel : null;
+        }
+        if (cliPatch != null && cliPatch.getCodexModel() != null) {
+            next.cliCodexModel = cleanCliModelName(cliPatch.getCodexModel(), "localCli.codexModel");
+        } else {
+            next.cliCodexModel = activeOverride != null ? activeOverride.cliCodexModel : null;
+        }
+        if (cliPatch != null && cliPatch.getClaudeModel() != null) {
+            next.cliClaudeModel = cleanCliModelName(cliPatch.getClaudeModel(), "localCli.claudeModel");
+        } else {
+            next.cliClaudeModel = activeOverride != null ? activeOverride.cliClaudeModel : null;
+        }
+
         return next;
     }
 
@@ -707,7 +774,21 @@ public class AiRuntimeConfigService {
                 oaDef.getAllowedHosts() == null ? List.of() : List.copyOf(oaDef.getAllowedHosts())
         );
 
-        return new EffectiveAiConfig(envId, envCode, source, optVer, updatedBy, updatedAt, provider, ollama, openai);
+        AiProperties.LocalCliConfig cliDef = properties.getLocalCli();
+        String defaultAgyModel = cleanOrDefault(cliDef == null ? null : cliDef.getAgyModel(), "gemini-4-neon-medium");
+        String defaultCodexModel = cleanOrDefault(cliDef == null ? null : cliDef.getCodexModel(), "codex-cli");
+        String defaultClaudeModel = cleanOrDefault(cliDef == null ? null : cliDef.getClaudeModel(), "claude-cli");
+        LocalCliSettings localCli = new LocalCliSettings(
+                override != null && override.cliAgyModel != null && !override.cliAgyModel.isBlank()
+                        ? override.cliAgyModel.trim() : defaultAgyModel,
+                override != null && override.cliCodexModel != null && !override.cliCodexModel.isBlank()
+                        ? override.cliCodexModel.trim() : defaultCodexModel,
+                override != null && override.cliClaudeModel != null && !override.cliClaudeModel.isBlank()
+                        ? override.cliClaudeModel.trim() : defaultClaudeModel
+        );
+
+        return new EffectiveAiConfig(envId, envCode, source, optVer, updatedBy, updatedAt,
+                provider, ollama, openai, localCli);
     }
 
     private static long requireExpectedOptVersion(Long optVersion) {
@@ -775,6 +856,21 @@ public class AiRuntimeConfigService {
 
     private static String cleanStr(String val) {
         return val == null ? "" : val.trim();
+    }
+
+    private static String cleanOrDefault(String val, String fallback) {
+        return (val == null || val.isBlank()) ? fallback : val.trim();
+    }
+
+    private static String cleanCliModelName(String val, String field) {
+        if (!LocalCliBinaryDiscovery.isValidCliModelToken(val)) {
+            throw new BdpException(
+                    "AI_MODEL_INVALID",
+                    field + " must match [a-zA-Z0-9._-]{1,64} and must not start with '-'",
+                    400
+            );
+        }
+        return val.trim();
     }
 
     public static boolean isValidModelIdentifier(String model) {

@@ -3,8 +3,10 @@ package com.bdp.feature.ai.cli;
 import com.bdp.cluster.context.EnvironmentContext;
 import com.bdp.cluster.context.EnvironmentContextHolder;
 import com.bdp.common.exception.BdpException;
+import com.bdp.common.security.SecretCipher;
 import com.bdp.feature.ai.config.AiProperties;
 import com.bdp.feature.ai.dto.AiDialogueTurnRequest;
+import com.bdp.feature.ai.dto.AiModelConfigUpdateRequest;
 import com.bdp.feature.ai.provider.DisabledFeatureLlmProvider;
 import com.bdp.feature.ai.provider.FeatureLlmProvider;
 import com.bdp.feature.ai.provider.FeatureLlmProviderRouter;
@@ -46,6 +48,7 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -114,8 +117,12 @@ class FeatureLlmProviderRouterCliTest {
         assertTrue(probe.status().modelAvailable());
         assertFalse(probe.status().localOnly());
         assertTrue(probe.status().message().contains("cloud-hosted"));
-        assertEquals(1, probe.discoveredModels().size());
-        assertEquals("agy", probe.discoveredModels().get(0).getProviderId());
+        assertEquals(5, probe.discoveredModels().size());
+        assertTrue(probe.discoveredModels().stream().allMatch(m -> "agy".equals(m.getProviderId())));
+        assertEquals("gemini-4-neon-low", probe.discoveredModels().get(0).getName());
+        assertEquals(1, probe.discoveredModels().stream().filter(m -> m.isActive()).count());
+        assertEquals("gemini-4-neon-medium",
+                probe.discoveredModels().stream().filter(m -> m.isActive()).findFirst().orElseThrow().getName());
 
         EnvironmentContextHolder.set(new EnvironmentContext(1L, "default", true));
         var res = router.bindSnapshot(agySnap).chatStructured(
@@ -241,6 +248,135 @@ class FeatureLlmProviderRouterCliTest {
                 () -> dialogue.sendTurn("user:1", "ai-cli-session-1", validReq));
         assertEquals(502, dispatchEx.getHttpStatus());
         assertEquals(1, cliStarts.get());
+    }
+
+    @Test
+    void routerPinsPerEnvironmentFastCliModelsAndPersistsValidatedCliModelOverrides(@TempDir Path temp) throws Exception {
+        Path localAppData = temp.resolve("AppData").resolve("Local");
+        Path appData = temp.resolve("AppData").resolve("Roaming");
+        Path agyExe = localAppData.resolve("agy").resolve("bin").resolve("agy.exe");
+        Path codexExe = localAppData.resolve("Programs").resolve("codex").resolve("codex.exe");
+        Path claudeExe = appData.resolve("npm").resolve("node_modules").resolve("@anthropic-ai")
+                .resolve("claude-code").resolve("node_modules").resolve("@anthropic-ai")
+                .resolve("claude-code-win32-x64").resolve("claude.exe");
+        for (Path p : List.of(agyExe, codexExe, claudeExe)) {
+            Files.createDirectories(p.getParent());
+            Files.writeString(p, "stub");
+        }
+
+        AiProperties props = new AiProperties();
+        props.getLocalCli().setEnabled(true);
+        Map<String, String> env = Map.of(
+                "USERPROFILE", temp.toString(),
+                "LOCALAPPDATA", localAppData.toString(),
+                "APPDATA", appData.toString()
+        );
+        var discovery = new LocalCliBinaryDiscovery(props, true, env::get, Files::isRegularFile);
+        var mapper = new ObjectMapper();
+        AtomicReference<List<String>> lastCmd = new AtomicReference<>();
+        String json = "{\"action\":\"CLARIFY\",\"assistantReply\":\"ok\",\"clarificationQuestions\":[],\"unsupportedConstraints\":[],\"intent\":null}";
+        var executor = new LocalCliAssistantExecutor(props, discovery, pb -> {
+            List<String> cmd = List.copyOf(pb.command());
+            lastCmd.set(cmd);
+            if (cmd.contains("--print=")) {
+                String wire = "{\"event\":\"init\"}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":"
+                        + mapper.writeValueAsString(json) + "}}\n";
+                return fakeImmediateProcess(0, wire.getBytes(StandardCharsets.UTF_8));
+            }
+            if (cmd.contains("exec")) {
+                Files.writeString(pb.directory().toPath().resolve("last-message.txt"), json, StandardCharsets.UTF_8);
+                return fakeImmediateProcess(0, new byte[0]);
+            }
+            String claude = "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":"
+                    + mapper.writeValueAsString(json) + "}";
+            return fakeImmediateProcess(0, claude.getBytes(StandardCharsets.UTF_8));
+        }, Map.of("SystemRoot", "C:\\Windows"));
+
+        var agy = new LocalCliFeatureLlmProvider("agy", executor, mapper);
+        var codex = new LocalCliFeatureLlmProvider("codex-cli", executor, mapper);
+        var claude = new LocalCliFeatureLlmProvider("claude-cli", executor, mapper);
+        var router = new FeatureLlmProviderRouter(props, List.of(agy, codex, claude));
+
+        var fastSettings = new AiRuntimeConfigService.LocalCliSettings("gemini-4-neon-low", "o4-mini", "haiku");
+        EnvironmentContextHolder.set(new EnvironmentContext(2L, "staging", false));
+
+        // 1. agy pinned to gemini-4-neon-low
+        var agySnap = new AiRuntimeConfigService.EffectiveAiConfig(
+                2L, "staging", "RUNTIME_OVERRIDE", 4L, "admin", "now", "agy", null, null, fastSettings);
+        var agyProbe = router.probeStatusAndAllUsableModels(agySnap);
+        assertEquals("gemini-4-neon-low", agyProbe.status().modelName());
+        assertEquals(1, agyProbe.discoveredModels().stream().filter(m -> m.isActive()).count());
+        assertEquals("gemini-4-neon-low",
+                agyProbe.discoveredModels().stream().filter(m -> m.isActive()).findFirst().orElseThrow().getName());
+        assertEquals(11, agyProbe.discoveredModels().size()); // 5 agy + 3 codex + 3 claude
+        var agyBound = router.bindSnapshot(agySnap);
+        assertEquals("gemini-4-neon-low", agyBound.modelName());
+        var agyRes = agyBound.chatStructured(List.of(new FeatureLlmProvider.LlmMessage("user", "hi")), Map.of());
+        assertEquals("gemini-4-neon-low", agyRes.modelName());
+        assertEquals("gemini-4-neon-low", lastCmd.get().get(lastCmd.get().indexOf("--model") + 1));
+
+        // 2. codex-cli pinned to o4-mini
+        var codexSnap = new AiRuntimeConfigService.EffectiveAiConfig(
+                2L, "staging", "RUNTIME_OVERRIDE", 5L, "admin", "now", "codex-cli", null, null, fastSettings);
+        assertEquals("o4-mini", router.probeCandidate(codexSnap).status().modelName());
+        var codexRes = router.bindSnapshot(codexSnap)
+                .chatStructured(List.of(new FeatureLlmProvider.LlmMessage("user", "hi")), Map.of());
+        assertEquals("o4-mini", codexRes.modelName());
+        assertEquals("o4-mini", lastCmd.get().get(lastCmd.get().indexOf("-m") + 1));
+
+        // 3. claude-cli pinned to haiku
+        var claudeSnap = new AiRuntimeConfigService.EffectiveAiConfig(
+                2L, "staging", "RUNTIME_OVERRIDE", 6L, "admin", "now", "claude-cli", null, null, fastSettings);
+        assertEquals("haiku", router.probeCandidate(claudeSnap).status().modelName());
+        var claudeRes = router.bindSnapshot(claudeSnap)
+                .chatStructured(List.of(new FeatureLlmProvider.LlmMessage("user", "hi")), Map.of());
+        assertEquals("haiku", claudeRes.modelName());
+        assertEquals("haiku", lastCmd.get().get(lastCmd.get().indexOf("--model") + 1));
+
+        // 4. AiRuntimeConfigService validates & reflects per-env CLI overrides in candidate + masked response
+        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        when(jdbc.query(anyString(), any(org.springframework.jdbc.core.RowMapper.class), any()))
+                .thenReturn(List.of());
+        var envResolver = mock(com.bdp.cluster.context.EnvironmentContextResolver.class);
+        var envSupport = mock(FeatureEnvironmentSupport.class);
+        var actor = mock(FeatureActorContext.class);
+        when(actor.isAdmin()).thenReturn(true);
+        var runtime = new AiRuntimeConfigService(
+                props, new SecretCipher("0123456789abcdef0123456789abcdef", false),
+                envSupport, envResolver, actor, jdbc, mapper);
+        runtime.setCliExecutor(executor);
+
+        AiModelConfigUpdateRequest validPatch = new AiModelConfigUpdateRequest();
+        validPatch.setProvider("agy");
+        var cliPatch = new AiModelConfigUpdateRequest.LocalCliPatch();
+        cliPatch.setAgyModel("gemini-4-neon-low");
+        cliPatch.setCodexModel("o4-mini");
+        cliPatch.setClaudeModel("haiku");
+        validPatch.setLocalCli(cliPatch);
+
+        var candidate = runtime.buildCandidateConfigForTest(validPatch);
+        assertEquals("gemini-4-neon-low", candidate.cliModelFor("agy"));
+        assertEquals("o4-mini", candidate.cliModelFor("codex-cli"));
+        assertEquals("haiku", candidate.cliModelFor("claude-cli"));
+
+        var masked = runtime.toMaskedResponse(candidate, router.availableProviderIds());
+        assertEquals("gemini-4-neon-low", masked.getLocalCli().getAgyModel());
+        assertEquals("o4-mini", masked.getLocalCli().getCodexModel());
+        assertEquals("haiku", masked.getLocalCli().getClaudeModel());
+        var agyDto = masked.getCliProviders().stream()
+                .filter(p -> "agy".equals(p.providerId())).findFirst().orElseThrow();
+        assertEquals("gemini-4-neon-low", agyDto.modelName());
+        assertEquals(5, agyDto.models().size());
+
+        // Invalid CLI model flag-injection rejected with 400 AI_MODEL_INVALID
+        AiModelConfigUpdateRequest badPatch = new AiModelConfigUpdateRequest();
+        badPatch.setProvider("agy");
+        var badCli = new AiModelConfigUpdateRequest.LocalCliPatch();
+        badCli.setAgyModel("--evil-flag");
+        badPatch.setLocalCli(badCli);
+        var badEx = assertThrows(BdpException.class, () -> runtime.buildCandidateConfigForTest(badPatch));
+        assertEquals(400, badEx.getHttpStatus());
+        assertEquals("AI_MODEL_INVALID", badEx.getErrorCode());
     }
 
     private static Process fakeImmediateProcess(int exitCode, byte[] stdout) {

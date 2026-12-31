@@ -126,6 +126,17 @@ public class FeatureLlmProviderRouter {
                 }
             };
         }
+        if (p instanceof LocalCliFeatureLlmProvider cliProvider) {
+            final String pinnedModel = resolveCliModel(snapshot, cliProvider);
+            return new BoundProvider() {
+                @Override public String providerId() { return cliProvider.providerId(); }
+                @Override public String modelName() { return pinnedModel; }
+                @Override public FeatureLlmProvider.LlmChatResult chatStructured(
+                        List<FeatureLlmProvider.LlmMessage> messages, Map<String, Object> jsonSchema) {
+                    return cliProvider.chatStructuredWithModel(pinnedModel, messages, jsonSchema);
+                }
+            };
+        }
         final String pinnedId = p.providerId();
         final String pinnedModel = p.modelName();
         return new BoundProvider() {
@@ -177,6 +188,12 @@ public class FeatureLlmProviderRouter {
         if (p instanceof OpenAiCompatibleFeatureLlmProvider openAiProvider) {
             return openAiProvider.probeSettings(candidate.openai(), allowCompletionProbe);
         }
+        if (p instanceof LocalCliFeatureLlmProvider cliProvider) {
+            String activeModel = resolveCliModel(candidate, cliProvider);
+            return new ProbeOutcome(
+                    cliProvider.checkStatus(activeModel),
+                    normalizeActiveFlags(cliProvider.listModels(), true, activeModel));
+        }
         return new ProbeOutcome(p.checkStatus(), p.listModels());
     }
 
@@ -202,10 +219,11 @@ public class FeatureLlmProviderRouter {
                     snapshot.openai().model());
         }
         if (p instanceof LocalCliFeatureLlmProvider cliProvider) {
+            String activeModel = resolveCliModel(snapshot, cliProvider);
             return normalizeActiveFlags(
                     cliProvider.listModels(),
                     cliProvider.providerId().equals(snapshot.provider()),
-                    cliProvider.modelName());
+                    activeModel);
         }
         return p.listModels();
     }
@@ -235,9 +253,10 @@ public class FeatureLlmProviderRouter {
             appendCatalogEntries(dedup, normalizeActiveFlags(
                     oaOutcome.discoveredModels(), true, snapshot.openai().model()));
         } else if (activeProvider instanceof LocalCliFeatureLlmProvider cliActive) {
-            activeStatus = cliActive.checkStatus();
+            String activeModel = resolveCliModel(snapshot, cliActive);
+            activeStatus = cliActive.checkStatus(activeModel);
             appendCatalogEntries(dedup, normalizeActiveFlags(
-                    cliActive.listModels(), true, cliActive.modelName()));
+                    cliActive.listModels(), true, activeModel));
         } else {
             activeStatus = activeProvider.checkStatus();
         }
@@ -267,13 +286,20 @@ public class FeatureLlmProviderRouter {
             for (FeatureLlmProvider p : providersById.values()) {
                 if (p instanceof LocalCliFeatureLlmProvider cliProvider
                         && !cliProvider.providerId().equals(activeProviderId)) {
+                    String secondaryModel = resolveCliModel(snapshot, cliProvider);
                     appendCatalogEntries(dedup, normalizeActiveFlags(
-                            cliProvider.listModels(), false, cliProvider.modelName()));
+                            cliProvider.listModels(), false, secondaryModel));
                 }
             }
         }
 
         return new ProbeOutcome(activeStatus, List.copyOf(dedup.values()));
+    }
+
+    private static String resolveCliModel(AiRuntimeConfigService.EffectiveAiConfig snapshot,
+                                          LocalCliFeatureLlmProvider cliProvider) {
+        String configured = snapshot == null ? "" : snapshot.cliModelFor(cliProvider.providerId());
+        return (configured == null || configured.isBlank()) ? cliProvider.modelName() : configured.trim();
     }
 
     private static long computeSharedDiscoveryDeadline(AiRuntimeConfigService.EffectiveAiConfig snapshot) {

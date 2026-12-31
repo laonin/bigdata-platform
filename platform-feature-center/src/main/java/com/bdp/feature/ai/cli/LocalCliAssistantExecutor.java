@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
+import java.util.function.Function;
 
 /**
  * Shared runtime executor wiring {@link LocalProviderPolicy}, {@link AssistantRoute},
@@ -56,20 +57,38 @@ public class LocalCliAssistantExecutor {
     }
 
     public List<AiCliProviderDto> listCliProviders() {
+        return listCliProviders(null);
+    }
+
+    public List<AiCliProviderDto> listCliProviders(Function<String, String> effectiveModelResolver) {
         boolean gateEnabled = discovery.isMachineGateEnabled();
         List<AiCliProviderDto> out = new ArrayList<>();
         for (LocalCliBinaryDiscovery.DetectedCli cli : discovery.detectAll()) {
             boolean provEnabled = gateEnabled && discovery.isProviderFlagEnabled(cli.providerId());
+            String resolvedModel = cli.defaultModel();
+            if (effectiveModelResolver != null) {
+                String overridden = effectiveModelResolver.apply(cli.providerId());
+                if (overridden != null && !overridden.isBlank()) {
+                    resolvedModel = overridden.trim();
+                }
+            }
+            List<String> models = cli.models();
+            if (LocalCliBinaryDiscovery.isValidCliModelToken(resolvedModel) && !models.contains(resolvedModel)) {
+                List<String> extended = new ArrayList<>(models);
+                extended.add(resolvedModel);
+                models = List.copyOf(extended);
+            }
             out.add(new AiCliProviderDto(
                     cli.providerId(),
                     cli.displayName(),
-                    cli.defaultModel(),
+                    resolvedModel,
                     provEnabled,
                     cli.available(),
                     false,
                     "MAY_LEAVE",
                     cli.endpointSummary(),
-                    cli.disclosure()
+                    cli.disclosure(),
+                    models
             ));
         }
         return List.copyOf(out);
@@ -83,9 +102,28 @@ public class LocalCliAssistantExecutor {
                                              boolean consent,
                                              boolean approvedForCliEgress,
                                              String prompt) {
+        return executeCli(environmentId, configuredEnvironmentId, entry, providerId, null,
+                allowed, consent, approvedForCliEgress, prompt);
+    }
+
+    public AssistantRoute.Outcome executeCli(long environmentId,
+                                             long configuredEnvironmentId,
+                                             String entry,
+                                             String providerId,
+                                             String requestedModel,
+                                             boolean allowed,
+                                             boolean consent,
+                                             boolean approvedForCliEgress,
+                                             String prompt) {
         String canonical = LocalProviderPolicy.canonicalProviderId(providerId);
         if (canonical == null || LocalProviderPolicy.PROVIDER_OLLAMA.equals(canonical)) {
             return new AssistantRoute.Outcome(false, "", "", "PROVIDER_INVALID");
+        }
+        String effectiveModel = (requestedModel != null && !requestedModel.isBlank())
+                ? requestedModel.trim()
+                : discovery.defaultModelFor(canonical);
+        if (!LocalCliBinaryDiscovery.isValidCliModelToken(effectiveModel)) {
+            return new AssistantRoute.Outcome(false, "", "", "MODEL_INVALID");
         }
         boolean gateEnabled = discovery.isMachineGateEnabled();
         Set<String> enabled = new LinkedHashSet<>();
@@ -136,7 +174,7 @@ public class LocalCliAssistantExecutor {
             );
             AssistantRoute route = new AssistantRoute(
                     (p, e, pr) -> { throw new IllegalStateException("Silent fallback to native provider is forbidden"); },
-                    new AssistantCliPort(transport)
+                    new AssistantCliPort(transport, effectiveModel)
             );
             return route.dispatch(ctx, canonical, prompt);
         } finally {

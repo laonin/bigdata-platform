@@ -86,8 +86,27 @@ public class LocalScriptAssistant {
             boolean localOnly,
             String destination,
             boolean requiresConsent,
-            String disclosure
-    ) {}
+            String disclosure,
+            List<String> models
+    ) {
+        public ProviderOption {
+            models = models == null ? List.of() : List.copyOf(models);
+        }
+
+        public ProviderOption(
+                String providerId,
+                String displayName,
+                String modelName,
+                boolean available,
+                boolean localOnly,
+                String destination,
+                boolean requiresConsent,
+                String disclosure
+        ) {
+            this(providerId, displayName, modelName, available, localOnly, destination, requiresConsent, disclosure,
+                    (modelName == null || modelName.isBlank()) ? List.of() : List.of(modelName));
+        }
+    }
 
     public record ProvidersStatus(
             Long environmentId,
@@ -125,13 +144,17 @@ public class LocalScriptAssistant {
         List<ProviderOption> providers = new ArrayList<>();
         String ollamaModel = "";
         boolean ollamaConfigured = false;
+        AiRuntimeConfigService.EffectiveAiConfig envCfg = null;
         var previous = EnvironmentContextHolder.get();
         EnvironmentContextHolder.set(env);
         try {
             var cfg = runtime.resolveEffectiveConfig();
-            if (cfg != null && env.environmentId().equals(cfg.environmentId()) && cfg.ollama() != null) {
-                ollamaModel = cfg.ollama().model() == null ? "" : cfg.ollama().model().trim();
-                ollamaConfigured = "ollama".equals(cfg.provider()) && !ollamaModel.isEmpty();
+            if (cfg != null && env.environmentId().equals(cfg.environmentId())) {
+                envCfg = cfg;
+                if (cfg.ollama() != null) {
+                    ollamaModel = cfg.ollama().model() == null ? "" : cfg.ollama().model().trim();
+                    ollamaConfigured = "ollama".equals(cfg.provider()) && !ollamaModel.isEmpty();
+                }
             }
         } catch (RuntimeException ignored) {
             ollamaConfigured = false;
@@ -151,7 +174,9 @@ public class LocalScriptAssistant {
 
         boolean cliEnabled = cliExecutor != null && cliExecutor.isMachineGateEnabled();
         if (cliEnabled) {
-            for (AiCliProviderDto cli : cliExecutor.listCliProviders()) {
+            final AiRuntimeConfigService.EffectiveAiConfig resolvedCfg = envCfg;
+            for (AiCliProviderDto cli : cliExecutor.listCliProviders(
+                    resolvedCfg != null ? resolvedCfg::cliModelFor : null)) {
                 providers.add(new ProviderOption(
                         cli.providerId(),
                         cli.displayName(),
@@ -160,7 +185,8 @@ public class LocalScriptAssistant {
                         false,
                         "MAY_LEAVE",
                         true,
-                        cli.disclosure()
+                        cli.disclosure(),
+                        cli.models()
                 ));
             }
         }
@@ -174,7 +200,7 @@ public class LocalScriptAssistant {
     }
 
     Candidate generate(EnvironmentContext env, String engine, String prompt, String script) {
-        return generate(env, 0L, null, engine, prompt, script, LocalProviderPolicy.PROVIDER_OLLAMA, null);
+        return generate(env, 0L, null, engine, prompt, script, LocalProviderPolicy.PROVIDER_OLLAMA, null, null);
     }
 
     Candidate generate(EnvironmentContext env,
@@ -185,6 +211,18 @@ public class LocalScriptAssistant {
                        String script,
                        String requestedProvider,
                        CliConsent consent) {
+        return generate(env, taskId, datasourceId, engine, prompt, script, requestedProvider, null, consent);
+    }
+
+    Candidate generate(EnvironmentContext env,
+                       long taskId,
+                       Long datasourceId,
+                       String engine,
+                       String prompt,
+                       String script,
+                       String requestedProvider,
+                       String requestedModel,
+                       CliConsent consent) {
         String normalizedProvider = (requestedProvider == null || requestedProvider.isBlank())
                 ? LocalProviderPolicy.PROVIDER_OLLAMA
                 : requestedProvider.trim().toLowerCase(Locale.ROOT);
@@ -192,7 +230,7 @@ public class LocalScriptAssistant {
             return generateWithOllama(env, engine, prompt, script);
         }
         if (LocalProviderPolicy.isCliProvider(normalizedProvider)) {
-            return generateWithCli(env, taskId, datasourceId, engine, prompt, script, normalizedProvider, consent);
+            return generateWithCli(env, taskId, datasourceId, engine, prompt, script, normalizedProvider, requestedModel, consent);
         }
         throw new Failure("INVALID_ARGUMENT", "不支援的腳本助手供應商。", 400);
     }
@@ -233,6 +271,7 @@ public class LocalScriptAssistant {
                                       String prompt,
                                       String script,
                                       String provider,
+                                      String requestedModel,
                                       CliConsent consent) {
         String canonical = LocalProviderPolicy.canonicalProviderId(provider);
         if (canonical == null || LocalProviderPolicy.PROVIDER_OLLAMA.equals(canonical)) {
@@ -245,7 +284,14 @@ public class LocalScriptAssistant {
         if (!detected.available()) {
             throw new Failure("SCRIPT_AI_CLI_UNAVAILABLE", "所選本機 CLI 助手未安裝或不可用，未進行自動回退。", 503);
         }
-        requireCliConsent(env, taskId, datasourceId, engine, script, canonical, detected.defaultModel(), consent);
+        String targetModel = (requestedModel == null || requestedModel.isBlank())
+                ? detected.defaultModel()
+                : requestedModel.trim();
+        if (!LocalCliBinaryDiscovery.isValidCliModelToken(targetModel)
+                || !(detected.models().contains(targetModel) || targetModel.equals(detected.defaultModel()))) {
+            throw new Failure("INVALID_ARGUMENT", "不支援的本機 CLI 模型。", 400);
+        }
+        requireCliConsent(env, taskId, datasourceId, engine, script, canonical, targetModel, consent);
 
         if (!slots.tryAcquire()) {
             throw new Failure("SCRIPT_AI_BUSY", "本機腳本助手忙碌中，請稍後再試。", 429);
@@ -258,6 +304,7 @@ public class LocalScriptAssistant {
                     env.environmentId(),
                     "sql",
                     canonical,
+                    targetModel,
                     true,
                     true,
                     true,
@@ -266,7 +313,7 @@ public class LocalScriptAssistant {
             if (!outcome.ok()) {
                 throw mapCliOutcomeFailure(outcome.code());
             }
-            return parseCandidateJson(outcome.candidate(), detected.defaultModel());
+            return parseCandidateJson(outcome.candidate(), targetModel);
         } catch (Failure failure) {
             throw failure;
         } catch (IOException | RuntimeException ignored) {

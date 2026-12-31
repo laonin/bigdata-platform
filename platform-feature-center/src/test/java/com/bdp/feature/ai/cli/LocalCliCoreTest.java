@@ -461,6 +461,131 @@ class LocalCliCoreTest {
         }
     }
 
+    // ==================== 7. Fast CLI Model Discovery, Validation & Argv Routing ====================
+
+    @Test
+    void fastModelValidationDiscoveryAndTransportArgvRouting(@TempDir Path temp) throws Exception {
+        // Strict token validation (allowlist regex + never starts with '-')
+        assertTrue(LocalCliBinaryDiscovery.isValidCliModelToken("gemini-4-neon-low"));
+        assertTrue(LocalCliBinaryDiscovery.isValidCliModelToken("gpt-5.1-codex-mini"));
+        assertTrue(LocalCliBinaryDiscovery.isValidCliModelToken("o4-mini"));
+        assertTrue(LocalCliBinaryDiscovery.isValidCliModelToken("haiku"));
+        assertTrue(LocalCliBinaryDiscovery.isValidCliModelToken("a".repeat(64)));
+
+        for (String bad : List.of("", "   ", "-", "-m", "--model", "--sandbox=false",
+                "haiku;id", "o4 mini", "a/b", "a:b", "a".repeat(65))) {
+            assertFalse(LocalCliBinaryDiscovery.isValidCliModelToken(bad), "Should reject: " + bad);
+        }
+        assertFalse(LocalCliBinaryDiscovery.isValidCliModelToken(null));
+
+        // Fast-first supported models discovery + custom configured default appended without duplicates
+        AiProperties props = new AiProperties();
+        props.getLocalCli().setEnabled(true);
+        var discovery = new LocalCliBinaryDiscovery(props, true, k -> "", Files::isRegularFile);
+        assertEquals(
+                List.of("gemini-4-neon-low", "gemini-helium-low", "gemini-4-hydrogen-low", "claude-sonnet-5-5-low", "gemini-4-neon-medium"),
+                discovery.supportedModelsFor("agy"));
+        assertEquals(List.of("codex-cli", "gpt-5.1-codex-mini", "o4-mini"), discovery.supportedModelsFor("codex-cli"));
+        assertEquals(List.of("haiku", "sonnet", "claude-cli"), discovery.supportedModelsFor("claude-cli"));
+        assertEquals(discovery.supportedModelsFor("agy"), discovery.detect("agy").models());
+
+        props.getLocalCli().setAgyModel("gemini-custom-fast");
+        assertEquals(
+                List.of("gemini-4-neon-low", "gemini-helium-low", "gemini-4-hydrogen-low", "claude-sonnet-5-5-low",
+                        "gemini-4-neon-medium", "gemini-custom-fast"),
+                discovery.supportedModelsFor("agy"));
+
+        // Transport argv routing for explicit fast models & default omission
+        Map<String, Path> exes = Map.of(
+                "agy", temp.resolve("agy.exe").toAbsolutePath(),
+                "codex-cli", temp.resolve("codex.exe").toAbsolutePath(),
+                "claude-cli", temp.resolve("claude.exe").toAbsolutePath()
+        );
+        Map<String, String> env = Map.of("SystemRoot", "C:\\Windows");
+        AtomicReference<List<String>> capturedCmd = new AtomicReference<>();
+        AtomicInteger starts = new AtomicInteger();
+
+        LocalCliTransport transport = new LocalCliTransport(exes, env, Duration.ofSeconds(2), pb -> {
+            starts.incrementAndGet();
+            List<String> cmd = List.copyOf(pb.command());
+            capturedCmd.set(cmd);
+            if (cmd.contains("--print=")) {
+                String wire = "{\"event\":\"init\"}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"OK\"}}\n";
+                return FakeProcess.immediate(0, wire.getBytes(StandardCharsets.UTF_8));
+            }
+            if (cmd.contains("exec")) {
+                Files.writeString(pb.directory().toPath().resolve("last-message.txt"), "OK_CODEX", StandardCharsets.UTF_8);
+                return FakeProcess.immediate(0, new byte[0]);
+            }
+            return FakeProcess.immediate(0,
+                    "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"OK_CLAUDE\"}".getBytes(StandardCharsets.UTF_8));
+        }, 2, "gemini-4-neon-medium");
+
+        // Flag-injection rejected BEFORE starting subprocess
+        for (String bad : List.of("--evil", "-m", "haiku;whoami", "model with space")) {
+            assertThrows(IllegalArgumentException.class, () -> transport.execute("agy", "hi", bad));
+            assertThrows(IllegalArgumentException.class, () -> transport.execute("codex-cli", "hi", bad));
+            assertThrows(IllegalArgumentException.class, () -> transport.execute("claude-cli", "hi", bad));
+        }
+        assertEquals(0, starts.get());
+
+        // agy explicit fast model overrides default
+        transport.execute("agy", "hi", "gemini-4-neon-low");
+        int agyModelIdx = capturedCmd.get().indexOf("--model");
+        assertTrue(agyModelIdx > 0);
+        assertEquals("gemini-4-neon-low", capturedCmd.get().get(agyModelIdx + 1));
+
+        // codex explicit fast model includes -m before --output-last-message; "codex-cli" omits -m
+        transport.execute("codex-cli", "hi", "o4-mini");
+        int codexMIdx = capturedCmd.get().indexOf("-m");
+        int codexOutIdx = capturedCmd.get().indexOf("--output-last-message");
+        assertTrue(codexMIdx > 0 && codexMIdx < codexOutIdx);
+        assertEquals("o4-mini", capturedCmd.get().get(codexMIdx + 1));
+
+        transport.execute("codex-cli", "hi", "codex-cli");
+        assertFalse(capturedCmd.get().contains("-m"));
+
+        // claude explicit fast model appends --model; "claude-cli" omits --model
+        transport.execute("claude-cli", "hi", "haiku");
+        int claudeModelIdx = capturedCmd.get().indexOf("--model");
+        assertTrue(claudeModelIdx > 0);
+        assertEquals("haiku", capturedCmd.get().get(claudeModelIdx + 1));
+
+        transport.execute("claude-cli", "hi", "claude-cli");
+        assertFalse(capturedCmd.get().contains("--model"));
+
+        // LocalCliAssistantExecutor rejects invalid model token with MODEL_INVALID and routes valid fast model
+        Path agyExe = temp.resolve("AppData").resolve("Local").resolve("agy").resolve("bin").resolve("agy.exe");
+        Files.createDirectories(agyExe.getParent());
+        Files.writeString(agyExe, "stub");
+        Map<String, String> envMap = Map.of(
+                "USERPROFILE", temp.toString(),
+                "LOCALAPPDATA", temp.resolve("AppData").resolve("Local").toString(),
+                "APPDATA", temp.resolve("AppData").resolve("Roaming").toString()
+        );
+        AiProperties execProps = new AiProperties();
+        execProps.getLocalCli().setEnabled(true);
+        var execDiscovery = new LocalCliBinaryDiscovery(execProps, true, envMap::get, Files::isRegularFile);
+        AtomicInteger execStarts = new AtomicInteger();
+        var executor = new LocalCliAssistantExecutor(execProps, execDiscovery, pb -> {
+            execStarts.incrementAndGet();
+            capturedCmd.set(List.copyOf(pb.command()));
+            String wire = "{\"event\":\"init\"}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"OK_EXEC\"}}\n";
+            return FakeProcess.immediate(0, wire.getBytes(StandardCharsets.UTF_8));
+        }, env);
+
+        var invalidOut = executor.executeCli(1L, 1L, "sql", "agy", "--bad-flag", true, true, true, "hi");
+        assertFalse(invalidOut.ok());
+        assertEquals("MODEL_INVALID", invalidOut.code());
+        assertEquals(0, execStarts.get());
+
+        var validOut = executor.executeCli(1L, 1L, "sql", "agy", "gemini-helium-low", true, true, true, "hi");
+        assertTrue(validOut.ok());
+        assertEquals("OK_EXEC", validOut.candidate());
+        int execIdx = capturedCmd.get().indexOf("--model");
+        assertEquals("gemini-helium-low", capturedCmd.get().get(execIdx + 1));
+    }
+
     private static final class FakeProcess extends Process {
         private final int exitCode;
         private final CountDownLatch done;

@@ -21,8 +21,16 @@ public final class AssistantCliPort implements AssistantRoute.Port {
     private final Runner runner;
 
     public AssistantCliPort(LocalCliTransport instance) {
+        this(instance, null);
+    }
+
+    public AssistantCliPort(LocalCliTransport instance, String requestedModel) {
         LocalCliTransport transport = Objects.requireNonNull(instance, "transport");
-        this.runner = transport::execute;
+        String normalizedModel = (requestedModel == null || requestedModel.isBlank()) ? null : requestedModel.trim();
+        if (normalizedModel != null && !LocalCliBinaryDiscovery.isValidCliModelToken(normalizedModel)) {
+            throw new IllegalArgumentException(ERR_INVALID);
+        }
+        this.runner = (provider, prompt) -> transport.execute(provider, prompt, normalizedModel);
     }
 
     private AssistantCliPort(Runner runner) {

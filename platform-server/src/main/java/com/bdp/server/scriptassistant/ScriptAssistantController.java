@@ -23,7 +23,7 @@ import java.util.Set;
 public class ScriptAssistantController {
     private static final String DIALOGUE = "features:ai:dialogue";
     private static final Set<String> FIELDS = Set.of(
-            "taskId", "engine", "datasourceId", "prompt", "script", "provider", "consent");
+            "taskId", "engine", "datasourceId", "prompt", "script", "provider", "model", "consent");
     private static final Set<String> CONSENT_FIELDS = Set.of(
             "confirmed", "providerId", "modelName", "destination", "environmentId",
             "taskId", "datasourceId", "engine", "attachmentHash");
@@ -109,9 +109,19 @@ public class ScriptAssistantController {
                 throw new BdpException("INVALID_ARGUMENT", "不支援的腳本助手供應商。");
             }
         }
+        String model = null;
+        if (body.hasNonNull("model")) {
+            if (!body.get("model").isTextual()) {
+                throw new BdpException("INVALID_ARGUMENT", "模型名稱必須是有效的字串。");
+            }
+            String rawModel = body.get("model").textValue().trim();
+            if (!rawModel.isEmpty()) {
+                model = rawModel;
+            }
+        }
         LocalScriptAssistant.CliConsent consent = parseConsent(body.get("consent"));
         return ApiResponse.ok(assistant.generate(
-                env, task.longValue(), datasourceId, engine, prompt, script, provider, consent));
+                env, task.longValue(), datasourceId, engine, prompt, script, provider, model, consent));
     }
 
     private static LocalScriptAssistant.CliConsent parseConsent(JsonNode node) {

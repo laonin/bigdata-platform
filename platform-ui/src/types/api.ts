@@ -576,6 +576,7 @@ export interface AiCliProviderInfo {
   destination: 'MAY_LEAVE' | string;
   endpointSummary: string;
   disclosure: string;
+  models?: string[];
 }
 
 export interface AiStatusResponse {
@@ -634,6 +635,11 @@ export interface AiModelConfigResponse {
     allowInsecureHttp: boolean;
     allowedHosts: string[];
   };
+  localCli?: {
+    agyModel?: string;
+    codexModel?: string;
+    claudeModel?: string;
+  };
 }
 
 export interface AiModelConfigUpdateRequest {
@@ -658,6 +664,11 @@ export interface AiModelConfigUpdateRequest {
     temperature?: number;
     maxTokens?: number;
     structuredOutputMode?: string;
+  };
+  localCli?: {
+    agyModel?: string;
+    codexModel?: string;
+    claudeModel?: string;
   };
 }
 

@@ -703,6 +703,14 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         verifyConnectivity: true,
         ollama: targetProvider === 'ollama' ? { model: trimmed } : undefined,
         openai: targetProvider === 'openai-compatible' ? { model: trimmed } : undefined,
+        localCli:
+          targetProvider === 'agy'
+            ? { agyModel: trimmed }
+            : targetProvider === 'codex-cli'
+              ? { codexModel: trimmed }
+              : targetProvider === 'claude-cli'
+                ? { claudeModel: trimmed }
+                : undefined,
       });
       await loadAiStatus();
       onNotify('success', t('ai.cfgQuickSwitchedToast', { model: trimmed }));
