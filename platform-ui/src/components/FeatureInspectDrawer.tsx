@@ -29,6 +29,18 @@ import { useModalBehavior } from '../hooks/useModalBehavior';
 import { usePermission } from '../security/PermissionGate';
 export type InspectTab = 'query' | 'verify' | 'scripts';
 
+// Match the existing Java key format. String.trim() in JS would merge NBSP + BTC into BTC.
+function dimensionInput(raw: string) {
+  let start = 0, end = raw.length;
+  while (start < end && raw.charCodeAt(start) <= 0x20) start++;
+  while (end > start && raw.charCodeAt(end - 1) <= 0x20) end--;
+  const key = raw.slice(start, end);
+  const blank = !/[^\p{White_Space}]/u.test(key);
+  const edges = blank ? [] : [key[0], key[key.length - 1]].filter(c => /\p{White_Space}/u.test(c));
+  const marks = Array.from(new Set(edges), c => 'U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+  return { key, blank, marks };
+}
+
 interface FeatureInspectDrawerProps {
   feature: FeatureMeta;
   userRole?: UserRole;
@@ -64,6 +76,8 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
     }
     return init;
   });
+  const queryEpoch = React.useRef(0);
+  const inputPrefix = React.useId();
   const [querying, setQuerying] = useState(false);
   const [queryResult, setQueryResult] = useState<FeatureValueQueryResponse | null>(null);
 
@@ -125,20 +139,28 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
     };
   }, [feature.id, feature.status, feature.lifecycleStage, isFailed, retrying]);
 
-  const compositeKeyPreview = (feature.dimensions || [])
-    .map((d) => `${d}=${dimInputs[d] || '?'}`)
+  const fields = (feature.dimensions || []).map(dim => ({
+    dim, ...dimensionInput(dimInputs[dim] || ''),
+  }));
+  const missingKey = !fields.length || fields.some(field => field.blank);
+  const compositeKeyPreview = fields
+    .map(({ dim, blank, key }) => `${dim}=${blank ? '?' : key}`)
     .join('#');
 
   const handleQuery = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (missingKey || querying) return;
+    const epoch = ++queryEpoch.current;
+    setQueryResult(null);
     setQuerying(true);
     try {
       const res = await bdpApi.queryFeatureValue(feature.id, { dimensions: dimInputs });
-      setQueryResult(res);
+      if (epoch === queryEpoch.current) setQueryResult(res);
     } catch (err) {
+      if (epoch !== queryEpoch.current) return;
       onNotify('error', t('inspect.toastQueryFail'), err instanceof Error ? err.message : String(err));
     } finally {
-      setQuerying(false);
+      if (epoch === queryEpoch.current) setQuerying(false);
     }
   };
 
@@ -377,17 +399,31 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {(feature.dimensions || []).map((dim) => (
+                  {fields.map(({ dim, blank, marks }, i) => (
                     <div key={dim}>
-                      <label className="block text-[13px] font-mono text-slate-600 dark:text-slate-300 mb-1">{dim}</label>
+                      <label htmlFor={`${inputPrefix}-${i}`} className="block text-[13px] font-mono text-slate-600 dark:text-slate-300 mb-1">{dim}</label>
                       <input
                         required
+                        id={`${inputPrefix}-${i}`}
+                        aria-invalid={blank}
+                        aria-describedby={blank || marks.length ? `${inputPrefix}-hint-${i}` : undefined}
                         value={dimInputs[dim] || ''}
-                        onChange={(e) => setDimInputs({ ...dimInputs, [dim]: e.target.value })}
+                        onChange={(e) => {
+                          queryEpoch.current++;
+                          setQuerying(false);
+                          setQueryResult(null);
+                          setDimInputs({ ...dimInputs, [dim]: e.target.value });
+                        }}
                         placeholder={t('inspect.queryPlaceholder', { dim })}
                         data-testid={`inspect-dim-input-${dim}`}
                         className="min-h-[44px] w-full px-3.5 rounded-xl bg-white dark:bg-slate-950/70 border border-slate-300/80 dark:border-slate-700 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500"
                       />
+                      {(blank || marks.length > 0) && (
+                        <p id={`${inputPrefix}-hint-${i}`} role="status"
+                           className="mt-1 text-sm text-amber-800 dark:text-amber-200">
+                          {blank ? t('inspect.blankKey') : t('inspect.keyEdge', { codes: marks.join(', ') })}
+                        </p>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -398,7 +434,7 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
                   </span>
                   <button
                     type="submit"
-                    disabled={querying}
+                    disabled={querying || missingKey}
                     data-testid="inspect-query-submit"
                     className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-md shadow-sky-500/20 transition disabled:opacity-60 shrink-0"
                   >

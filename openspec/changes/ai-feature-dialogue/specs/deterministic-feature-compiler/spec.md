@@ -25,3 +25,9 @@
 #### Scenario: 保留明示手動規則模板入口
 - **WHEN** 用戶直接呼叫既有規則模板草稿介面 `POST /api/v1/features/draft`
 - **THEN** 系統 MUST 維持原有規則模板生成行為並標示 `generationMode = "RULE_TEMPLATE_ENGINE"`，與真實 AI 對話編譯模式明確區隔。
+
+#### Scenario: 排除純空白分組並保留既有非空鍵
+- **WHEN** 新生成的模板或維度查詢遇到任一分組值，依既有 Java String.trim() 移除兩端 U+0000 至 U+0020 後為空或僅含 Unicode White_Space
+- **THEN** 即時、離線與對數計算 MUST 一致排除該列，維度查詢 MUST 提示更正並停止送出
+- **AND** 非空值的 Unicode 前後綴 MUST 保持原樣。U+00A0 後接 BTC 與 BTC 仍為兩個鍵，查詢介面須讓使用者辨別。此規則不重寫已發佈腳本或歷史鍵。
+- **AND** 若幣別只用於換匯且未作分組，缺匯率仍遵循既有換匯規則，不據此推定原幣為美元。

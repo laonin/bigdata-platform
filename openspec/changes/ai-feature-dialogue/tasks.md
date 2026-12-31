@@ -28,3 +28,7 @@
 - [x] 5.4 修補草稿與會話生命週期：追問／拒絕／錯誤／送出中清除或禁用舊草稿、移除前端 `DRAFT_NOT_FOUND` 模板降級與 `reviseDraft` 吞錯誤報成功、於會話 reset/TTL/容量淘汰時清理關聯未確認草稿
 - [x] 5.5 精簡手機端 `390x844` 首屏 AI 對話佈局（折疊技術詳情與範例，確保初始輸入框與發送鈕在底欄上方可見），重建 `platform-ui/dist-ai` 並確認 `platform-ui/dist` 未改動
 - [x] 5.6 改進 `scripts/start_ai_sandbox.ps1`（使用獨立打包之 `platform-server-ai-sandbox.jar` 與 `-WindowStyle Hidden`，絕不覆寫 `18080` 使用中之 JAR），重跑 JUnit、真實本機 Ollama 全場景（含三項審查必修反例與金額門檻）及無頭 Edge 瀏覽器驗證（含 390 首屏幾何斷言、四語、追問清舊稿與純 Mock 確認），並通過 OpenSpec strict 驗證
+
+## 6. R186 維度輸入與對數核對
+- [x] 6.1 驗證新模板、離線與對數排除純空白分組，保留非空鍵與既有資料。見 docs/ux-review/r186。
+- [x] 6.2 維度查詢在欄位旁提示、避免舊查詢誤認為新結果，驗收四語兩尺寸。見 docs/ux-review/r186-ui。

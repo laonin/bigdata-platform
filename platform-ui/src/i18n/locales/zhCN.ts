@@ -1170,6 +1170,8 @@ export const zhCN: Record<TranslationKey, string> = {
   'inspect.step3Done': '全部并行度已生效',
   'inspect.step3Wait': '等待轮询加载',
   'inspect.step4': '线上服务',
+  'inspect.blankKey': '请输入维度值，不能只有空白。',
+  'inspect.keyEdge': '首尾的空白字符 {codes} 会保留在查询键中。',
   'inspect.queryTitle': '输入维度查询实时特征值',
   'inspect.queryPlaceholder': '输入 {dim} 值',
   'inspect.querySubmit': '立即查值',

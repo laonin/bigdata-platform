@@ -1168,6 +1168,8 @@ export const zhTW = {
   'inspect.step3Done': '全部並行度已生效',
   'inspect.step3Wait': '等待輪詢載入',
   'inspect.step4': '線上服務',
+  'inspect.blankKey': '請輸入維度值，不能只有空白。',
+  'inspect.keyEdge': '首尾的空白字元 {codes} 會保留在查詢鍵中。',
   'inspect.queryTitle': '輸入維度查詢即時特徵值',
   'inspect.queryPlaceholder': '輸入 {dim} 值',
   'inspect.querySubmit': '立即查值',

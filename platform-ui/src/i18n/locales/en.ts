@@ -1170,6 +1170,8 @@ export const en: Record<TranslationKey, string> = {
   'inspect.step3Done': 'All subtasks active',
   'inspect.step3Wait': 'Waiting for poll',
   'inspect.step4': 'Online Serving',
+  'inspect.blankKey': 'Enter a dimension value. It cannot be blank.',
+  'inspect.keyEdge': 'Leading or trailing whitespace ({codes}) is part of this key.',
   'inspect.queryTitle': 'Query Live Feature Value',
   'inspect.queryPlaceholder': 'Enter {dim} value',
   'inspect.querySubmit': 'Query Now',

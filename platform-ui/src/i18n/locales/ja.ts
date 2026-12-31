@@ -1170,6 +1170,8 @@ export const ja: Record<TranslationKey, string> = {
   'inspect.step3Done': '全タスク反映完了',
   'inspect.step3Wait': 'ポーリング反映待ち',
   'inspect.step4': '公開稼働',
+  'inspect.blankKey': '空白以外の文字を含む値を入力してください。',
+  'inspect.keyEdge': '先頭または末尾の空白文字（{codes}）はキーに含まれます。',
   'inspect.queryTitle': 'ディメンションを指定して値を照会',
   'inspect.queryPlaceholder': '{dim} の値を入力',
   'inspect.querySubmit': '照会する',
