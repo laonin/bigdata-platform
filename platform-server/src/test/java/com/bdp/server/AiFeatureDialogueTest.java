@@ -1510,6 +1510,37 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void revisedAggregationOnlyChangesTheRequestedField() throws Exception {
+        for (boolean only:List.of(true,false)) {
+            for (String direction:List.of("WITHDRAW","DEPOSIT")) {
+                var session=createSession("zh-CN");
+                String initial=DAILY_USD.replace("出金",direction.equals("DEPOSIT")?"入金":"出金");
+                assertDailyMoney(scoped(session,0,initial,null,only),direction,63,"MAX",List.of("user_id"),true);
+                assertDailyMoney(scoped(session,1,"口径换一下，算每个人的总额，不要最大值。",null,only),
+                        direction,63,"SUM",List.of("user_id"),true);
+                assertDailyMoney(scoped(session,2,"不用換算，保留原幣金額，並按用戶和原幣種共同分組。",null,only),
+                        direction,63,"SUM",List.of("user_id","currency"),false);
+                assertDailyMoney(scoped(session,3,"其他不变，改为取最低金额",null,only),
+                        direction,63,"MIN",List.of("user_id","currency"),false);
+            }
+        }
+    }
+
+    @Test
+    void revisionsCannotDropRestrictionsOrReplaceAnUnrelatedGrouping() throws Exception {
+        for (var correction:List.of("口径换一下，算每个渠道的总额，不要最大值。","算每个人的总额，不要最低值",
+                "不用換算，保留原幣金額，並按用戶和原幣種共同分組，只看成功","不用換算，保留原幣金額",
+                "取消換匯，按渠道和原幣分組","不用换算，按用户和币种分组，仅限美元","口径换一下，算每个人的总额，仅统计昨天",
+                "不用换算，按用户和币种分组，原币金额至少200","不要最大值，改成总额和笔数")) {
+            var session=createSession("zh-TW");
+            assertDailyMoney(scoped(session,0,DAILY_USD,null,true),"WITHDRAW",63,"MAX",List.of("user_id"),true);
+            var response=scoped(session,1,correction,null,true);
+            assertEquals("NEEDS_CLARIFICATION",response.path("status").asText(),correction);
+            assertFalse(response.hasNonNull("draft"),correction);
+        }
+    }
+
+    @Test
     void dayTermsAreCheckedBeforeCallingTheProvider() throws Exception {
         MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Complete requests use platform rules");});
         for (var row:List.of(

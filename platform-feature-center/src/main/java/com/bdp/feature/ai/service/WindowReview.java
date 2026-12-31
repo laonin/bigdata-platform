@@ -59,14 +59,14 @@ record WindowReview(Binding binding, Terms terms, String offerId, Integer draftR
             + "(?:(?:把|將|将)?(?:[時时][間间](?:[範范][圍围])?|期[間间]|[週周]期|天[數数]|窗口),?" + PLEASE + ")?"
             + "(?:改[為为成到]|修改[為为]|[換换]成|調整為|调整为|changeto|変更)(?:最近|近|[過过]去|直近|last)?"
             + "[1-9][0-9]{0,2}(?:[天日]|days?)" + END_EDIT);
-    private static final String AMOUNT_METRIC = "(?:[單单][筆笔])?(?:最[大小高低](?:一[筆笔])?(?:金[額额]|值)?|金[額额]最[大小高低]值)"
+    static final String AMOUNT_METRIC = "(?:[單单][筆笔])?(?:最[大小高低](?:一[筆笔])?(?:金[額额]|值)?|金[額额]最[大小高低]值)"
             + "|[總总]金?[額额]|累[計计]金[額额]|金[額额](?:加[總总]|合[計计])";
     private static final Pattern METRIC = Pattern.compile(PLEASE
             + "(?:(?:不用|不要|不再)(?:找|取|算|看|[統统][計计])?(?<old>" + AMOUNT_METRIC + "),?)?"
             + "(?:(?:指[標标]|口[徑径])" + PLEASE + ")?(?:改算|改看|改用|改[成為为](?:取|算|[統统][計计])?)"
             + "(?<next>" + AMOUNT_METRIC + ")" + END_EDIT);
 
-    private static String aggregation(String phrase) {
+    static String aggregation(String phrase) {
         if (phrase.contains("最大") || phrase.contains("最高")) return "MAX";
         if (phrase.contains("最小") || phrase.contains("最低")) return "MIN";
         return "SUM";
@@ -88,7 +88,8 @@ record WindowReview(Binding binding, Terms terms, String offerId, Integer draftR
     }
 
     static boolean explicitEdit(String text) {
-        return DIMENSION.matcher(text).matches() || DAILY.matcher(text).matches() || amountEdit(text) || nativeEdit(text) || TO_USD.matcher(text).matches()
+        return DIMENSION.matcher(text).matches() || DAILY.matcher(text).matches() || amountEdit(text) || nativeEdit(text)
+                || BoundAmountEdit.parse(text)!=null || TO_USD.matcher(text).matches()
                 || CHANGE.matcher(text).matches() || RANGE.matcher(text).matches();
     }
 
@@ -134,6 +135,8 @@ record WindowReview(Binding binding, Terms terms, String offerId, Integer draftR
                 String next = aggregation(aggregate.group("next"));
                 return metric.equals(next) ? null : new Terms(direction,next,dims,fx,window);
             }
+            var amount = BoundAmountEdit.parse(compact);
+            if (amount!=null) return amount.apply(this);
             var dim = DIMENSION.matcher(compact);
             if (dim.matches()) {
                 String key = dim.group(3).matches("渠道|channel|チャネル") ? "channel" : "user_id";

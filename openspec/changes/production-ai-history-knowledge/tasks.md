@@ -64,3 +64,5 @@
 - [x] QA218 分離篩選和指定的換算目標，見 docs/ux-review/qa218-filters/matrix.md。
 
 - [x] QA220 #23 核對已保存的即時、離線聚合與摘要。已識別的差異須在預覽與登記前阻擋，手動修訂仍需重新複核。見 docs/ux-review/qa220-aggregation/matrix.md。
+
+- [x] QA221 聚合替換、撤銷折算及重述維度的多輪核對，見 docs/ux-review/qa221-followup/matrix.md。
