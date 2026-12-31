@@ -1,4 +1,4 @@
-import {JobDiagnostic} from './JobDiagnostic';
+import {JobDiagnostic,useJobReading} from './JobDiagnostic';
 import {matchesJob,jobState,jobStateKey} from '../utils/jobSearch';
 import {JobTime} from '../components/JobTime';
 import {probeCopy} from './probeCopy';
@@ -196,6 +196,8 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   const [jobQuery,setJobQuery]=useState('');
   const [jobStatus,setJobStatus]=useState('');
   const [jobId,selectJob]=useState<number>();
+  const reader=useJobReading(jobId!=null && showJobs && view==='jobs' && !jobsState.error
+    ? jobs.find(job=>job.id===jobId) : undefined,environment);
   const [back,setBack]=useState<string>();
   useEffect(()=>{
     if(active && back){
@@ -594,7 +596,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
             <b>{j.jobName}</b><code>{j.jobCode}</code><span>{t(jobStateKey(jobState(j)))}</span><span>{j.flinkClusterCode||'—'}</span><JobTime value={j.updatedAt}/>
           </button>
           {jobId===j.id && <div className="ops-context">
-            <JobDiagnostic job={j} environment={environment} back={()=>{
+            <JobDiagnostic reader={reader} job={j} environment={environment} back={()=>{
               selectJob(undefined);
               document.getElementById('job-'+j.id)?.focus();
             }}/>

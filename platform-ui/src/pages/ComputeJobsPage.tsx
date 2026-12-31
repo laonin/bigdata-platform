@@ -1,6 +1,6 @@
 import type {Deployment, Review} from './offline/integration/deployment';
 import {actionCopy, JobActionStatus, useJobActions} from './JobActionStatus';
-import {JobDiagnostic} from './JobDiagnostic';
+import {JobDiagnostic,useJobReading} from './JobDiagnostic';
 import {jobState as stateOf,matchesJob,jobStateKey,jobGuidance} from '../utils/jobSearch';
 import {JobBindings} from './JobBindings';
 import {JobTime} from '../components/JobTime';
@@ -156,6 +156,8 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   const [order,setOrder]=useState(filters?.order??'incident');
   const input=React.useRef<HTMLInputElement>(null);
   const [selected,setSelected]=useState<number|undefined>(filters?.selected);
+  const reader=useJobReading(selected!=null && !loadError
+    ? jobs.find(job=>job.id===selected) : undefined,environment);
   useEffect(()=>{
     if(filters)Object.assign(filters,{term,statusFilter,order,selected});
   },[filters,term,statusFilter,order,selected]);
@@ -414,7 +416,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                       if(menuOpen)setOpenMenuJobId(null);
                       else closeDetail(job.id);
                     }}}>
-                    <JobDiagnostic job={job} environment={environment} back={()=>closeDetail(job.id)}/>
+                    <JobDiagnostic reader={reader} job={job} environment={environment} back={()=>closeDetail(job.id)}/>
                     {phase ? (
                       <JobActionStatus phase={phase} detach={() => actions.detach(job)} refresh={onRefresh}/>
                     ) : requested && (
