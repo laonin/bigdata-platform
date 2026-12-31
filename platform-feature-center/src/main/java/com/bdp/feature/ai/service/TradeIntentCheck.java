@@ -112,8 +112,10 @@ final class TradeIntentCheck {
 
         // A new full specification stands on its own. In an edit, every axis
         // not changed by the user must agree with the preceding approved intent.
-        boolean complete = specified && explicitMetric && (user || !explicitKeys.isEmpty()) && scope.direction()!=TradeScope.Direction.UNSPECIFIED;
-        if (previous!=null && !complete && (EDIT.matcher(text).find() || specified || separate || combined
+        var geography = GeographicGrouping.read(message);
+        boolean complete = specified && explicitMetric && (user || !explicitKeys.isEmpty()
+                || geography.containsValue(GeographicGrouping.Action.ADD)) && scope.direction()!=TradeScope.Direction.UNSPECIFIED;
+        if (previous!=null && !complete && (!geography.isEmpty() || EDIT.matcher(text).find() || specified || separate || combined
                 || nativeAmount || convert || scope.direction()!=TradeScope.Direction.UNSPECIFIED)) {
             if (!specified && (!window.equals(previous.getWindowType())
                     || !Objects.equals(raw.getWindowUnit(),previous.getWindowUnit())
@@ -130,6 +132,11 @@ final class TradeIntentCheck {
             if (combined) expected.remove("currency");
             if (scope.channel()) expected.add("channel");
             if (user) expected.add("user_id");
+            // Only compare the proposal. Authority and mapped columns are checked separately.
+            geography.forEach((key, action) -> {
+                if (action == GeographicGrouping.Action.REMOVE) expected.removeIf(key::matchesField);
+                if (action == GeographicGrouping.Action.ADD) dimensions.stream().filter(key::matchesField).forEach(expected::add);
+            });
             if (!expected.equals(new HashSet<>(dimensions))) errors.add("dimensions " + expected);
         }
         return errors;

@@ -374,7 +374,7 @@ public class StructuredIntentValidator {
         }
 
         String compact = UsdWithdrawalRule.compact(msgText);
-        String gap = TradeRequestGaps.review(compact, loc, resolvedKafka, raw);
+        String gap = TradeRequestGaps.review(msgText, loc, resolvedKafka, raw);
         if (gap != null && !"REJECT".equals(output.getAction())) {
             return new ValidationOutcome("NEEDS_CLARIFICATION", gap, List.of(gap), List.of(),
                     List.of("Unresolved grouping or period"), null, resolvedKafka, null);

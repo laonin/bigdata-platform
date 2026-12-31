@@ -257,7 +257,7 @@ final class UsdWithdrawalRule {
         var source = preferred==null ? (sources.size()==1?sources.get(0):null)
                 : sources.stream().filter(s -> preferred.equals(s.getDatasourceId())).findFirst().orElse(null);
         if (source != null) {
-            String gap = TradeRequestGaps.review(text, locale, source, null);
+            String gap = TradeRequestGaps.review(message, locale, source, null);
             if (gap != null) return clarify(gap);
         }
         var scope = TradeScope.read(text);

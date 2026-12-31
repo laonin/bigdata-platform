@@ -14,9 +14,10 @@ final class TradeRequestGaps {
     private TradeRequestGaps() {}
 
     private static final Pattern UNDECIDED_PERIOD = Pattern.compile(
-            "(?:[週周]期|[時时][間间]|[視视]窗|窗口|期[間间]|[時时]段)(?:[還还]|尚)?(?:要|需|待)?"
-            + "(?:再定|再[確确][認认]|再決定|再决定|未定|待定|未[確确]定|[沒没]定|未決|未决)"
-            + "|(?:window|period|duration)(?:is)?(?:tbd|undecided|notset|tobedecided)|期間(?:は|が)?未定");
+            "(?:[週周]期|[時时][間间](?:[範范][圍围]|窗|跨度)?|[視视]窗|窗口|[期區区][間间]|[時时]段)"
+            + "(?:[還还]|尚|[暫暂][時时]|之[後后])?(?:要|需|有)?"
+            + "(?:再(?:定|[確确][認认]|[決决]定|[選选])|(?:未|待|[沒没]有?)(?:[確确決决]?定|[決决]))"
+            + "|(?:timerange|window|period|duration)(?:is)?(?:tbd|undecided|notset|tobedecided)|期間(?:は|が)?未定");
     private static final String TIER = "(?:[會会][員员]|用[戶户]|vip)(?:等[級级]|[級级][別别]|[層层][級级])"
             + "|(?:member(?:ship)?|user|vip)_?(?:level|tier|rank)|会員ランク";
     private static final Pattern TIER_GROUP = Pattern.compile(
@@ -24,13 +25,15 @@ final class TradeRequestGaps {
             + "|(?:" + TIER + ")(?:[維维]度|分[組组]|別|dimension|grouping)");
     private static final Pattern TIER_FIELD = Pattern.compile(TIER);
 
-    static String review(String text, String loc, KafkaSourceSchema source, StructuredFeatureIntent proposal) {
+    static String review(String message, String loc, KafkaSourceSchema source, StructuredFeatureIntent proposal) {
+        String text = UsdWithdrawalRule.compact(message);
         boolean pending = UNDECIDED_PERIOD.matcher(text).find();
         boolean tier = TIER_GROUP.matcher(text).find();
-        if (!tier && !pending) return null;
+        var groups = GeographicGrouping.read(message);
+        if (!tier && !pending && groups.isEmpty()) return null;
         String issue = "";
+        Set<String> fields = StructuredIntentValidator.extractApprovedFieldNames(source);
         if (tier) {
-            Set<String> fields = StructuredIntentValidator.extractApprovedFieldNames(source);
             var keys = source.getCandidateDimensions().stream().filter(fields::contains)
                     .filter(key -> TIER_FIELD.matcher(key.toLowerCase(Locale.ROOT)).matches()).distinct().toList();
             if (keys.isEmpty()) {
@@ -47,6 +50,31 @@ final class TradeRequestGaps {
                         "Membership tier grouping is unverified. Specify the tier field. No draft.");
             }
         }
+        for (var entry : groups.entrySet()) {
+            var group = entry.getKey();
+            var requested = entry.getValue();
+            var keys = source.getCandidateDimensions().stream().filter(fields::contains)
+                    .filter(group::matchesField).distinct().toList();
+            boolean included = proposal != null && proposal.getDimensions().stream().anyMatch(group::matchesField);
+            String reason;
+            if (requested == GeographicGrouping.Action.FILTER) {
+                reason = msg(loc,"不支援此欄位的值篩選，不會改成分組。","不支持此字段的值筛选，不会改成分组。",
+                        "値フィルターは未対応です。グループ化には変更しません。","Value filtering is unsupported. Grouping cannot replace it.");
+            } else if (requested == GeographicGrouping.Action.REMOVE) {
+                if (!included) continue;
+                reason = msg(loc,"提案仍含已取消的分組。","提案仍含已取消的分组。",
+                        "解除した集計キーが残っています。","The proposal still groups by the removed key.");
+            } else if (keys.isEmpty()) {
+                reason = msg(loc,"沒有可核對的分組維度。請核對來源欄位映射及分組授權。",
+                        "没有可核对的分组维度。请核对来源字段映射及分组授权。",
+                        "集計キーが未確認です。列の設定と集計権限を確認してください。",
+                        "No verified grouping key. Check the source mapping and grouping approval.");
+            } else if (keys.size()>1 || proposal!=null && !proposal.getDimensions().contains(keys.get(0))) {
+                reason = msg(loc,"未能確認提案包含此分組。請明確指定核准欄位。","未能确认提案包含此分组。请明确指定核准字段。",
+                        "集計キーを確認できません。承認済みの列名を指定してください。","Grouping is unverified. Specify the approved field.");
+            } else continue;
+            issue += group.label(loc) + " · " + reason + " ";
+        }
         if (pending) issue += msg(loc,
                 "統計期間尚未決定。請指定要統計多長的時間（數字及單位）。",
                 "统计时间尚未决定。请指定要统计多长时间（数字和单位）。",
@@ -57,6 +85,7 @@ final class TradeRequestGaps {
         if (!pending && period != null && !period.days() && !period.accepted(text)) issue += " " + period.explain(loc);
         String duration = !pending && period != null && period.days() && !period.multiple()
                 ? period.literal() + " · " : "";
-        return duration + TradeIntentCheck.confirmedTerms(text, TradeScope.read(text), loc) + " " + issue;
+        String terms = TradeIntentCheck.confirmedTerms(text, TradeScope.read(text), loc);
+        return (duration + terms + " " + issue).strip();
     }
 }
