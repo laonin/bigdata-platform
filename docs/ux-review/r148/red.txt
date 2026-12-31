@@ -1,0 +1,7 @@
+R148 reverse=false producer=0 0 14 * * THU,FRI,SAT,SUN,MON UTC first=2026-12-31T14:00:00Z missing=2027-01-05T14:00:00Z
+R148 reverse=true producer=0 0 14 * * THU,FRI,SAT,SUN,MON UTC first=2026-12-31T14:00:00Z missing=2027-01-05T14:00:00Z
+R148 +30d state=WAITING_DEPENDENCY reason=null attempts=0
+[ERROR]   SlotWindow148Test.gapInLegacyCalendarWaitsWithActionableReasonAcrossRestart:77 expected: <UPSTREAM_SLOT_MISMATCH> but was: <null>
+[ERROR]   SlotWindow148Test.sixthDayMissing:38 Expected com.bdp.common.exception.BdpException to be thrown, but nothing was thrown.
+[ERROR]   SlotWindow148Test.sixthDayMissing:38 Expected com.bdp.common.exception.BdpException to be thrown, but nothing was thrown.
+[ERROR] Tests run: 3, Failures: 3, Errors: 0, Skipped: 0
