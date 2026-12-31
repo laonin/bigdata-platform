@@ -13,6 +13,15 @@ const rowsCopy={
   ja:{unknown:'検索件数は不明',absent:'件数の報告なし',counter:'記録値',zero:'件数が未報告の場合も 0 になるため、出力が空とは限りません。',check:'この実行の業務時刻とバージョンに合わせて出力先のテーブルやパーティションを確認してください。'}
 };
 
+// Only the operations table uses compact summaries. The ledger can default an
+// omitted counter to 0 and does not publish query cardinality or target totals.
+const instanceCopy={
+  'zh-TW':{zero:'異動計數 0 可能是預設值',unknown:'查詢與產出列數未知',lost:'執行結果未知，請先核對遠端作業',partial:'有語句已完成，請核對先前寫入'},
+  'zh-CN':{zero:'变更计数 0 可能是默认值',unknown:'查询与产出行数未知',lost:'执行结果未知，请先核对远端作业',partial:'有语句已完成，请核对先前写入'},
+  en:{zero:'0 changes recorded (may be a default)',unknown:'Query and output counts unknown',lost:'Outcome unknown. Check the remote job.',partial:'Earlier statements completed. Check prior writes.'},
+  ja:{zero:'更新記録の 0 は既定値の可能性あり',unknown:'検索件数・出力件数は不明',lost:'実行結果は不明です。リモートジョブを確認してください。',partial:'一部の文は完了済みです。書き込みを確認してください。'}
+};
+
 // Preserve the decimal text of the ledger's long counter, never a query cardinality.
 export function recordedAffected(run:Run){
   if(run.state!=='SUCCESS'||typeof run.reason!=='string')return;
@@ -25,9 +34,13 @@ export function RunSummary({run,compact=false}:{run:Run;compact?:boolean}) {
   if(run.state==='SUCCESS'){
     const count=recordedAffected(run),copy=rowsCopy[locale];
     const kind=count===undefined?'absent':count==='0'?'zero':'positive';
+    if(compact && kind==='zero')return <div className="max-w-72 whitespace-normal break-words" data-affected={kind}>
+      <strong className="font-medium text-amber-800 dark:text-amber-300">{instanceCopy[locale].zero}</strong>
+      <span className="block bd-muted">{instanceCopy[locale].unknown}</span>
+    </div>;
     return <div className="break-words" data-affected={kind}>
       <strong className="font-medium">{count===undefined?copy.absent:copy.counter+' · '+t('ux.affected',{count})}</strong>
-      {count!==undefined && <span className="block bd-muted">{copy.unknown}</span>}
+      {count!==undefined && <span className="block bd-muted">{compact?instanceCopy[locale].unknown:copy.unknown}</span>}
       {!compact && <p className="mt-1 text-sm">
         {kind==='zero' && <strong className="block font-medium">{copy.zero}</strong>}
         {t('ux.noResultSet')} {copy.check}
@@ -36,6 +49,23 @@ export function RunSummary({run,compact=false}:{run:Run;compact?:boolean}) {
   }
   const phase=phases[run.state as keyof typeof phases];
   const detail=run.reason;
+  if(compact && (failed(run.state) || run.state==='KILLED')){
+    const lost=run.state==='LOST';
+    const partial=detail?.startsWith('SQL_PARTIAL_EXECUTION:');
+    const unconfirmed=detail==='SQL_CANCEL_UNCONFIRMED' || detail==='SQL_PARTIAL_EXECUTION:SQL_CANCEL_UNCONFIRMED';
+    if(lost || partial || unconfirmed){
+      const labels=<>
+        {lost && <span>{instanceCopy[locale].lost}</span>}
+        {unconfirmed && <span className={lost?'block':undefined} data-unconfirmed>{t('ux.remoteUnknown')}</span>}
+        {partial && <span className={lost||unconfirmed?'block':undefined} data-partial>{instanceCopy[locale].partial}</span>}
+      </>;
+      const style='font-medium text-rose-700 dark:text-rose-300';
+      return detail ? <details className="max-w-72 whitespace-normal break-words" data-run-risk>
+        <summary className={'cursor-pointer '+style}>{labels}</summary>
+        <code className="block break-all select-all">{detail}</code>
+      </details> : <span className={style}>{labels}</span>;
+    }
+  }
   return <div className={failed(run.state)?'bd-error':undefined}>
     {phase && t(phase)}
     {phase && detail && ' · '}
