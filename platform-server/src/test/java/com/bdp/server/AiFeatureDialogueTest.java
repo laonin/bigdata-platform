@@ -1300,6 +1300,61 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         }
     }
 
+    private static final String DAILY_USD = "按用戶統計最近63天的出金單筆最高金額，逐筆折U";
+
+    private void assertDailyMoney(JsonNode response, String direction, int days, String metric,
+                                  List<String> dims, boolean usd) {
+        assertEquals("READY_FOR_DRAFT",response.path("status").asText(),response.path("assistantReply").asText());
+        var compiled=response.path("compiledDraftRequest");
+        assertTrue(response.hasNonNull("draft"));
+        assertEquals(direction,compiled.path("filterTypeValue").asText());
+        assertEquals(days*86400L,compiled.path("windowSizeSeconds").asLong());
+        assertEquals(metric,compiled.path("metricType").asText());
+        assertEquals(objectMapper.valueToTree(dims),compiled.path("dimensions"));
+        assertEquals(usd,compiled.hasNonNull("fxQualifier") && !compiled.path("fxQualifier").asText().isBlank());
+        if (usd) assertEquals("usd_rate",compiled.path("fxQualifier").asText());
+    }
+
+    @Test
+    void revisedDayDurationStaysBound() throws Exception {
+        MockProviderConfig.HANDLER.set(msgs->{throw new AssertionError("No provider");});
+        for(boolean only:List.of(true,false)){
+            String session=createSession("zh-TW");
+            var first=scoped(session,0,DAILY_USD,null,only);
+            assertDailyMoney(first,"WITHDRAW",63,"MAX",List.of("user_id"),true);
+            var second=scoped(session,1,"時間範圍幫我改成最近11天，其他條件不變。",null,only);
+            assertDailyMoney(second,"WITHDRAW",11,"MAX",List.of("user_id"),true);
+            assertEquals(first.at("/draft/draftId"),second.at("/draft/draftId"));
+            assertEquals(2,second.at("/draft/revision").asInt());
+            assertDailyMoney(scoped(session,2,"不用找單筆最高，改算總金額就好。",null,only),
+                    "WITHDRAW",11,"SUM",List.of("user_id"),true);
+        }
+    }
+
+    @Test
+    void revisedDayMetricKeepsGroupingAndRate() throws Exception {
+        var session=createSession("zh-CN");
+        assertDailyMoney(scoped(session,0,"按渠道统计近17天的入金单笔最低金额，逐笔折U",null,true),
+                "DEPOSIT",17,"MIN",List.of("channel"),true);
+        assertDailyMoney(scoped(session,1,"不用找单笔最低，改算总金额就好。",null,true),
+                "DEPOSIT",17,"SUM",List.of("channel"),true);
+        assertDailyMoney(scoped(session,2,"指标改为单笔最高金额，其他不变。",null,true),
+                "DEPOSIT",17,"MAX",List.of("channel"),true);
+    }
+
+    @Test
+    void revisedDayRejectsContradictionsAndExtraFilters() throws Exception {
+        for(String correction:List.of("不用找單筆最低，改算總金額", "改算總金額且只看成功", "改算總金額，僅限日元",
+                "時間範圍幫我改成最近1天，其他不變", "改成最近24小時", "改成近7天，只看指定渠道",
+                "時間範圍幫我改成最近1 1天，其他條件不變", "改算總金額後換匯", "改成最高或最低", "改成較短的期間")) {
+            var session=createSession("zh-TW");
+            assertDailyMoney(scoped(session,0,DAILY_USD,null,true),"WITHDRAW",63,"MAX",List.of("user_id"),true);
+            var result=scoped(session,1,correction,null,true);
+            assertFalse(result.hasNonNull("draft"),correction);
+            assertEquals("NEEDS_CLARIFICATION",result.path("status").asText(),correction);
+        }
+    }
+
     @Test
     void dayTermsAreCheckedBeforeCallingTheProvider() throws Exception {
         MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Complete requests use platform rules");});

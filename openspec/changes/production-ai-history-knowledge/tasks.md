@@ -52,3 +52,5 @@
 - [x] QA213 日窗列示、交易方向更正及單日邊界。驗收見 docs/ux-review/qa213-day/matrix.md。
 
 - [x] QA215 原始結算幣、折算前後門檻及範圍語序。驗收見 docs/ux-review/qa215/matrix.md。
+
+- [x] QA218 沿用有效版本的分組、方向及金額單位，逐項修改日數或聚合，見 docs/ux-review/qa218-edit/matrix.md。
