@@ -30,3 +30,5 @@
 - [x] R178 區分明確時長和實際分桶，未確認或起點無法對齊時攔截。證據見 docs/ux-review/r178/matrix.md。
 
 - [x] R179 保留已明示的方向、分組及折算，澄清實際時間邊界。證據見 docs/ux-review/r179/matrix.md。
+
+- [x] R180 用核准來源和實際分組核對模型幣別澄清。證據見 docs/ux-review/r180/matrix.md。

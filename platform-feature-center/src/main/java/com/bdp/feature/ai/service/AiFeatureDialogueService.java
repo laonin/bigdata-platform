@@ -459,7 +459,7 @@ public class AiFeatureDialogueService {
                 preferredDsId, preferredStorage, preferredTarget,
                 preferredSpec != null ? preferredSpec.getDatasourceId() : null,
                 req.getSinkDatasourceId() != null && preferredSpec != null,
-                previous);
+                previous, rule != null);
 
         String reply = rule != null && "READY_FOR_DRAFT".equals(outcome.status())
                 ? UsdWithdrawalRule.review(locale, outcome.validatedIntent()) : outcome.assistantReply();

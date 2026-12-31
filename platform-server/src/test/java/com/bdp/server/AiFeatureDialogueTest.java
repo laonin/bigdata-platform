@@ -217,6 +217,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
             if (!dims.contains("currency")) {
                 assertEquals("NEEDS_CLARIFICATION", turn.path("status").asText());
                 assertTrue(turn.path("assistantReply").asText().contains("currency"));
+                assertFalse(turn.path("assistantReply").asText().contains("是否要按"));
                 assertFalse(turn.hasNonNull("draft"));
                 assertFalse(turn.hasNonNull("compiledDraftRequest"));
             } else {
@@ -250,6 +251,42 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         }
         mockMvc.perform(get("/api/v1/features/draft/"+ready.at("/draft/draftId").asText())
                 .cookie(ownerCookie)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void nativeMinimumKeepsCurrencyAndNeverOffersToMerge() throws Exception {
+        String request="麻煩做個特徵。我要看提幣，口徑是最小一筆金額，原幣分組，不換匯，粒度是user_id，時間取近1分鐘。";
+        var session=createSession("zh-TW");
+        MockProviderConfig.HANDLER.set(msgs->{throw new AssertionError("No model needed");});
+        var time=sendTurn(session,request,"zh-TW");
+        for(String word:List.of("WITHDRAW","MIN","currency","user_id","UTC 分鐘","不折算"))
+            assertTrue(time.path("assistantReply").asText().contains(word),time.path("assistantReply").asText());
+        assertFalse(time.hasNonNull("draft"));
+        String confirmed=request+"，接受 UTC 分鐘分桶";
+        MockProviderConfig.HANDLER.set(msgs->okResult("""
+                {"action":"CLARIFY","assistantReply":"假說",
+                 "unsupportedConstraints":[{"requestedConcept":"按原幣分組","missingFieldOrCapability":"無法分組",
+                   "reason":"假說：未提供 currency"}],"clarificationQuestions":["請合併所有幣種？"]}
+                """));
+        var refusal=sendTurn(session,confirmed,"zh-TW");
+        assertEquals("NEEDS_CLARIFICATION",refusal.path("status").asText());
+        assertTrue(refusal.path("unsupportedConstraints").isEmpty());
+        assertFalse(refusal.hasNonNull("draft"));
+        assertTrue(refusal.path("assistantReply").asText().contains("來源支援"));
+        assertFalse(refusal.toString().contains("假說"));
+        assertFalse(refusal.toString().contains("合併所有幣種"));
+        MockProviderConfig.HANDLER.set(msgs->okResult(intentJson("PRODUCE_INTENT","draft",
+                List.of("user_id","currency"),"MIN","amount","ROLLING",1,"MINUTE","WITHDRAW",
+                false,"","","HBASE","bdp_rt_feature_store","Synthetic")));
+        var ready=sendTurn(session,confirmed,"zh-TW");
+        assertEquals("READY_FOR_DRAFT",ready.path("status").asText(), ready.path("assistantReply").asText());
+        var compiled=ready.path("compiledDraftRequest");
+        assertEquals(List.of("user_id","currency"),objectMapper.convertValue(compiled.get("dimensions"),List.class));
+        assertEquals("MIN",compiled.path("metricType").asText());
+        assertEquals("WITHDRAW",compiled.path("filterTypeValue").asText());
+        assertEquals(60,compiled.path("windowSizeSeconds").asInt());
+        assertFalse(ready.at("/structuredIntent/useFxConversion").asBoolean(true));
+        assertTrue(compiled.get("lookupDatasourceIds").isEmpty());
     }
 
     @Test
@@ -313,6 +350,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
             if (!dims.contains("currency")) {
                 assertEquals("NEEDS_CLARIFICATION", turn.path("status").asText());
                 assertTrue(turn.path("assistantReply").asText().contains("currency"));
+                assertFalse(turn.path("assistantReply").asText().contains("是否要按"));
                 for (String key : List.of("draft", "structuredIntent", "compiledDraftRequest"))
                     assertFalse(turn.hasNonNull(key));
             } else {

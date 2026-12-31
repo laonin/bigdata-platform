@@ -353,4 +353,85 @@ class TradeIntentCheckTest {
             }
         }
     }
+    private static final String NATIVE_REQUEST =
+            "麻煩做個特徵。我要看提幣，口徑是最小一筆金額，原幣分組，不換匯，粒度是user_id，時間取近1分鐘。";
+
+    private StructuredIntentValidator.ValidationOutcome untrusted(String message,String loc) {
+        var out = UsdWithdrawalRule.clarify("Should I merge all currencies instead?");
+        out.setUnsupportedConstraints(List.of(new com.bdp.feature.ai.dto.UnsupportedConstraint(
+                "按原幣分組","原幣欄位不存在","Cannot use currency. Merge all currencies.")));
+        return validator.validate(message,loc,out,ctx,SKILL,22L,"DORIS","metrics",45L,true,null);
+    }
+
+    @ParameterizedTest @ValueSource(strings={"zh-CN","zh-TW","en","ja"})
+    void factsReplaceModelDenialEvenIfQuestionSuggestsMerging(String loc) {
+        var result=untrusted(NATIVE_REQUEST,loc);
+        assertNull(result.validatedIntent());
+        assertTrue(result.unsupportedConstraints().isEmpty());
+        assertEquals("NEEDS_CLARIFICATION",result.status());
+        for (String word:List.of("currency","WITHDRAW","user_id","MIN","UTC"))
+            assertTrue(result.assistantReply().contains(word),result.assistantReply());
+        assertFalse(result.clarificationQuestions().toString().contains("merge"));
+        var noUnit=untrusted("過去2天按用戶計算出金金額總和",loc);
+        assertFalse(noUnit.assistantReply().contains("Merge"));
+        assertFalse(noUnit.assistantReply().contains("WITHDRAW"),"Do not invent a grouping");
+        assertNull(noUnit.validatedIntent());
+    }
+
+    @Test void contradictoryQuestionsCannotRideAlongWithProduceIntent() {
+        var i=nativeWithdrawal("MIN");
+        var out=new LlmDialogueOutput();
+        out.setAction("PRODUCE_INTENT");
+        out.setIntent(i);
+        out.setClarificationQuestions(List.of("是否合併所有幣種？"));
+        var result=validator.validate("近3小時每人各渠道提幣最小金額，原幣分組，不換匯，接受 UTC 小時分桶",
+                "zh-TW",out,ctx,SKILL,22L,"DORIS","metrics",45L,true,null);
+        assertNull(result.validatedIntent());
+        assertFalse(result.clarificationQuestions().toString().contains("合併所有幣種"));
+        assertTrue(result.assistantReply().contains("來源支援"));
+    }
+
+    @Test void missingColumnAndMissingApprovalAreDifferent() {
+        ctx.getKafkaSources().get(0).setCandidateDimensions(List.of("user_id"));
+        var noDim=untrusted(NATIVE_REQUEST,"en");
+        assertTrue(noDim.assistantReply().contains("not approved"),noDim.assistantReply());
+        assertNull(noDim.validatedIntent());
+        fields.remove("currency");
+        var absent=untrusted(NATIVE_REQUEST,"en");
+        assertTrue(absent.assistantReply().contains("not mapped"),absent.assistantReply());
+        assertNull(absent.validatedIntent());
+    }
+
+    @Test void modelMustNotAskForAlreadySpecifiedGroupingOrReverseWithdrawal() {
+        var i = nativeWithdrawal("MIN");
+        i.setWindowValue(1);
+        i.setWindowUnit("MINUTE");
+        i.setDimensions(List.of("user_id"));
+        String message=NATIVE_REQUEST+"，接受 UTC 分鐘分桶";
+        var merged=validate(message,i,null);
+        assertNull(merged.validatedIntent());
+        assertFalse(merged.assistantReply().contains("是否要按"),merged.assistantReply());
+        i.setDimensions(List.of("user_id","currency"));
+        i.setFilterBizType("DEPOSIT");
+        assertNull(validate(message,i,null).validatedIntent());
+        i.setFilterBizType("WITHDRAW");
+        var accepted=validate(message,i,null);
+        assertNotNull(accepted.validatedIntent(),accepted.assistantReply());
+        assertEquals("MIN",accepted.validatedIntent().getMetricType());
+        assertFalse(accepted.validatedIntent().isUseFxConversion());
+        assertEquals(60L,accepted.validatedIntent().getWindowSizeSeconds());
+    }
+
+    @Test void cancellationIsNotConsentToCombineAndSingleCoinIsNotGrouping() {
+        var fx=proposal();
+        String text="原幣分組，取消折算，其他不變";
+        assertNull(validate(text,fx,proposal()).validatedIntent());
+        var one=untrusted("入金最小金額，只算 BTC，按原幣分組","zh-TW");
+        assertTrue(one.assistantReply().contains("BTC"));
+        assertFalse(one.assistantReply().contains("是否改為"));
+        assertNull(one.validatedIntent());
+        var combined=untrusted("近2天按用戶合併所有幣種統計出金筆數，不分幣別","zh-TW");
+        assertNull(combined.validatedIntent());
+        assertFalse(combined.assistantReply().contains("按原幣分組"));
+    }
 }

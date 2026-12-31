@@ -149,6 +149,14 @@ public class StructuredIntentValidator {
                                CrossSourceMetadataContext metadata, FeatureDevSkillRegistry.SkillDefinition skill,
                                Long preferredDatasourceId, String preferredStorageType, String preferredTargetTable,
                                Long verifiedSinkId, boolean explicitSink, StructuredFeatureIntent previous) {
+        return validate(userMessage, requestedLocale, output, metadata, skill, preferredDatasourceId,
+                preferredStorageType, preferredTargetTable, verifiedSinkId, explicitSink, previous, false);
+    }
+
+    ValidationOutcome validate(String userMessage, String requestedLocale, LlmDialogueOutput output,
+                               CrossSourceMetadataContext metadata, FeatureDevSkillRegistry.SkillDefinition skill,
+                               Long preferredDatasourceId, String preferredStorageType, String preferredTargetTable,
+                               Long verifiedSinkId, boolean explicitSink, StructuredFeatureIntent previous, boolean platformRule) {
         String loc = AiLocalizedTextBuilder.resolveLocale(requestedLocale, userMessage);
         List<String> questions = sanitizeList(output.getClarificationQuestions());
         List<UnsupportedConstraint> unsupported = sanitizeConstraints(output.getUnsupportedConstraints());
@@ -274,10 +282,10 @@ public class StructuredIntentValidator {
                             "Single-currency row filtering (" + matchedExpr + ") is not yet supported by the compiler; only grouping by currency or converting all currencies to USD via dim_fx_rate is supported.")
             ));
             questions = List.of(AiLocalizedTextBuilder.msg(loc,
-                    "是否改為「按 currency 分組統計各幣種」，或改為全部折算為 USD 統計？",
-                    "是否改为「按 currency 分组统计各币种」，或改为全部折算为 USD 统计？",
-                    "currency 別グループ化集計、または全通貨の USD 換算集計に変更しますか？",
-                    "Would you like to group by currency instead, or convert all currencies to USD?"));
+                    "幣別分組無法替代指定幣種篩選。保留這項限制時不會產稿。",
+                    "币种分组无法替代指定币种过滤。保留这项限制时不会生成草稿。",
+                    "通貨別の集計は通貨フィルターの代わりにはなりません。この条件のままでは未作成です。",
+                    "Grouping by currency cannot replace a single-currency filter. No draft while this filter is required."));
             issues.add("Unsupported currency value filter: " + matchedExpr);
             return new ValidationOutcome(
                     "NEEDS_CLARIFICATION",
@@ -340,6 +348,21 @@ public class StructuredIntentValidator {
                     AiLocalizedTextBuilder.buildClarifySummary(loc, unsupported, questions),
                     questions, unsupported, issues, null, resolvedKafka, null
             );
+        }
+
+        String compact = UsdWithdrawalRule.compact(msgText);
+        boolean grouped = TradeIntentCheck.byCurrency(compact);
+        String missingCurrency = grouped ? CurrencyReview.unavailable(loc, approvedFields, candidateSet) : null;
+        boolean rejected = "REJECT".equals(output.getAction());
+        boolean diagnostic = rejected || "CLARIFY".equals(output.getAction()) || !unsupported.isEmpty() || !questions.isEmpty();
+        var requestedWindow = TradeWindow.read(compact);
+        boolean pendingTime = grouped && requestedWindow!=null && !requestedWindow.days()
+                && !requestedWindow.accepted(compact) && !rejected;
+        if (missingCurrency!=null || diagnostic && (pendingTime || !platformRule && CurrencyReview.related(unsupported,questions))) {
+            String reason=missingCurrency!=null ? missingCurrency : CurrencyReview.guidance(loc,compact);
+            return new ValidationOutcome(rejected ? "REJECTED" : "NEEDS_CLARIFICATION",
+                    reason, List.of(reason), List.of(), List.of("Currency scope requires review"),
+                    null, resolvedKafka, null);
         }
 
         // Guard 3: Honor model's explicit REJECT / CLARIFY or non-empty unsupportedConstraints
@@ -638,18 +661,12 @@ public class StructuredIntentValidator {
         if (!differences.isEmpty()) {
             issues.add("Request differs from proposed aggregation");
             if (differences.contains("currency")) {
-                questions.add(0, AiLocalizedTextBuilder.msg(loc,
-                        "未產稿。幣別分組與需求不一致。請確認是否要按 currency 分組，與換匯分開設定。",
-                        "未生成草稿。币种分组与需求不一致。请确认是否按 currency 分组，与换汇分开设置。",
-                        "通貨の集計単位が一致しません。換算とは別に、currency 別に集計するか確認してください。",
-                        "No draft. Currency grouping differs from the request. Check grouping by currency separately from conversion."));
+                questions.add(0, CurrencyReview.guidance(loc,compact));
             } else questions.add(0, AiLocalizedTextBuilder.msg(loc, "未產稿。請核對需求與計算條件的差異",
                     "未生成草稿。请核对需求与计算条件的差异", "未作成です。依頼と集計条件の違いを確認してください",
                     "No draft. Check where the proposed calculation differs from your request") + " · " + String.join(", ", differences));
         }
 
-        String compact = UsdWithdrawalRule.compact(msgText);
-        var requestedWindow = TradeWindow.read(compact);
         String windowIssue = null;
         if (requestedWindow != null) {
             windowIssue = requestedWindow.check(loc, compact, windowType, raw.getWindowUnit(), windowSizeSeconds);
@@ -664,7 +681,10 @@ public class StructuredIntentValidator {
         }
         if (windowIssue != null) {
             issues.add("Unconfirmed or incompatible event bucket boundary");
-            if (differences.contains("currency")) windowIssue = questions.remove(0)+" "+windowIssue;
+            if (differences.contains("currency")) {
+                String currencyIssue=questions.remove(0);
+                windowIssue=currencyIssue.contains(windowIssue) ? currencyIssue : currencyIssue+" "+windowIssue;
+            }
             questions.add(0, windowIssue);
         }
 

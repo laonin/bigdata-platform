@@ -85,6 +85,13 @@ record TradeWindow(String literal, long seconds, boolean days, boolean multiple)
                 "如接受，请编辑完整需求并写明“近"+seconds/86400+"天”后重发。",
                 "同意する場合、依頼全体を「直近"+seconds/86400+"日」に修正して再送してください。",
                 " If acceptable, resubmit the full request specifying "+seconds/86400+" days.");
+        if (prior==0) {
+            range = msg(loc,
+                    "。僅計算本分鐘開始至各組最近合格事件，回補至截止時刻，未涵蓋完整 60 秒。",
+                    "。仅计算本分钟开始到各组最近合格事件，回补到截止时刻，未覆盖完整 60 秒。",
+                    "。この分の開始から最終対象イベント（再計算は締切）までで、直近 60 秒ではありません。",
+                    " buckets. Only this minute up to the latest eligible event (backfill cutoff), not the full 60 seconds.");
+        }
         if (prior==1) {
             range = msg(loc,
                     "。只涵蓋前一整桶及當前桶至各組最近合格事件（回補至截止時刻），無法精確回推整段時長。",

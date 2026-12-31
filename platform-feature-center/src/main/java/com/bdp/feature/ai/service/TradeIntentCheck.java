@@ -17,7 +17,7 @@ final class TradeIntentCheck {
     private static final Pattern COMBINED = Pattern.compile(
             "(?:不(?:要|再)?(?:按|分|區分|区分|依)|忽略|跨)(?:原)?(?:[幣币][種种別别]?|currency)"
             + "|通貨(?:を問わず|別にしない|で分けない)|(?:withoutgroupingby|notgroupby|notgroupedby|notby|regardlessof)currency|acrosscurrencies");
-    private static final Pattern NATIVE = Pattern.compile("原[幣币值]|不(?:得|需|要|用|做)?(?:折|[換换])|未[換换]算"
+    private static final Pattern NATIVE = Pattern.compile("原[幣币值]|取消(?:折|[換换])|不(?:得|需|要|用|做)?(?:折|[換换])|未[換换]算"
             + "|換算しない|換算なし|(?:no|without)(?:fx|conversion)|donotconvert|unconverted|nativecurrency|originalcurrency");
     private static final Pattern CONVERT = Pattern.compile(
             "(?:折(?:合|算)?|[換换]算)(?:[為为成]|到)?(?:usd|u|美[金元])|(?:convert(?:ed)?to|in)usd|米ドル換算");
@@ -28,6 +28,22 @@ final class TradeIntentCheck {
             "MIN", Pattern.compile("最小|最低|min(?:imum)?(?:amount|value|withdraw|deposit|\\b)"),
             "SUM", Pattern.compile("[總总]金?[額额]|加[總总]|合[計计]|[總总]和|累[計计]金[額额]|sum|totalamount"),
             "COUNT", Pattern.compile("次[數数]|[筆笔][數数]|件数|count|numberof(?:transactions|deposits|withdrawals)"));
+
+    static boolean byCurrency(String text) {
+        return SEPARATE.matcher(COMBINED.matcher(text).replaceAll(" ")).find();
+    }
+
+    static boolean combined(String text) {
+        return COMBINED.matcher(text).find();
+    }
+
+    static boolean conversionRequested(String text) {
+        return CONVERT.matcher(text.replaceAll("(?:取消|不(?:得|需|要|用|做)?)(?:折|[換换]算)(?:合|算|[為为成])?(?:usd|u|美[金元])", "")).find();
+    }
+
+    static boolean nativeAmount(String text) {
+        return NATIVE.matcher(text).find();
+    }
 
     static String confirmedTerms(String text, TradeScope scope, String locale) {
         var terms = new ArrayList<String>();
@@ -62,11 +78,14 @@ final class TradeIntentCheck {
         var scope = TradeScope.read(text);
         boolean fx = raw.isUseFxConversion();
         boolean nativeAmount = NATIVE.matcher(text).find();
-        boolean convert = CONVERT.matcher(text.replaceAll("不(?:得|需|要|用|做)?(?:折|[換换]算)(?:合|算|[為为成])?(?:usd|u|美[金元])", "")).find();
-        boolean combined = COMBINED.matcher(text).find();
-        boolean separate = SEPARATE.matcher(COMBINED.matcher(text).replaceAll(" ")).find();
+        boolean convert = conversionRequested(text);
+        boolean combined = combined(text);
+        boolean separate = byCurrency(text);
         boolean groupsCurrency = dimensions.contains("currency");
         if (separate && !groupsCurrency || combined && groupsCurrency || combined && separate)
+            errors.add("currency");
+        if (nativeAmount && !"COUNT".equals(metric) && !groupsCurrency
+                && (previous != null && previous.isUseFxConversion() || text.contains("取消折") || text.contains("取消換") || text.contains("取消换")))
             errors.add("currency");
         if (nativeAmount && fx || convert && (!fx || nativeAmount || "COUNT".equals(metric))
                 || scope.unsupportedTarget()) errors.add("currency / FX");
