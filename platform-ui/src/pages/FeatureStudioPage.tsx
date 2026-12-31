@@ -116,7 +116,7 @@ interface FeatureStudioPageProps {
   aiCatalog?:'denied'|'loading'|'error'|'ready';
   retryAiCatalog?:()=>Promise<void>;
   jobRead:JobRead;
-  readJobs?:()=>Promise<ComputeJob[]|undefined>;
+  readJobs?:(signal?:AbortSignal,review?:boolean)=>Promise<ComputeJob[]|undefined>;
   features: FeatureMeta[];
   userRole?: UserRole;
   initialized?: boolean;
@@ -727,7 +727,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const targetJob=canUseJob(candidate)?candidate:undefined;
   const [changedJob,setChangedJob]=useState<number>();
   const attached=useRef(true);
-  useEffect(()=>{attached.current=true;return ()=>{attached.current=false}},[]);
+  React.useLayoutEffect(()=>{attached.current=true;return ()=>{attached.current=false}},[]);
   const jobAccess={jobs:visibleJobs,jobRead,changedJob,refreshJobs:readJobs?async()=>{
     if(checkingJobs||checking.current)return false;
     setChangedJob(undefined);
@@ -738,7 +738,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const recheck=async(job:ComputeJob,sourceId:number,rebuild=false)=>{
     const host=(document.activeElement as HTMLElement|null)?.closest('form, #manual-review, [data-testid="ai-draft-review-panel"]');
     setChangedJob(undefined);
-    const latest=await readJobs?.();
+    // Use the existing before/after permission checks for draft submissions.
+    const latest=rebuild ? await readJobs?.() : await readJobs?.(undefined,true);
     if (!attached.current)return false;
     if(!latest || !sameJobAttempt(job,latest,{id:sourceId,environmentId:job.environmentId},rebuild)){
       setChangedJob(job.id);
@@ -970,6 +971,23 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   React.useLayoutEffect(() => { activeReviews.current = {aiDraft,draft}; }, [aiDraft,draft]);
   const stillReviewing = (review: FeatureDraftResponse, ai: boolean) => attached.current &&
     (ai ? activeReviews.current.aiDraft : activeReviews.current.draft) === review;
+  // Invalidate in-flight checks on every committed change, including A -> B -> A.
+  // Neither a matching draft reference nor matching final text renews consent.
+  const aiReviewEpoch = useRef(0);
+  const manualReviewEpoch = useRef(0);
+  const [interrupted,setInterrupted] = useState<string>();
+  const beginReviewCheck = (review: FeatureDraftResponse, ai: boolean) => {
+    const epoch = ai ? aiReviewEpoch : manualReviewEpoch;
+    const start = epoch.current;
+    setInterrupted(undefined);
+    return () => {
+      if (!stillReviewing(review,ai)) return false;
+      if (start === epoch.current) return true;
+      if (ai) setFxAccepted(false);
+      setInterrupted(revisionKey(review));
+      return false;
+    };
+  };
   const reviewBlocked = (review: FeatureDraftResponse) => !validRevision(review.revision) ||
     rejectedReviews.has(revisionKey(review));
   const blockConflict = (err: unknown, review: FeatureDraftResponse, ai: boolean) => {
@@ -1011,11 +1029,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   const handleValidateAiScripts = async () => {
     if (isViewer || !aiDraft || reviewBlocked(aiDraft) || aiValidating || aiConfirming || aiDraft.fxReviewRequired) return;
+    const current = beginReviewCheck(aiDraft,true);
     setAiValidating(true);
     try {
       const effectivePython = isAdmin ? aiEditedPython : aiDraft?.pythonScript || aiEditedPython;
       const res = await bdpApi.validateScripts(aiEditedGroovy, effectivePython);
-      if (!stillReviewing(aiDraft,true)) return;
+      if (!current()) return;
       setAiValidation(res);
       if (res.valid && aiDraft) {
         try {
@@ -1048,7 +1067,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const ai = mode === 'ai';
     const review = ai ? aiDraft : draft;
     if (ai && (refreshingList || codeConflict || outdated || (fxPreview && !aiDryRunBackfill && !fxAccepted)))return;
-    if ((!ai && (staleDraft || generating)) || !review || review.fxReviewRequired || !act('features:feature:confirm') || isViewer || (ai ? aiSending || aiConfirming : confirming)) return;
+    if ((!ai && (staleDraft || generating)) || !review || review.fxReviewRequired || !canConfirm || (ai ? aiSending || aiConfirming : confirming)) return;
+    if ((ai ? aiValidation : validation)?.valid === false) return;
     if (reviewBlocked(review) || (ai ? aiValidating : validating)) return;
     const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
     const boundJob = draftJob(review);
@@ -1057,11 +1077,17 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       onNotify('error', t('feat.draftJobMismatch'));
       return;
     }
+    const current = beginReviewCheck(review,ai);
     const setBusy = ai ? setAiConfirming : setConfirming;
     checking.current=true;
     setBusy(true);
     try {
-      if(!dryRun && (!boundJob || !await recheck(boundJob,review.datasourceId)))return;
+      if (!dryRun && (!boundJob || !await recheck(boundJob,review.datasourceId))) {
+        if (ai && stillReviewing(review,true)) setFxAccepted(false);
+        return;
+      }
+      // Last synchronous gate before either PUT (save only) or POST (confirm).
+      if (!current()) return;
       const groovy = ai ? aiEditedGroovy : editedGroovy;
       const python = ai ? aiEditedPython : editedPython;
       const groovyChanged = groovy !== review.groovyScript;
@@ -1209,11 +1235,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
   const handleValidateScripts = async () => {
     if (isViewer || !draft || reviewBlocked(draft) || validating || confirming || draft.fxReviewRequired || staleDraft || generating) return;
+    const current = beginReviewCheck(draft,false);
     setValidating(true);
     try {
       const effectivePython = isAdmin ? editedPython : draft?.pythonScript || editedPython;
       const res = await bdpApi.validateScripts(editedGroovy, effectivePython);
-      if (!stillReviewing(draft,false)) return;
+      if (!current()) return;
       setValidation(res);
       if (res.valid && draft) {
         const revised = await saveScripts(draft,false,editedGroovy,editedPython);
@@ -1368,7 +1395,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     if(aiJobPick===undefined && aiJob)setAiJobPick(aiJob.id);
   },[aiJobPick,aiJob?.id]);
   // Omitting jobId on an existing session means "reuse the old job" on the server.
-  const aiScope=JSON.stringify([aiSource?.id,aiSource?.version,aiOutput?.id,aiOutput?.version,aiTable,aiJob?.id]);
+  // readJobs temporarily hides the list. Keep the selected identity for comparison
+  // only. Eligibility still requires the live job and sameJobAttempt on return.
+  const scopeJobId=aiConfirming && jobRead==='loading' ? aiJobPick : aiJob?.id;
+  const aiScope=JSON.stringify([aiSource?.id,aiSource?.version,aiOutput?.id,aiOutput?.version,aiTable,scopeJobId]);
   // Same lifetime and environment boundary as the existing feature scratchpad.
   React.useLayoutEffect(()=>{
     if(notes){
@@ -1404,9 +1434,6 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   },[rejectedDraft,serverConflict]);
   const codeConflict=serverConflict || listCheck?.kind==='code';
   const fxPreview=!!aiDraft?.coreLogicSummary.fxQualifier;
-  useEffect(()=>{
-    setFxAccepted(false);
-  },[aiDraft,aiScope,aiInput,aiEditedGroovy,aiEditedPython,aiDryRunBackfill,catalogReady,aiError]);
   function invalidateBinding(){
     resetUndo();
     cancelDetail();
@@ -1441,6 +1468,23 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const outdated = !!aiDraft && (!!reply || !catalogReady || (localResult ? localKey!==requestScope :
     aiDraft.datasourceId!==aiSource?.id || aiDraft.sinkDatasourceId!==aiOutput?.id ||
     aiDraft.coreLogicSummary.targetTable!==aiTable || !!aiInput.trim() || !!aiError || (aiScopeAtSend!=null && aiScopeAtSend!==aiScope)));
+  const aiReviewJob = aiDraft && picks[aiDraft.draftId];
+  const manualReviewJob = draft && picks[draft.draftId];
+  const aiSinkAvailable = availableSink(aiDraft?.sinkDatasourceId);
+  const manualSinkAvailable = availableSink(draft?.sinkDatasourceId);
+  React.useLayoutEffect(()=>{
+    aiReviewEpoch.current++;
+    setFxAccepted(false);
+  },[subTab,ai,canConfirm,isViewer,isAdmin,aiSessionId,aiDraft,aiScope,aiScopeAtSend,aiInput,reply,
+    aiEditedGroovy,aiEditedPython,aiDryRunBackfill,aiValidation,aiError,aiSending,catalogReady,
+    outdated,refreshingList,codeConflict,listCheck?.kind,listCheck?.incomplete,aiSinkAvailable,
+    aiJobPick,aiReviewJob,rejectedReviews]);
+  React.useLayoutEffect(()=>{aiReviewEpoch.current++;},[fxAccepted]);
+  React.useLayoutEffect(()=>{
+    manualReviewEpoch.current++;
+  },[subTab,reviewing,canConfirm,isViewer,isAdmin,draft,requestKey,staleDraft,generating,selectedJobId,
+    editedGroovy,editedPython,dryRunBackfill,validation,manualSinkAvailable,manualReviewJob,rejectedReviews]);
+
   const pending = checkingReply || aiSending || aiConfirming || aiValidating || aiHistoryLoading;
   const openBindings=()=>{
     setAiOptionsOpen(true);
@@ -1854,6 +1898,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             requestAnimationFrame(()=>document.getElementById(ai?'ai-review':'manual-review')?.scrollIntoView({block:'start'}));
           }}/>}
           {opts.confirmTestId==='ai-confirm-btn' && !refreshingList && codeConflict && <AiConflictLink/>}
+          {interrupted===revisionKey(opts.activeDraft) && <p role="alert" data-testid="review-interrupted"
+            className="text-sm text-amber-800 dark:text-amber-300">{revisionText('interrupted')}</p>}
           {opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && canConfirm &&
             <label className="ai-fx-consent" data-testid="ai-fx-consent">
               <input type="checkbox" checked={fxAccepted} disabled={blocked||opts.disabled||opts.isConfirming}
