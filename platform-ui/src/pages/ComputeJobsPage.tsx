@@ -1,4 +1,5 @@
 import type {Deployment, Review} from './offline/integration/deployment';
+import {actionCopy, JobActionStatus, useJobActions} from './JobActionStatus';
 import {JobDiagnostic} from './JobDiagnostic';
 import {jobState as stateOf,matchesJob,jobStateKey,jobGuidance} from '../utils/jobSearch';
 import {JobBindings} from './JobBindings';
@@ -77,7 +78,8 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   onRefresh, readJobs, reviewDeployment,
   onNotify,
 }) => {
-  const { t, formatDateTime, formatNumber } = useI18n();
+  const { t, locale, formatDateTime, formatNumber } = useI18n();
+  const copy = actionCopy[locale];
   const { act } = usePermission();
   const launch = act('jobs:job:launch');
   const sync = act('jobs:job:sync');
@@ -124,7 +126,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   const [stopTarget, setStopTarget] = useState<ComputeJob | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const [busyJobId, setBusyJobId] = useState<number | null>(null);
+  const actions = useJobActions(jobs, environmentId, initialized, onRefresh);
 
   useEffect(() => {
     if (openMenuJobId === null) return;
@@ -205,45 +207,27 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
     });
   }
 
-  const handleSync = async (id: number, manual?: ComputeJob) => {
+  const handleSync = (job: ComputeJob, manual = false) => {
     if (!(manual ? reconcile : sync)) return;
-    setBusyJobId(id);
-    try {
-      const appId = manual && window.prompt(t('jobs.applicationId'), manual.externalAppId ?? '')?.trim();
-      if (manual && !appId) return;
-      const updated = manual?.activeAttemptId && appId
-        ? await bdpApi.reconcileJob(id, manual.activeAttemptId, appId)
-        : await bdpApi.syncJob(id);
-      onNotify(
-        'info',
-        t('jobs.toastSyncOk', { status: formatJobStatus(stateOf(updated)).text }),
-        updated.flinkJobId || updated.jobCode,
-      );
-      await onRefresh();
-    } catch (err) {
-      onNotify('error', t('jobs.toastSyncFail'), err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyJobId(null);
+    if (manual) {
+      const attempt = job.activeAttemptId;
+      const appId = window.prompt(t('jobs.applicationId'), job.externalAppId ?? '')?.trim();
+      if (!attempt || !appId) return;
+      void actions.run(job, 'checking', () => bdpApi.reconcileJob(job.id, attempt, appId));
+    } else {
+      void actions.run(job, 'checking', () => bdpApi.syncJob(job.id));
     }
   };
 
   // A list replacement must invalidate a confirmation opened on the old snapshot.
-  const stopCurrent=!!stopTarget && cancel && initialized && !loadError && jobs.includes(stopTarget);
+  const repeatingStop = !!stopTarget && stateOf(stopTarget) === 'CANCEL_REQUESTED';
+  const stopCurrent = !!stopTarget && cancel && initialized && !loadError &&
+    jobs.includes(stopTarget) && !actions.phases[stopTarget.id];
   useEffect(()=>{if(!stopCurrent)setStopTarget(null)},[stopCurrent]);
-  const handleConfirmStop = async () => {
+  const handleConfirmStop = () => {
     if (!stopTarget || !stopCurrent) return;
-    const targetId = stopTarget.id;
-    setBusyJobId(targetId);
-    try {
-      await bdpApi.cancelJob(targetId);
-      onNotify('info', t('jobs.toastStopOk'), stopTarget.jobName);
-      setStopTarget(null);
-      await onRefresh();
-    } catch (err) {
-      onNotify('error', t('jobs.toastStopFail'), err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyJobId(null);
-    }
+    setStopTarget(null);
+    void actions.run(stopTarget, 'stopping', () => bdpApi.cancelJob(stopTarget.id));
   };
 
   const handleCopyJobId = async (flinkJobId: string) => {
@@ -358,6 +342,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
           </div>
         ) : !initialized ? (
           <div className="space-y-3.5">
+            <p role="status" className="bd-muted" data-testid="job-list-reading">{copy.reload}</p>
             {[0, 1, 2].map((idx) => (
               <div key={idx} className="surface-card rounded-2xl p-5 animate-pulse space-y-3">
                 <div className="h-4 w-1/3 rounded bg-slate-200 dark:bg-slate-800" />
@@ -380,6 +365,8 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
           </tr></thead><tbody>
             {listing.map((job) => {
               const effectiveStatus = stateOf(job);
+              const phase = actions.phases[job.id];
+              const requested = effectiveStatus === 'CANCEL_REQUESTED';
               const isActive = ACTIVE_JOB_STATES.has(effectiveStatus);
               const isStoppable =
                 !(job.activeAttemptId!=null && !job.attemptStatus) &&
@@ -425,6 +412,11 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                       else closeDetail(job.id);
                     }}}>
                     <JobDiagnostic job={job} environment={environment} back={()=>closeDetail(job.id)}/>
+                    {phase ? (
+                      <JobActionStatus phase={phase} detach={() => actions.detach(job)} refresh={onRefresh}/>
+                    ) : requested && (
+                      <p role="status" className="text-sm" data-testid="job-stop-unconfirmed">{copy.requested}</p>
+                    )}
                     <div className="flex gap-2 items-center flex-wrap justify-between">
                       <b>{mode} {mode&&EXPERIMENTAL_FLINK_MODES.has(mode)&&t('badge.experimental')}</b>
                       {/* Action Bar */}
@@ -432,22 +424,22 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                         {sync && (
                           <button
                             type="button"
-                            disabled={busyJobId === job.id}
-                            onClick={() => handleSync(job.id)}
+                            disabled={!!phase}
+                            onClick={() => handleSync(job)}
                             className="min-h-[42px] px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-sm font-semibold inline-flex items-center gap-2 transition disabled:opacity-60"
                           >
-                            <RefreshCw className={`w-4 h-4 ${busyJobId === job.id ? 'animate-spin' : ''}`} />
+                            <RefreshCw className={`w-4 h-4 ${phase === 'checking' ? 'animate-spin' : ''}`} />
                             <span>{t('jobs.syncBtn')}</span>
                           </button>
                         )}
 
                         {reconcile && isStoppable && job.activeAttemptId && mode && EXPERIMENTAL_FLINK_MODES.has(mode) && (
-                          <button type="button" disabled={busyJobId === job.id}
+                          <button type="button" disabled={!!phase}
                             className="text-sm font-semibold text-sky-700 dark:text-sky-300"
-                            onClick={() => handleSync(job.id, job)}>{t('jobs.reconcile')}</button>
+                            onClick={() => handleSync(job, true)}>{t('jobs.reconcile')}</button>
                         )}
 
-                        {(flinkUiUrl || (cancel && isStoppable)) && (
+                        {(flinkUiUrl || (cancel && isStoppable && !phase)) && (
                           <div className="relative" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
@@ -495,7 +487,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                                     </a>
                                   ))}
 
-                                {cancel && isStoppable && (
+                                {cancel && isStoppable && !phase && (
                                   <button
                                     type="button"
                                     role="menuitem"
@@ -507,7 +499,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
                                     className="w-full min-h-[42px] px-3.5 py-2.5 text-sm text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15 flex items-center gap-2 text-left transition"
                                   >
                                     <StopCircle className="w-4 h-4 shrink-0" />
-                                    <span>{t('jobs.stopJob')}</span>
+                                    <span>{requested ? copy.repeat : t('jobs.stopJob')}</span>
                                   </button>
                                 )}
                               </div>
@@ -579,12 +571,16 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
         open={stopCurrent}
         title={t('jobs.stopConfirmTitle')}
         description={
-          stopTarget ? t('jobs.stopConfirmDesc', { name: stopTarget.jobName, code: stopTarget.jobCode }) : ''
+          stopTarget && <>
+            <strong className="block mb-2">{environment} · #{stopTarget.id}
+              {stopTarget.activeAttemptId != null && ' · '+t('ux.jobAttempt')+' #'+stopTarget.activeAttemptId}</strong>
+            {repeatingStop && <span className="block mb-2">{copy.requested}</span>}
+            {t('jobs.stopConfirmDesc', { name: stopTarget.jobName, code: stopTarget.jobCode })}
+          </>
         }
-        confirmLabel={t('jobs.stopConfirmBtn')}
+        confirmLabel={repeatingStop ? copy.repeat : t('jobs.stopConfirmBtn')}
         cancelLabel={t('common.cancel')}
         destructive
-        busy={stopTarget !== null && busyJobId === stopTarget.id}
         onCancel={() => setStopTarget(null)}
         onConfirm={handleConfirmStop}
       />
