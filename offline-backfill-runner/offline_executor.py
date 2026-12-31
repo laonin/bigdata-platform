@@ -75,6 +75,24 @@ def dispatch_id(body: dict) -> str:
     return key
 
 
+def sql_stats(record: str | None) -> dict[str, str | int] | None:
+    """僅解碼已知版本的單一計數。匿名管線及 SQLite 共用格式，舊資料不回推。"""
+    if not isinstance(record, str):
+        return None
+    if record == "v1 UNKNOWN":
+        return {"version": 1, "resultSet": "UNKNOWN"}
+    match = re.fullmatch(r"v1 (PRESENT|NONE)(?: (0|[1-9][0-9]{0,18}))?", record)
+    if not match:
+        return None
+    kind, count = match.groups()
+    result = {"version": 1, "resultSet": kind}
+    if count is not None:
+        if int(count) >= 2**63:
+            return None
+        result["returnedRows" if kind == "PRESENT" else "affectedRows"] = int(count)
+    return result
+
+
 @dataclass(frozen=True)
 class TaskExecutionResult:
     """完成嘗試的摘要，錯誤時不聲稱任何外部寫入已回滾。"""
@@ -82,6 +100,7 @@ class TaskExecutionResult:
     status: TaskExecutionStatus
     affected_rows: int = 0
     error_code: str | None = None
+    stats: str | None = None
 
 
 @dataclass(frozen=True)
