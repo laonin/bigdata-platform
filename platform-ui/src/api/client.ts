@@ -411,6 +411,7 @@ export const bdpApi = {
     draftId: string,
     body: {
       expectedRevision: number;
+      alignAggregation?: string;
       promptAdjustment?: string;
       dimensions?: string[];
       metricType?: string;

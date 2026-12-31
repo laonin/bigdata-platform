@@ -4,6 +4,15 @@ import { useI18n } from '../i18n/I18nContext';
 import type { FeatureDraftResponse } from '../types/api';
 
 const text = {
+  fixBeforeConfirm: ['先核對聚合差異','先核对聚合差异','Resolve the aggregation mismatch','集計方法の相違を解消してください'],
+  aggregateConflict: ['儲存的聚合方式不一致','保存的聚合方式不一致','Saved aggregations disagree','保存した集計方法が一致しません'],
+  declared: ['原摘要','原摘要','Draft summary','元の概要'],
+  live: ['即時 Groovy','实时 Groovy','Live Groovy','リアルタイム Groovy'],
+  batch: ['離線 Python','离线 Python','Batch Python','バッチ Python'],
+  unknownMetric: ['無法辨識','无法识别','Unrecognized','判定不能'],
+  fixMetric: ['語法通過不代表計算一致。請修正腳本並重新預檢儲存，再預覽或登記。','语法通过不代表计算一致。请修正脚本并重新预检保存，再预览或登记。','Syntax checks do not verify the calculation. Correct the scripts, validate and save before preview or registration.','構文検証では計算の一致を確認できません。スクリプトを修正し、再検証・保存してからプレビューまたは登録してください。'],
+  alignMetric: ['以兩份腳本的聚合方式更新摘要與累加器，儲存新版','用两份脚本的聚合方式更新摘要与累加器，保存新版','Save a new revision using the scripts’ aggregation for the summary and accumulator','両スクリプトに合わせて概要と集計方式を更新し、新版を保存'],
+  codeRetained: ['不會變更名稱、編碼或腳本文字。儲存後請重新複核。','不会更改名称、编码或脚本文字。保存后请重新复核。','Name, code and scripts stay unchanged. Review again after saving.','名称・コード・スクリプトは変更されません。保存後に再確認してください。'],
   local: ['本機已修改','本地已修改','Local edits','手元で変更'],
   remote: ['新版已修改','新版已修改','Changed remotely','最新版で変更'],
   both: ['兩邊都改過，內容不同','两边都改过，内容不同','Both changed and differ','双方で変更、差分あり'],

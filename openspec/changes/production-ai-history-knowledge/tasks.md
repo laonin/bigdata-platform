@@ -54,3 +54,5 @@
 - [x] QA215 原始結算幣、折算前後門檻及範圍語序。驗收見 docs/ux-review/qa215/matrix.md。
 
 - [x] #23 草稿版本衝突時按腳本核對並支援複製本機內容，見 docs/ux-review/qa216-scripts/matrix.md。
+
+- [x] QA220 #23 核對已保存的即時、離線聚合與摘要。已識別的差異須在預覽與登記前阻擋，手動修訂仍需重新複核。見 docs/ux-review/qa220-aggregation/matrix.md。

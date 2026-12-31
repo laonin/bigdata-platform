@@ -1300,6 +1300,111 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         }
     }
 
+    private JsonNode aggregateEdit(JsonNode draft, String groovy, String python) throws Exception {
+        var res=mockMvc.perform(put("/api/v1/features/draft/"+draft.path("draftId").asText())
+                .header("X-BDP-Environment","default").cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("expectedRevision",draft.path("revision").asInt(),
+                        "editedGroovyScript",groovy,"editedPythonScript",python))))
+                .andExpect(status().isOk()).andReturn();
+        return objectMapper.readTree(res.getResponse().getContentAsByteArray()).path("data");
+    }
+
+    private JsonNode aggregateConfirm(JsonNode draft, boolean dryRun, int expected) throws Exception {
+        String code = "check-"+draft.path("draftId").asText();
+        jdbc.update("INSERT INTO bdp_compute_job(environment_id,job_code,job_name,datasource_ids_json) SELECT 1,?,'QA','[]' WHERE NOT EXISTS (SELECT 1 FROM bdp_compute_job WHERE job_code=?)",code,code);
+        long jobId = jdbc.queryForObject("SELECT id FROM bdp_compute_job WHERE job_code=?",Long.class,code);
+        var res=mockMvc.perform(post("/api/v1/features/draft/"+draft.path("draftId").asText()+"/confirm")
+                .header("X-BDP-Environment","default").cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("expectedRevision",draft.path("revision").asInt(),
+                        "dryRunBackfill",dryRun,"confirmedBy","fixture","jobId",jobId))))
+                .andExpect(status().is(expected)).andReturn();
+        return objectMapper.readTree(res.getResponse().getContentAsByteArray());
+    }
+
+    @Test
+    void rejectInconsistentAggregationBeforeRegistration() throws Exception {
+        var draft=scoped(createSession("zh-CN"),0,"我需要统计最近7天用户出金的最大折U金额",null,true).path("draft");
+        var groovy=draft.path("groovyScript").asText();
+        var python=draft.path("pythonScript").asText();
+        var wrong=python.replace("MAX(CASE WHEN UPPER(t.currency)", "MIN(CASE WHEN UPPER(t.currency)");
+        assertNotEquals(python,wrong);
+        assertTrue(wrong.contains("MAX(fx.rate_conflict)"));
+        var saved=aggregateEdit(draft,groovy,wrong);
+        assertEquals(2,saved.path("revision").asInt());
+        assertEquals("MAX",saved.at("/aggregationReview/declared").asText());
+        assertEquals("MAX",saved.at("/aggregationReview/realtime").asText());
+        assertEquals("MIN",saved.at("/aggregationReview/offline").asText());
+        assertTrue(saved.at("/aggregationReview/conflict").asBoolean());
+        for(boolean preview:List.of(false,true)) {
+            assertEquals("DRAFT_AGGREGATION_CONFLICT",aggregateConfirm(saved,preview,409).path("code").asText());
+            assertEquals(0,featureMetaRepository.count());
+            assertEquals(0,knowledgeRepository.count());
+        }
+    }
+
+    private JsonNode alignMetric(JsonNode draft, String metric, int statusCode) throws Exception {
+        var res=mockMvc.perform(put("/api/v1/features/draft/"+draft.path("draftId").asText())
+                .header("X-BDP-Environment","default").cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("expectedRevision",draft.path("revision").asInt(),
+                        "alignAggregation",metric))))
+                .andExpect(status().is(statusCode)).andReturn();
+        return objectMapper.readTree(res.getResponse().getContentAsByteArray()).path("data");
+    }
+
+    private JsonNode sevenDayMax() throws Exception {
+        return scoped(createSession("zh-CN"),0,"我需要统计最近7天用户出金的最大折U金额",null,true).path("draft");
+    }
+
+    @Test
+    void consistentScriptChangeRequiresExplicitRevisionToUpdateTheAccumulator() throws Exception {
+        var draft=sevenDayMax();
+        String groovy=draft.path("groovyScript").asText().replace("getCurrentMax","getCurrentMin");
+        var first=aggregateEdit(draft,groovy,draft.path("pythonScript").asText());
+        assertEquals("MIN",first.at("/aggregationReview/realtime").asText());
+        assertFalse(first.at("/aggregationReview/canAlign").asBoolean());
+        alignMetric(first,"MIN",409);
+        aggregateConfirm(first,false,409);
+        String python=draft.path("pythonScript").asText().replace("MAX(CASE WHEN UPPER(t.currency)", "min (CASE WHEN UPPER(t.currency)");
+        var second=aggregateEdit(first,groovy,python);
+        assertTrue(second.at("/aggregationReview/canAlign").asBoolean());
+        aggregateConfirm(second,false,409);
+        alignMetric(second,"SUM",409);
+        alignMetric(first,"MIN",409);
+        assertEquals(0,featureMetaRepository.count());
+        var fixed=alignMetric(second,"MIN",200);
+        assertEquals(4,fixed.path("revision").asInt());
+        assertTrue(fixed.at("/coreLogicSummary/formulaDescription").asText().startsWith("MIN("));
+        assertEquals("MIN",fixed.at("/coreLogicSummary/accumulatorType").asText());
+        assertFalse(fixed.at("/aggregationReview/conflict").asBoolean(true));
+        assertEquals(python,fixed.path("pythonScript").asText());
+        assertEquals(groovy,fixed.path("groovyScript").asText());
+        assertEquals(0,knowledgeRepository.count());
+        aggregateConfirm(fixed,false,200);
+        assertEquals("MIN",featureMetaRepository.findAll().get(0).getMetricType());
+    }
+
+    @Test
+    void unchangedAmountsStillConfirm() throws Exception {
+        var draft=sevenDayMax();
+        assertEquals("MAX",draft.at("/aggregationReview/realtime").asText());
+        assertEquals("MAX",draft.at("/aggregationReview/offline").asText());
+        aggregateConfirm(draft,false,200);
+    }
+
+    @Test
+    void commentsDoNotChangeAmounts() throws Exception {
+        var draft=sevenDayMax();
+        String groovy=draft.path("groovyScript").asText().replace("if (window == null)",
+                "// window.getCurrentMin()\n    if (window == null)");
+        String python=draft.path("pythonScript").asText().replace("MAX(CASE WHEN UPPER(t.currency)",
+                "/* MIN(x) AS base_val */ MAX(CASE WHEN UPPER(t.currency)")+"\n# MIN(x) AS base_val\n";
+        var saved=aggregateEdit(draft,groovy,python);
+        assertEquals("MAX",saved.at("/aggregationReview/realtime").asText());
+        assertEquals("MAX",saved.at("/aggregationReview/offline").asText());
+        assertFalse(saved.at("/aggregationReview/conflict").asBoolean(true));
+        aggregateConfirm(saved,false,200);
+    }
+
     @Test
     void dayTermsAreCheckedBeforeCallingTheProvider() throws Exception {
         MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Complete requests use platform rules");});
