@@ -162,6 +162,28 @@ class UsdWithdrawalRuleTest {
         assertNull(UsdWithdrawalRule.statusReview("last 7 days","en",ctx,86L,prior,List.of()));
     }
 
+    @Test void rebindingOnlyRetainsTheBlockAndRechecksNewMappings() {
+        var ctx = context(rates);
+        var prior = UsdWithdrawalRule.parse(FULL,"en",ctx,86L,null,true).getIntent();
+        var pending = UsdWithdrawalRule.statusReview("只看成功","en",ctx,86L,prior,List.of());
+        assertTrue(pending.assistantReply().contains("No verifiable status"));
+        var changed = context();
+        changed.getKafkaSources().get(0).setDatasourceId(91L);
+        var issues = UsdWithdrawalRule.withoutStatusScope(pending.validationIssues());
+        for (String edit : List.of("last 7 days","state=1","只看成功")) {
+            var review = UsdWithdrawalRule.statusReview(edit,"en",changed,91L,null,issues);
+            assertEquals(List.of("STATUS_SCOPE_REQUIRED"),review.validationIssues());
+            assertFalse(review.assistantReply().contains("UTC"));
+            assertNull(review.validatedIntent());
+            issues = review.validationIssues();
+        }
+        var combined = UsdWithdrawalRule.statusReview(FULL+"，只看成功","en",changed,91L,null,issues);
+        assertTrue(combined.assistantReply().contains("usd_rate"));
+        assertNull(combined.validatedIntent());
+        assertNull(UsdWithdrawalRule.statusReview(FULL,"en",changed,91L,null,issues));
+        assertEquals("CLARIFY",UsdWithdrawalRule.parse(FULL,"en",changed,91L,null,true).getAction());
+    }
+
     @Test void disallowsAmbiguousOrIneligibleLookups() {
         for(var ctx : List.of(context(), context(profile),context(lookup(90,"token","currency","liq_weight")),
                 context(lookup(87,"rates","token","usd_rate")), context(lookup(87,"rates","currency","points","usd_rate")),

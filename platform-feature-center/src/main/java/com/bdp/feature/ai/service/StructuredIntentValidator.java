@@ -10,6 +10,7 @@ import com.bdp.feature.service.FeatureBindings;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
 
+import java.text.Normalizer;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -35,10 +36,11 @@ public class StructuredIntentValidator {
     private static final Pattern ORDER_STATUS_FILTER_PATTERN = Pattern.compile(
             "(排除失敗|排除失败|過濾失敗|过滤失败|剔除失敗|剔除失败|去掉失敗|去掉失败|去除失敗|去除失败|"
                     + "失敗訂單|失败订单|失敗的|失败的|成功訂單|成功订单|成功的|成功出金|成功入金|成功交易|成功筆數|成功笔数|成功金額|成功金额|"
-                    + "只要成功|僅成功|仅成功|只算成功|只統計成功|只统计成功|成功狀態|成功状态|訂單狀態|订单状态|"
+                    + "(?:只|僅|仅)(?:看|要|算|計|计|統計|统计|保留)?成功|成功狀態|成功状态|訂單狀態|订单状态|"
                     + "成功した|失敗を除外|失敗除外|成功のみ|ステータス|"
                     + "failed\\s+order|exclude\\s+failed|without\\s+failed|only\\s+success|successful\\s+(withdraw|deposit|order|tx|transaction|count|amount)|"
-                    + "succeeded\\s+(withdraw|deposit|order)|order_status|tx_status|is_success)",
+                    + "succeeded\\s+(withdraw|deposit|order)|order_status|tx_status|is_success|"
+                    + "(?:status|state|result_code|success|[狀状][態态])\\s*(?:[=:<>!]|為|为|等[於于]|\\bin\\b))",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -213,24 +215,15 @@ public class StructuredIntentValidator {
         // Runs BEFORE honoring PRODUCE_INTENT so even if the LLM ignores/misclassifies a constraint, server blocks it.
         String msgText = userMessage == null ? "" : userMessage.trim();
 
-        // Guard 2a: Missing order success/failure status column
-        if (!msgText.isBlank() && ORDER_STATUS_FILTER_PATTERN.matcher(msgText).find() && !hasStatusColumn(approvedFields)) {
+        // A provider can omit additionalFilterFields. Verify the request even when a candidate column exists.
+        if (ORDER_STATUS_FILTER_PATTERN.matcher(Normalizer.normalize(msgText, Normalizer.Form.NFKC)).find()) {
+            boolean candidate = hasStatusColumn(approvedFields);
             unsupported.clear();
             unsupported.add(new UnsupportedConstraint(
                     AiLocalizedTextBuilder.msg(loc, "依訂單成功／失敗狀態過濾", "按订单成功／失败状态过滤", "注文成功／失敗ステータスでの絞り込み", "Order success/failure status filter"),
-                    "order_status / status",
-                    AiLocalizedTextBuilder.msg(loc,
-                            "核准數據源 " + resolvedKafka.getDatasourceCode() + "（表 " + resolvedTable + "）僅含欄位 " + approvedFields + "，缺少訂單狀態欄位，無法排除失敗或僅統計成功訂單。",
-                            "核准数据源 " + resolvedKafka.getDatasourceCode() + "（表 " + resolvedTable + "）仅含字段 " + approvedFields + "，缺少订单状态字段，无法排除失败或仅统计成功订单。",
-                            "承認済みデータソース " + resolvedKafka.getDatasourceCode() + "（テーブル " + resolvedTable + "）のカラムは " + approvedFields + " のみで、注文ステータス項目がないため絞り込みできません。",
-                            "Approved source " + resolvedKafka.getDatasourceCode() + " (table " + resolvedTable + ") only has fields " + approvedFields + " and lacks an order status column; cannot filter failed/successful orders.")
-            ));
-            questions = List.of(AiLocalizedTextBuilder.msg(loc,
-                    "是否改為不區分訂單狀態的全量口徑，或先於 Kafka 數據源補充狀態欄位？",
-                    "是否改为不区分订单状态的全量口径，或先在 Kafka 数据源补充状态字段？",
-                    "ステータスを区別しない全件集計に変更するか、先に Kafka ソースへステータス項目を追加しますか？",
-                    "Would you like to aggregate all orders without status filtering, or add an order status column to the Kafka schema first?"));
-            issues.add("Missing order status column in approved schema: " + approvedFields);
+                    candidate ? "status_filter" : "order_status / status", statusReason(loc, candidate)));
+            questions = List.of(statusRecovery(loc));
+            issues.add(candidate ? "Unverified status mapping and unsupported status filter" : "Missing order status column in approved schema");
             return new ValidationOutcome(
                     "NEEDS_CLARIFICATION",
                     AiLocalizedTextBuilder.buildClarifySummary(loc, unsupported, questions),
@@ -893,6 +886,23 @@ public class StructuredIntentValidator {
             }
         }
         return false;
+    }
+
+    static String statusReason(String locale, boolean statusField) {
+        return statusField ? AiLocalizedTextBuilder.msg(locale,
+                "欄名疑似狀態欄，未核實代碼含義。", "字段名疑似状态字段，未核实代码含义。",
+                "状態列の候補はありますが、コードの意味は未確認です。", "Possible status field found. Its codes are unverified.")
+                : AiLocalizedTextBuilder.msg(locale,
+                "來源缺少可核對的狀態欄。", "来源缺少可核对的状态字段。",
+                "確認可能な状態列がありません。", "No verifiable status column was found.");
+    }
+
+    static String statusRecovery(String locale) {
+        return AiLocalizedTextBuilder.msg(locale,
+                "引擎不支援狀態篩選，未產稿。請核實並選用已篩選的來源。若接受所有狀態，請移除狀態條件再重送完整需求。",
+                "引擎不支持状态筛选，未生成草稿。请核实并选用已筛选的来源。如接受所有状态，请移除状态条件再重新提交完整需求。",
+                "状態の絞り込みは未対応です。下書きはありません。絞り込み済みのソースを確認して選ぶか、全状態を含めてよい場合のみ状態条件を外して依頼全体を再送してください。",
+                "The engine cannot filter by status. No active draft. Verify and select a prefiltered source. If all statuses are acceptable, remove the filter and resubmit the full request.");
     }
 
     static boolean hasStatusColumn(Set<String> approvedFields) {

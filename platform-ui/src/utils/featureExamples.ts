@@ -7,7 +7,7 @@ export function requestsUsdCheck(message:string, previousRule:boolean) {
   const text=message.normalize('NFKC').trim();
   return /折|美元|美金|米ドル|[换換]算|(?:in|to)\s+usd/i.test(text) ||
     (previousRule && /截至|截止|當下|当下|現在|现在|今日|今天|現時点|今まで|小[時时]|時間|\b(now|today|hours?|hrs?)\b/i.test(text)) ||
-    (previousRule && /成功|[狀状][態态]|失[敗败]|ステータス|success|succeed|status|result_code|failed/i.test(text)) ||
+    (previousRule && /成功|[狀状][態态]|失[敗败]|ステータス|success|succeed|status|result_code|failed|order_state|state[=:<>!]/i.test(text.replace(/\s+/g,''))) ||
     (previousRule && /^(?:改|修改|按|维度|纬度|維度|緯度|分组|分組|直近|(?:change to )?(?:the )?last )/i.test(text) && !localRule(message));
 }
 

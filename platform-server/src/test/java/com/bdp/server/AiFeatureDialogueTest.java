@@ -796,11 +796,75 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         assertTrue(state.path("currentDraft").isNull());
     }
 
+    @Test
+    void knowledgeBeforeSuccessDoesNotLoseTheMetricOrEnableUndo() throws Exception {
+        String session = createSession("zh-CN");
+        MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
+        var initial = selectedTurn(session, "近3日每位用戶出金折U金額的最大值");
+        assertEquals("KNOWLEDGE_ANSWER", selectedTurn(session,"目前有哪些已上線特徵？").path("status").asText());
+        for (String edit : List.of("只看成功", "order_state=1", "改成7天")) {
+            var turn = selectedTurn(session,edit);
+            assertEquals("USD_WITHDRAWAL_SUCCESS_PENDING:3",turn.path("validationIssues").path(0).asText());
+            assertTrue(turn.path("assistantReply").asText().contains("UTC"));
+            for (String key : List.of("draft","compiledDraftRequest","structuredIntent","restorableTurnIndex"))
+                assertFalse(turn.hasNonNull(key));
+        }
+        mockMvc.perform(get("/api/v1/features/draft/" + initial.path("draft").path("draftId").asText())
+                .cookie(ownerCookie)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void partialRequestCannotTurnAStatusCodeIntoAnUnfilteredDraft() throws Exception {
+        addUnverifiedStatusFields();
+        String session = createSession("zh-CN");
+        MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
+        assertEquals("NEEDS_CLARIFICATION",selectedTurn(session,"最近3日最大折U").path("status").asText());
+        for (String edit : List.of("只看成功", "is_success=true", "改成7天")) {
+            var turn = selectedTurn(session,edit);
+            assertEquals("STATUS_SCOPE_REQUIRED",turn.path("validationIssues").path(0).asText());
+            assertFalse(turn.hasNonNull("draft"));
+            assertFalse(turn.hasNonNull("restorableTurnIndex"));
+        }
+        assertEquals("READY_FOR_DRAFT",selectedTurn(session,"近3日每位用戶出金折U金額的最大值").path("status").asText());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "最近3天用户成功出金的最大金额", "近3日每位用戶最大出金，只看成功", "order_state = 1", "state=0", "result_code=200"
+    })
+    void providerCannotOmitAnUnverifiedStatusFilter(String request) throws Exception {
+        addUnverifiedStatusFields();
+        MockProviderConfig.HANDLER.set(messages -> unfilteredMaximum());
+        var blocked = selectedTurn(createSession("zh-CN"),request);
+        assertEquals("NEEDS_CLARIFICATION",blocked.path("status").asText());
+        assertFalse(blocked.hasNonNull("draft"));
+        assertFalse(blocked.hasNonNull("structuredIntent"));
+        assertFalse(blocked.hasNonNull("compiledDraftRequest"));
+        assertTrue(blocked.path("unsupportedConstraints").toString().contains("status"));
+    }
+
+    private void addUnverifiedStatusFields() throws Exception {
+        var source = datasourceRepository.findById(kafkaId).orElseThrow();
+        var schema = objectMapper.readTree(source.getSchemaMetadata());
+        var fields = (com.fasterxml.jackson.databind.node.ObjectNode) schema.path("fields");
+        fields.put("order_state", "INT").put("is_success", "BOOLEAN");
+        source.setSchemaMetadata(objectMapper.writeValueAsString(schema));
+        datasourceRepository.saveAndFlush(source);
+    }
+
+    private FeatureLlmProvider.LlmChatResult unfilteredMaximum() {
+        return okResult(intentJson("PRODUCE_INTENT", "ok", List.of("user_id"), "MAX", "amount",
+                "ROLLING", 3, "DAY", "WITHDRAW", true, "dim_fx_rate", "USD", "HBASE",
+                "bdp_rt_feature_store", "unfiltered"));
+    }
+
     // Opt-in isolated browser test. Only the two AI POST routes reach MockMvc and in-memory H2.
     @Test
-    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after|r85-before|r85-after|r91-before|r91-after|r91-regression|r95-before|r95-after|r102-before|r102-after")
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after|r85-before|r85-after|r91-before|r91-after|r91-regression|r95-before|r95-after|r102-before|r102-after|r125-before|r125-after")
     void withdrawalBrowser() throws Exception {
         MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
+        String mode = System.getProperty("r72.browser");
+        if (mode.equals("r125-before")) MockProviderConfig.HANDLER.set(messages -> unfilteredMaximum());
         var bridge = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
         bridge.createContext("/api/v1/ai/sessions", exchange -> {
             try (exchange) {
@@ -822,12 +886,14 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         });
         bridge.start();
         try {
-            String mode = System.getProperty("r72.browser");
             boolean regression = mode.equals("r91-regression");
-            var phases = regression ? List.of("after","r85-after","r91-after")
+            var phases = mode.equals("r125-after") ? List.of("r95-after","r125-after")
+                    : regression ? List.of("after","r85-after","r91-after")
                     : mode.equals("r102-after") ? List.of("r102-after","r95-after") : List.of(mode);
             for (String phase : phases) {
+                if (phase.startsWith("r125-")) addUnverifiedStatusFields();
                 String script = switch (phase.split("-")[0]) {
+                    case "r125" -> "tests/ai-status-r125.browser.mjs";
                     case "r102" -> "tests/ai-duplicates-r102.browser.mjs";
                     case "r95" -> "tests/ai-undo-r95.browser.mjs";
                     case "r91" -> "tests/ai-window-r91.browser.mjs";
@@ -837,6 +903,10 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
                 var builder = new ProcessBuilder("node", script, phase, String.valueOf(bridge.getAddress().getPort()),
                         String.valueOf(kafkaId), String.valueOf(hbaseSinkId))
                         .directory(new java.io.File("../platform-ui")).inheritIO();
+                if (mode.startsWith("r125-")) {
+                    builder.environment().put("AI_TEST_EPHEMERAL","1");
+                    builder.environment().put("AI_TEST_BUILD","r125");
+                }
                 if (mode.equals("r102-after")) builder.environment().putIfAbsent("AI_TEST_BUILD","r102");
                 if (regression) {
                     builder.environment().put("AI_TEST_BUILD","r91");
