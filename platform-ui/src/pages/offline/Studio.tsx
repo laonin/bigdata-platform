@@ -10,6 +10,7 @@ import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
 import { SettingsDiff } from './ReviewDetails';
 import { previewCopy,type QueryResult } from './previewCopy';
 import { runCopy, runTiming } from './runTiming';
+import { instant, wallClock } from './scheduleTime';
 import { ScriptDiff, ScriptEditor, type EditorRangeReader, type ReplaceSelection, type ReturnToEditor } from './ScriptEditor';
 import { PublishReview } from './PublishReview';
 import { ScriptAssistant } from './ScriptAssistant';
@@ -289,6 +290,26 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     (last.saved?trialRevision(run)===String(last.revision):run.slot?.startsWith('E')) ? last : undefined;
   const unchanged=!!receipt && receipt.doc===task?.draft.script;
   const timing=run?runTiming(run,locale):'';
+  const createdLabel=useMemo(()=>{
+    const zone=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const format=wallClock(zone);
+    return (ms:number)=>{
+      const date=instant(ms);
+      const time=date && format ? format(date)+(zone==='UTC'?'':' '+zone) : '—';
+      return t('off.created')+' '+time;
+    };
+  },[t]);
+  // A task can be edited after the trial. Only the matching receipt pins its zone.
+  const trialZone=receipt?.saved?.inputs?.zone;
+  const businessLabel=useMemo(()=>{
+    const date=instant(run?.bizTime);
+    const label=t('off.biz')+' ';
+    if(!date)return label+'—';
+    const format=wallClock(trialZone);
+    if(format)return label+format(date)+(trialZone==='UTC'?'':' '+trialZone);
+    const unknown={'zh-TW':'原時區未提供','zh-CN':'原时区未提供',en:'Original zone unavailable',ja:'元の時間帯は不明'};
+    return label+date.toISOString().slice(0,19).replace('T',' ')+' UTC · '+unknown[locale];
+  },[run?.bizTime,trialZone,t,locale]);
   function backToEditor(){
     maximize(false);setSection('script');
     const review=visiblePanel==='query' ? (result?.original===task?.draft.script?result:undefined) : (unchanged?receipt:undefined);
@@ -717,12 +738,17 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
           </div>}
           {visiblePanel==='history' && historyAllowed && run && <div className="bd-results p-3 space-y-2">
             <div className="bd-run-head">
-              <select aria-label={words.history} value={run.id} onChange={e => setRunId(Number(e.target.value))}>
+              <select aria-label={[words.history,createdLabel(run.createdAt),businessLabel].join(' · ')}
+                value={run.id} onChange={e => setRunId(Number(e.target.value))}>
                 {runs.map(r => <option key={r.id} value={r.id}>
-                  #{r.id} · {r.state} · {formatDateTime(r.createdAt)}</option>)}
+                  #{r.id} · {r.state} · {createdLabel(r.createdAt)}</option>)}
               </select>
               <button type="button" data-testid="return-editor" className="ops-link" onClick={backToEditor}>
                 {unchanged && receipt?.from!==undefined?words.selection:words.back}</button>
+            </div>
+            <div data-testid="trial-clock" className="flex flex-wrap gap-x-4 text-xs tabular-nums">
+              <span>{createdLabel(run.createdAt)}</span>
+              <span>{businessLabel}</span>
             </div>
             {timing && <p data-testid="run-timing" className="bd-muted" title={words.note}>{timing}</p>}
             {recallAllowed && trialRevision(run) && <SavedTrialReceipt key={run.id+':'+run.bizTime+':'+!!receipt}
