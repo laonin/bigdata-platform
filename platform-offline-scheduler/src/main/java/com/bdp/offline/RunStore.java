@@ -76,7 +76,12 @@ public class RunStore {
     }
 
     Run get(long env,long id) {
-        return db.query(SELECT+" where t.environment_id=? and i.id=?",this::map,env,id).stream().findFirst()
+        return get(env,id,false);
+    }
+
+    private Run get(long env,long id,boolean lock) {
+        return db.query(SELECT+" where t.environment_id=? and i.id=?"+(lock?" for update":""),this::map,env,id)
+                .stream().findFirst()
                 .orElseThrow(()->new BdpException("FORBIDDEN","不可存取此實例",403));
     }
 
@@ -112,7 +117,10 @@ public class RunStore {
     /** 已下發任務必須等 Worker 確認，尚未下發則可直接終止。 */
     @Transactional
     public void kill(long env,long id) {
-        var run=get(env,id);
+        // Serialize concurrent stops with the Worker receipt. Repeated requests
+        // must never take the terminal transition reserved for reconciliation.
+        var run=get(env,id,true);
+        if (run.state()==CANCEL_REQUESTED) return;
         var target=switch (run.state()) {
             case DISPATCHED,RUNNING -> CANCEL_REQUESTED;
             default -> KILLED;
