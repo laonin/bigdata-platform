@@ -952,3 +952,24 @@ test('scheduled success separates the recorded counter from result-set cardinali
     assert.equal(recordedAffected({...item,state:'FAILED'}),undefined);
   }
 });
+
+test('saved trial previews use just the submitted revision and referenced ordinary parameters',async()=>{
+  const {savedInputs,trialRevision}=await import('../src/pages/offline/SavedTrialReceipt.tsx');
+  const slot='T'+'a'.repeat(40)+':3';
+  assert.equal(trialRevision({slot,versionNo:0}),'3');
+  for(const input of [{slot,versionNo:1},{slot:'E'+slot.slice(1),versionNo:0},
+      {slot:slot+'x',versionNo:0},{slot:'T-old',versionNo:0}])assert.equal(trialRevision(input),undefined);
+  const draft={script:"SELECT '${yyyy-MM-dd}', '${hour}', '${tag}'",params:{tag:'Alpha',extra:'not_used'},
+    zone:'Asia/Taipei',cron:'0 0 * * * ?',description:'not_used'};
+  const frozen=savedInputs(draft);
+  draft.params.tag='Gamma';draft.zone='UTC';
+  assert.equal(frozen.zone,'Asia/Taipei');
+  assert.equal(frozen.params.tag,'Alpha');
+  assert.doesNotMatch(JSON.stringify(frozen),/Gamma|not_used/);
+  assert.equal(savedInputs({...draft,zone:''}),undefined);
+  for(const invalid of [{params:{}},{params:{tag:'*****'}},
+      {script:"SELECT '${token}'",params:{token:'QA_BLOCKED'}},
+      {script:"SELECT '${api_key}'",params:{api_key:'QA_BLOCKED'}}]){
+    assert.equal(savedInputs({...draft,...invalid}),undefined);
+  }
+});

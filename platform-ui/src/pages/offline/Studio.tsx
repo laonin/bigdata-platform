@@ -19,6 +19,7 @@ import { Properties } from './Properties';
 import { TaskTree } from './TaskTree';
 import { HiveCheck } from './ReplayRisk';
 import {RunSummary} from './RunSummary';
+import {SavedTrialReceipt, savedInputs, trialRevision} from './SavedTrialReceipt';
 import { RunLogs } from './RunLogs';
 import { LineageReview } from './LineageReview';
 import { sameSource, copyLocal, availableCode, targetNames, newTask, utcInput, type Task, type Draft, type Version, type Lineage } from './model';
@@ -160,16 +161,23 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const wholeRequests=useRef(new Map<string,string>());
   const sending=useRef(new Set<string>());
   const viewIdentity=useRef({});
-  useLayoutEffect(()=>{viewIdentity.current={};},[selected,runId,storageKey]);
+  useLayoutEffect(()=>{viewIdentity.current={};},[selected,runId,storageKey,scope]);
   const returnToEditor=useRef<ReturnToEditor|null>(null);
   const consoleRoot=useRef<HTMLDivElement>(null);
   const focusResult=useRef<number>();
   // Only the most recent receipt for each open buffer, in this mounted workspace.
-  const receipts=useRef(new Map<number,{id:number;doc:string;sql:string;from?:number;to?:number;revision:number;target:string}>());
+  const receipts=useRef(new Map<number,{
+    id:number;doc:string;sql:string;from?:number;to?:number;revision:number;target:string;scope?:string;
+    saved?:{inputs:ReturnType<typeof savedInputs>;target:string};
+  }>());
   const words=runCopy[locale];
-  function showRun(id:number,sql?:string,from?:number,to?:number) {
-    if(task && sql)receipts.current.set(task.id,{id,doc:task.draft.script,sql,from,to,revision:task.revision,
-      target:'#'+task.draft.datasourceId+' / '+source?.database});
+  function showRun(id:number,submission?:{sql:string;from?:number;to?:number}|{saved:Draft}) {
+    if(task && submission && recallAllowed){
+      const target='#'+task.draft.datasourceId+' / '+source?.database;
+      const content='saved' in submission
+        ? {sql:submission.saved.script,saved:{inputs:savedInputs(submission.saved),target}} : submission;
+      receipts.current.set(task.id,{id,doc:task.draft.script,revision:task.revision,target,scope,...content});
+    }
     focusResult.current=id;
     setRunId(id);setPanel('history');setFocused(false);maximize(false);
     setSizes(prev=>({...prev,output:true}));
@@ -264,17 +272,21 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   }
   useEffect(()=>{setPanel(undefined);maximize(false);setRunId(0);},[selected]);
   const editable = act(task?.id ? 'scheduler:task:edit' : 'scheduler:task:create');
-  const recallAllowed=historyAllowed && act('scheduler:task:edit') && act('scheduler:task:testrun');
+  const recallAllowed=historyAllowed && has('scheduler:task:view') && act('scheduler:task:edit') && act('scheduler:task:testrun');
   useLayoutEffect(()=>{
     if(!recallAllowed)receipts.current.clear();
-  },[recallAllowed]);
+    else if(data.catalogReady)for(const id of receipts.current.keys()){
+      if(!data.tasks.some(t=>t.id===id))receipts.current.delete(id);
+    }
+  },[recallAllowed,data.catalogReady,data.tasks]);
+  useLayoutEffect(()=>()=>{receipts.current.clear()},[storageKey,scope]);
   useLayoutEffect(()=>()=>{
-    receipts.current.clear();
     wholeRequests.current.clear();
     uncertainRuns.current.clear();
   },[storageKey]);
   const last=task && recallAllowed && data.tasks.some(t=>t.id===task.id) ? receipts.current.get(task.id) : undefined;
-  const receipt=last && last.id===run?.id ? last : undefined;
+  const receipt=last && last.scope===scope && run && last.id===run.id &&
+    (last.saved?trialRevision(run)===String(last.revision):run.slot?.startsWith('E')) ? last : undefined;
   const unchanged=!!receipt && receipt.doc===task?.draft.script;
   const timing=run?runTiming(run,locale):'';
   function backToEditor(){
@@ -422,7 +434,8 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
           const id=await api.action(task,type,key);
           if(typeof id!=='number'||!Number.isSafeInteger(id)||id<=0)throw new Error(words.wholeUnknown);
           wholeRequests.current.delete(intent);
-          if(viewIdentity.current===origin && historyAllowed)showRun(id,task.draft.type.endsWith('_SQL')?task.draft.script:undefined);
+          if(viewIdentity.current===origin && historyAllowed)showRun(id,
+            savedTask?.revision===task.revision && savedTask.draft.type.endsWith('_SQL')?{saved:savedTask.draft}:undefined);
         }catch(e){
           if(e instanceof ApiError && e.status && e.status>=400 && e.status<500 && e.status!==408 && e.code && e.code!=='HTTP_ERROR'){
             wholeRequests.current.delete(intent);
@@ -645,7 +658,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
                   setSizes(prev=>({...prev,output:true}));
                 }}
                 onSubmitted={(id,sql,from,to)=>{
-                  showRun(id,sql,from,to);void data.refresh();
+                  showRun(id,{sql,from,to});void data.refresh();
                 }}/> : undefined}
             readOnly={!editable || data.busy} schema={schema} report={data.report}/>
           {expanded && !maximized && <div className="bd-split" role="separator" aria-orientation="horizontal" tabIndex={0}
@@ -712,7 +725,9 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
                 {unchanged && receipt?.from!==undefined?words.selection:words.back}</button>
             </div>
             {timing && <p data-testid="run-timing" className="bd-muted" title={words.note}>{timing}</p>}
-            {receipt && <details key={'receipt-'+run.id} className="bd-receipt">
+            {recallAllowed && trialRevision(run) && <SavedTrialReceipt key={run.id+':'+run.bizTime+':'+!!receipt}
+              run={run} record={receipt?.saved} changed={!unchanged}/>}
+            {receipt && !receipt.saved && <details key={'receipt-'+run.id} className="bd-receipt">
               <summary>{words.sent} · r{receipt.revision} · {receipt.target}</summary>
               {!unchanged && <p>{words.changed}</p>}
               <pre>{receipt.sql}</pre>

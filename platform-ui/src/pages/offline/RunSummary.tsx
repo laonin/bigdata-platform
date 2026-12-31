@@ -8,10 +8,10 @@ const phases = {
 } as const;
 
 const rowsCopy={
-  'zh-TW':{unknown:'查詢列數未知',absent:'未提供列數',counter:'紀錄值',zero:'0 也可能是未提供計數時的預設值，不能據此判定沒有產出。',check:'請依此實例的業務時間與版本，核對目標表或分區。'},
-  'zh-CN':{unknown:'查询行数未知',absent:'未提供行数',counter:'记录值',zero:'0 也可能是未提供计数时的默认值，不能据此判断没有产出。',check:'请根据此实例的业务时间和版本核对目标表或分区。'},
-  en:{unknown:'Query row count unknown',absent:'Row counts unavailable',counter:'Recorded',zero:'A missing counter can default to zero. Output may still exist.',check:'Check the target table or partition for the business time and version of this run.'},
-  ja:{unknown:'検索件数は不明',absent:'件数の報告なし',counter:'記録値',zero:'件数が未報告の場合も 0 になるため、出力が空とは限りません。',check:'この実行の業務時刻とバージョンに合わせて出力先のテーブルやパーティションを確認してください。'}
+  'zh-TW':{unknown:'執行成功，紀錄未含結果集。查詢列數未知。',absent:'未提供列數',counter:'紀錄值',zero:'0 也可能是未提供計數時的預設值，不能據此判定沒有產出。',check:'請依此實例的業務時間與版本，核對目標表或分區。'},
+  'zh-CN':{unknown:'执行成功，记录未含结果集。查询行数未知。',absent:'未提供行数',counter:'记录值',zero:'0 也可能是未提供计数时的默认值，不能据此判断没有产出。',check:'请根据此实例的业务时间和版本核对目标表或分区。'},
+  en:{unknown:'Succeeded. No result set in this record. Query row count unknown.',absent:'Row counts unavailable',counter:'Recorded',zero:'A missing counter can default to zero. Output may still exist.',check:'Check the target table or partition for the business time and version of this run.'},
+  ja:{unknown:'実行成功。履歴には結果セットがなく、検索件数は不明です。',absent:'件数の報告なし',counter:'記録値',zero:'件数が未報告の場合も 0 になるため、出力が空とは限りません。',check:'この実行の業務時刻とバージョンに合わせて出力先のテーブルやパーティションを確認してください。'}
 };
 
 // Only the operations table uses compact summaries. The ledger can default an
@@ -54,13 +54,15 @@ export function RunSummary({run,compact=false}:{run:Run;compact?:boolean}) {
       <strong className="font-medium text-amber-800 dark:text-amber-300">{instanceCopy[locale].zero}</strong>
       <span className="block bd-muted">{instanceCopy[locale].unknown}</span>
     </div>;
+    const recorded=count===undefined?copy.absent:copy.counter+' · '+t('ux.affected',{count});
+    if(compact)return <div className="break-words" data-affected={kind}>
+      <strong className="font-medium">{recorded}</strong>
+      {count!==undefined && <span className="block bd-muted">{instanceCopy[locale].unknown}</span>}
+    </div>;
     return <div className="break-words" data-affected={kind}>
-      <strong className="font-medium">{count===undefined?copy.absent:copy.counter+' · '+t('ux.affected',{count})}</strong>
-      {count!==undefined && <span className="block bd-muted">{compact?instanceCopy[locale].unknown:copy.unknown}</span>}
-      {!compact && <p className="mt-1 text-sm">
-        {kind==='zero' && <strong className="block font-medium">{copy.zero}</strong>}
-        {t('ux.noResultSet')} {copy.check}
-      </p>}
+      <strong className="font-medium">{copy.unknown}</strong>
+      <p className="bd-muted">{recorded} {kind==='zero' && copy.zero}</p>
+      <p className="text-sm">{copy.check}</p>
     </div>;
   }
   const phase=phases[run.state as keyof typeof phases];

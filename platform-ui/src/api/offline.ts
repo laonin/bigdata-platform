@@ -36,7 +36,7 @@ export const offlineApi = {
       throw error;
     }),
   versions: (id:number) => get<Version[]>('/' + id + '/versions'),
-  preview: (draft:Draft,bizTime:number) => post<{script:string; fires:number[]}>('/preview',{draft,bizTime}),
+  preview: (draft:Pick<Draft,'script'|'params'|'zone'|'cron'>,bizTime:number) => post<{script:string; fires:number[]}>('/preview',{draft,bizTime}),
   lineage: ({id,draft}:Task) => post<Lineage>('/lineage',{id,draft}),
   features: (id:number) => get<FeatureLink[]>('/' + id + '/features'),
   readiness: (id:number, versionNo:number) => get<Watermark[]>('/' + id + '/readiness?versionNo=' + versionNo),

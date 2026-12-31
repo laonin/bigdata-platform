@@ -28,7 +28,7 @@ const hook=registerHooks({
     const mock=source=>({format:'module',source,shortCircuit:true});
     for(const [k,src] of Object.entries(fixtures))if(url.endsWith('/'+k+'.ts')||url.endsWith('/'+k+'.tsx'))return mock(src);
     if(!url.endsWith('.tsx'))return next(url,ctx);
-    if(!url.endsWith('/Studio.tsx')&&!url.endsWith('/RunSummary.tsx')){
+    if(!url.endsWith('/Studio.tsx')&&!url.endsWith('/RunSummary.tsx')&&!url.endsWith('/SavedTrialReceipt.tsx')){
       return mock(stubs.map(name=>'export function '+name+'(){return null}').join('\n'));
     }
     return mock(ts.transpileModule(readFileSync(new URL(url),'utf8'),{compilerOptions:{
@@ -177,3 +177,33 @@ for(const [key,value] of [['scope','other'],['actor','other'],['userId',2]]){
     assert.equal(recovery.current,undefined);
   });
 }
+
+test('saved receipt requires the exact trial revision and cannot return after a grant scope change',async t=>{
+  const item={...tasks[0],draft:{...tasks[0].draft,script:"SELECT '${tag}'",params:{tag:'Alpha'},cron:'0 0 * * * ?'}};
+  const trial={...log(17,1),versionNo:0,bizTime:1000,slot:'T'+'c'.repeat(40)+':1'};
+  const data={catalogReady:true,tasks:[item],sources:[source],folders:[],cycle:[],runs:[trial],
+    workers:[],enabled:true,execute:f=>job=f(),refresh:async()=>{}};
+  const recovery={current:{scope:'qa',actor:'u',id:1,buffers:[{task:item,key:1,dirty:false}],selected:1}};
+  let job,tree;
+  const page=scope=>h(Studio,{actor:'u',scope,userId:1,recovery,storageKey:'qa',datasources:[],data:{...data}});
+  act(()=>{tree=create(page('qa'))});
+  t.after(()=>act(()=>tree.unmount()));
+  const receipt=()=>tree.root.findAllByType('details').filter(x=>x.props.className?.split(' ').includes('bd-receipt')).length;
+  globalThis.action=async()=>trial.id;
+  act(()=>tree.root.findAllByType('button').find(n=>n.children.includes('Run saved script')).props.onClick());
+  await act(async()=>{
+    tree.root.find(x=>x.type?.name==='ConfirmDialog' && x.props.open).props.onConfirm();
+    await job;
+  });
+  assert.equal(receipt(),1);
+  data.runs=[{...trial,slot:'T'+'c'.repeat(40)+':2'}];
+  act(()=>tree.update(page('qa')));
+  assert.equal(receipt(),0);
+  data.runs=[trial];
+  act(()=>tree.update(page('qa')));
+  assert.equal(receipt(),1);
+  act(()=>tree.update(page('limited')));
+  assert.equal(receipt(),0);
+  act(()=>tree.update(page('qa')));
+  assert.equal(receipt(),0);
+});
