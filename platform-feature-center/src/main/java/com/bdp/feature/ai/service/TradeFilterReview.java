@@ -26,7 +26,8 @@ record TradeFilterReview(String message, List<UnsupportedConstraint> constraints
     private static final Pattern CHANGE_TO_USD = Pattern.compile(CHANGE_TO + USD);
     private static final String CONVERSION = "(?:(?:折(?:合|算)?|[換换](?:算|[匯汇]))(?:" + TO + "?" + USD
             + ")?|" + CHANGE_TO + USD + ")[之以]?";
-    private static final String BEFORE = "(?:" + INPUT + "(?:[單单][筆笔])?金[額额]|原[額额]|未(?:[換换]算|折算)(?:的|[單单][筆笔])?金[額额]|原始(?:交易|[單单][筆笔])?金[額额]|" + CONVERSION + "前)";
+    private static final String RAW_AMOUNT = "(?:[換换]算|折算)(?:的|[單单][筆笔])?金[額额]";
+    private static final String BEFORE = "(?:" + INPUT + "(?:[單单][筆笔])?金[額额]|原[額额]|未" + RAW_AMOUNT + "|原始(?:交易|[單单][筆笔])?金[額额]|" + CONVERSION + "前)";
     private static final String AFTER = CONVERSION + "[後后]";
     // A comparison belongs to a specific amount. Do not cross another conversion,
     // currency predicate or conjunct just because the two expressions are close.
@@ -39,8 +40,10 @@ record TradeFilterReview(String message, List<UnsupportedConstraint> constraints
 
     // Keep a conservative acknowledgement separate from parsing the executable proposal.
     // A cancelled conversion and ticker prefixes like USDT do not establish a USD target.
+    // 未換算金額 + comparison qualifies the input amount, not the conversion verb.
+    // Only scope the exception to that one occurrence, never to the whole request.
     private static final Pattern UNCERTAIN_USD = Pattern.compile(
-            "(?:取消|別|别|勿|未|[無无]需|不(?:要|需要?|再|得|用|做)?)(?:折|[換换](?:算|[匯汇])|" + CHANGE_TO + ")"
+            "(?:取消|別|别|勿|未(?!" + RAW_AMOUNT + THRESHOLD + ")|[無无]需|不(?:要|需要?|再|得|用|做)?)(?:折|[換换](?:算|[匯汇])|" + CHANGE_TO + ")"
             + "|(?:(?:折(?:合|算)?|[換换]算)" + TO + "?|" + CHANGE_TO + ")(?!" + USD + ")(?:u[a-z]|" + CURRENCY + ")");
 
     private enum Condition {

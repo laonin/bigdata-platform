@@ -69,6 +69,23 @@ class TradeFilterReview221Test {
         }
     }
 
+    @Test void unconvertedAmountThresholdDoesNotCancelTheExplicitTarget() {
+        for (var loc : List.of("zh-TW","zh-CN","en","ja")) {
+            for (var predicate : List.of("未換算金額超過208","未折算的金额至少35","未换算单笔金额小于100")) {
+                var condition = predicate+"且原結算幣別是歐元者";
+                var review = TradeFilterReview.read(UsdWithdrawalRule.compact(BASE+"，僅納入"+condition), loc);
+                assertTrue(review.message().contains("USD"), review.message());
+                assertTrue(review.constraints().stream().anyMatch(c->"BEFORE_FX".equals(c.getMissingFieldOrCapability())));
+                assertTrue(review.constraints().stream().anyMatch(c->"INPUT_CURRENCY".equals(c.getMissingFieldOrCapability())));
+                for (var override : List.of("取消換算","未換算成美元","不再折U","改為換算成英鎊","轉為USDT","未換算金額")) {
+                    var denied = TradeFilterReview.read(UsdWithdrawalRule.compact(BASE+"，"+condition+"，"+override),loc);
+                    assertFalse(denied.message().contains("USD"),override);
+                }
+                assertFalse(TradeFilterReview.read(UsdWithdrawalRule.compact(condition),loc).message().contains("USD"));
+            }
+        }
+    }
+
     @Test void recognizesConversionWithoutAssertingANegatedOrDifferentTarget() {
         for (var loc : List.of("zh-TW", "zh-CN", "en", "ja")) {
             var review = TradeFilterReview.read("轉為美元後每筆金額超過300", loc);
