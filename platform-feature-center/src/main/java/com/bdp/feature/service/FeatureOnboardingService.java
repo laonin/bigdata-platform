@@ -20,6 +20,7 @@ import com.bdp.feature.repository.BdpFeatureVerifyLogRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -32,12 +33,18 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Function;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 /**
  * Two-Stage Mandatory User Core Logic & Code Review Gate + Durable Draft Snapshots (bdp_feature_draft)
@@ -54,6 +61,9 @@ public class FeatureOnboardingService implements JobCutoverProvider {
     private static final String LOAD_FAILED = "FEATURE_LOAD_FAILED";
     private static final String BACKFILL_FAILED = "BACKFILL_FAILED";
     public static final String VERSION_SNAPSHOT_STAGE = "FEATURE_VERSION_SNAPSHOT";
+    private static final String VERSION_STATE_KEY_PREFIX = "FEAT_VER::";
+    private static final String VERSION_STATE_GROUP_PREFIX = "FEATURE_VERSION::";
+    private static final String GZIP_PAYLOAD_PREFIX = "gz:";
     private static final int MAX_ROLLBACK_REASON_LENGTH = 500;
     private final CrossSourceMetadataRetriever metadataRetriever;
     private final FeatureScriptGeneratorService scriptGenerator;
@@ -558,7 +568,10 @@ public class FeatureOnboardingService implements JobCutoverProvider {
 
     private record VersionAudit(String operation, Integer restoredFromVersion, String reason, String actor) {}
 
-    private record VersionSnapshotMeta(
+    private record PersistedVersionSnapshot(
+            String snapshotId,
+            Long environmentId,
+            Long featureId,
             int version,
             String operation,
             Integer restoredFromVersion,
@@ -569,6 +582,9 @@ public class FeatureOnboardingService implements JobCutoverProvider {
             Long sinkDatasourceId,
             String targetTable,
             String storageType,
+            String coreLogicSummaryJson,
+            String groovyScript,
+            String pythonScript,
             String actor,
             Instant createdAt) {}
 
@@ -933,12 +949,19 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         BdpFeatureMetaEntity feature = featureMetaRepository.findById(featureId)
                 .orElseThrow(() -> new BdpException("FEATURE_NOT_FOUND", "Feature not found: " + featureId, 404));
         environment.check(feature.getEnvironmentId(), "FEATURE", featureId);
-        List<BdpFeatureDraftEntity> rows = draftRepository
-                .findByEnvironmentIdAndStageAndSessionIdOrderByRevisionDesc(
-                        feature.getEnvironmentId(), VERSION_SNAPSHOT_STAGE, versionSessionKey(featureId));
+        List<String> payloads = jdbc.query(
+                "SELECT detail_json FROM bdp_system_state WHERE state_value = ?",
+                (rs, i) -> rs.getString(1),
+                versionStateGroup(feature.getEnvironmentId(), featureId));
         Map<Integer, FeatureVersionSnapshotResponse> byVersion = new LinkedHashMap<>();
-        for (BdpFeatureDraftEntity row : rows) {
-            FeatureVersionSnapshotResponse resp = toVersionSnapshotResponse(row, feature);
+        for (String payload : payloads) {
+            PersistedVersionSnapshot snap = decodeVersionSnapshotPayload(payload);
+            if (snap == null
+                    || !Objects.equals(snap.environmentId(), feature.getEnvironmentId())
+                    || !Objects.equals(snap.featureId(), featureId)) {
+                continue;
+            }
+            FeatureVersionSnapshotResponse resp = toVersionSnapshotResponse(snap, feature);
             byVersion.putIfAbsent(resp.getVersion(), resp);
         }
         // Synthesize current persisted version snapshot on-read if legacy/un-snapshotted.
@@ -997,13 +1020,19 @@ public class FeatureOnboardingService implements JobCutoverProvider {
                     "Target version must differ from the current active version v" + f.getVersion(), 400);
         }
 
-        BdpFeatureDraftEntity targetSnap = draftRepository
-                .findById(versionSnapshotId(f.getId(), req.getTargetVersion()))
-                .filter(d -> Objects.equals(d.getEnvironmentId(), f.getEnvironmentId())
-                        && VERSION_SNAPSHOT_STAGE.equals(d.getStage())
-                        && versionSessionKey(f.getId()).equals(d.getSessionId()))
-                .orElseThrow(() -> new BdpException("FEATURE_VERSION_NOT_FOUND",
-                        "Historical version snapshot not found: v" + req.getTargetVersion(), 404));
+        List<String> targetPayloads = jdbc.query(
+                "SELECT detail_json FROM bdp_system_state WHERE state_key = ?",
+                (rs, i) -> rs.getString(1),
+                versionStateKey(f.getEnvironmentId(), f.getId(), req.getTargetVersion()));
+        PersistedVersionSnapshot targetSnap = targetPayloads.isEmpty()
+                ? null : decodeVersionSnapshotPayload(targetPayloads.get(0));
+        if (targetSnap == null
+                || !Objects.equals(targetSnap.environmentId(), f.getEnvironmentId())
+                || !Objects.equals(targetSnap.featureId(), f.getId())
+                || targetSnap.version() != req.getTargetVersion()) {
+            throw new BdpException("FEATURE_VERSION_NOT_FOUND",
+                    "Historical version snapshot not found: v" + req.getTargetVersion(), 404);
+        }
 
         Long resolvedJobId = confirmedJobId(f.getJobId(), req.getJobId());
         if ("RUNNING".equals(f.getBackfillStatus())) {
@@ -1022,9 +1051,9 @@ public class FeatureOnboardingService implements JobCutoverProvider {
 
         // Authorize target snapshot's Python script (blocks non-admin rollback to ADMIN_CUSTOM).
         String authorizedOrigin = ScriptAuthorization.authorize(
-                targetSnap.getPythonScript(), targetSnap.getTemplateDigest(), targetSnap.getScriptOrigin(), actor.isAdmin());
+                targetSnap.pythonScript(), targetSnap.templateDigest(), targetSnap.scriptOrigin(), actor.isAdmin());
         ScriptValidationResult validation = preFlightValidator.validateDualScripts(
-                targetSnap.getGroovyScript(), targetSnap.getPythonScript());
+                targetSnap.groovyScript(), targetSnap.pythonScript());
         if (!validation.isValid()) {
             throw new BdpException("SCRIPT_PREFLIGHT_FAILED",
                     "Target historical snapshot failed script pre-flight validation", 400, validation);
@@ -1035,7 +1064,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         List<Long> lookupIds = readList(f.getLookupDatasourceIds(), new TypeReference<>() {});
         validateInputs(f.getDatasourceId(), lookupIds);
 
-        CoreLogicSummary restoredSummary = readSummary(targetSnap.getCoreLogicSummaryJson());
+        CoreLogicSummary restoredSummary = readSummary(targetSnap.coreLogicSummaryJson());
         if (restoredSummary == null) {
             restoredSummary = readSummary(f.getCoreLogicSummary());
         }
@@ -1055,21 +1084,25 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         f.setCutoffTs(req.getCutoffTs());
         f.setStorageType(storageType);
         f.setTargetTable(sink.getTableName());
-        f.setGroovyScript(targetSnap.getGroovyScript());
-        f.setPythonScript(targetSnap.getPythonScript());
-        f.setTemplateDigest(targetSnap.getTemplateDigest());
+        f.setGroovyScript(targetSnap.groovyScript());
+        f.setPythonScript(targetSnap.pythonScript());
+        f.setTemplateDigest(targetSnap.templateDigest());
         f.setScriptOrigin(authorizedOrigin);
 
         VersionAudit audit = new VersionAudit("ROLLBACK", req.getTargetVersion(), trimmedReason, currentActorName());
         return preparePublication(f, restoredSummary, null, batch, audit, preRollback);
     }
 
-    static String versionSnapshotId(Long featureId, int version) {
-        return "fver-" + featureId + "-v" + version;
+    static String versionStateKey(Long envId, Long featureId, int version) {
+        return VERSION_STATE_KEY_PREFIX + envId + "::" + featureId + "::" + version;
     }
 
-    static String versionSessionKey(Long featureId) {
-        return "feature:" + featureId;
+    static String versionStateGroup(Long envId, Long featureId) {
+        return VERSION_STATE_GROUP_PREFIX + envId + "::" + featureId;
+    }
+
+    static String versionSnapshotId(Long featureId, int version) {
+        return "fver-" + featureId + "-v" + version;
     }
 
     private String currentActorName() {
@@ -1077,12 +1110,23 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         return (name == null || name.isBlank()) ? "system" : name;
     }
 
+    private boolean versionSnapshotExists(Long envId, Long featureId, int version) {
+        if (envId == null || featureId == null || version < 1) {
+            return false;
+        }
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM bdp_system_state WHERE state_key = ?",
+                Integer.class,
+                versionStateKey(envId, featureId, version));
+        return count != null && count > 0;
+    }
+
     private void ensureCurrentVersionSnapshot(BdpFeatureMetaEntity feature) {
-        if (feature == null || feature.getId() == null || feature.getVersion() == null || feature.getVersion() < 1) {
+        if (feature == null || feature.getId() == null || feature.getEnvironmentId() == null
+                || feature.getVersion() == null || feature.getVersion() < 1) {
             return;
         }
-        String snapshotId = versionSnapshotId(feature.getId(), feature.getVersion());
-        if (draftRepository.existsById(snapshotId)) {
+        if (versionSnapshotExists(feature.getEnvironmentId(), feature.getId(), feature.getVersion())) {
             return;
         }
         CoreLogicSummary summary = readSummary(feature.getCoreLogicSummary());
@@ -1097,76 +1141,75 @@ public class FeatureOnboardingService implements JobCutoverProvider {
     }
 
     private void saveVersionSnapshotIfAbsent(BdpFeatureMetaEntity feature, VersionAudit audit, Instant createdAt) {
-        if (feature == null || feature.getId() == null || feature.getVersion() == null || feature.getVersion() < 1) {
+        if (feature == null || feature.getId() == null || feature.getEnvironmentId() == null
+                || feature.getVersion() == null || feature.getVersion() < 1) {
             return;
         }
-        String snapshotId = versionSnapshotId(feature.getId(), feature.getVersion());
-        if (draftRepository.existsById(snapshotId)) {
+        String stateKey = versionStateKey(feature.getEnvironmentId(), feature.getId(), feature.getVersion());
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM bdp_system_state WHERE state_key = ?",
+                Integer.class,
+                stateKey);
+        if (count != null && count > 0) {
             return;
         }
         Instant ts = createdAt != null ? createdAt : Instant.now();
-        VersionSnapshotMeta meta = new VersionSnapshotMeta(
+        PersistedVersionSnapshot snap = new PersistedVersionSnapshot(
+                versionSnapshotId(feature.getId(), feature.getVersion()),
+                feature.getEnvironmentId(),
+                feature.getId(),
                 feature.getVersion(),
                 audit.operation(),
                 audit.restoredFromVersion(),
                 audit.reason(),
                 feature.getCutoffTs(),
                 feature.getTemplateDigest(),
-                feature.getScriptOrigin(),
+                feature.getScriptOrigin() != null ? feature.getScriptOrigin() : "COMPILER_TEMPLATE",
                 feature.getSinkDatasourceId(),
                 feature.getTargetTable(),
                 feature.getStorageType(),
+                feature.getCoreLogicSummary() != null ? feature.getCoreLogicSummary() : "{}",
+                feature.getGroovyScript() != null ? feature.getGroovyScript() : "",
+                feature.getPythonScript(),
                 audit.actor(),
                 ts);
-        BdpFeatureDraftEntity snap = new BdpFeatureDraftEntity();
-        snap.setDraftId(snapshotId);
-        snap.setEnvironmentId(feature.getEnvironmentId());
-        snap.setOwnerKey(audit.actor());
-        snap.setSessionId(versionSessionKey(feature.getId()));
-        snap.setStage(VERSION_SNAPSHOT_STAGE);
-        snap.setRevision(feature.getVersion());
-        snap.setDatasourceId(feature.getDatasourceId());
-        snap.setJobId(feature.getJobId());
-        snap.setSinkDatasourceId(feature.getSinkDatasourceId());
-        snap.setLookupDatasourceIdsJson(feature.getLookupDatasourceIds());
-        snap.setTemplateDigest(feature.getTemplateDigest());
-        snap.setScriptOrigin(feature.getScriptOrigin() != null ? feature.getScriptOrigin() : "COMPILER_TEMPLATE");
-        snap.setRequestSnapshotJson(writeJson(meta));
-        snap.setCoreLogicSummaryJson(feature.getCoreLogicSummary() != null ? feature.getCoreLogicSummary() : "{}");
-        snap.setGroovyScript(feature.getGroovyScript() != null ? feature.getGroovyScript() : "");
-        snap.setPythonScript(feature.getPythonScript());
-        snap.setValidationResultJson(writeJson(ScriptValidationResult.passed()));
-        snap.setCreatedAt(ts);
-        snap.setUpdatedAt(ts);
-        draftRepository.saveAndFlush(snap);
+        String stateGroup = versionStateGroup(feature.getEnvironmentId(), feature.getId());
+        String encodedPayload = encodeVersionSnapshotPayload(snap);
+        try {
+            jdbc.update(
+                    "INSERT INTO bdp_system_state (state_key, state_value, detail_json, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
+                    stateKey,
+                    stateGroup,
+                    encodedPayload);
+        } catch (DuplicateKeyException ignored) {
+            // Immutable version snapshot already exists.
+        }
     }
 
-    private FeatureVersionSnapshotResponse toVersionSnapshotResponse(BdpFeatureDraftEntity row,
+    private FeatureVersionSnapshotResponse toVersionSnapshotResponse(PersistedVersionSnapshot snap,
                                                                        BdpFeatureMetaEntity feature) {
-        VersionSnapshotMeta meta = readVersionSnapshotMeta(row.getRequestSnapshotJson());
-        int version = meta != null && meta.version() > 0 ? meta.version()
-                : (row.getRevision() != null ? row.getRevision() : 1);
+        int version = snap.version() > 0 ? snap.version() : 1;
         FeatureVersionSnapshotResponse resp = new FeatureVersionSnapshotResponse();
-        resp.setSnapshotId(row.getDraftId());
+        resp.setSnapshotId(snap.snapshotId() != null && !snap.snapshotId().isBlank()
+                ? snap.snapshotId() : versionSnapshotId(feature.getId(), version));
         resp.setFeatureId(feature.getId());
         resp.setVersion(version);
         resp.setActive(Objects.equals(version, feature.getVersion()));
-        resp.setOperation(meta != null && meta.operation() != null ? meta.operation()
+        resp.setOperation(snap.operation() != null ? snap.operation()
                 : (version == 1 ? "INITIAL_PUBLISH" : "REBUILD"));
-        resp.setRestoredFromVersion(meta != null ? meta.restoredFromVersion() : null);
-        resp.setReason(meta != null ? meta.reason() : null);
-        resp.setCutoffTs(meta != null ? meta.cutoffTs() : null);
-        resp.setScriptOrigin(meta != null && meta.scriptOrigin() != null ? meta.scriptOrigin() : row.getScriptOrigin());
-        resp.setTemplateDigest(meta != null && meta.templateDigest() != null ? meta.templateDigest() : row.getTemplateDigest());
-        resp.setSinkDatasourceId(meta != null && meta.sinkDatasourceId() != null ? meta.sinkDatasourceId() : row.getSinkDatasourceId());
-        resp.setTargetTable(meta != null && meta.targetTable() != null ? meta.targetTable() : feature.getTargetTable());
-        resp.setStorageType(meta != null && meta.storageType() != null ? meta.storageType() : feature.getStorageType());
-        resp.setCoreLogicSummary(readSummary(row.getCoreLogicSummaryJson()));
-        resp.setGroovyScript(row.getGroovyScript());
-        resp.setPythonScript(row.getPythonScript());
-        resp.setActor(meta != null && meta.actor() != null ? meta.actor()
-                : (row.getOwnerKey() != null ? row.getOwnerKey() : "system"));
-        resp.setCreatedAt(meta != null && meta.createdAt() != null ? meta.createdAt() : row.getCreatedAt());
+        resp.setRestoredFromVersion(snap.restoredFromVersion());
+        resp.setReason(snap.reason());
+        resp.setCutoffTs(snap.cutoffTs());
+        resp.setScriptOrigin(snap.scriptOrigin());
+        resp.setTemplateDigest(snap.templateDigest());
+        resp.setSinkDatasourceId(snap.sinkDatasourceId());
+        resp.setTargetTable(snap.targetTable() != null ? snap.targetTable() : feature.getTargetTable());
+        resp.setStorageType(snap.storageType() != null ? snap.storageType() : feature.getStorageType());
+        resp.setCoreLogicSummary(readSummary(snap.coreLogicSummaryJson()));
+        resp.setGroovyScript(snap.groovyScript());
+        resp.setPythonScript(snap.pythonScript());
+        resp.setActor(snap.actor() != null ? snap.actor() : "system");
+        resp.setCreatedAt(snap.createdAt());
         return resp;
     }
 
@@ -1197,10 +1240,34 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         return resp;
     }
 
-    private VersionSnapshotMeta readVersionSnapshotMeta(String json) {
-        if (json == null || json.isBlank()) return null;
+    private String encodeVersionSnapshotPayload(PersistedVersionSnapshot snap) {
+        String rawJson = writeJson(snap);
+        byte[] rawBytes = rawJson.getBytes(StandardCharsets.UTF_8);
+        try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
+             GZIPOutputStream gzip = new GZIPOutputStream(baos)) {
+            gzip.write(rawBytes);
+            gzip.finish();
+            return GZIP_PAYLOAD_PREFIX + Base64.getEncoder().encodeToString(baos.toByteArray());
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to compress feature version snapshot", ex);
+        }
+    }
+
+    private PersistedVersionSnapshot decodeVersionSnapshotPayload(String payload) {
+        if (payload == null || payload.isBlank()) {
+            return null;
+        }
         try {
-            return objectMapper.readValue(json, VersionSnapshotMeta.class);
+            String json;
+            if (payload.startsWith(GZIP_PAYLOAD_PREFIX)) {
+                byte[] gzBytes = Base64.getDecoder().decode(payload.substring(GZIP_PAYLOAD_PREFIX.length()));
+                try (GZIPInputStream gzip = new GZIPInputStream(new ByteArrayInputStream(gzBytes))) {
+                    json = new String(gzip.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            } else {
+                json = payload;
+            }
+            return objectMapper.readValue(json, PersistedVersionSnapshot.class);
         } catch (Exception ex) {
             return null;
         }

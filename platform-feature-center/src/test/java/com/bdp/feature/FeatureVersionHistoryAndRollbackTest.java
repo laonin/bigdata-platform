@@ -31,8 +31,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Acceptance #24 integration suite:
- * - Immutable per-version snapshot ledger in bdp_feature_draft (stage = FEATURE_VERSION_SNAPSHOT)
- * - Draft APIs strictly reject snapshot rows (no read/mutate/confirm/discard)
+ * - Immutable per-version snapshot ledger in bdp_system_state (state_key = FEAT_VER::{envId}::{featureId}::{version})
+ * - Keeps bdp_feature_draft strictly pure (draft rows only, zero version snapshot rows)
+ * - Draft APIs strictly reject version snapshot IDs (404 DRAFT_NOT_FOUND)
  * - Full lifecycle: v1 (INITIAL_PUBLISH) -> v2 (REBUILD) -> v3 (ADMIN_CUSTOM) -> rollback guards -> v4 (ROLLBACK <- v1)
  * - Clean failure reversal when rollback offline backfill returns FAILED or throws an exception
  * - Legacy un-snapshotted feature synthesis on-read & pre-mutation backfill
@@ -69,6 +70,7 @@ class FeatureVersionHistoryAndRollbackTest {
                 "bdp_job_submission_attempt", "bdp_compute_job", "bdp_datasource", "bdp_cluster")) {
             jdbc.update("DELETE FROM " + table);
         }
+        jdbc.update("DELETE FROM bdp_system_state WHERE state_key LIKE 'FEAT_VER::%'");
         jdbc.update("DELETE FROM bdp_environment WHERE id <> 1");
         jdbc.update("INSERT INTO bdp_environment(id,env_code,env_name,status) VALUES (2,'other','Other','ACTIVE')");
         gate.unlockGate(Map.of());
@@ -189,13 +191,22 @@ class FeatureVersionHistoryAndRollbackTest {
         String v1Python = v1.getPythonScript();
         String v1Digest = v1.getTemplateDigest();
 
-        // Snapshot row exists and is strictly guarded from normal draft APIs!
+        // Snapshot row lives in bdp_system_state (never bdp_feature_draft) and is rejected by draft APIs!
         String v1SnapId = "fver-" + featureId + "-v1";
-        assertTrue(drafts.existsById(v1SnapId));
-        assertEquals(FeatureOnboardingService.VERSION_SNAPSHOT_STAGE, drafts.findById(v1SnapId).orElseThrow().getStage());
+        String v1StateKey = "FEAT_VER::1::" + featureId + "::1";
+        assertEquals(1, drafts.count(), "bdp_feature_draft must contain ONLY the confirmed draft and zero version snapshot rows");
+        assertFalse(drafts.existsById(v1SnapId));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM bdp_system_state WHERE state_key = ?", Integer.class, v1StateKey));
         assertEquals(0, service.getActiveDraftCount());
         assertFalse(service.discardUnconfirmedDraft(v1SnapId));
-        assertTrue(drafts.existsById(v1SnapId));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM bdp_system_state WHERE state_key = ?", Integer.class, v1StateKey));
+
+        mvc.perform(get("/api/v1/features/draft/" + v1SnapId)
+                        .header("X-BDP-Environment", "default"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("DRAFT_NOT_FOUND"));
 
         BdpException getSnapEx = assertThrows(BdpException.class, () -> service.getDraft(v1SnapId));
         assertEquals("DRAFT_NOT_FOUND", getSnapEx.getErrorCode());
@@ -365,6 +376,10 @@ class FeatureVersionHistoryAndRollbackTest {
         assertEquals(v1Python, afterWorkerFail.getPythonScript());
         assertEquals(expectedProofBeforeFail, afterWorkerFail.getBaselineProofJson());
         assertFalse(drafts.existsById("fver-" + featureId + "-v5"));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM bdp_system_state WHERE state_key = ?", Integer.class,
+                "FEAT_VER::1::" + featureId + "::5"));
+        assertEquals(1, drafts.count());
         assertTrue(service.getFeature(featureId).isBaselineValid());
 
         // 8. CLEAN FAILURE REVERSAL (Case B: storage/worker throws RuntimeException)
@@ -383,6 +398,10 @@ class FeatureVersionHistoryAndRollbackTest {
         assertEquals(v1Groovy, afterExceptionFail.getGroovyScript());
         assertEquals(expectedProofBeforeFail, afterExceptionFail.getBaselineProofJson());
         assertFalse(drafts.existsById("fver-" + featureId + "-v5"));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM bdp_system_state WHERE state_key = ?", Integer.class,
+                "FEAT_VER::1::" + featureId + "::5"));
+        assertEquals(1, drafts.count());
     }
 
     @Test
@@ -394,8 +413,11 @@ class FeatureVersionHistoryAndRollbackTest {
         FeatureDraftResponse draft = service.createDraft(lifetimeRequest("lt_legacy_feat"));
         FeatureMetaResponse v1 = service.confirmDraft(draft.getDraftId(), confirmReq(1, t1));
         Long featureId = v1.getId();
-        drafts.deleteById("fver-" + featureId + "-v1");
-        assertFalse(drafts.existsById("fver-" + featureId + "-v1"));
+        String v1Key = "FEAT_VER::1::" + featureId + "::1";
+        String v2Key = "FEAT_VER::1::" + featureId + "::2";
+        jdbc.update("DELETE FROM bdp_system_state WHERE state_key = ?", v1Key);
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM bdp_system_state WHERE state_key = ?", Integer.class, v1Key));
 
         // Synthesizes v1 on-read
         List<FeatureVersionSnapshotResponse> legacyList = service.listFeatureVersions(featureId);
@@ -416,11 +438,14 @@ class FeatureVersionHistoryAndRollbackTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("CROSS_ENV_REFERENCE_DENIED"));
 
-        // Rebackfill backfills v1 snapshot durably before creating v2
+        // Rebackfill backfills v1 snapshot durably before creating v2, keeping bdp_feature_draft pure
         FeatureMetaResponse v2 = service.rebackfill(featureId, rebackfillReq(1, t2));
         assertEquals(2, v2.getVersion());
-        assertTrue(drafts.existsById("fver-" + featureId + "-v1"));
-        assertTrue(drafts.existsById("fver-" + featureId + "-v2"));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM bdp_system_state WHERE state_key = ?", Integer.class, v1Key));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM bdp_system_state WHERE state_key = ?", Integer.class, v2Key));
+        assertEquals(1, drafts.count());
         assertEquals(2, service.listFeatureVersions(featureId).size());
     }
 
