@@ -1,0 +1,18 @@
+Intercepted origin http://127.0.0.1:56374
+Edge 159.0.4402.78
+zh-TW 375 palette, read-only, revocation, cancel=0, publish r2=1 (403), refresh, scoped receipt and summaries OK
+zh-TW 375 PASS route, SQL, save, cancel, switch, remap, type drift, restore, launch form, rule, monitor, stale, unexpected writes=0
+zh-TW 1366 palette, read-only, revocation, cancel=0, publish r2=1 (403), refresh, scoped receipt and summaries OK
+zh-TW 1366 PASS route, SQL, save, cancel, switch, remap, type drift, restore, launch form, rule, monitor, stale, unexpected writes=0
+zh-CN 375 palette, read-only, revocation, cancel=0, publish r2=1 (403), refresh, scoped receipt and summaries OK
+zh-CN 375 PASS route, SQL, save, cancel, switch, remap, type drift, restore, launch form, rule, monitor, stale, unexpected writes=0
+zh-CN 1366 palette, read-only, revocation, cancel=0, publish r2=1 (403), refresh, scoped receipt and summaries OK
+zh-CN 1366 PASS route, SQL, save, cancel, switch, remap, type drift, restore, launch form, rule, monitor, stale, unexpected writes=0
+en 375 palette, read-only, revocation, cancel=0, publish r2=1 (403), refresh, scoped receipt and summaries OK
+en 375 PASS route, SQL, save, cancel, switch, remap, type drift, restore, launch form, rule, monitor, stale, unexpected writes=0
+en 1366 palette, read-only, revocation, cancel=0, publish r2=1 (403), refresh, scoped receipt and summaries OK
+en 1366 PASS route, SQL, save, cancel, switch, remap, type drift, restore, launch form, rule, monitor, stale, unexpected writes=0
+ja 375 palette, read-only, revocation, cancel=0, publish r2=1 (403), refresh, scoped receipt and summaries OK
+ja 375 PASS route, SQL, save, cancel, switch, remap, type drift, restore, launch form, rule, monitor, stale, unexpected writes=0
+ja 1366 palette, read-only, revocation, cancel=0, publish r2=1 (403), refresh, scoped receipt and summaries OK
+ja 1366 PASS route, SQL, save, cancel, switch, remap, type drift, restore, launch form, rule, monitor, stale, unexpected writes=0

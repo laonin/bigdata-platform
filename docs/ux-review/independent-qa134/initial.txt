@@ -1,0 +1,63 @@
+http://127.0.0.1:49466/offline-tasks?view=integration [] [] AFKA
+
+事件格式 · flat-json
+
+結果庫
+選擇 Doris 或 HBase 結果庫
+#4 · feature_values · HBASE_SINK
+#5 · daily_results · DORIS_SINK
+
+daily_results · qa_DORIS_SINK
+
+啟動位置 · Flink / Kafka
+維度映射 · 1 / 2
+user_id LONG
+—
+channel STRING
+→ dimensions.channel
+
+輸出由規則計算 · finalVal
+
+映射核對通過，尚未測試連線
+
+數據源管理 →
+重開最新版本
+複製為新稿
+
+先準備作業，再核對規則。作業啟動後仍需確認並載入規則才會產生結果。
+
+部署只帶入來源和結果庫。欄位映射需另帶入規則，兩步均不自動提交。
+
+準備部署
+帶入特徵規則
+數據源
+作業
+數據開發
+特徵
+更多
+切換事件來源？
+
+#92 v1 → #80 v1
+將清除以下映射。即使欄位同名，也請重新核對並選取。 channel
+
+繼續編輯
+切換並重選映射
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+  assert.ok(!await mapping.isChecked())
+
+    at exercise (file:///[QA]/platform-ui/tests/integration.browser.mjs:95:50)
+    at async file:///[QA]/platform-ui/tests/integration.browser.mjs:185:35 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v24.21.0
