@@ -5,11 +5,13 @@ import org.springframework.scheduling.support.CronExpression;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.function.LongPredicate;
 import java.util.regex.Pattern;
 
 /** 只依賴排定的 UTC 毫秒與版本化時區，不使用執行節點時鐘或預設語系。 */
 public final class Schedule {
     private static final int PREVIEW_SIZE = 5;
+    private static final int CHECK_FIRES = 32;
     private static final int MAX_LOOKBACK = 366;
     private static final int MAX_RENDERED_CHARS = 1_048_576;
     private static final Pattern KEY = Pattern.compile("[A-Za-z_][A-Za-z_0-9]{0,63}");
@@ -29,10 +31,29 @@ public final class Schedule {
      * @throws IllegalArgumentException 時區、表達式無效或無可達時刻
      */
     public static List<Long> preview(String cron, String zone, long bizTime) {
+        return fires(parse(cron), Instant.ofEpochMilli(bizTime).atZone(zoneId(zone)), PREVIEW_SIZE);
+    }
+
+    /**
+     * Bounded publication check, separate from the five visible preview points.
+     * For dense schedules also sample the first actual fire on each of the next
+     * seven local days. Never infer a fire by adding 24 hours across a DST change.
+     */
+    public static List<Long> alignmentWindow(String cron,String zone,long after) {
         CronExpression schedule = parse(cron);
-        ZonedDateTime cursor = Instant.ofEpochMilli(bizTime).atZone(zoneId(zone));
-        List<Long> result = new ArrayList<>(PREVIEW_SIZE);
-        for (int i = 0; i < PREVIEW_SIZE; i++) {
+        ZonedDateTime start = Instant.ofEpochMilli(after).atZone(zoneId(zone));
+        var times = new TreeSet<>(fires(schedule,start,CHECK_FIRES));
+        for (int day=1; day<=7; day++) {
+            var midnight = start.toLocalDate().plusDays(day).atStartOfDay(start.getZone());
+            if (midnight.toInstant().toEpochMilli() <= times.last()) continue;
+            times.add(next(schedule,midnight.minusSeconds(1)).toInstant().toEpochMilli());
+        }
+        return List.copyOf(times);
+    }
+
+    private static List<Long> fires(CronExpression schedule,ZonedDateTime cursor,int count) {
+        List<Long> result = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
             cursor = next(schedule, cursor);
             result.add(cursor.toInstant().toEpochMilli());
         }
@@ -63,9 +84,15 @@ public final class Schedule {
 
     /** Match the exact UTC instant, including both occurrences of a repeated clock hour. */
     public static boolean matches(String cron, String zone, long time) {
-        if (time % 1000 != 0) return false;
-        ZonedDateTime before = Instant.ofEpochMilli(time).minusSeconds(1).atZone(zoneId(zone));
-        return next(parse(cron),before).toInstant().toEpochMilli() == time;
+        return matcher(cron,zone).test(time);
+    }
+
+    /** Compile once per calendar rather than parsing a Cron for every comparison. */
+    public static LongPredicate matcher(String cron,String zone) {
+        CronExpression schedule = parse(cron);
+        ZoneId id = zoneId(zone);
+        return time -> time % 1000 == 0 && next(schedule,Instant.ofEpochMilli(time).minusSeconds(1)
+                .atZone(id)).toInstant().toEpochMilli() == time;
     }
 
     private static long lastFire(CronExpression schedule, ZoneId zone, long ceiling) {

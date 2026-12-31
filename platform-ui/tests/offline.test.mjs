@@ -840,6 +840,27 @@ test('unassigned runs wait for a positive attempt and late pages cannot cross bo
   assert.deepEqual(logs.mock.calls.map(c=>c.arguments),[[9,0,1],[9,0,2],[9,0,1],[10,0,3]]);
 });
 
+test('An absent same-cycle trigger is actionable without a worker log or automatic release',async t=>{
+  const {RunSummary}=await import('../src/pages/offline/RunSummary.tsx');
+  const {RunRecovery}=await import('../src/pages/offline/RunRecovery.tsx');
+  const {slotWait,waitingOffSchedule}=await import('../src/pages/offline/slotWait.ts');
+  const run={id:8,versionNo:2,state:'WAITING_DEPENDENCY',reason:'UPSTREAM_SLOT_MISMATCH',attemptNo:0};
+  const row=await render(t,RunSummary,{run,compact:true},[]);
+  assert.match(content(row.root),/Waiting for an unscheduled upstream run/);
+  const data={workers:[],workerState:'ready'};
+  const guide=await render(t,RunRecovery,{run,data},[]);
+  assert.match(content(guide.root),/Republishing does not create past runs/);
+  assert.doesNotMatch(content(guide.root),/UPSTREAM_SLOT_MISMATCH/);
+  assert.equal(buttons(guide).length,0);
+  const normal=await render(t,RunRecovery,{run:{...run,reason:null},data},[]);
+  assert.doesNotMatch(content(normal.root),/Republishing/);
+  assert.equal(waitingOffSchedule({...run,state:'SUCCESS'}),false);
+  for(const lang of ['zh-TW','zh-CN','en','ja']){
+    assert.ok(slotWait[lang].title && slotWait[lang].peers);
+    assert.match(slotWait[lang].check,/Cron/);
+  }
+});
+
 test('Execution summaries distinguish affected rows and worker phases',async t=>{
   const {RunSummary}=await import('../src/pages/offline/RunSummary.tsx');
   for (const [state,reason,expected] of [['SUCCESS','affectedRows=2','Affected rows 2'],['QUEUED',null,'Queued'],['DISPATCHED',null,'Dispatched'],['RUNNING',null,'Running'],['FAILED','SQL_EXECUTION_FAILED','SQL_EXECUTION_FAILED'],['SKIPPED','UPSTREAM_PLAN_UNVERIFIED','preview the backfill again']]){

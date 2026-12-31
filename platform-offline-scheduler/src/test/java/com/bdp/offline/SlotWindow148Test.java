@@ -76,5 +76,51 @@ class SlotWindow148Test {
         assertEquals(0,run.attemptNo());
         assertEquals("UPSTREAM_SLOT_MISMATCH",run.reason());
         assertEquals(at,run.bizTime());
+        // A real late arrival (e.g. from the previous calendar) takes precedence.
+        h.seed(up,at,"RUNNING");
+        h.release(at+Duration.ofDays(31).toMillis());
+        assertNull(instance(down).reason());
+        assertEquals("WAITING_DEPENDENCY",h.state(down,at));
+        h.f.db.update("update bdp_offline_task_instance set state='SUCCESS' where task_id=? and biz_time=?",up.id(),at);
+        h.release(at+Duration.ofDays(32).toMillis());
+        assertEquals("QUEUED",h.state(down,at));
+    }
+
+    @Test void delayedOrHistoricalUpstreamIsNotCalendarEvidence() {
+        long at=Instant.parse("2024-01-13T00:00:00Z").toEpochMilli();
+        var up=h.publish("weekday","0 0 0 * * MON-FRI",utc);
+        var previous=h.publish("negative","0 0 0 * * *",utc,h.edge(up,-1));
+        var local=h.publish("local","0 0 8 * * MON-FRI","Asia/Taipei",h.edge(up,0));
+        h.make(local,at+Duration.ofDays(2).toMillis());
+        h.make(previous,at);
+        h.release(at+Duration.ofDays(2).toMillis());
+        for(var task:List.of(previous,local)){
+            assertEquals("WAITING_DEPENDENCY",instance(task).state().name());
+            assertNull(instance(task).reason());
+        }
+        h.seed(up,at-Duration.ofDays(1).toMillis(),"SUCCESS");
+        h.release(at+Duration.ofDays(2).toMillis());
+        assertEquals("QUEUED",instance(previous).state().name());
+        assertEquals("WAITING_DEPENDENCY",instance(local).state().name());
+    }
+
+    @Test void denseAndSparseCalendarsHaveBoundedRealSamples() {
+        long now=Instant.parse("2024-01-07T23:59:59Z").toEpochMilli();
+        var hourly=h.draft("0 0 * * * *",utc,List.of());
+        var weekdays=h.draft("0 0 * * * MON-FRI",utc,List.of());
+        var dense=Schedule.alignmentWindow(hourly.cron(),utc,now);
+        assertTrue(dense.size()<=39);
+        var error=assertThrows(BdpException.class,()->SlotAlignment.compare(1,weekdays,2,hourly,dense));
+        assertEquals(Instant.parse("2024-01-13T00:00:00Z").toEpochMilli(),
+                ((Map<?,?>)error.getDetails()).get("bizTime"));
+        for (String schedule:List.of("0 */15 * * * *","0 5 0 * * *","0 0 0 * * *")) {
+            var source=schedule.equals("0 0 0 * * *")?h.draft("0 0 0 * * MON",utc,List.of()):hourly;
+            var consumer=h.draft(schedule,utc,List.of());
+            assertThrows(BdpException.class,()->SlotAlignment.compare(1,source,2,consumer,
+                    Schedule.alignmentWindow(schedule,utc,now)));
+        }
+        var weekly=Schedule.alignmentWindow("0 0 0 * * MON",utc,now);
+        assertEquals(32,weekly.size());
+        assertTrue(weekly.stream().allMatch(Schedule.matcher("0 0 8 * * *","Asia/Taipei")::test));
     }
 }

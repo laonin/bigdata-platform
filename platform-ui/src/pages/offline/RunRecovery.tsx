@@ -1,3 +1,4 @@
+import {slotWait,waitingOffSchedule} from './slotWait';
 import {useEffect,useState} from 'react';
 import {useI18n} from '../../i18n/I18nContext';
 import {workerEvidence,type Run,type Version} from './model';
@@ -61,7 +62,8 @@ export function RunRecovery({run,version,data}:{run:Run;version?:Version;data:Wo
  const n=run.attemptNo;
  const ceiling=version?.versionNo===run.versionNo?version.snapshot.maxRetries:undefined;
  const limit=ceiling!=null&&Number.isSafeInteger(ceiling)&&ceiling>=0?ceiling:undefined;
- const guide=run.state==='FAILED'||run.state==='TIMEOUT'?l.ended:
+ const guide=waitingOffSchedule(run)?slotWait[locale].check:
+   run.state==='FAILED'||run.state==='TIMEOUT'?l.ended:
    run.state==='DISPATCHED'||run.state==='RUNNING'?null:
    l[run.state as 'LOST'|'RETRY_WAIT'|'QUEUED'|'WAITING_DEPENDENCY'|'CANCEL_REQUESTED'];
  const report=workerEvidence(data,now);

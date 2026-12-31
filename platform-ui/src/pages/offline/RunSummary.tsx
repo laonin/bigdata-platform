@@ -1,3 +1,4 @@
+import {slotWait,waitingOffSchedule} from './slotWait';
 import { useI18n } from '../../i18n/I18nContext';
 import { type Run, failed } from './model';
 
@@ -37,6 +38,7 @@ export function recordedAffected(run:Run){
 
 export function RunSummary({run,compact=false}:{run:Run;compact?:boolean}) {
   const {t,locale}=useI18n();
+  if(waitingOffSchedule(run))return <div className="max-w-72 whitespace-normal break-words font-medium text-amber-800 dark:text-amber-300">{slotWait[locale].title}</div>;
   if(run.state==='SKIPPED' && run.reason==='UPSTREAM_PLAN_UNVERIFIED')
     return <div className="max-w-72 whitespace-normal break-words">{unverifiedPlan[locale]}</div>;
   if(run.state==='SUCCESS'){

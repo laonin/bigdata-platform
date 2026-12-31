@@ -86,6 +86,18 @@ public class RunStore {
                 String.class,run.id()),Draft.class);
     }
 
+    private static final String SLOT_MISMATCH="UPSTREAM_SLOT_MISMATCH";
+
+    /** A diagnostic change must not restart the wait clock or race a manual stop. */
+    void diagnoseWait(Run run,boolean mismatch) {
+        String reason=mismatch ? SLOT_MISMATCH : null;
+        if (Objects.equals(run.reason(),reason) || (run.reason()!=null && !SLOT_MISMATCH.equals(run.reason()))) return;
+        db.update("""
+            update bdp_offline_task_instance set reason=?
+            where id=? and state='WAITING_DEPENDENCY' and attempt_no=? and (reason is null or reason=?)
+            """,reason,run.id(),run.attemptNo(),SLOT_MISMATCH);
+    }
+
     boolean move(Run run,InstanceState target,String reason,long ready,long now) {
         if (!run.state().allows(target)) return false;
         boolean moved=db.update("""

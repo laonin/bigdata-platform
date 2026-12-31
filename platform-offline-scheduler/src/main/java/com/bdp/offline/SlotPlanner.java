@@ -77,17 +77,18 @@ public class SlotPlanner {
             """,runs::map,now,cursor);
         // 循環游標避免首批永久等待的上游餓死後續任務。
         cursor=waiting.size()==PAGE?waiting.get(PAGE-1).id():0;
+        var diagnostics=new SlotAlignment.Diagnostics(runs.store());
         for (Run run:waiting) {
             // 同一實例重試已通過依賴檢查，不再解析另一組依賴。
             if (run.state()==RETRY_WAIT) {
                 runs.move(run,QUEUED,null,now,now);
                 continue;
             }
-            InstanceState state;
+            Decision decision;
             try {
                 Draft draft=runs.draft(run);
                 if (draft==null) throw DependencyVersions.unverified();
-                state=dependencies(run,draft);
+                decision=dependencies(run,draft,diagnostics);
             } catch (BdpException ex) {
                 if (!DependencyVersions.UNVERIFIED.equals(ex.getErrorCode())
                         && !"SNAPSHOT_CORRUPT".equals(ex.getErrorCode())) throw ex;
@@ -97,14 +98,19 @@ public class SlotPlanner {
                 runs.move(run,SKIPPED,DependencyVersions.UNVERIFIED,now,now);
                 continue;
             }
-            if (state==QUEUED && probes.stream().anyMatch(probe ->
-                    !probe.ready(run.environmentId(),run.taskId(),run.versionNo(),run.bizTime()))) continue;
-            if (state!=WAITING_DEPENDENCY)
-                runs.move(run,state,state==SKIPPED?"UPSTREAM_FAILED":null,now,now);
+            if (decision.state()==WAITING_DEPENDENCY || (decision.state()==QUEUED && probes.stream().anyMatch(probe ->
+                    !probe.ready(run.environmentId(),run.taskId(),run.versionNo(),run.bizTime())))) {
+                runs.diagnoseWait(run,decision.mismatch());
+                continue;
+            }
+            runs.move(run,decision.state(),decision.state()==SKIPPED?"UPSTREAM_FAILED":null,now,now);
         }
     }
 
-    private InstanceState dependencies(Run run,Draft draft) {
+    private record Decision(InstanceState state,boolean mismatch) {}
+
+    private Decision dependencies(Run run,Draft draft,SlotAlignment.Diagnostics diagnostics) {
+        boolean mismatch=false;
         boolean waiting=false;
         BatchService.History history=null;
         var calendars=new HashMap<Long,Draft>();
@@ -140,6 +146,10 @@ public class SlotPlanner {
                 """,(rs,n)->new Result(rs.getString(1),rs.getInt(2)),edge.upstreamId(),business,slot);
             // 先記錄未齊的槽位，避免遮蔽後續上游已知的失敗。
             if (states.isEmpty()) {
+                // Absent batch slots may simply be on the next page. Historical
+                // offsets use their pinned V7 calendars, never the live schedule.
+                if (!mismatch && edge.cycleOffset()==0 && "CRON".equals(slot))
+                    mismatch=diagnostics.mismatch(run.environmentId(),edge.upstreamId(),business);
                 waiting=true;
                 continue;
             }
@@ -147,10 +157,10 @@ public class SlotPlanner {
             if (expected!=null && expected!=result.version()) throw DependencyVersions.unverified();
             switch (valueOf(result.state())) {
                 case SUCCESS -> { /* 所有上游都成功才可釋放 */ }
-                case FAILED,KILLED,TIMEOUT,LOST,SKIPPED -> { return SKIPPED; }
+                case FAILED,KILLED,TIMEOUT,LOST,SKIPPED -> { return new Decision(SKIPPED,false); }
                 default -> waiting=true;
             }
         }
-        return waiting ? WAITING_DEPENDENCY : QUEUED;
+        return new Decision(waiting ? WAITING_DEPENDENCY : QUEUED,mismatch);
     }
 }

@@ -1,3 +1,4 @@
+import {slotWait,waitingOffSchedule} from './slotWait';
 import {RunRecovery} from './RunRecovery';
 import {RunClock,clockCopy} from './RunClock';
 import {RunSummary} from './RunSummary';
@@ -63,6 +64,11 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
   const canReadVersion=!!current && has('scheduler:task:view') && !!versionNo;
   const latestVersion=canReadVersion && versions && versions.owner===detail &&
     versions.entry?.versionNo===versionNo ? versions.entry : undefined;
+  // Current graph links can differ from the original release. Only expose
+  // peers of the inspected version that are visible in this environment.
+  const slotPeers=run && waitingOffSchedule(run) && latestVersion && has('scheduler:lineage:view')
+    ? latestVersion.snapshot.edges.filter(e=>e.cycleOffset===0 && ['AUTO_CONFIRMED','MANUAL_PINNED'].includes(e.decision))
+        .flatMap(e=>catalog.get(e.upstreamId)??[]) : [];
   const clockWords=clockCopy[locale];
   const [trail,setTrail]=useState<{taskId:number;runId?:number}[]>([]);
   const samples=all.filter(item=>item.taskId===detail?.taskId);
@@ -252,6 +258,15 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
         <RunClock run={run} zone={latestVersion?.snapshot.zone}/>
         {run.state==='SUCCESS' && !act('scheduler:instance:log') && <RunSummary run={run}/>}
         <RunRecovery key={run.id} run={run} version={latestVersion} data={data}/>
+        {latestVersion && waitingOffSchedule(run) && <div className="space-y-1 break-words">
+          <p>v{run.versionNo} · {latestVersion.snapshot.cron} · {latestVersion.snapshot.zone}</p>
+          {slotPeers.length>0 && <div className="bd-row">
+            <span>{slotWait[locale].peers}</span>
+            {slotPeers.map(peer=><button key={peer.id} type="button" className="ops-link break-all" onClick={()=>follow(peer)}>
+              #{peer.id} · {peer.code}
+            </button>)}
+          </div>}
+        </div>}
         {!act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&
           <ReplayRisk run={run}/>}
         {run.versionNo>0 && canBackfill && act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&
