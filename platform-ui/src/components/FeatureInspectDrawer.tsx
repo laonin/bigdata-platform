@@ -12,6 +12,7 @@ import {
   ArrowRight,
   Database,
   Sparkles,
+  History,
 } from 'lucide-react';
 import { ApiError, bdpApi } from '../api/client';
 import type {
@@ -22,12 +23,13 @@ import type {
 } from '../types/api';
 import { CodeViewer } from './CodeViewer';
 import { FeatureBackfillNotice, type BackfillActions } from './FeatureBackfillNotice';
+import { FeatureVersionHistoryPanel } from './FeatureVersionHistoryPanel';
 import { fxOfflineBinding, hasFeatureFailure } from '../utils/featureConfirmation';
 import { useI18n } from '../i18n/I18nContext';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
 import { usePermission } from '../security/PermissionGate';
-export type InspectTab = 'query' | 'verify' | 'scripts';
+export type InspectTab = 'query' | 'verify' | 'scripts' | 'versions';
 
 // Match the existing Java key format. String.trim() in JS would merge NBSP + BTC into BTC.
 function dimensionInput(raw: string) {
@@ -361,6 +363,7 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
               { id: 'query', label: t('inspect.tabQuery'), icon: Search },
               { id: 'verify', label: t('inspect.tabVerify'), icon: Scale },
               { id: 'scripts', label: t('inspect.tabScripts'), icon: Code2 },
+              { id: 'versions', label: t('inspect.tabVersions'), icon: History },
             ] as const
           ).filter(tab => tab.id !== 'query' || act('features:feature:query')).map((tab) => {
             const Icon = tab.icon;
@@ -881,6 +884,16 @@ export const FeatureInspectDrawer: React.FC<FeatureInspectDrawerProps> = ({
                 />
               </div>
             </div>
+          )}
+
+          {/* TAB 4: Historical Versions, Diff & Audited Rollback */}
+          {activeTab === 'versions' && (
+            <FeatureVersionHistoryPanel
+              feature={feature}
+              userRole={userRole}
+              onFeatureUpdated={onFeatureUpdated}
+              onNotify={onNotify}
+            />
           )}
         </div>
       </div>

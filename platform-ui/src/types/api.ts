@@ -343,6 +343,9 @@ export interface ScriptValidationResult {
 }
 
 export interface CoreLogicSummary {
+  versionOperation?: 'INITIAL_PUBLISH' | 'REBUILD' | 'ROLLBACK' | string | null;
+  restoredFromVersion?: number | null;
+  rollbackReason?: string | null;
   naming?: {nameTemplate?: string | null; automaticCode: boolean; alignedFrom?: string | null} | null;
   featureCode: string;
   featureName: string;
@@ -432,6 +435,36 @@ export interface RebackfillRequest {
   expectedVersion: number;
   cutoffTs?: number;
   jobId?: number;
+}
+
+export interface FeatureVersionSnapshot {
+  snapshotId: string;
+  featureId: number;
+  version: number;
+  active: boolean;
+  operation: 'INITIAL_PUBLISH' | 'REBUILD' | 'ROLLBACK' | string;
+  restoredFromVersion?: number | null;
+  reason?: string | null;
+  cutoffTs?: number | null;
+  scriptOrigin?: 'COMPILER_TEMPLATE' | 'ADMIN_CUSTOM' | string | null;
+  templateDigest?: string | null;
+  sinkDatasourceId?: number | null;
+  targetTable?: string | null;
+  storageType?: string | null;
+  coreLogicSummary?: CoreLogicSummary | null;
+  groovyScript: string;
+  pythonScript?: string | null;
+  actor?: string | null;
+  createdAt?: string | null;
+}
+
+export interface FeatureRollbackRequest {
+  expectedVersion: number;
+  targetVersion: number;
+  cutoffTs: number;
+  jobId?: number;
+  approvalConfirmed: boolean;
+  reason: string;
 }
 
 export type FeatureConfirmation = FeatureMeta | (Omit<FeatureMeta, 'id'> & {

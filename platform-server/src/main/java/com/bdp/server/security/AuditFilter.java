@@ -117,7 +117,7 @@ public class AuditFilter extends OncePerRequestFilter {
         if ("AUTH".equals(row.resourceType) && req.getAttribute(SessionEpochValidationFilter.ACTOR) instanceof UserService.AuthUser user)
             req.setAttribute("bdp.audit.id", user.id());
         row.action = switch (last) {
-            case "login", "logout", "probe", "sync", "cancel", "reconcile", "confirm", "rebackfill",
+            case "login", "logout", "probe", "sync", "cancel", "reconcile", "confirm", "rebackfill", "rollback",
                     "verify", "test-connection", "claim", "archive-unclaimed", "rebuild", "acks", "turns",
                     "publish", "pause", "resume", "kill", "retry", "testrun", "editor-runs", "script-assistant", "reset", "validate", "test" -> last.toUpperCase(Locale.ROOT).replace('-', '_');
             case "topics" -> "CREATE_TOPIC";

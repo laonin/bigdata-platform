@@ -53,6 +53,8 @@ public class FeatureOnboardingService implements JobCutoverProvider {
 
     private static final String LOAD_FAILED = "FEATURE_LOAD_FAILED";
     private static final String BACKFILL_FAILED = "BACKFILL_FAILED";
+    public static final String VERSION_SNAPSHOT_STAGE = "FEATURE_VERSION_SNAPSHOT";
+    private static final int MAX_ROLLBACK_REASON_LENGTH = 500;
     private final CrossSourceMetadataRetriever metadataRetriever;
     private final FeatureScriptGeneratorService scriptGenerator;
     private final ScriptPreFlightValidator preFlightValidator;
@@ -193,6 +195,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
                 : null;
         if (entity != null) environment.check(entity.getEnvironmentId(), "DRAFT", existingDraftId);
         if (entity != null && "DRAFT_REVIEW".equals(entity.getStage())
+                && !VERSION_SNAPSHOT_STAGE.equals(entity.getStage())
                 && Objects.equals(entity.getOwnerKey(), ownerKey)) {
             entity.setRevision(entity.getRevision() + 1);
         } else {
@@ -230,7 +233,8 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         }
         Optional<BdpFeatureDraftEntity> opt = draftRepository.findByIdForUpdate(draftId);
         opt.ifPresent(d -> environment.check(d.getEnvironmentId(), "DRAFT", draftId));
-        if (opt.isPresent() && !"CONFIRMED".equals(opt.get().getStage())) {
+        if (opt.isPresent() && !"CONFIRMED".equals(opt.get().getStage())
+                && !VERSION_SNAPSHOT_STAGE.equals(opt.get().getStage())) {
             draftRepository.delete(opt.get());
             return true;
         }
@@ -491,7 +495,8 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         draftEntity.setStage("CONFIRMED");
         draftEntity.setScriptOrigin(origin);
         draftRepository.save(draftEntity);
-        return preparePublication(entity, summary, active, batch);
+        return preparePublication(entity, summary, active, batch,
+                new VersionAudit("INITIAL_PUBLISH", null, null, currentActorName()), null);
     }
 
     private void lockBindings() {
@@ -529,7 +534,10 @@ public class FeatureOnboardingService implements JobCutoverProvider {
     }
 
     private Long confirmedJob(Long bound, FeatureConfirmRequest req) {
-        Long supplied = req == null ? null : req.getJobId();
+        return confirmedJobId(bound, req == null ? null : req.getJobId());
+    }
+
+    private Long confirmedJobId(Long bound, Long supplied) {
         if (bound != null && supplied != null && !bound.equals(supplied))
             throw new BdpException("FEATURE_JOB_MISMATCH", "Job differs from the reviewed binding", 400);
         Long job = bound == null ? supplied : bound;
@@ -548,23 +556,71 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         return Set.of("CANCELED","FINISHED","FAILED","LEGACY_MIGRATED").contains(rows.get(0).get("status")) ? null : rows.get(0);
     }
 
+    private record VersionAudit(String operation, Integer restoredFromVersion, String reason, String actor) {}
+
+    private record VersionSnapshotMeta(
+            int version,
+            String operation,
+            Integer restoredFromVersion,
+            String reason,
+            Long cutoffTs,
+            String templateDigest,
+            String scriptOrigin,
+            Long sinkDatasourceId,
+            String targetTable,
+            String storageType,
+            String actor,
+            Instant createdAt) {}
+
+    private record PreRollbackState(
+            Long featureId,
+            int version,
+            Long jobId,
+            Long cutoffTs,
+            String groovyScript,
+            String pythonScript,
+            String templateDigest,
+            String scriptOrigin,
+            String coreLogicSummary,
+            String storageType,
+            String targetTable,
+            Integer status,
+            String lifecycleStage,
+            String backfillStatus,
+            String backfillMessage,
+            String baselineProofJson,
+            String errorMessage,
+            Long loadAttemptId,
+            Integer loadFeatureVersion,
+            boolean activatedAfterBootstrap,
+            Long checkpointFloor,
+            Long readyCheckpointId,
+            Long lateDroppedEvents) {}
+
     private record Publication(BdpFeatureMetaEntity snapshot, BaselineEvidence.Proof expected,
-                               FeatureMetaResponse response) {
+                               FeatureMetaResponse response, VersionAudit versionAudit,
+                               PreRollbackState preRollback) {
         static Publication complete(FeatureMetaResponse response) {
-            return new Publication(null, null, response);
+            return new Publication(null, null, response, null, null);
         }
     }
 
     private Publication preparePublication(BdpFeatureMetaEntity feature, CoreLogicSummary summary,
-                                           Map<String,Object> active, UUID batch) {
+                                           Map<String,Object> active, UUID batch,
+                                           VersionAudit versionAudit, PreRollbackState preRollback) {
         resetLoad(feature, null, 0, "PENDING_LOAD");
         feature.setBaselineProofJson(null);
         feature.setBackfillMessage(null);
         summary.setVerifiedCutoverTs(null);
+        if (versionAudit != null) {
+            summary.setVersionOperation(versionAudit.operation());
+            summary.setRestoredFromVersion(versionAudit.restoredFromVersion());
+            summary.setRollbackReason(versionAudit.reason());
+        }
         feature.setCoreLogicSummary(writeJson(summary));
         if (!summary.isRequiresOfflineBackfill()) {
             feature.setBackfillStatus(BackfillStatus.NONE.name());
-            return Publication.complete(finishPublication(feature, active));
+            return Publication.complete(finishPublication(feature, active, versionAudit));
         }
         feature.setBackfillStatus(BackfillStatus.RUNNING.name());
         long heartbeat = System.currentTimeMillis();
@@ -575,7 +631,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         lockCoordinates(feature.getEnvironmentId(), expected);
         // Even with OpenEntityManagerInView the dispatcher must only mutate a detached snapshot.
         entityManager.detach(feature);
-        return new Publication(feature, expected, null);
+        return new Publication(feature, expected, null, versionAudit, preRollback);
     }
 
     private void lockCoordinates(Long env, BaselineEvidence.Proof expected) {
@@ -615,12 +671,13 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         if (publication.response() != null) return publication.response();
         var snapshot = publication.snapshot();
         var expected = publication.expected();
+        var preRollback = publication.preRollback();
         try {
             var lease = activeBackfillBatches.get(expected.batchId());
             String dispatchTaskId = "bf-" + expected.batchId();
             var result = writerGuard.execute(lease,
                     check -> backfillDispatcher.execute(snapshot, false, check, dispatchTaskId));
-            return publicationTx.execute(tx -> {
+            FeatureMetaResponse completed = publicationTx.execute(tx -> {
                 entityManager.clear();
                 var active = lockJob(snapshot);
                 var feature = featureMetaRepository.findByIdForUpdate(expected.featureId()).orElseThrow();
@@ -631,8 +688,14 @@ public class FeatureOnboardingService implements JobCutoverProvider {
                 if (!result.success() || !"READY".equals(result.status())
                         || !dispatchTaskId.equals(result.taskId())
                         || result.executorMode() == null || result.executorMode().isBlank()) {
+                    if (preRollback != null) {
+                        applyPreRollbackState(feature, preRollback);
+                        featureMetaRepository.saveAndFlush(feature);
+                        knowledgeService.syncFeature(feature);
+                        return null;
+                    }
                     failBackfill(feature);
-                    return finishPublication(feature, null);
+                    return finishPublication(feature, null, null);
                 }
                 lockCoordinates(feature.getEnvironmentId(), expected);
                 // The dispatcher may have capped the requested cutoff at the verified watermark.
@@ -646,11 +709,26 @@ public class FeatureOnboardingService implements JobCutoverProvider {
                 summary.setVerifiedCutoverTs(feature.getCutoffTs());
                 feature.setCoreLogicSummary(writeJson(summary));
                 feature.setBackfillMessage("Offline backfill completed");
-                return finishPublication(feature, active);
+                return finishPublication(feature, active, publication.versionAudit());
             });
+            if (completed == null && preRollback != null) {
+                throw rollbackBackfillFailed(preRollback, publication.versionAudit(), null);
+            }
+            return completed;
         } catch (RuntimeException | Error failure) {
             // Includes flush, knowledge synchronization and commit failures. If the DB itself
             // is unavailable, the already committed RUNNING fence still blocks launch.
+            if (preRollback != null) {
+                if (failure instanceof BdpException bdp && "ROLLBACK_BACKFILL_FAILED".equals(bdp.getErrorCode())) {
+                    throw bdp;
+                }
+                try {
+                    restorePreRollbackInNewTx(expected, preRollback);
+                } catch (RuntimeException cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+                throw rollbackBackfillFailed(preRollback, publication.versionAudit(), failure);
+            }
             try {
                 markBackfillFailed(expected);
             } catch (RuntimeException cleanup) {
@@ -660,11 +738,43 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         }
     }
 
-    private FeatureMetaResponse finishPublication(BdpFeatureMetaEntity feature, Map<String,Object> active) {
+    private FeatureMetaResponse finishPublication(BdpFeatureMetaEntity feature, Map<String,Object> active,
+                                                  VersionAudit versionAudit) {
         if (active != null) attachDynamicFeature(feature, active);
         featureMetaRepository.saveAndFlush(feature);
+        if (versionAudit != null && !"FAILED".equals(feature.getBackfillStatus())) {
+            saveVersionSnapshotIfAbsent(feature, versionAudit, Instant.now());
+        }
         knowledgeService.syncFeature(feature);
         return toMetaResponse(feature);
+    }
+
+    private void restorePreRollbackInNewTx(BaselineEvidence.Proof expected, PreRollbackState preRollback) {
+        publicationTx.executeWithoutResult(tx -> {
+            entityManager.clear();
+            var feature = featureMetaRepository.findByIdForUpdate(expected.featureId()).orElseThrow();
+            if (!ownsBatch(feature, expected)) return;
+            applyPreRollbackState(feature, preRollback);
+            featureMetaRepository.saveAndFlush(feature);
+            knowledgeService.syncFeature(feature);
+        });
+    }
+
+    private static BdpException rollbackBackfillFailed(PreRollbackState preRollback, VersionAudit audit, Throwable cause) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("featureId", preRollback.featureId());
+        details.put("restoredPreviousVersion", preRollback.version());
+        details.put("revertedToPrevious", true);
+        if (audit != null && audit.restoredFromVersion() != null) {
+            details.put("attemptedTargetVersion", audit.restoredFromVersion());
+        }
+        String targetLabel = (audit != null && audit.restoredFromVersion() != null)
+                ? "v" + audit.restoredFromVersion() : "target";
+        BdpException ex = new BdpException("ROLLBACK_BACKFILL_FAILED",
+                "Rollback to " + targetLabel + " failed during offline backfill; preserved prior v"
+                        + preRollback.version() + " state cleanly", 502, details);
+        if (cause != null) ex.initCause(cause);
+        return ex;
     }
 
     private void markBackfillFailed(BaselineEvidence.Proof expected) {
@@ -810,9 +920,342 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         }
         if (!preFlightValidator.validateDualScripts(f.getGroovyScript(), f.getPythonScript()).isValid())
             throw new BdpException("SCRIPT_PREFLIGHT_FAILED", "Recompiled feature failed validation", 400);
+        // Preserve the baseline version snapshot before advancing to nextVersion (handles legacy features too).
+        ensureCurrentVersionSnapshot(f);
         f.setVersion(nextVersion);
         f.setCutoffTs(req.getCutoffTs());
-        return preparePublication(f, summary, null, batch);
+        return preparePublication(f, summary, null, batch,
+                new VersionAudit("REBUILD", null, null, currentActorName()), null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<FeatureVersionSnapshotResponse> listFeatureVersions(Long featureId) {
+        BdpFeatureMetaEntity feature = featureMetaRepository.findById(featureId)
+                .orElseThrow(() -> new BdpException("FEATURE_NOT_FOUND", "Feature not found: " + featureId, 404));
+        environment.check(feature.getEnvironmentId(), "FEATURE", featureId);
+        List<BdpFeatureDraftEntity> rows = draftRepository
+                .findByEnvironmentIdAndStageAndSessionIdOrderByRevisionDesc(
+                        feature.getEnvironmentId(), VERSION_SNAPSHOT_STAGE, versionSessionKey(featureId));
+        Map<Integer, FeatureVersionSnapshotResponse> byVersion = new LinkedHashMap<>();
+        for (BdpFeatureDraftEntity row : rows) {
+            FeatureVersionSnapshotResponse resp = toVersionSnapshotResponse(row, feature);
+            byVersion.putIfAbsent(resp.getVersion(), resp);
+        }
+        // Synthesize current persisted version snapshot on-read if legacy/un-snapshotted.
+        if (!byVersion.containsKey(feature.getVersion())) {
+            byVersion.put(feature.getVersion(), synthesizeCurrentVersionSnapshot(feature));
+        }
+        return byVersion.values().stream()
+                .sorted(Comparator.comparingInt(FeatureVersionSnapshotResponse::getVersion).reversed())
+                .toList();
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public FeatureMetaResponse rollbackFeature(Long id, FeatureRollbackRequest req) {
+        return publish(batch -> prepareRollback(id, req, batch));
+    }
+
+    private Publication prepareRollback(Long id, FeatureRollbackRequest req, UUID batch) {
+        environment.mutation();
+        if (req == null || !req.isApprovalConfirmed() || req.getReason() == null || req.getReason().isBlank()
+                || req.getReason().trim().length() > MAX_ROLLBACK_REASON_LENGTH) {
+            throw new BdpException("ROLLBACK_APPROVAL_REQUIRED",
+                    "Explicit approval (approvalConfirmed=true) and a non-blank reason (<= 500 chars) are required", 400);
+        }
+        String trimmedReason = req.getReason().trim();
+        if (req.getExpectedVersion() == null || req.getExpectedVersion() < 1) {
+            throw new BdpException("FEATURE_VERSION_REQUIRED",
+                    "Review the feature and supply expectedVersion", 400);
+        }
+        if (req.getTargetVersion() == null || req.getTargetVersion() < 1) {
+            throw new BdpException("INVALID_ROLLBACK_TARGET",
+                    "A valid historical targetVersion is required", 400);
+        }
+        if (req.getCutoffTs() == null || req.getCutoffTs() <= 0) {
+            throw new BdpException("INVALID_ROLLBACK_CUTOFF",
+                    "A positive cutoffTs is required for version rollback", 400);
+        }
+
+        lockBindings();
+        jdbc.queryForList("SELECT id FROM bdp_compute_job WHERE environment_id=? AND id="
+                + "(SELECT COALESCE(job_id,?) FROM bdp_feature_meta WHERE id=?) FOR UPDATE",
+                environment.id(), req.getJobId(), id);
+        var f = featureMetaRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BdpException("FEATURE_NOT_FOUND", "Feature not found", 404));
+        environment.check(f.getEnvironmentId(), "FEATURE", id);
+
+        if (!req.getExpectedVersion().equals(f.getVersion())) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("featureId", f.getId());
+            details.put("expectedVersion", req.getExpectedVersion());
+            details.put("currentVersion", f.getVersion());
+            throw new BdpException("FEATURE_VERSION_CONFLICT",
+                    "Feature changed. Review the latest version before rolling back", 409, details);
+        }
+        if (req.getTargetVersion().equals(f.getVersion())) {
+            throw new BdpException("INVALID_ROLLBACK_TARGET",
+                    "Target version must differ from the current active version v" + f.getVersion(), 400);
+        }
+
+        BdpFeatureDraftEntity targetSnap = draftRepository
+                .findById(versionSnapshotId(f.getId(), req.getTargetVersion()))
+                .filter(d -> Objects.equals(d.getEnvironmentId(), f.getEnvironmentId())
+                        && VERSION_SNAPSHOT_STAGE.equals(d.getStage())
+                        && versionSessionKey(f.getId()).equals(d.getSessionId()))
+                .orElseThrow(() -> new BdpException("FEATURE_VERSION_NOT_FOUND",
+                        "Historical version snapshot not found: v" + req.getTargetVersion(), 404));
+
+        Long resolvedJobId = confirmedJobId(f.getJobId(), req.getJobId());
+        if ("RUNNING".equals(f.getBackfillStatus())) {
+            if (isRunningBatchStillAlive(f)) {
+                throw new BdpException("BACKFILL_IN_PROGRESS", "A baseline replacement is already running", 409);
+            }
+            failBackfill(f);
+        }
+        Long previousJobId = f.getJobId();
+        f.setJobId(resolvedJobId);
+        if (lockJob(f) != null) {
+            f.setJobId(previousJobId);
+            throw new BdpException("JOB_ACTIVE_ATTEMPT_EXISTS", "Stop the job before rolling back its version", 409);
+        }
+        f.setJobId(previousJobId);
+
+        // Authorize target snapshot's Python script (blocks non-admin rollback to ADMIN_CUSTOM).
+        String authorizedOrigin = ScriptAuthorization.authorize(
+                targetSnap.getPythonScript(), targetSnap.getTemplateDigest(), targetSnap.getScriptOrigin(), actor.isAdmin());
+        ScriptValidationResult validation = preFlightValidator.validateDualScripts(
+                targetSnap.getGroovyScript(), targetSnap.getPythonScript());
+        if (!validation.isValid()) {
+            throw new BdpException("SCRIPT_PREFLIGHT_FAILED",
+                    "Target historical snapshot failed script pre-flight validation", 400, validation);
+        }
+
+        var sink = sinks.resolve(environment.id(), f.getSinkDatasourceId(), null, null);
+        String storageType = "HBASE_SINK".equals(sink.getDatasourceType()) ? "HBASE" : "DORIS";
+        List<Long> lookupIds = readList(f.getLookupDatasourceIds(), new TypeReference<>() {});
+        validateInputs(f.getDatasourceId(), lookupIds);
+
+        CoreLogicSummary restoredSummary = readSummary(targetSnap.getCoreLogicSummaryJson());
+        if (restoredSummary == null) {
+            restoredSummary = readSummary(f.getCoreLogicSummary());
+        }
+        validateOffline(restoredSummary);
+        restoredSummary.setTargetTable(sink.getTableName());
+        restoredSummary.setTargetStorage(storageType);
+
+        // Backfill current version snapshot before mutating so no history is ever lost.
+        ensureCurrentVersionSnapshot(f);
+
+        // Capture full pre-rollback state so failed offline backfill reverts cleanly.
+        PreRollbackState preRollback = capturePreRollbackState(f);
+
+        int nextVersion = Math.incrementExact(f.getVersion());
+        f.setVersion(nextVersion);
+        f.setJobId(resolvedJobId);
+        f.setCutoffTs(req.getCutoffTs());
+        f.setStorageType(storageType);
+        f.setTargetTable(sink.getTableName());
+        f.setGroovyScript(targetSnap.getGroovyScript());
+        f.setPythonScript(targetSnap.getPythonScript());
+        f.setTemplateDigest(targetSnap.getTemplateDigest());
+        f.setScriptOrigin(authorizedOrigin);
+
+        VersionAudit audit = new VersionAudit("ROLLBACK", req.getTargetVersion(), trimmedReason, currentActorName());
+        return preparePublication(f, restoredSummary, null, batch, audit, preRollback);
+    }
+
+    static String versionSnapshotId(Long featureId, int version) {
+        return "fver-" + featureId + "-v" + version;
+    }
+
+    static String versionSessionKey(Long featureId) {
+        return "feature:" + featureId;
+    }
+
+    private String currentActorName() {
+        String name = actor == null ? null : actor.currentUsername();
+        return (name == null || name.isBlank()) ? "system" : name;
+    }
+
+    private void ensureCurrentVersionSnapshot(BdpFeatureMetaEntity feature) {
+        if (feature == null || feature.getId() == null || feature.getVersion() == null || feature.getVersion() < 1) {
+            return;
+        }
+        String snapshotId = versionSnapshotId(feature.getId(), feature.getVersion());
+        if (draftRepository.existsById(snapshotId)) {
+            return;
+        }
+        CoreLogicSummary summary = readSummary(feature.getCoreLogicSummary());
+        String op = (summary != null && summary.getVersionOperation() != null && !summary.getVersionOperation().isBlank())
+                ? summary.getVersionOperation()
+                : (feature.getVersion() == 1 ? "INITIAL_PUBLISH" : "REBUILD");
+        Integer restoredFrom = summary == null ? null : summary.getRestoredFromVersion();
+        String reason = summary == null ? null : summary.getRollbackReason();
+        Instant ts = feature.getUpdatedAt() != null ? feature.getUpdatedAt()
+                : (feature.getCreatedAt() != null ? feature.getCreatedAt() : Instant.now());
+        saveVersionSnapshotIfAbsent(feature, new VersionAudit(op, restoredFrom, reason, "system"), ts);
+    }
+
+    private void saveVersionSnapshotIfAbsent(BdpFeatureMetaEntity feature, VersionAudit audit, Instant createdAt) {
+        if (feature == null || feature.getId() == null || feature.getVersion() == null || feature.getVersion() < 1) {
+            return;
+        }
+        String snapshotId = versionSnapshotId(feature.getId(), feature.getVersion());
+        if (draftRepository.existsById(snapshotId)) {
+            return;
+        }
+        Instant ts = createdAt != null ? createdAt : Instant.now();
+        VersionSnapshotMeta meta = new VersionSnapshotMeta(
+                feature.getVersion(),
+                audit.operation(),
+                audit.restoredFromVersion(),
+                audit.reason(),
+                feature.getCutoffTs(),
+                feature.getTemplateDigest(),
+                feature.getScriptOrigin(),
+                feature.getSinkDatasourceId(),
+                feature.getTargetTable(),
+                feature.getStorageType(),
+                audit.actor(),
+                ts);
+        BdpFeatureDraftEntity snap = new BdpFeatureDraftEntity();
+        snap.setDraftId(snapshotId);
+        snap.setEnvironmentId(feature.getEnvironmentId());
+        snap.setOwnerKey(audit.actor());
+        snap.setSessionId(versionSessionKey(feature.getId()));
+        snap.setStage(VERSION_SNAPSHOT_STAGE);
+        snap.setRevision(feature.getVersion());
+        snap.setDatasourceId(feature.getDatasourceId());
+        snap.setJobId(feature.getJobId());
+        snap.setSinkDatasourceId(feature.getSinkDatasourceId());
+        snap.setLookupDatasourceIdsJson(feature.getLookupDatasourceIds());
+        snap.setTemplateDigest(feature.getTemplateDigest());
+        snap.setScriptOrigin(feature.getScriptOrigin() != null ? feature.getScriptOrigin() : "COMPILER_TEMPLATE");
+        snap.setRequestSnapshotJson(writeJson(meta));
+        snap.setCoreLogicSummaryJson(feature.getCoreLogicSummary() != null ? feature.getCoreLogicSummary() : "{}");
+        snap.setGroovyScript(feature.getGroovyScript() != null ? feature.getGroovyScript() : "");
+        snap.setPythonScript(feature.getPythonScript());
+        snap.setValidationResultJson(writeJson(ScriptValidationResult.passed()));
+        snap.setCreatedAt(ts);
+        snap.setUpdatedAt(ts);
+        draftRepository.saveAndFlush(snap);
+    }
+
+    private FeatureVersionSnapshotResponse toVersionSnapshotResponse(BdpFeatureDraftEntity row,
+                                                                       BdpFeatureMetaEntity feature) {
+        VersionSnapshotMeta meta = readVersionSnapshotMeta(row.getRequestSnapshotJson());
+        int version = meta != null && meta.version() > 0 ? meta.version()
+                : (row.getRevision() != null ? row.getRevision() : 1);
+        FeatureVersionSnapshotResponse resp = new FeatureVersionSnapshotResponse();
+        resp.setSnapshotId(row.getDraftId());
+        resp.setFeatureId(feature.getId());
+        resp.setVersion(version);
+        resp.setActive(Objects.equals(version, feature.getVersion()));
+        resp.setOperation(meta != null && meta.operation() != null ? meta.operation()
+                : (version == 1 ? "INITIAL_PUBLISH" : "REBUILD"));
+        resp.setRestoredFromVersion(meta != null ? meta.restoredFromVersion() : null);
+        resp.setReason(meta != null ? meta.reason() : null);
+        resp.setCutoffTs(meta != null ? meta.cutoffTs() : null);
+        resp.setScriptOrigin(meta != null && meta.scriptOrigin() != null ? meta.scriptOrigin() : row.getScriptOrigin());
+        resp.setTemplateDigest(meta != null && meta.templateDigest() != null ? meta.templateDigest() : row.getTemplateDigest());
+        resp.setSinkDatasourceId(meta != null && meta.sinkDatasourceId() != null ? meta.sinkDatasourceId() : row.getSinkDatasourceId());
+        resp.setTargetTable(meta != null && meta.targetTable() != null ? meta.targetTable() : feature.getTargetTable());
+        resp.setStorageType(meta != null && meta.storageType() != null ? meta.storageType() : feature.getStorageType());
+        resp.setCoreLogicSummary(readSummary(row.getCoreLogicSummaryJson()));
+        resp.setGroovyScript(row.getGroovyScript());
+        resp.setPythonScript(row.getPythonScript());
+        resp.setActor(meta != null && meta.actor() != null ? meta.actor()
+                : (row.getOwnerKey() != null ? row.getOwnerKey() : "system"));
+        resp.setCreatedAt(meta != null && meta.createdAt() != null ? meta.createdAt() : row.getCreatedAt());
+        return resp;
+    }
+
+    private FeatureVersionSnapshotResponse synthesizeCurrentVersionSnapshot(BdpFeatureMetaEntity feature) {
+        CoreLogicSummary summary = readSummary(feature.getCoreLogicSummary());
+        String op = (summary != null && summary.getVersionOperation() != null && !summary.getVersionOperation().isBlank())
+                ? summary.getVersionOperation()
+                : (feature.getVersion() == 1 ? "INITIAL_PUBLISH" : "REBUILD");
+        FeatureVersionSnapshotResponse resp = new FeatureVersionSnapshotResponse();
+        resp.setSnapshotId(versionSnapshotId(feature.getId(), feature.getVersion()));
+        resp.setFeatureId(feature.getId());
+        resp.setVersion(feature.getVersion());
+        resp.setActive(true);
+        resp.setOperation(op);
+        resp.setRestoredFromVersion(summary != null ? summary.getRestoredFromVersion() : null);
+        resp.setReason(summary != null ? summary.getRollbackReason() : null);
+        resp.setCutoffTs(feature.getCutoffTs());
+        resp.setScriptOrigin(feature.getScriptOrigin());
+        resp.setTemplateDigest(feature.getTemplateDigest());
+        resp.setSinkDatasourceId(feature.getSinkDatasourceId());
+        resp.setTargetTable(feature.getTargetTable());
+        resp.setStorageType(feature.getStorageType());
+        resp.setCoreLogicSummary(summary);
+        resp.setGroovyScript(feature.getGroovyScript());
+        resp.setPythonScript(feature.getPythonScript());
+        resp.setActor("system");
+        resp.setCreatedAt(feature.getUpdatedAt() != null ? feature.getUpdatedAt() : feature.getCreatedAt());
+        return resp;
+    }
+
+    private VersionSnapshotMeta readVersionSnapshotMeta(String json) {
+        if (json == null || json.isBlank()) return null;
+        try {
+            return objectMapper.readValue(json, VersionSnapshotMeta.class);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static PreRollbackState capturePreRollbackState(BdpFeatureMetaEntity f) {
+        return new PreRollbackState(
+                f.getId(),
+                f.getVersion(),
+                f.getJobId(),
+                f.getCutoffTs(),
+                f.getGroovyScript(),
+                f.getPythonScript(),
+                f.getTemplateDigest(),
+                f.getScriptOrigin(),
+                f.getCoreLogicSummary(),
+                f.getStorageType(),
+                f.getTargetTable(),
+                f.getStatus(),
+                f.getLifecycleStage(),
+                f.getBackfillStatus(),
+                f.getBackfillMessage(),
+                f.getBaselineProofJson(),
+                f.getErrorMessage(),
+                f.getLoadAttemptId(),
+                f.getLoadFeatureVersion(),
+                f.isActivatedAfterBootstrap(),
+                f.getCheckpointFloor(),
+                f.getReadyCheckpointId(),
+                f.getLateDroppedEvents());
+    }
+
+    private static void applyPreRollbackState(BdpFeatureMetaEntity f, PreRollbackState s) {
+        f.setVersion(s.version());
+        f.setJobId(s.jobId());
+        f.setCutoffTs(s.cutoffTs());
+        f.setGroovyScript(s.groovyScript());
+        f.setPythonScript(s.pythonScript());
+        f.setTemplateDigest(s.templateDigest());
+        f.setScriptOrigin(s.scriptOrigin());
+        f.setCoreLogicSummary(s.coreLogicSummary());
+        f.setStorageType(s.storageType());
+        f.setTargetTable(s.targetTable());
+        f.setStatus(s.status());
+        f.setLifecycleStage(s.lifecycleStage());
+        f.setBackfillStatus(s.backfillStatus());
+        f.setBackfillMessage(s.backfillMessage());
+        f.setBaselineProofJson(s.baselineProofJson());
+        f.setErrorMessage(s.errorMessage());
+        f.setLoadAttemptId(s.loadAttemptId());
+        f.setLoadFeatureVersion(s.loadFeatureVersion());
+        f.setActivatedAfterBootstrap(s.activatedAfterBootstrap());
+        f.setCheckpointFloor(s.checkpointFloor());
+        f.setReadyCheckpointId(s.readyCheckpointId());
+        f.setLateDroppedEvents(s.lateDroppedEvents());
     }
 
     private FeatureMetaResponse preview(BdpFeatureMetaEntity entity, boolean requiresBackfill) {
@@ -1312,6 +1755,9 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         BdpFeatureDraftEntity entity = row
                 .orElseThrow(() -> new BdpException("DRAFT_NOT_FOUND", "Feature draft not found: " + draftId, 404));
         environment.check(entity.getEnvironmentId(), "DRAFT", draftId);
+        if (VERSION_SNAPSHOT_STAGE.equals(entity.getStage())) {
+            throw new BdpException("DRAFT_NOT_FOUND", "Feature draft not found: " + draftId, 404);
+        }
         if (entity.getOwnerKey() != null && !entity.getOwnerKey().isBlank()) {
             if (requesterOwnerKey == null || !entity.getOwnerKey().equals(requesterOwnerKey)) {
                 throw new BdpException("AI_DRAFT_FORBIDDEN", "You do not have permission to access this draft", 403);
@@ -1645,5 +2091,13 @@ public class FeatureOnboardingService implements JobCutoverProvider {
     @Transactional(readOnly = true)
     public FeatureMetaResponse getFeature(Long environmentId, Long id) {
         return environment.inEnvironment(environmentId, () -> getFeature(id));
+    }
+    @Transactional(readOnly = true)
+    public List<FeatureVersionSnapshotResponse> listFeatureVersions(Long environmentId, Long id) {
+        return environment.inEnvironment(environmentId, () -> listFeatureVersions(id));
+    }
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public FeatureMetaResponse rollbackFeature(Long environmentId, Long id, FeatureRollbackRequest request) {
+        return environment.inEnvironment(environmentId, () -> rollbackFeature(id, request));
     }
 }
