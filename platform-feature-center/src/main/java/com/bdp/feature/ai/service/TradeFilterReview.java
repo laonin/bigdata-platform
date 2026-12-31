@@ -15,11 +15,11 @@ record TradeFilterReview(String message, List<UnsupportedConstraint> constraints
     private static final String SETTLEMENT = "[結结]算";
     private static final String INPUT = "(?:原(?:始)?(?:" + SETTLEMENT + "|交易)?|" + SETTLEMENT
             + "原?|[來来]源|交易|支付|入[賬账])(?:[貨货]?[幣币])(?:[別别種种])?";
-    private static final String RESTRICT = "(?:只|[僅仅])(?:算|看|要|限|[計计]入?|保留|包含|[納纳]入|[統统][計计])";
+    private static final String RESTRICT = "(?:只|[僅仅])(?:算|看|要|限|[計计]入?|保留|包含|[納纳]入|[篩筛][選选]|[統统][計计])";
     private static final String COMPARISON = "(?:[大小高低多少等][於于]|超[過过]|至少|最多|不[足滿满]|"
             + "介[於于]|[達达滿满]|[門门][檻槛]|[=<>≤≥]|[0-9一二三四五六七八九十百千萬万兩两]+(?:元)?以[上下])";
     private static final String CONVERSION = "(?:折(?:合|算)?|[換换](?:算|[匯汇]))(?:[為为成至到]?(?:美元|usd|u))?[之以]?";
-    private static final String BEFORE = "(?:" + INPUT + "(?:[單单][筆笔])?金[額额]|原[額额]|原始(?:交易|[單单][筆笔])?金[額额]|" + CONVERSION + "前)";
+    private static final String BEFORE = "(?:" + INPUT + "(?:[單单][筆笔])?金[額额]|原[額额]|未(?:[換换]算|折算)(?:的|[單单][筆笔])?金[額额]|原始(?:交易|[單单][筆笔])?金[額额]|" + CONVERSION + "前)";
     private static final String AFTER = CONVERSION + "[後后]";
     // A comparison belongs to a specific amount. Do not cross another conversion,
     // currency predicate or conjunct just because the two expressions are close.
@@ -39,6 +39,7 @@ record TradeFilterReview(String message, List<UnsupportedConstraint> constraints
     private enum Condition {
         INPUT_CURRENCY(INPUT + "(?:必[須须]|[須须需應应]|限定|只允[許许]|只能|只可|[僅仅]限)?"
                 + "(?:[為为是]|等[於于]|[=限]|不[為为是]|不等[於于]|屬於|属于|在|[篩筛][選选])"
+                + "|" + RESTRICT + "(?:交易)?(?:以|[將将])(?:[a-z]{3,6}|[歐欧美日加澳]元|日[圓圆]|人民[幣币]|[港台臺英][幣币鎊镑])(?:作[為为]|[為为])" + INPUT
                 + "|" + RESTRICT + "(?:交易)?(?:以)?" + INPUT + "(?:[a-z]{3,6}|[歐欧美日]元)",
                 "來源幣別篩選", "来源币种筛选", "元通貨の絞り込み", "source currency filtering"),
         BEFORE_FX(BEFORE + THRESHOLD,

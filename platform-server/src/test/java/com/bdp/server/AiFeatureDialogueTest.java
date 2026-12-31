@@ -1394,6 +1394,17 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void exactInputFiltersStayDistinctFromTheTarget() throws Exception {
+        for(String condition:List.of("只篩選以日元作為原始結算幣別的交易","僅納入未換算金額超過208且原結算幣別是歐元者")){
+            var res=scoped(createSession("zh-TW"),0,DAILY_USD+"，"+condition,null,true);
+            assertFalse(res.hasNonNull("draft"));
+            String reply=res.path("assistantReply").asText();
+            assertTrue(reply.contains("來源幣別") && reply.contains("USD"),reply);
+            if(condition.contains("208"))assertTrue(reply.contains("折算前"),reply);
+        }
+    }
+
+    @Test
     void dayTermsAreCheckedBeforeCallingTheProvider() throws Exception {
         MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Complete requests use platform rules");});
         for (var row:List.of(

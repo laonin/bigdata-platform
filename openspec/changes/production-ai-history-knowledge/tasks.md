@@ -58,3 +58,5 @@
 - [x] QA218 核對原幣分組與取消折算，見 docs/ux-review/qa218-native/matrix.md。
 
 - [x] QA218 驗證明確撤銷的歷史範圍，見 docs/ux-review/qa218-history/matrix.md。
+
+- [x] QA218 分離篩選和指定的換算目標，見 docs/ux-review/qa218-filters/matrix.md。
