@@ -64,3 +64,5 @@
 - [x] QA218 分離篩選和指定的換算目標，見 docs/ux-review/qa218-filters/matrix.md。
 
 - [x] QA221 聚合替換、撤銷折算及重述維度的多輪核對，見 docs/ux-review/qa221-followup/matrix.md。
+
+- [x] QA222 日數追問捷徑僅套用同綁定已核定前稿並核對修訂、保留原幣及其他條件，見 docs/ux-review/qa222-days/matrix.md。

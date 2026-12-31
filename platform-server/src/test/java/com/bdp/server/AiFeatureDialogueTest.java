@@ -1300,6 +1300,63 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         }
     }
 
+    @Test
+    void dayShortcutCannotBorrowAnUnconfirmedOrSupersededDraft() throws Exception {
+        String correction="其他條件照舊，單看最近56天";
+        var pending=scoped(nativeConversation(false),1,correction,null);
+        assertEquals("NEEDS_CLARIFICATION",pending.path("status").asText());
+        assertFalse(pending.hasNonNull("draft"));
+
+        String session=nativeConversation(true);
+        var current=aiSessionRepository.findById(session).orElseThrow().getCurrentDraftId();
+        var draft=draftRepository.findById(current).orElseThrow();
+        draft.setRevision(draft.getRevision()+1);
+        var revision=draftRepository.saveAndFlush(draft).getRevision();
+        mockMvc.perform(post("/api/v1/ai/sessions/"+session+"/turns").header("X-BDP-Environment","default")
+                .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("message",correction,"expectedTurnCount",1,
+                        "datasourceId",kafkaId,"sinkDatasourceId",hbaseSinkId))))
+                .andExpect(status().isConflict());
+        assertEquals(revision,draftRepository.findById(current).orElseThrow().getRevision());
+        assertEquals(1,aiSessionRepository.findById(session).orElseThrow().getTurnCount());
+    }
+
+    @Test
+    void dayRewriteUsesVerifiedDraftOnly() throws Exception {
+        MockProviderConfig.HANDLER.set(msgs->{throw new AssertionError("No provider");});
+        for (boolean only:List.of(true,false)) {
+            String session=createSession("zh-TW");
+            var initial=scoped(session,0,DAILY_USD,null,only);
+            assertDailyMoney(initial,"WITHDRAW",63,"MAX",List.of("user_id"),true);
+            var second=scoped(session,1,"其他都維持原樣，只要改看最近55天的資料。",null,only);
+            assertDailyMoney(second,"WITHDRAW",55,"MAX",List.of("user_id"),true);
+            assertEquals(initial.at("/draft/draftId"),second.at("/draft/draftId"));
+            assertEquals(2,second.at("/draft/revision").asInt());
+            assertDailyMoney(scoped(session,2,"請把統計窗口拉到近112日，其餘口徑照舊。",null,only),
+                    "WITHDRAW",112,"MAX",List.of("user_id"),true);
+            assertDailyMoney(scoped(session,3,"不用换算，按用户和原币种共同分组",null,only),
+                    "WITHDRAW",112,"MAX",List.of("user_id","currency"),false);
+            assertDailyMoney(scoped(session,4,"单看过去17天的数据，其他条件保持不变",null,only),
+                    "WITHDRAW",17,"MAX",List.of("user_id","currency"),false);
+            var fresh=scoped(createSession("zh-CN"),0,"其他都维持原样，只要改看最近55天的资料。",null,only);
+            assertEquals("NEEDS_CLARIFICATION",fresh.path("status").asText());
+            assertFalse(fresh.hasNonNull("draft"));
+        }
+    }
+
+    @Test
+    void noImplicitDayOrCompoundRevisions() throws Exception {
+        for (String correction:List.of("其他不变，单看最近24小时","其他不变，单看最近1天","窗口拉到近3 0天",
+                "請把統計窗口拉到近112日，僅限美元","其他都維持原樣，只要改看最近55天的資料並改成入金",
+                "拉最近55天","改看近21日，改算總額","只要改看近17天的資料，只看成功","只要改看近17天的資料，依城市分組")) {
+            String session=createSession("zh-TW");
+            assertDailyMoney(scoped(session,0,DAILY_USD,null,true),"WITHDRAW",63,"MAX",List.of("user_id"),true);
+            var result=scoped(session,1,correction,null,true);
+            assertFalse(result.hasNonNull("draft"),correction);
+            assertEquals("NEEDS_CLARIFICATION",result.path("status").asText(),correction);
+        }
+    }
+
     private static final String DAILY_USD = "按用戶統計最近63天的出金單筆最高金額，逐筆折U";
 
     private void assertDailyMoney(JsonNode response, String direction, int days, String metric,
