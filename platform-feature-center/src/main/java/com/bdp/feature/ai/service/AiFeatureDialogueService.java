@@ -452,12 +452,13 @@ public class AiFeatureDialogueService {
         boolean confirmed = accepting && active!=null && active.offerId()!=null
                 && active.offerId().equals(req.getBucketOfferId()) && "NEEDS_CLARIFICATION".equals(instruction.getStatus());
         String compact = UsdWithdrawalRule.compact(userMessage);
-        var edited = active==null ? null : active.terms().edit(compact);
+        boolean verifiedDraft = active!=null && active.draftRevision()!=null
+                && "READY_FOR_DRAFT".equals(instruction.getStatus());
+        var edited = active==null ? null : active.terms().edit(compact, verifiedDraft);
         // View-only wording ("單看…，其他不變") is meaningful only for a verified
         // day draft. A retained clarification or sub-day offer is not a draft.
         int revisedDays = CjkDayEdit.days(compact);
-        if (edited==null && revisedDays>0 && active!=null && active.draftRevision()!=null
-                && "READY_FOR_DRAFT".equals(instruction.getStatus()) && active.terms().window().days()) {
+        if (edited==null && revisedDays>0 && verifiedDraft && active.terms().window().days()) {
             var base = active.terms();
             edited = new WindowReview.Terms(base.direction(), base.metric(), base.dims(), base.fx(),
                     TradeWindow.read(revisedDays+"天"));

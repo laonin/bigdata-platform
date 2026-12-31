@@ -67,8 +67,8 @@ record WindowReview(Binding binding, Terms terms, String offerId, Integer draftR
             + "(?<next>" + AMOUNT_METRIC + ")" + END_EDIT);
 
     static String aggregation(String phrase) {
-        if (phrase.contains("最大") || phrase.contains("最高")) return "MAX";
-        if (phrase.contains("最小") || phrase.contains("最低")) return "MIN";
+        if (phrase.contains("最大") || phrase.contains("最高") || phrase.contains("峰值") || phrase.contains("max")) return "MAX";
+        if (phrase.contains("最小") || phrase.contains("最低") || phrase.contains("min")) return "MIN";
         return "SUM";
     }
     // Removing FX alone is not permission to pool amounts across different currencies.
@@ -117,6 +117,10 @@ record WindowReview(Binding binding, Terms terms, String offerId, Integer draftR
         }
 
         Terms edit(String compact) {
+            return edit(compact, true);
+        }
+
+        Terms edit(String compact, boolean verifiedDraft) {
             if (DAILY.matcher(compact).matches()) return new Terms(direction,metric,dims,fx,TradeWindow.read(compact));
             if (TO_USD.matcher(compact).matches() && dims.contains("currency") && !metric.equals("COUNT"))
                 return new Terms(direction,metric,dims.stream().filter(d->!d.equals("currency")).toList(),true,window);
@@ -136,7 +140,7 @@ record WindowReview(Binding binding, Terms terms, String offerId, Integer draftR
                 return metric.equals(next) ? null : new Terms(direction,next,dims,fx,window);
             }
             var amount = BoundAmountEdit.parse(compact);
-            if (amount!=null) return amount.apply(this);
+            if (amount!=null) return amount.apply(this, verifiedDraft);
             var dim = DIMENSION.matcher(compact);
             if (dim.matches()) {
                 String key = dim.group(3).matches("渠道|channel|チャネル") ? "channel" : "user_id";
