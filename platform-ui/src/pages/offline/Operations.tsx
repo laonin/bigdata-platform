@@ -224,6 +224,10 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
     </table>{!data.batches.length && empty}</div>}
     {detail && <WorkbenchDrawer title={label(detail.taskId)} close={() => {setDetail(undefined);setTrail([])}}>
       {data.error && <p className="bd-error" role="alert">{data.error}</p>}
+      {run?.hiveInterrupted && <div>
+        <h3 className="bd-caption">#{run.id} · {run.state} · {run.versionNo?'v'+run.versionNo:t('off.run')}</h3>
+        <ReplayRisk run={run}/>
+      </div>}
       {current && <>
         <p>#{current.id} · {current.code} · {current.state} · {current.publishedNo?'v'+current.publishedNo:t('off.draft')} · {current.draft.owner}</p>
         {has('scheduler:lineage:view')&&<Neighbors tasks={data.tasks} id={current.id} open={follow}/>}
@@ -247,14 +251,14 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
               setVersions({owner:detail,entry:list.find(v=>v.versionNo===versionNo)});
             },false)}>{clockWords.load} · v{versionNo}</button>}
           {canBackfill && !!current.publishedNo && (!run||ended(run.state)) && <button data-testid="detail-backfill" className="bd-btn" onClick={() => {
-            setDetail(undefined);setWizard({taskId:current.id});
+            setDetail(undefined);setWizard({taskId:current.id,previous:run?.hiveInterrupted?run:undefined});
           }}>{t('off.batch')}</button>}
         </div>
         {latestVersion && <details><summary className="cursor-pointer">{t('off.script')} · v{latestVersion.versionNo}</summary><pre>{latestVersion.snapshot.script}</pre></details>}
         {!!current.publishedNo && has('scheduler:lineage:view') && <details><summary className="cursor-pointer">{t("off.watermark")} · {t("off.features")}</summary><Readiness key={current.id} id={current.id} version={current.publishedNo}/></details>}
       </>}
       {run && <>
-        <h3 className="bd-caption">#{run.id} · {run.state} · {run.versionNo?'v'+run.versionNo:t('off.run')}</h3>
+        {!run.hiveInterrupted && <h3 className="bd-caption">#{run.id} · {run.state} · {run.versionNo?'v'+run.versionNo:t('off.run')}</h3>}
         <RunClock run={run} zone={latestVersion?.snapshot.zone}/>
         {run.state==='SUCCESS' && !act('scheduler:instance:log') && <RunSummary run={run}/>}
         <RunRecovery key={run.id} run={run} version={latestVersion} data={data}/>
@@ -267,9 +271,9 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
             </button>)}
           </div>}
         </div>}
-        {!act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&
+        {!run.hiveInterrupted && !act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&
           <ReplayRisk run={run}/>}
-        {run.versionNo>0 && canBackfill && act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&
+        {!run.hiveInterrupted && run.versionNo>0 && canBackfill && act('scheduler:instance:log') && ['FAILED','LOST','TIMEOUT','KILLED'].includes(run.state) &&
           <p className="bd-muted">{t('ux.replayCheck')}</p>}
         {failed(run.state) && !!run.versionNo && canBackfill && <div className="bd-muted">{t('ux.original')} · v{run.versionNo}</div>}
         <div className="bd-row">
@@ -288,7 +292,7 @@ export default function Operations({data,edit}: {data:Workspace;edit?:(id:number
               confirm({title:t('off.kill'),description:'#'+run.id+' · '+label(run.taskId)+' · '+formatDateTime(run.bizTime),apply:() => api.kill(run.id)});
             }}>{t('off.kill')}</button>}
         </div>
-        {act('scheduler:instance:log') && <RunLogs key={run.id} run={run} engine={latestVersion?.snapshot.type}/>}
+        {act('scheduler:instance:log') && <RunLogs key={run.id} run={run} engine={latestVersion?.snapshot.type} hiveCheckAbove={run.hiveInterrupted}/>}
       </>}
     </WorkbenchDrawer>}
     {wizard && <BackfillWizard target={wizard} tasks={data.tasks} close={() => setWizard(undefined)}

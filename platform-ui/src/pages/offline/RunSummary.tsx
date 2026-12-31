@@ -22,6 +22,12 @@ const unverifiedPlan={
   en:'Could not verify the original upstream version. Check dependencies and time zones, then preview the backfill again.',
   ja:'元の計画の上流バージョンを確認できません。依存関係とタイムゾーンを確認し、再集計の範囲を再度プレビューしてください。'
 };
+const hiveRisk={
+  'zh-TW':'Hive 底層運算可能仍在執行',
+  'zh-CN':'Hive 底层计算可能仍在运行',
+  en:'Hive computation may still be running',
+  ja:'Hive の計算処理は続いている可能性があります'
+};
 const instanceCopy={
   'zh-TW':{zero:'異動計數 0 可能是預設值',unknown:'查詢與產出列數未知',lost:'執行結果未知，請先核對遠端作業',partial:'有語句已完成，請核對先前寫入'},
   'zh-CN':{zero:'变更计数 0 可能是默认值',unknown:'查询与产出行数未知',lost:'执行结果未知，请先核对远端作业',partial:'有语句已完成，请核对先前写入'},
@@ -63,11 +69,12 @@ export function RunSummary({run,compact=false}:{run:Run;compact?:boolean}) {
     const lost=run.state==='LOST';
     const partial=detail?.startsWith('SQL_PARTIAL_EXECUTION:');
     const unconfirmed=detail==='SQL_CANCEL_UNCONFIRMED' || detail==='SQL_PARTIAL_EXECUTION:SQL_CANCEL_UNCONFIRMED';
-    if(lost || partial || unconfirmed){
+    if(lost || partial || unconfirmed || run.hiveInterrupted){
       const labels=<>
-        {lost && <span>{instanceCopy[locale].lost}</span>}
-        {unconfirmed && <span className={lost?'block':undefined} data-unconfirmed>{t('ux.remoteUnknown')}</span>}
-        {partial && <span className={lost||unconfirmed?'block':undefined} data-partial>{instanceCopy[locale].partial}</span>}
+        {run.hiveInterrupted && <span data-hive-risk>{hiveRisk[locale]}</span>}
+        {lost && <span className={run.hiveInterrupted?'block':undefined}>{instanceCopy[locale].lost}</span>}
+        {unconfirmed && <span className={run.hiveInterrupted||lost?'block':undefined} data-unconfirmed>{t('ux.remoteUnknown')}</span>}
+        {partial && <span className={run.hiveInterrupted||lost||unconfirmed?'block':undefined} data-partial>{instanceCopy[locale].partial}</span>}
       </>;
       const style='font-medium text-rose-700 dark:text-rose-300';
       return detail ? <details className="max-w-72 whitespace-normal break-words" data-run-risk>

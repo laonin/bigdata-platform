@@ -11,6 +11,12 @@ import { isAbortError } from '../../api/client';
 
 export interface WizardTarget {taskId:number; businessTime?:number; previous?:Run; run?:Run; cascade?:boolean}
 const steps = ['scope','range','strategy','impact','submit'] as const;
+const openedFrom={
+  'zh-TW':'來源實例（補算版本依本次預覽）',
+  'zh-CN':'来源实例（补算版本以本次预览为准）',
+  en:'Opened from this run. Backfill uses the previewed version.',
+  ja:'参照元の実行（再処理にはプレビューの版を使用）',
+};
 
 /** 所有日期均為業務日期字串。正式重跑交由伺服器依原實例重建版本和時間。 */
 export function BackfillWizard({target,tasks,close,done}: {
@@ -26,6 +32,9 @@ export function BackfillWizard({target,tasks,close,done}: {
     parallel:1,serial:true,rerunId:target.run?.id ?? null,
   });
   const [reviewed,setReviewed]=useState(false);
+  // The range action can select a different task. The originating run is context only,
+  // never a rerun ID or evidence about another task.
+  const previous=target.previous?.taskId===plan.taskId ? target.previous : undefined;
   const summary=useRef<HTMLHeadingElement>(null);
   const [step,setStep] = useState(0);
   useEffect(()=>{
@@ -111,8 +120,8 @@ export function BackfillWizard({target,tasks,close,done}: {
         <p>{t('off.impact')} · {impact.taskIds.length} {plan.cascade && ' · '+t('off.scope')}</p>
         {impact.taskIds.length>1 && <p className="bd-muted">{words.wait}</p>}
         {impact.taskIds.map(id => <span key={id} className="block break-all">{id===plan.taskId?words.root:words.child} · #{id} {taskLabel(tasks,id)} {impact.versions?.[id] && '· v'+impact.versions[id]}</span>)}
-        {target.previous?.hiveInterrupted && <p>{t('ux.original')} · #{target.previous.id} · v{target.previous.versionNo}</p>}
-        <ReplayRisk run={target.run??target.previous}/>
+        {previous?.hiveInterrupted && <p data-testid="backfill-origin">{openedFrom[locale]} · #{previous.id} · {previous.versionNo?'v'+previous.versionNo:t('off.run')} · {formatDateTime(previous.bizTime)}</p>}
+        <ReplayRisk run={target.run??previous}/>
         {step===4 && <label className="bd-row cursor-pointer">
           <input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>
           <span className="flex-1">{t('ux.verifyReplay')}</span>

@@ -11,7 +11,7 @@ import {feedback} from './actionFeedback';
 import { ended, failed, type Run, type Engine } from './model';
 
 /** 畫面與一次嘗試綁定，重試時從序號零重新追趕。每輪只在上一輪結束後排程。 */
-export function RunLogs({run,locate=false,engine,compact=false}:{run:Run;locate?:boolean;engine?:Engine;compact?:boolean}) {
+export function RunLogs({run,locate=false,engine,compact=false,hiveCheckAbove=false}:{run:Run;locate?:boolean;engine?:Engine;compact?:boolean;hiveCheckAbove?:boolean}) {
   const { t,locale } = useI18n();
   const { grants,has,act }=usePermission();
   // Only a verified run snapshot can identify the engine. The open draft is mutable.
@@ -88,10 +88,10 @@ export function RunLogs({run,locate=false,engine,compact=false}:{run:Run;locate?
     </select>}
     {latest && <RunSummary run={run}/>}
     {changes && <p className="bd-muted">{browseDoris?'Doris SQL · '+t('ux.browseHint'):t('ux.queryTool')}</p>}
-    {latest && <HiveCheck run={run}/>}
-    {partial && <p className="bd-error">{t('ux.partialSql')}</p>}
+    {latest && !hiveCheckAbove && <HiveCheck run={run}/>}
+    {partial && !hiveCheckAbove && <p className="bd-error">{t('ux.partialSql')}</p>}
     {uncertain ? <p role="alert" className="bd-error">{t('ux.sqlUnconfirmed')}</p>
-      : cancelled && <p role="status" className="bd-muted">{t('ux.sqlInterrupted')}</p>}
+      : cancelled && !run.hiveInterrupted && <p role="status" className="bd-muted">{t('ux.sqlInterrupted')}</p>}
     {hint && <p role="alert" className="bd-error">{t(hint)}</p>}
     {error && <p role="alert" className="bd-error">{feedback[locale].log} <button className="ops-link" onClick={()=>setRetry(x=>x+1)}>{feedback[locale].readLog}</button></p>}
     {(!compact || displayed>0) && <details open={!changes || undefined}>

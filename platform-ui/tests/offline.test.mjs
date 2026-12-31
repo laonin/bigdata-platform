@@ -697,6 +697,31 @@ test('rerun review warns about earlier writes and unconfirmed stop without fetch
   assert.equal(submit.mock.callCount(),0);
 });
 
+test('Hive operation cancellation never asserts resource release or rollback',async t=>{
+  const {ReplayRisk}=await import('../src/pages/offline/ReplayRisk.tsx');
+  const {RunSummary}=await import('../src/pages/offline/RunSummary.tsx');
+  const run={id:194,versionNo:1,state:'KILLED',attemptNo:1,hiveInterrupted:true,reason:'KILLED'};
+  t.mock.method(offlineApi,'logs',async()=>[
+    {seq:1,message:'QUERY_CANCELLED'},{seq:2,message:'SQL_CANCEL_CONFIRMED'}
+  ]);
+  const log=await render(t,RunLogs,{run},[]);
+  const summary=content(log.root);
+  assert.match(summary,/HiveServer2 confirms cancellation/);
+  assert.match(summary,/Earlier writes may have committed/);
+  assert.match(summary,/SQL_CANCEL_CONFIRMED/);
+  assert.doesNotMatch(summary,/The engine reported an interrupted query/);
+  for(const r of [run,{...run,state:'TIMEOUT',reason:'TIMEOUT'}]){
+    const list=await render(t,RunSummary,{run:r,compact:true});
+    assert.match(content(list.root),/Hive computation may still be running/);
+    const normal=await render(t,RunSummary,{run:{...r,hiveInterrupted:false},compact:true});
+    assert.doesNotMatch(content(normal.root),/Hive/);
+  }
+  const batch=await render(t,ReplayRisk,{batch:{hiveInterruptions:1,partial:1,unconfirmed:1}},[]);
+  assert.match(content(batch.root),/new run may overlap/);
+  assert.match(content(batch.root),/zero rows/i);
+  assert.match(content(batch.root),/remote stop unconfirmed/i);
+});
+
 test('batch risk combines both causes without loading instances or logs',async t=>{
   const {ReplayRisk}=await import('../src/pages/offline/ReplayRisk.tsx');
   const root=await render(t,ReplayRisk,{batch:{partial:6,unconfirmed:2}},[]);
