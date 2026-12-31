@@ -30,6 +30,7 @@ public class BatchService {
     private static final int PAGE_SIZE = 128;
     private static final int BATCHES_PER_TICK = 8;
     private final TaskStore store;
+    private final DependencyVersions dependencies;
     private final JdbcTemplate db;
     private final OfflineAccess access;
     private final boolean shellEnabled;
@@ -40,6 +41,7 @@ public class BatchService {
                         @org.springframework.beans.factory.annotation.Value("${bdp.scheduler.shell.enabled:false}") boolean shellEnabled) {
         this.shellEnabled = shellEnabled;
         this.store = store;
+        this.dependencies = new DependencyVersions(store);
         this.db = store.db;
         this.access = access;
     }
@@ -55,11 +57,13 @@ public class BatchService {
 
     // 正常批次只需保存各任務的下一個觸發點，儲存量不隨日期區間線性成長。
     private record Lane(long taskId, int version, int priority, String cron, String zone,
-                        long next, long end, List<Long> retryTimes) {}
+                        long next, long end, List<Long> retryTimes, History history) {}
+    // 單筆重跑的 T-n 早於本次重跑的唯一時刻，須從原批次而非新批次尋找。
+    record History(Map<Long,Integer> versions, Long originalBatch) {}
     private record Plan(List<Lane> lanes, int total, boolean serial, Long openDay,
                         int reviewedFailures, Long retryBatch, Long sourceBatch) {}
     private record Batch(long id, long env, Plan plan, String state, int cursor, int parallel) {}
-    private record SourceRun(int version, long bizTime) {}
+    private record SourceRun(int version, long bizTime, Long batchId) {}
 
     Set<Long> downstream(long env, long root) {
         store.task(env, root);
@@ -216,12 +220,17 @@ public class BatchService {
         check(ids.size() <= MAX_TASKS, "BATCH_TOO_LARGE");
         int count = 0;
         List<Lane> lanes = new ArrayList<>();
+        Map<Long,Integer> selectedVersions = new TreeMap<>();
         for (long id : ids) {
             // 即使來源是控制面計算出的閉包，仍逐項解析環境與已發佈版本。
             Task task = store.task(env, id);
             int version = run != null && id == request.taskId ? run.version : task.publishedNo();
             check(version > 0, "PUBLISHED_VERSION_REQUIRED");
-            Draft draft = store.snapshot(id, version);
+            selectedVersions.put(id, version);
+        }
+        for (long id : ids) {
+            int version = selectedVersions.get(id);
+            Draft draft = dependencies.calendar(env, id, version);
             checkShell(draft);
             ZoneId zone = ZoneId.of(draft.zone());
             CronExpression cron = expression(draft.cron());
@@ -233,7 +242,16 @@ public class BatchService {
             for (long at = first; at < end; at = following(cron, zone, at)) {
                 check(++count <= MAX_SLOTS, "BATCH_TOO_LARGE");
             }
-            lanes.add(new Lane(id, version, draft.priority(), draft.cron(), draft.zone(), first, end, List.of()));
+            History history;
+            if (run != null && id == request.taskId) {
+                history = history(env, run.batchId, request.rerunId, id, version, draft);
+                if (run.batchId != null && history.originalBatch == null)
+                    history = new History(history.versions, run.batchId);
+            } else {
+                var parents = DependencyVersions.parents(id, draft);
+                history = new History(dependencies.capture(env, parents, selectedVersions), null);
+            }
+            lanes.add(new Lane(id, version, draft.priority(), draft.cron(), draft.zone(), first, end, List.of(), history));
         }
         return new Plan(lanes, count, request.serial, null, 0, null, null);
     }
@@ -248,11 +266,11 @@ public class BatchService {
     private SourceRun original(long env, Request request) {
         access.require("scheduler:instance:rerun");
         return db.query("""
-                SELECT i.version_no,i.biz_time FROM bdp_offline_task_instance i
+                SELECT i.version_no,i.biz_time,i.batch_id FROM bdp_offline_task_instance i
                 JOIN bdp_offline_task t ON i.task_id=t.id AND t.environment_id=?
                 WHERE i.id=? AND i.task_id=? AND i.version_no>0 AND i.trial IS NULL
                   AND i.state IN ('SUCCESS','FAILED','TIMEOUT','SKIPPED','KILLED','LOST')
-                """, (r, i) -> new SourceRun(r.getInt(1), r.getLong(2)), env, request.rerunId, request.taskId)
+                """, (r, i) -> new SourceRun(r.getInt(1), r.getLong(2), r.getObject(3,Long.class)), env, request.rerunId, request.taskId)
                 .stream().findFirst().orElseThrow(BatchService::forbidden);
     }
 
@@ -311,6 +329,46 @@ public class BatchService {
         return active < limits.get(0);
     }
 
+    private Plan readPlan(long env, long id) {
+        String json = db.queryForList("""
+                SELECT plan FROM bdp_offline_backfill_batch WHERE id=? AND environment_id=?
+                """, String.class, id, env).stream().findFirst().orElseThrow(DependencyVersions::unverified);
+        Plan plan = store.decode(json, Plan.class);
+        if (plan == null || plan.lanes == null) throw DependencyVersions.unverified();
+        return plan;
+    }
+
+    History history(long env, Long batch, long instance, long task, int version, Draft draft) {
+        Set<Long> parents = DependencyVersions.parents(task, draft);
+        if (batch == null) {
+            Map<Long,Integer> pins = parents.isEmpty() ? Map.of() : dependencies.cron(instance);
+            if (!pins.keySet().equals(parents)) throw DependencyVersions.unverified();
+            return new History(pins, null);
+        }
+        Plan plan = readPlan(env, batch);
+        Lane lane = plan.lanes.stream().filter(l -> l.taskId == task && l.version == version)
+                .findFirst().orElseThrow(DependencyVersions::unverified);
+        History history = history(plan, lane, parents);
+        if (history.originalBatch != null && history.originalBatch >= batch) throw DependencyVersions.unverified();
+        return history;
+    }
+
+    private History history(Plan plan, Lane lane, Set<Long> parents) {
+        // 舊批次只有同批 lane 可以證明上游版本。絕不以當前版本填補缺失欄位。
+        Map<Long,Integer> versions = new TreeMap<>();
+        if (lane.history != null) {
+            if (lane.history.versions == null) throw DependencyVersions.unverified();
+            versions.putAll(lane.history.versions);
+        }
+        for (Lane other : plan.lanes) {
+            if (!parents.contains(other.taskId)) continue;
+            Integer stored = versions.putIfAbsent(other.taskId, other.version);
+            if (stored != null && stored != other.version) throw DependencyVersions.unverified();
+        }
+        if (!versions.keySet().equals(parents)) throw DependencyVersions.unverified();
+        return new History(versions, lane.history == null ? null : lane.history.originalBatch);
+    }
+
     /**
      * 選擇唯一依賴槽位。批次計畫有該週期但尚未物化時，必須等待，不能以正式排程的成功代替。
      * 失敗重試只重建失敗列，因此其餘已成功的上游由來源批次繼承。
@@ -318,19 +376,17 @@ public class BatchService {
     String resolveSlot(long env, long batchId, long upstream, long bizTime) {
         long candidate = batchId;
         while (true) {
+            Plan plan = readPlan(env, candidate);
             String key = "B" + candidate;
             if (!db.queryForList("""
                     SELECT id FROM bdp_offline_task_instance WHERE task_id=? AND slot=? AND biz_time=?
                     """, Long.class, upstream, key, bizTime).isEmpty()) return key;
-            Plan plan = store.decode(db.queryForObject("""
-                    SELECT plan FROM bdp_offline_backfill_batch WHERE id=? AND environment_id=?
-                    """, String.class, candidate, env), Plan.class);
             for (Lane lane : plan.lanes) {
                 if (lane.taskId == upstream && contains(lane,bizTime)) return key;
             }
             if (plan.sourceBatch == null) return "CRON";
             // 來源必須為更早建立的批次，防止異常資料造成無限遞迴。
-            check(plan.sourceBatch < candidate, "INVALID_BATCH_CHAIN");
+            if (plan.sourceBatch >= candidate) throw DependencyVersions.unverified();
             candidate = plan.sourceBatch;
         }
     }
@@ -405,7 +461,7 @@ public class BatchService {
             check(index >= 0, "INVALID_RETRY_CURSOR");
             next = index + 1 == lane.retryTimes.size() ? lane.end : lane.retryTimes.get(index + 1);
         }
-        return new Lane(lane.taskId, lane.version, lane.priority, lane.cron, lane.zone, next, lane.end, lane.retryTimes);
+        return new Lane(lane.taskId, lane.version, lane.priority, lane.cron, lane.zone, next, lane.end, lane.retryTimes, lane.history);
     }
 
     private void state(long id, String state) {
@@ -528,9 +584,11 @@ public class BatchService {
             List<Long> times = failures.get(lane.taskId);
             if (times == null) continue;
             store.task(env, lane.taskId);
-            checkShell(store.snapshot(lane.taskId, lane.version));
+            Draft draft = dependencies.calendar(env, lane.taskId, lane.version);
+            checkShell(draft);
+            History history = history(plan, lane, DependencyVersions.parents(lane.taskId, draft));
             lanes.add(new Lane(lane.taskId, lane.version, lane.priority, lane.cron, lane.zone,
-                    times.get(0), lane.end, times));
+                    times.get(0), lane.end, times, history));
             total += times.size();
         }
         // 終態不可改寫。暫停時仍可能有工作結束，不可悄悄增加確認範圍。

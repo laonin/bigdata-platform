@@ -15,6 +15,12 @@ const rowsCopy={
 
 // Only the operations table uses compact summaries. The ledger can default an
 // omitted counter to 0 and does not publish query cardinality or target totals.
+const unverifiedPlan={
+  'zh-TW':'無法核對原計畫的上游版本。請檢查依賴與時區，重新預覽補算範圍。',
+  'zh-CN':'无法核对原计划的上游版本。请检查依赖与时区，重新预览补算范围。',
+  en:'Could not verify the original upstream version. Check dependencies and time zones, then preview the backfill again.',
+  ja:'元の計画の上流バージョンを確認できません。依存関係とタイムゾーンを確認し、再集計の範囲を再度プレビューしてください。'
+};
 const instanceCopy={
   'zh-TW':{zero:'異動計數 0 可能是預設值',unknown:'查詢與產出列數未知',lost:'執行結果未知，請先核對遠端作業',partial:'有語句已完成，請核對先前寫入'},
   'zh-CN':{zero:'变更计数 0 可能是默认值',unknown:'查询与产出行数未知',lost:'执行结果未知，请先核对远端作业',partial:'有语句已完成，请核对先前写入'},
@@ -31,6 +37,8 @@ export function recordedAffected(run:Run){
 
 export function RunSummary({run,compact=false}:{run:Run;compact?:boolean}) {
   const {t,locale}=useI18n();
+  if(run.state==='SKIPPED' && run.reason==='UPSTREAM_PLAN_UNVERIFIED')
+    return <div className="max-w-72 whitespace-normal break-words">{unverifiedPlan[locale]}</div>;
   if(run.state==='SUCCESS'){
     const count=recordedAffected(run),copy=rowsCopy[locale];
     const kind=count===undefined?'absent':count==='0'?'zero':'positive';

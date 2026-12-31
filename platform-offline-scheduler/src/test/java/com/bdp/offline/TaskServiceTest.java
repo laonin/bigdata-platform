@@ -32,13 +32,18 @@ class TaskServiceTest {
     void setup() {
         var ds=new DriverManagerDataSource("jdbc:h2:mem:"+UUID.randomUUID()+
                 ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1","sa","");
+        setup(ds);
+    }
+
+    void setup(DriverManagerDataSource ds) {
         db=new JdbcTemplate(ds);
         tx=new TransactionTemplate(new DataSourceTransactionManager(ds));
         db.execute("create table bdp_environment(id bigint primary key,status varchar(12))");
         db.update("insert into bdp_environment values(1,'ACTIVE'),(2,'ACTIVE')");
         var file=new org.springframework.core.io.FileSystemResource(
                 "../platform-server/src/main/resources/db/migration/V6__offline_scheduler.sql");
-        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(file).execute(ds);
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(file, new org.springframework.core.io.FileSystemResource(
+                "../platform-server/src/main/resources/db/migration/V7__offline_dependency_versions.sql")).execute(ds);
         actor=mock(OfflineAccess.class);
         when(actor.environment()).thenReturn(1L);
         when(actor.username()).thenReturn("tester");

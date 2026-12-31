@@ -1,5 +1,6 @@
 """Run only the disposable MySQL batch suite. Windows, Python 3.10 + psutil, JDK 17, Maven cache."""
 from pathlib import Path
+import argparse
 import os
 import secrets
 import socket
@@ -20,7 +21,7 @@ def listeners(pid):
             if c.status == psutil.CONN_LISTEN]
 
 
-def run(tmp):
+def run(tmp, suite="IsolatedBatchMysqlIT"):
     data = tmp / "data"
     if data.exists() or any(tmp.iterdir()):
         raise RuntimeError("empty disposable directory required")
@@ -72,7 +73,7 @@ def run(tmp):
         if not owned():
             raise RuntimeError("lost isolated server")
         result = subprocess.run(["mvn.cmd", "-o", "-pl", "platform-offline-scheduler", "-am",
-                                 "-Dtest=IsolatedBatchMysqlIT", "-Dsurefire.failIfNoSpecifiedTests=false", "test"],
+                                 f"-Dtest={suite}", "-Dsurefire.failIfNoSpecifiedTests=false", "test"],
                                 cwd=ROOT, env=dict(env, R89_PORT=str(port), R89_PID=str(proc.pid),
                                                    R89_DIR=str(tmp), R89_PASSWORD=pwd))
         result.check_returncode()
@@ -94,10 +95,16 @@ def run(tmp):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dependencies", action="store_true", help="Run only the frozen dependency suite")
+    args = parser.parse_args()
+    if args.dependencies:
+        process = psutil.Process()
+        process.cpu_affinity(process.cpu_affinity()[-2:])
     parent = ROOT / "target"
     parent.mkdir(exist_ok=True)
     if parent.resolve().parent != ROOT:
         raise RuntimeError("unexpected target directory")
     with tempfile.TemporaryDirectory(dir=parent, prefix="qa89-") as folder:
-        run(Path(folder))
+        run(Path(folder), "FrozenDependencyMysqlIT" if args.dependencies else "IsolatedBatchMysqlIT")
     print("R89 temporary directory removed:", not Path(folder).exists())

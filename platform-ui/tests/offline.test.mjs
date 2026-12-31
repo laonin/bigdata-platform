@@ -809,7 +809,7 @@ test('unassigned runs wait for a positive attempt and late pages cannot cross bo
 
 test('Execution summaries distinguish affected rows and worker phases',async t=>{
   const {RunSummary}=await import('../src/pages/offline/RunSummary.tsx');
-  for (const [state,reason,expected] of [['SUCCESS','affectedRows=2','Affected rows 2'],['QUEUED',null,'Queued'],['DISPATCHED',null,'Dispatched'],['RUNNING',null,'Running'],['FAILED','SQL_EXECUTION_FAILED','SQL_EXECUTION_FAILED']]){
+  for (const [state,reason,expected] of [['SUCCESS','affectedRows=2','Affected rows 2'],['QUEUED',null,'Queued'],['DISPATCHED',null,'Dispatched'],['RUNNING',null,'Running'],['FAILED','SQL_EXECUTION_FAILED','SQL_EXECUTION_FAILED'],['SKIPPED','UPSTREAM_PLAN_UNVERIFIED','preview the backfill again']]){
     const root=await render(t,RunSummary,{run:{state,reason}});
     assert.ok(content(root.root).includes(expected),content(root.root));
   }
