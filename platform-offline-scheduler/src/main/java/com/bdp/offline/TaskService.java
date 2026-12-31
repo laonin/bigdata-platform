@@ -104,6 +104,7 @@ public class TaskService {
         int version=task.publishedNo()+1;
         String snapshot=store.json(draft);
         long now=System.currentTimeMillis();
+        SlotAlignment.verify(store,env,task,now);
         store.db.update("""
             insert into bdp_offline_task_version(task_id,version_no,snapshot,digest,publisher,published_at)
             values(?,?,?,?,?,?)

@@ -1,0 +1,25 @@
+[INFO] Tests run: 106, Failures: 0, Errors: 0, Skipped: 0
+R89 mysqld pid=524 listen=127.0.0.1:59209 mysqlx=OFF
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.053 s -- in com.bdp.offline.SlotAlignmentTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0
+R89 mysqld exit=0 released=59209
+R89 temporary directory removed: True
+ℹ tests 213
+ℹ suites 0
+ℹ pass 213
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6070.5566
+Totals: 10 passed, 0 failed (10 items)
+PASS zh-TW 375 cancel 0, mismatch 1, saved T-1, no republish
+PASS zh-TW 1366 cancel 0, mismatch 1, saved T-1, no republish
+PASS zh-CN 375 cancel 0, mismatch 1, saved T-1, no republish
+PASS zh-CN 1366 cancel 0, mismatch 1, saved T-1, no republish
+PASS en 375 cancel 0, mismatch 1, saved T-1, no republish
+PASS en 1366 cancel 0, mismatch 1, saved T-1, no republish
+PASS ja 375 cancel 0, mismatch 1, saved T-1, no republish
+PASS ja 1366 cancel 0, mismatch 1, saved T-1, no republish
+{ port: 50158, closed: true, writes: [], errors: [] }
+Asset index-o95vlI1B.js SHA256 25dd77e8a4187b73b9d4495a581165061edc8a3fdf3775522709c0067ee1ecfa flows 14 states 32

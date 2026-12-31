@@ -61,6 +61,13 @@ public final class Schedule {
         return Math.multiplyExact(ceiling + 1, 1000L);
     }
 
+    /** Match the exact UTC instant, including both occurrences of a repeated clock hour. */
+    public static boolean matches(String cron, String zone, long time) {
+        if (time % 1000 != 0) return false;
+        ZonedDateTime before = Instant.ofEpochMilli(time).minusSeconds(1).atZone(zoneId(zone));
+        return next(parse(cron),before).toInstant().toEpochMilli() == time;
+    }
+
     private static long lastFire(CronExpression schedule, ZoneId zone, long ceiling) {
         // Spring 僅提供 next。以 UTC 秒為座標，從一分鐘開始倍增視窗，
         // 再二分尋找最後一個「此秒起至上界仍有觸發點」的位置，避免逐秒掃描。

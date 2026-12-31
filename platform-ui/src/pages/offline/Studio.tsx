@@ -183,6 +183,24 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const current = buffers.find(b => b.key === selected);
   const task = current?.task;
   useLayoutEffect(()=>{data.selectTask?.(selected)},[selected,data.selectTask]);
+  useLayoutEffect(()=>{
+    const jump=data.openSlotSettings;
+    if(!jump || !task)return;
+    let frame=0;
+    jump.current=consumer=>{
+      setFocused(false);setSection('basic');reveal(selected);
+      frame=requestAnimationFrame(()=>{
+        const el=document.querySelector<HTMLElement>(task.id===consumer
+          ? '.bd-studio [data-field="dependencies"] summary' : '.bd-studio [data-field="cron"]');
+        if(!el)return;
+        const parent=el.closest('details');
+        if(parent)parent.open=true;
+        el.focus({preventScroll:true});
+        el.scrollIntoView({block:'center'});
+      });
+    };
+    return ()=>{jump.current=undefined;cancelAnimationFrame(frame)};
+  },[selected,task?.id,data.openSlotSettings]);
   // 新目錄也可能來自斷線復原。永遠不將遠端修訂號套到未儲存的本地腳本。
   const [compareId,setCompareId]=useState<number>();
   const [stalePublish,setStalePublish]=useState<{id:number;revision:number}>();

@@ -26,7 +26,9 @@ export function useOffline(editing=true) {
   const [selected,setSelected]=useState(0);
   const context=useRef({});
   const [cycle,setCycle] = useState<ReturnType<typeof cyclePath>>([]);
-  const setError = useCallback((message:string) => { changeError(message); setCycle([]); }, []);
+  const [slotIssue,setSlotIssue]=useState<number>();
+  const openSlotSettings=useRef<(consumer:number)=>void>();
+  const setError = useCallback((message:string) => { changeError(message); setCycle([]); setSlotIssue(undefined); }, []);
   const [message,setMessage] = useState('');
   // A response for an earlier tab must not become a diagnostic on the next one.
   const selectTask=useCallback((key:number)=>setSelected(key),[]);
@@ -41,10 +43,25 @@ export function useOffline(editing=true) {
     if (isAbortError(e) || !live.current) return;
     const overlap=overlapMessage(e,locale);
     if(overlap){setError(overlap);return;}
+    if(e instanceof ApiError && e.code==='DEPENDENCY_SLOT_MISMATCH'){
+      const d=e.details as {upstreamId?:number,downstreamId?:number,bizTime?:number,zone?:string}|undefined;
+      if(d && [d.upstreamId,d.downstreamId,d.bizTime].every(n=>typeof n==='number' && Number.isSafeInteger(n) && n>0)
+          && typeof d.zone==='string' && d.zone.length<=80){
+        try{
+          const when=new Intl.DateTimeFormat(locale,{timeZone:d.zone,dateStyle:'medium',timeStyle:'medium'}).format(d.bizTime);
+          setError(t('off.slotMismatch',{up:d.upstreamId!,down:d.downstreamId!,time:when+' ('+d.zone+')'}));
+          setSlotIssue(d.downstreamId);
+          return;
+        }catch{/* A browser may not know the server's time zone. */}
+      }
+      setError(t('off.slotCheck'));
+      return;
+    }
     const hints={CLUSTER_IDENTITY_UNAVAILABLE:'ux.srIdentity',SOURCE_REQUIRED:'ux.noSource',SOURCE_NOT_VERIFIED:'ux.srcInvalid',SOURCE_UNMAPPED:'ux.unmapped',INVALID_SOURCE:'ux.noSource',SOURCE_CONFLICT:'ux.srcConflict'} as const;
     const code=e instanceof ApiError ? e.code : undefined;
     const hint=code && Object.prototype.hasOwnProperty.call(hints,code) ? hints[code as keyof typeof hints] : undefined;
     const text=feedback[locale];
+    setSlotIssue(undefined);
     const trial=!(e instanceof ApiError)?runCopy[locale].wholeUnknown:
       code==='INVALID_EDITOR_SQL'||code==='UNSUPPORTED_SQL'?text.invalid:text.denied;
     changeError(hint?t(hint):code==='DAG_CYCLE_DETECTED'?text.cycle:code==='STALE_REVISION'?text.stale:
@@ -146,7 +163,7 @@ export function useOffline(editing=true) {
     }
     finally { if (live.current) setBusy(false); }
   }
-  return {selectTask,runState,runRefresh,readFailed,clearRead:()=>failRead(false),
+  return {selectTask,slotIssue,openSlotSettings,runState,runRefresh,readFailed,clearRead:()=>failRead(false),
     rejection:editing&&selected===rejection?.taskId?rejection:undefined,clearRejection:()=>setRejection(undefined),
     // Dismissing a read error cannot certify an empty catalog. Activity is independent.
     ...(catalog??emptyCatalog),catalogReady:!!catalog && !catalog.sourceError,...activity,auto,setAuto,refresh,execute,loading,busy,message,error,cycle,setError,report};

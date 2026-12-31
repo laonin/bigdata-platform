@@ -72,7 +72,10 @@ export default function OfflinePage({active=true,user,env,datasources,target,fin
           </li>)}
         </ol>}
       </div>
-      {!data.readFailed && <button className="bd-btn" onClick={data.refresh} disabled={data.loading||data.busy}>{words.status}</button>}
+      {editing && data.slotIssue!==undefined
+        ? <button className="bd-btn" data-testid="open-slot-settings" disabled={data.busy}
+            onClick={()=>data.openSlotSettings.current?.(data.slotIssue!)}>{t('off.basic')}</button>
+        : !data.readFailed && <button className="bd-btn" onClick={data.refresh} disabled={data.loading||data.busy}>{words.status}</button>}
       <button aria-label={t('common.close')} onClick={() => data.setError('')}><X size={15}/></button></div>
       : data.message && <p role="status" className="bd-badge ok">{data.message}</p>}
     </>}

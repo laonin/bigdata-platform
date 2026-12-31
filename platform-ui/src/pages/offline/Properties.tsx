@@ -60,7 +60,7 @@ export function Properties({alternative,errors={},cycle,task,catalog,editable,up
         </div>}
       <details open><summary className="bd-caption cursor-pointer py-1">{t('off.cron')}</summary>
         <div className="space-y-2">
-          <label className="bd-label">Cron<span className="bd-muted">{t('ux.cronGuide')}</span><input className="font-mono" value={draft.cron} onChange={e => update({cron:e.target.value})}/></label>
+          <label className="bd-label">Cron<span className="bd-muted">{t('ux.cronGuide')}</span><input data-field="cron" className="font-mono" value={draft.cron} onChange={e => update({cron:e.target.value})}/></label>
           <label className="bd-label">{t('off.zone')}<input value={draft.zone} onChange={e => update({zone:e.target.value})}/></label>
           <div className="grid grid-cols-2 gap-2">
             {numeric('priority',t('off.priority'),0)}{numeric('maxParallel',t('off.parallel'),1)}
@@ -89,7 +89,7 @@ export function Properties({alternative,errors={},cycle,task,catalog,editable,up
       <label className="bd-label">{t('off.tags')}<input value={draft.tags ?? ''} onChange={e => update({tags:e.target.value})}/></label>
       <label className="bd-label">{t('off.description')}<textarea value={draft.description ?? ''} onChange={e => update({description:e.target.value})}/></label>
     </fieldset>
-    <details open><summary className="bd-caption cursor-pointer py-1">{t('off.upstream')}</summary>
+    <details open data-field="dependencies"><summary className="bd-caption cursor-pointer py-1">{t('off.upstream')}</summary>
       {draft.edges.map(edge => <div className={'bd-row mb-2 ' + (edge.cycleOffset===0 && cycle?.some((id,index) =>
         id===task.id && cycle[index+1]===edge.upstreamId) ? 'bd-error' : '')} key={edge.upstreamId + '/' + edge.cycleOffset}>
         <span>{taskLabel(catalog.tasks,edge.upstreamId)} ({edge.cycleOffset})</span>
@@ -103,8 +103,9 @@ export function Properties({alternative,errors={},cycle,task,catalog,editable,up
           {catalog.tasks.map(task => <option key={task.id} value={task.id}>{task.code} · {task.draft.name}</option>)}
         </select>
         <label className="bd-label">{t('off.offset')}<input type="number" min={-366} max={0} value={offset} onChange={e => setOffset(Number(e.target.value))}/></label>
+        <p className="bd-muted" data-testid="dependency-offset-help">{t('off.offsetHelp')}</p>
         <div className="bd-row">{(['MANUAL_PINNED','MANUAL_EXCLUDED'] as const).map(decision =>
-          <button className="bd-btn" key={decision} disabled={!upstream || (task.id===upstream && offset===0)} onClick={() =>
+          <button className="bd-btn" key={decision} disabled={!upstream || !Number.isInteger(offset) || offset < -366 || offset > 0 || (task.id===upstream && offset===0)} onClick={() =>
             update({edges:putEdge(draft.edges,{upstreamId:upstream,cycleOffset:offset,decision})})}>
             {t(decision === 'MANUAL_PINNED' ? 'off.pin' : 'off.exclude')}</button>)}</div>
       </div>}
