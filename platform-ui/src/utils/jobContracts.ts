@@ -44,10 +44,33 @@ export function sameJobAttempt(before:ComputeJob,latest:ComputeJob[],source:JobS
     job.activeAttemptId===before.activeAttemptId && attemptState(job)===attemptState(before);
 }
 
+type Endpoint=Pick<DatasourceAsset,'id'|'version'>;
+
+// Build the two maps from the exact reviewed endpoints, never by re-reading the
+// catalog after an asynchronous check. Refuse partial/ambiguous sets locally.
+function versions(ids:number[],assets:Endpoint[]) {
+  if(!Array.isArray(ids) || !Array.isArray(assets) || !ids.length || new Set(ids).size!==ids.length)return;
+  const result:Record<string,number>={};
+  for(const id of ids){
+    if(!Number.isSafeInteger(id) || id<=0)return;
+    const matches=assets.filter(asset=>asset.id===id);
+    if(matches.length!==1)return;
+    const version=matches[0].version;
+    if(!Number.isSafeInteger(version) || version<=0 || version>2147483647)return;
+    result[String(id)]=version;
+  }
+  return result;
+}
+
 export function launchRequest(input: Pick<ComputeJobLaunchRequest,
-  'jobCode' | 'jobName' | 'flinkClusterId' | 'datasourceIds' | 'sinkIds' | 'parallelism'>): ComputeJobLaunchRequest {
+  'jobCode' | 'jobName' | 'flinkClusterId' | 'datasourceIds' | 'sinkIds' | 'parallelism'>,
+  reviewed:Endpoint[]): ComputeJobLaunchRequest|undefined {
   const { jobCode, jobName, flinkClusterId, datasourceIds, sinkIds, parallelism } = input;
-  return { createOnly:true, jobCode: jobCode.trim(), jobName: jobName.trim(), flinkClusterId, datasourceIds, sinkIds,
+  const expectedSourceVersions=versions(datasourceIds,reviewed);
+  const expectedSinkVersions=versions(sinkIds,reviewed);
+  if(!expectedSourceVersions || !expectedSinkVersions || sinkIds.some(id=>datasourceIds.includes(id)))return;
+  return { createOnly:true, jobCode: jobCode.trim(), jobName: jobName.trim(), flinkClusterId,
+    datasourceIds:[...datasourceIds],sinkIds:[...sinkIds],expectedSourceVersions,expectedSinkVersions,
     parallelism, jobConfig: { pollIntervalMs: 5000 } };
 }
 

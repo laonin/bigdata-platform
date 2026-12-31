@@ -25,7 +25,9 @@ function resolveKafkaTopic(ds: DatasourceAsset): string {
   return String(ds.connectionConfig?.topic || ds.tableName || '').trim();
 }
 // Scoped to App.queryScope, in this tab. Store identifiers and versions, never connection details.
+type BindingIssue='bindingRequired'|'bindingChanged';
 interface FormDraft {
+  bindingIssue?:BindingIssue;
   deployment?:Deployment;
   initial:{code:string;name:string};
   code:string;name:string;parallelism:number;
@@ -37,6 +39,12 @@ export interface LaunchGate {
   submitted: Set<string>;
   draft?:FormDraft;
   pending?:Receipt;
+  // Only carry editable identity fields through explicit design re-review.
+  recheck?:Pick<FormDraft,'initial'|'code'|'name'|'parallelism'|'collision'> & {key:string};
+}
+
+function designKey(plan:Deployment){
+  return JSON.stringify([plan.actor,plan.environment,plan.id??null,plan.name,plan.draft.input.id,plan.draft.output.id]);
 }
 
 type Receipt = {code:string; id?:number; status:string};
@@ -58,6 +66,7 @@ function matchesDraft(job:ComputeJob,draft:FormDraft,environmentId?:number|null)
 type Props = {
   deployment?:Deployment;
   reviewDeployment:Review;
+  reloadBindings:(signal:AbortSignal)=>Promise<DatasourceAsset[]|undefined>;
   returnDesign?:(plan:Deployment)=>void;
   environmentId?:number|null;
   readJobs:(signal?:AbortSignal)=>Promise<ComputeJob[]|undefined>;
@@ -67,17 +76,22 @@ type Props = {
   inspect:(code:string,id?:number)=>void; refresh:()=>Promise<void>;
 };
 
-export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,close,inspect,refresh,seed,readJobs,environmentId,deployment,reviewDeployment,returnDesign}:Props) {
+export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,close,inspect,refresh,seed,readJobs,environmentId,deployment,reviewDeployment,reloadBindings,returnDesign}:Props) {
   const {t,locale}=useI18n();
   const c=copy(locale);
   const {act}=usePermission();
   const allowed=act('jobs:job:launch');
   const [saved]=useState(()=>gate.draft);
   const [plan]=useState(()=>saved?.deployment??deployment);
+  const [fields]=useState(()=>saved??(plan && gate.recheck?.key===designKey(plan)?gate.recheck:undefined));
+  const [bindingIssue,setBindingIssue]=useState<BindingIssue|undefined>(saved?.bindingIssue);
+  const [refreshFailure,setRefreshFailure]=useState(false);
+  const [reloading,setReloading]=useState(false);
+  const returning=useRef(false);
   const [checking,setChecking]=useState(false);
   const [refused,setRefused]=useState<ReviewIssue>();
   const problem=plan && (refused??assetIssue(plan,datasources));
-  const [initial]=useState(()=>saved?.initial??{code:newJobCode(),name:t('ux.jobLabel')});
+  const [initial]=useState(()=>fields?.initial??{code:newJobCode(),name:t('ux.jobLabel')});
   const clusterKey=(id?:number|null)=>{
     const c=flinkClusters.find(row=>row.id===id)??clusters?.find(row=>row.id===id);
     return c && [c.id,c.environmentId,c.clusterCode,c.configVersion,c.physicalClusterId,c.status];
@@ -89,9 +103,9 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
     })]);
   const [restore]=useState(()=>saved && stamp(saved.sources,saved.sinks,saved.flink)===saved.coordinates ? saved : undefined);
   const [changed,setChanged]=useState(!!saved && !restore);
-  const [jobCode,setJobCode]=useState(saved?.code??initial.code);
-  const [jobName,setJobName]=useState(saved?.name??initial.name);
-  const [parallelism,setParallelism]=useState(saved?.parallelism??2);
+  const [jobCode,setJobCode]=useState(fields?.code??initial.code);
+  const [jobName,setJobName]=useState(fields?.name??initial.name);
+  const [parallelism,setParallelism]=useState(fields?.parallelism??2);
   const [selectedFlinkClusterId,setSelectedFlinkClusterId]=useState<number|null>(restore?.flink??null);
   const [selectedSources,setSelectedSources]=useState<number[]>(()=>restore?.sources??(seed?[seed.input]:[]));
   const [selectedSinkIds,setSelectedSinkIds]=useState<number[]>(()=>restore?.sinks??(seed?[seed.output]:[]));
@@ -100,7 +114,7 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
   const [check,setCheck]=useState<Check>();
   const [discard,setDiscard]=useState(false);
   const [rejected,setRejected]=useState('');
-  const [collision,setCollision]=useState(saved?.collision??'');
+  const [collision,setCollision]=useState(fields?.collision??'');
   const edited=jobCode!==initial.code || jobName!==initial.name || parallelism!==2 || selectedFlinkClusterId!==null;
   const dirty=edited || selectedSources.length>0 || selectedSinkIds.length>0;
   const fingerprint=stamp(selectedSources,selectedSinkIds,selectedFlinkClusterId);
@@ -108,14 +122,16 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
   const prior=useRef({selection,fingerprint});
   const invalidated=selection===prior.current.selection && fingerprint!==prior.current.fingerprint;
   React.useLayoutEffect(()=>{
+    if(returning.current)return;
+    delete gate.recheck;
     prior.current={selection,fingerprint};
     if(invalidated){
       setSelectedSources([]);setSelectedSinkIds([]);setSelectedFlinkClusterId(null);
       setChanged(true);
     }
     if(gate.pending || gate.sending)return;
-    if(!allowed || !dirty || receipt){delete gate.draft;return}
-    gate.draft={initial,deployment:plan,code:jobCode,name:jobName,parallelism,sources:selectedSources,sinks:selectedSinkIds,
+    if(!allowed || (!dirty && !bindingIssue) || receipt){delete gate.draft;return}
+    gate.draft={initial,bindingIssue,deployment:plan,code:jobCode,name:jobName,parallelism,sources:selectedSources,sinks:selectedSinkIds,
       flink:selectedFlinkClusterId,coordinates:fingerprint,collision};
   });
   const mounted=useRef(true);
@@ -127,15 +143,17 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
     return ()=>window.removeEventListener('beforeunload',protect);
   },[dirty,receipt]);
   const clusterInput=useRef<HTMLSelectElement>(null);
+  const safeClose=useRef<HTMLButtonElement>(null);
+  const [pendingAtOpen]=useState(()=>!!gate.pending);
   function requestClose(){
-    if (gate.sending || launching || discard) return;
+    if (gate.sending || launching || reloading || discard) return;
     if (dirty && !receipt) {
       // A click on the backdrop can move focus to body before the nested dialog opens.
       if(!createDrawerRef.current?.contains(document.activeElement))clusterInput.current?.focus({preventScroll:true});
       setDiscard(true);
     } else close();
   }
-  const createDrawerRef=useModalBehavior(allowed,requestClose,{initialFocusRef:clusterInput,returnFocusSelector:'[data-testid=jobs-new-btn]'});
+  const createDrawerRef=useModalBehavior(allowed,requestClose,{initialFocusRef:pendingAtOpen?safeClose:clusterInput,returnFocusSelector:'[data-testid=jobs-new-btn]'});
   const kafkaSources = datasources.filter((d) => d.datasourceType === 'KAFKA');
   const verifiedSinkSources = datasources.filter(
     (d) =>
@@ -245,10 +263,35 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
     }
     focusArea('receipt');
   }
+  // A plan's endpoint versions must survive the final async review unchanged.
+  const payload=selectedSources.length && selectedSinkIds.length ? launchRequest({
+    jobCode,jobName,parallelism,flinkClusterId:selectedFlinkClusterId,datasourceIds:selectedSources,sinkIds:selectedSinkIds,
+  },plan?[plan.draft.input,plan.draft.output]:datasources):undefined;
+  const bindingProblem=bindingIssue ?? (problem==='staleInput'||problem==='staleOutput'?'bindingChanged':
+    !payload && !!selectedSources.length && !!selectedSinkIds.length?'bindingRequired':undefined);
+  const recheck=async()=>{
+    if(!allowed || !bindingProblem || reloading || gate.sending || receipt || discard)return;
+    setReloading(true);
+    setRefreshFailure(false);
+    const assets=await reloadBindings(AbortSignal.timeout(timeoutMs)).catch(()=>undefined);
+    if(!mounted.current)return;
+    setReloading(false);
+    if(!assets){setRefreshFailure(true);focusArea('rejected');return}
+    if(plan && returnDesign){
+      returning.current=true;
+      gate.recheck={key:designKey(plan),initial,code:jobCode,name:jobName,parallelism,collision};
+      delete gate.draft;
+      returnDesign(plan);
+    }else if(!plan){
+      setSelectedSources([]);setSelectedSinkIds([]);
+      setChanged(false);setBindingIssue(undefined);
+      focusArea('sources');
+    }
+  };
   const handleLaunch=async(e:React.FormEvent)=>{
     e.preventDefault();
     if (!allowed || gate.sending || launching || receipt || discard || rejected || missing.length) return;
-    if(invalidated || problem)return;
+    if(invalidated || problem || bindingProblem || !payload || reloading)return;
     gate.sending=code;
     setLaunching(true);
     focusArea('pending');
@@ -261,11 +304,10 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
         gate.sending=undefined;
         setLaunching(false);
         setRefused(issue??'checkFailed');
-        focusArea('review');
+        focusArea(issue==='staleInput'||issue==='staleOutput'?'rejected':'review');
         return;
       }
     }
-    const payload=launchRequest({jobCode,jobName,parallelism,flinkClusterId:selectedFlinkClusterId,datasourceIds:selectedSources,sinkIds:selectedSinkIds});
     let result:Receipt|undefined;
     const controller=new AbortController();
     const deadline=window.setTimeout(()=>controller.abort(),timeoutMs);
@@ -274,7 +316,12 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
       result=created?.jobCode===code && created.id && (created.environmentId==null || created.environmentId===environmentId) ?
         {code,id:created.id,status:attemptState(created)} : {code,status:'UNKNOWN'};
     } catch(error) {
-      if(error instanceof ApiError && ['JOB_CODE_ALREADY_EXISTS','JOB_ACTIVE_ATTEMPT_EXISTS'].includes(error.code??'')){
+      if(error instanceof ApiError && (error.code==='JOB_BINDING_CHANGED' && error.status===409 ||
+          error.code==='JOB_BINDING_REQUIRED' && error.status===400)){
+        const reason=error.code==='JOB_BINDING_CHANGED'?'bindingChanged':'bindingRequired';
+        if(gate.draft)gate.draft.bindingIssue=reason;
+        if(mounted.current)setBindingIssue(reason);
+      } else if(error instanceof ApiError && ['JOB_CODE_ALREADY_EXISTS','JOB_ACTIVE_ATTEMPT_EXISTS'].includes(error.code??'')){
         if(mounted.current){setCollision(normalized);focusArea('code');}
       } else if(error instanceof ApiError && [400,403,409,422].includes(error.status??0)){
         if(mounted.current){
@@ -306,11 +353,11 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
       <div ref={createDrawerRef} className="job-drawer" onClick={e=>e.stopPropagation()}>
         <header>
           <h2 id="job-launch-title">{t('jobs.drawerTitle')}</h2>
-          <button type="button" aria-label={t('common.close')} onClick={requestClose} disabled={launching}><X size={19}/></button>
+          <button type="button" aria-label={t('common.close')} onClick={requestClose} disabled={launching||reloading}><X size={19}/></button>
         </header>
-        <form noValidate className="job-form" aria-busy={launching} onSubmit={handleLaunch}
+        <form noValidate className="job-form" aria-busy={launching||reloading} onSubmit={handleLaunch}
           onKeyDown={e=>{if(e.key==='Enter' && e.target instanceof HTMLInputElement)e.preventDefault()}}>
-          <fieldset className="job-body" disabled={launching || !!receipt} onChange={()=>setRejected('')} onClick={e=>{
+          <fieldset className="job-body" disabled={launching || reloading || !!receipt} onChange={()=>setRejected('')} onClick={e=>{
             if((e.target as HTMLElement).closest('button[aria-pressed]'))setRejected('');
           }}>
             {plan && <section className="break-words border-b pb-2" data-testid="design-snapshot">
@@ -319,15 +366,15 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
               <p>{c('source')} #{plan.draft.input.id} v{plan.draft.input.version} → {c('target')} #{plan.draft.output.id} v{plan.draft.output.version}</p>
               <p>{c('mapping')} · {plan.draft.dimensions.join(', ')}</p>
               <p>{c('binding')}</p>
-              {returnDesign && <button type="button" className="ops-link" data-testid="job-return-design"
+              {returnDesign && !bindingProblem && <button type="button" className="ops-link" data-testid="job-return-design"
                 onClick={()=>{
                   if(launching || receipt || gate.sending)return;
                   if(!edited && !changed)delete gate.draft;
                   returnDesign(plan);
                 }}>← {c(edited||changed?'saveReturn':'returnDesign')}</button>}
             </section>}
-            {saved && !changed && !receipt && <p role="status">{t('ux.ajRestored')}</p>}
-            {changed && <p role="alert">{t('ux.ajRecheckAssets')}</p>}
+            {saved && !changed && !receipt && !bindingProblem && <p role="status">{t('ux.ajRestored')}</p>}
+            {changed && !bindingProblem && <p role="alert">{t('ux.ajRecheckAssets')}</p>}
             <p>{t('ux.jobPurpose')}</p>
             <div data-area="cluster" tabIndex={-1}>
               <label htmlFor="job-cluster">{t('jobs.formSelectFlinkCluster')}</label>
@@ -421,7 +468,7 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
                         } disabled:opacity-45 disabled:cursor-not-allowed`}
                       >
                         {checked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
-                        <span>#{src.id} · {src.datasourceCode}</span>
+                        <span>#{src.id} · {src.datasourceCode} · v{src.version??'—'}</span>
                         {srcTopic && <span className="text-[10px] opacity-75">({srcTopic})</span>}
                         {reason && (
                           <span className="text-[10px] text-amber-600 dark:text-amber-300">[{reason}]</span>
@@ -462,7 +509,7 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
                         }`}
                       >
                         {checked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
-                        <span>#{sink.id} · {sink.datasourceCode}</span>
+                        <span>#{sink.id} · {sink.datasourceCode} · v{sink.version??'—'}</span>
                         {sinkTable && <span className="text-[10px] opacity-75">→ {sinkTable}</span>}
                       </button>
                     );
@@ -479,8 +526,15 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
                 {check && <p data-testid="jobs-check-result">{t(`ux.jobCheck.${check}`)}</p>}
               </div> : <div className="job-summary" role="status">
                 <strong>{t('ux.jobUnsent')}</strong>
-                {problem && <p tabIndex={-1} data-area="review" className="job-invalid" role="alert">{c(problem)}</p>}
-                {rejected && <p ref={focusRejection} tabIndex={-1} className="job-invalid" data-area="rejected">
+                {bindingProblem && <div>
+                  <p ref={focusRejection} tabIndex={-1} className="job-invalid" data-area="rejected" role="alert">
+                    {c(bindingIssue??problem??bindingProblem)} {refreshFailure && <span data-testid="binding-refresh-failed">{c('reloadFailed')}</span>}
+                  </p>
+                  {(!plan || returnDesign) && <button type="button" className="ops-link min-h-9" data-testid="job-recheck-bindings"
+                    disabled={reloading} onClick={()=>void recheck()}>{reloading?t('common.loading'):c(plan?'reloadDesign':'reloadSelection')}</button>}
+                </div>}
+                {!bindingProblem && problem && <p tabIndex={-1} data-area="review" className="job-invalid" role="alert">{c(problem)}</p>}
+                {!bindingProblem && rejected && <p ref={focusRejection} tabIndex={-1} className="job-invalid" data-area="rejected">
                   {rejected==='ATTEMPT_SOURCE_MISMATCH' ? c('sourceChangedAtLaunch')
                     : rejected==='ATTEMPT_SINK_MISMATCH' ? c('outputChangedAtLaunch')
                     : rejected==='DATASOURCE_VERIFICATION_REQUIRED' ? c('assetUnavailableAtLaunch')
@@ -491,17 +545,17 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
                 <div>{selectedSources.length ? chosen(selectedSources) : t('ux.noJobInput')} → {selectedFlinkCluster?.clusterCode || t('ux.noJobCluster')} → {selectedSinkIds.length ? chosen(selectedSinkIds) : t('ux.noJobOutput')}</div>
                 {!!probes.size && <p data-testid="job-probes">{t('ux.jobHealth')} · {[...probes].map(([label,roles])=>label+' ('+roles.join(', ')+')').join(' · ')}
                   {([...probes.keys()].some(label=>label!==health('UP'))) && ' · '+t('ux.jobHealthCheck')}</p>}
-                {!!missing.length && <button type="button" className="job-required" data-testid="jobs-missing" onClick={locateMissing}>
+                {!bindingProblem && !!missing.length && <button type="button" className="job-required" data-testid="jobs-missing" onClick={locateMissing}>
                   {t('ux.locateMissing')} · {missing[0]} ({missing.length})
                 </button>}
               </div>}
             <div className="job-actions flex-wrap">
               {receipt && !receipt.id && check && check!=='checking' &&
                 <button type="button" className="bd-btn" data-testid="jobs-dismiss" onClick={()=>setDiscard(true)}>{t('ux.jobDrop')}</button>}
-              <button type="button" className="bd-btn" data-testid="jobs-cancel" onClick={requestClose} disabled={launching}>{t(receipt?'common.close':'common.cancel')}</button>
+              <button type="button" className="bd-btn" data-testid="jobs-cancel" ref={safeClose} onClick={requestClose} disabled={launching||reloading}>{t(receipt?'common.close':'common.cancel')}</button>
               {receipt ? <button type="button" className="bd-btn primary" data-testid="jobs-inspect"
                 disabled={check==='checking'} onClick={()=>receipt.id?inspect(receipt.code,receipt.id):void verify()}>{t(receipt.id?'ux.jobInspect':'ux.jobCheck')}</button> :
-              <button type="submit" className="bd-btn primary" data-testid="jobs-submit-launch" disabled={launching||!!problem||!!missing.length||!!rejected}>
+              <button type="submit" className="bd-btn primary" data-testid="jobs-submit-launch" disabled={launching||reloading||!!problem||!payload||!!bindingProblem||!!missing.length||!!rejected}>
                 <Play size={15} aria-hidden/>{checking?c('checking'):t(launching?'jobs.formSubmitting':'jobs.formSubmit')}
               </button>}
             </div>

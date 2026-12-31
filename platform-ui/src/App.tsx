@@ -1343,6 +1343,7 @@ export default function App() {
               initialized={loadState.jobs.initialized} countsChanged={loadState.jobs.countsChanged}
               loadError={loadState.jobs.error}
               onRefresh={inspection?async()=>{await reviewJobs()}:refreshJobs} readJobs={readJobs} reviewDeployment={reviewDeployment}
+              reloadBindings={readCatalog}
               onNotify={notify}
             />
           )}

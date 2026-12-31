@@ -26,9 +26,9 @@ async function form(page,index=0) {
   const code=dialog.locator('#job-code'),name=dialog.locator('#job-name');
   const cluster=get('jobs-flink-cluster-select');
   const submit=get('jobs-submit-launch');
-  const open=async()=>{
+  const open=async(pending=false)=>{
     await add.press('Enter');await dialog.waitFor();await pause(page);
-    assert.ok(await focused(cluster),'cluster focus');
+    assert.ok(await focused(pending?get('jobs-cancel'):cluster),pending?'pending receipt close focus':'cluster focus');
   };
   const select=async()=>{
     await cluster.selectOption({index:1});
@@ -167,7 +167,7 @@ export async function checkJobSubmit(page,shot){
     await shot('r59-'+mode.toLowerCase());
     await get('jobs-cancel').click();await pause(page);
   }
-  await open();
+  await open(true);
   assert.equal(await code.inputValue(),'test_lost');
   assert.ok(await code.isDisabled());
   await get('jobs-inspect').click();
@@ -177,6 +177,7 @@ export async function checkJobSubmit(page,shot){
   assert.equal(sent.length,7);
   for(const item of sent){
     assert.equal(item.createOnly,true);assert.deepEqual(item.datasourceIds,[92]);assert.deepEqual(item.sinkIds,[5]);
+    assert.deepEqual(item.expectedSourceVersions,{'92':1});assert.deepEqual(item.expectedSinkVersions,{'5':1});
   }
   console.log('7 intercepted POSTs, all createOnly, collisions 2, invalid 1, delayed 1, unknown 1, failed 1, lost 1');
 }

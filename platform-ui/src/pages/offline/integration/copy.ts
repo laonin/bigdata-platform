@@ -54,6 +54,11 @@ const labels={"title":["同步設計","同步设计","Stream design","ストリ�
   "assetUnavailableAtLaunch":["來源或結果庫未啟用或未通過驗證。請重新載入，核對兩端資產。","来源或结果库未启用或未通过验证。请刷新并核对两端资产。","A source or destination is inactive or unverified. Refresh and check both assets.","入力元または出力先が無効か未検証です。再読み込みして両方を確認してください。"],
   "clusterChangedAtLaunch":["叢集設定不符。請重新載入並核對 Flink 叢集。","集群设置不符。请刷新并核对 Flink 集群。","Cluster settings differ. Refresh and check the Flink cluster.","クラスターの設定が一致しません。再読み込みして Flink を確認してください。"],
   "sourceChangedAtLaunch":["Kafka 來源已變更，未啟動 Flink。請重新整理來源，核對主題與解析格式後再送出。","Kafka 来源已变更，未启动 Flink。请刷新来源，核对主题与解析格式后再提交。","Kafka source changed. Flink was not started. Refresh sources and review the topic and event format before submitting again.","Kafka 入力が変更されたため Flink を起動しませんでした。入力を再読み込みし、トピックと形式を確認してください。"],
+  "bindingChanged":["來源或結果庫版本已變更。未啟動作業，請重新核對兩端。","来源或结果库版本已变更。未启动作业，请重新核对两端。","Source or destination version changed. Job not started. Review both endpoints.","入力元または出力先の版が変更されました。ジョブは未起動です。両方を再確認してください。"],
+  "bindingRequired":["缺少有效的資產版本。未啟動作業，請重新核對兩端。","缺少有效的资产版本。未启动作业，请重新核对两端。","A valid asset version is missing. Job not started. Review both endpoints.","有効な資産の版が必要です。ジョブは未起動です。入出力を再確認してください。"],
+  "reloadDesign":["更新資產並回設計核對","刷新资产并返回设计核对","Reload assets and review design","資産を更新して設計を確認"],
+  "reloadSelection":["更新資產並重選兩端","刷新资产并重选两端","Reload and reselect both endpoints","資産を更新して入出力を再選択"],
+  "reloadFailed":["資產更新失敗，請重試。","资产刷新失败，请重试。","Could not reload assets. Try again.","資産を更新できません。再試行してください。"],
   "checking":["正在核對版本與資產，尚未提交","正在核对版本与资产，尚未提交","Checking revision and assets. Not submitted.","版と資産を確認中。未送信です。"],
   "binding":["端點依設計鎖定。維度僅供核對，請另帶入特徵規則。","端点按设计锁定。维度仅供核对，请另带入特征规则。","Endpoints are locked. Review dimensions here and apply them in the feature rule.","入出力は固定です。ディメンションは確認用で、ルールに別途適用します。"],
   "transfer":["部署只帶入來源和結果庫。欄位映射需另帶入規則，兩步均不自動提交。","部署只带入来源和结果库。字段映射需另带入规则，两步均不自动提交。","Deployment carries the source and store. Transfer mappings to a rule separately. Neither action submits.","デプロイでは入出力のみを引き継ぎます。列の対応はルールに別途渡します。自動送信はしません。"]} as const;

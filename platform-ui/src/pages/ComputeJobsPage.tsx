@@ -64,6 +64,7 @@ interface ComputeJobsPageProps {
   loadError?: string | null;
   onRefresh: () => Promise<void>;
   reviewDeployment:Review;
+  reloadBindings:(signal:AbortSignal)=>Promise<DatasourceAsset[]|undefined>;
   readJobs: (signal?:AbortSignal)=>Promise<ComputeJob[]|undefined>;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }
@@ -76,7 +77,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   userRole = 'ADMIN',
   initialized = true,
   loadError = null,
-  onRefresh, readJobs, reviewDeployment,
+  onRefresh, readJobs, reviewDeployment, reloadBindings,
   onNotify,
 }) => {
   const { t, locale, formatDateTime, formatNumber } = useI18n();
@@ -122,7 +123,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   const seed=verified && verified.key===fromFeature?.key ? fromFeature : undefined;
   const [createDrawerOpen,setCreateDrawerOpen]=useState(()=>!!seed && launch && !view?.gate?.sending);
   const gate=useMemo<LaunchGate>(()=>view ? (view.gate??={submitted:new Set<string>()}) : {submitted:new Set<string>()},[view]);
-  useEffect(()=>{if(!launch){delete gate.draft;delete gate.pending;setCreateDrawerOpen(false)}},[launch,gate]);
+  useEffect(()=>{if(!launch){delete gate.draft;delete gate.pending;delete gate.recheck;setCreateDrawerOpen(false)}},[launch,gate]);
   const [openMenuJobId, setOpenMenuJobId] = useState<number | null>(null);
   const [stopTarget, setStopTarget] = useState<ComputeJob | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -569,7 +570,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
 
       {launch && createDrawerOpen && <JobCreateDrawer
         jobs={loadError?[]:jobs} datasources={datasources} clusters={propClusters} flinkClusters={flinkClusters}
-        gate={gate} seed={seed} deployment={seed?.deployment} returnDesign={returnDesign} reviewDeployment={reviewDeployment} environmentId={environmentId} readJobs={readJobs}
+        gate={gate} seed={seed} deployment={seed?.deployment} returnDesign={returnDesign} reviewDeployment={reviewDeployment} reloadBindings={reloadBindings} environmentId={environmentId} readJobs={readJobs}
         close={()=>{if(!gate.pending)delete gate.draft;setCreateDrawerOpen(false)}} inspect={inspectSubmission} refresh={onRefresh}/>}
       {/* Mandatory Two-Step Stop Confirmation Dialog */}
       <ConfirmDialog

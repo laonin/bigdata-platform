@@ -45,9 +45,33 @@ test('a superseded audit search cannot publish stale rows or match counts', asyn
 
 test('launch sends only backend-supported options and cluster selector', () => {
   const request = launchRequest({jobCode:' a ', jobName:' Job ', datasourceIds:[1], sinkIds:[2],
-    flinkClusterId:3, parallelism:2, flinkRestUrl:'ignored', jobConfig:{autoUploadJar:true}});
+    flinkClusterId:3, parallelism:2, flinkRestUrl:'ignored', jobConfig:{autoUploadJar:true}},
+    [{id:1,version:3},{id:2,version:7}]);
   assert.deepEqual(request, {createOnly:true,jobCode:'a', jobName:'Job', datasourceIds:[1], sinkIds:[2],
+    expectedSourceVersions:{'1':3},expectedSinkVersions:{'2':7},
     flinkClusterId:3, parallelism:2, jobConfig:{pollIntervalMs:5000}});
+});
+
+test('create binds only the reviewed endpoint versions and refuses partial or ambiguous sets',()=>{
+  const input={jobCode:'job',jobName:'QA',datasourceIds:[2,1],sinkIds:[3]};
+  const a={id:1,version:5},b={id:2,version:6},c={id:3,version:4};
+  const rows=[a,b,c,{id:4,version:2}];
+  const request=launchRequest(input,rows);
+  assert.deepEqual(request.expectedSourceVersions,{'1':5,'2':6});
+  assert.deepEqual(request.expectedSinkVersions,{'3':4});
+  for(const version of [undefined,null,0,-1,'1',1.5,2147483648]){
+    assert.equal(launchRequest(input,[{...a,version},b,c]),undefined);
+    assert.equal(launchRequest(input,[a,b,{...c,version}]),undefined);
+  }
+  for(const assets of [[a,b],[a,c],[...rows,{...b,version:8}],[...rows,c]])assert.equal(launchRequest(input,assets),undefined);
+  for(const patch of [{datasourceIds:[]},{sinkIds:[]},{datasourceIds:[1,1]},{sinkIds:[3,3]},{sinkIds:[2]},
+      {datasourceIds:[Number.MAX_SAFE_INTEGER+1]},{sinkIds:[0]}]){
+    assert.equal(launchRequest({...input,...patch},rows),undefined);
+  }
+  input.datasourceIds.reverse();a.version=7;c.version=10;
+  assert.deepEqual(request.datasourceIds,[2,1]);
+  assert.deepEqual(request.expectedSourceVersions,{'1':5,'2':6});
+  assert.deepEqual(request.expectedSinkVersions,{'3':4});
 });
 
 test('Application form requires explicit connector confirmation and mode-specific settings', () => {

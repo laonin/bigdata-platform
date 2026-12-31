@@ -299,7 +299,9 @@ export interface ComputeJobLaunchRequest {
   flinkClusterId?: number | null;
   flinkRestUrl?: string;
   datasourceIds: number[];
-  sinkIds?: number[];
+  sinkIds: number[];
+  expectedSourceVersions: Record<string,number>;
+  expectedSinkVersions: Record<string,number>;
   parallelism?: number;
   jobConfig?: Record<string, unknown>;
 }
