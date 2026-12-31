@@ -1,0 +1,39 @@
+R145 final Flyway checks, synthetic databases only
+R145 engine=H2 version=2.2.224 (2023-09-17)
+R145 H2 V6->7 migrations=1,0 unchanged=true versions=6 instances=4 batches=1 attempts=1
+R145 H2 V6 batch slots=50 upstreamNow=v2/day frozen=v1/hour T-1=23:00 WAIT->QUEUED
+R145 H2 replay=409 preview=v1 stale=409 fresh=v2 slots=1 duplicate=409 parent=RUNNING->SUCCESS recovery=WAIT->QUEUED
+R145 H2 old=SKIPPED reason=UPSTREAM_PLAN_UNVERIFIED legacyAttempts=0 initialAttempts=1 newClaims=4 distinctInstances=5
+R145 engine=H2 version=2.2.224 (2023-09-17)
+R145 H2 history=[{type=TABLE, version=null, success=true}, {type=SQL, version=1, success=true}, {type=SQL, version=2, success=true}, {type=SQL, version=3, success=true}, {type=SQL, version=4, success=true}, {type=SQL, version=5, success=true}, {type=SQL, version=6, success=true}, {type=SQL, version=7, success=false}]
+R145 H2 conflict retries=2 rejected=2 preserved=true successfulMigrations=6 failedHistory=1
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.784 s -- in com.bdp.offline.Upgrade145Test
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.960 s -- in com.bdp.server.OfflineSchemaTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.701 s -- in com.bdp.server.V3SchemaFlywayValidateTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+R145 mysqld pid=36308 listen=127.0.0.1:59888 mysqlx=OFF
+R145 engine=MySQL version=9.7.1
+R145 MySQL V6->7 migrations=1,0 unchanged=true versions=6 instances=4 batches=1 attempts=1
+R145 MySQL V6 batch slots=50 upstreamNow=v2/day frozen=v1/hour T-1=23:00 WAIT->QUEUED
+R145 MySQL replay=409 preview=v1 stale=409 fresh=v2 slots=1 duplicate=409 parent=RUNNING->SUCCESS recovery=WAIT->QUEUED
+R145 MySQL old=SKIPPED reason=UPSTREAM_PLAN_UNVERIFIED legacyAttempts=0 initialAttempts=1 newClaims=4 distinctInstances=5
+R145 engine=MySQL version=9.7.1
+R145 MySQL history=[{type=SQL, version=1, success=true}, {type=SQL, version=2, success=true}, {type=SQL, version=3, success=true}, {type=SQL, version=4, success=true}, {type=SQL, version=5, success=true}, {type=SQL, version=6, success=true}, {type=SQL, version=7, success=false}]
+R145 MySQL conflict retries=2 rejected=2 preserved=true successfulMigrations=6 failedHistory=1
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 17.85 s -- in com.bdp.offline.Upgrade145MysqlIT
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+R145 mysqld exit=0 released=59888
+R145 temporary directory removed: True
+✔ V6 replay rejection explains how to preview a new date-scoped backfill without resubmitting (12.0764ms)
+✔ historical plan advice requires the exact API rejection and a deliberate new date range (1.4684ms)
+ℹ tests 62
+ℹ pass 62
+ℹ fail 0
+ℹ skipped 0
+Initial MySQL fixture run, before schema-local metadata check
+R145 mysqld pid=23044 listen=127.0.0.1:56047 mysqlx=OFF
+[ERROR]   Upgrade145MysqlIT>Upgrade145Test.seed:88 expected: <0> but was: <1>
+R145 mysqld exit=0 released=56047
+R145 temporary directory removed: True
