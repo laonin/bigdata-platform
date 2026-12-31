@@ -51,6 +51,33 @@ async function exercise(locale,width,design=true,preflight=false,fastFocus=false
     for(const key of ['region','user_id'])await p.locator('.stream-row input[value='+key+']').check();
   };
   const waitForDrawer=async()=>p.locator('#job-cluster:focus').waitFor();
+  // Move focus at the first DOM commit that enables the next action. A delayed
+  // drawer callback must not move it again before the user's Enter key arrives.
+  const watchReload=failed=>p.evaluate(failed=>{
+    window.focusSequence=new Promise(resolve=>{
+      const trace=[];
+      const observe=e=>trace.push(e.target.dataset.area||e.target.dataset.testid||e.target.textContent.slice(0,3));
+      document.addEventListener('focusin',observe);
+      const observer=new MutationObserver(()=>{
+        const retry=document.querySelector('[data-testid=job-recheck-bindings]');
+        if(failed?!document.querySelector('[data-testid=binding-refresh-failed]'):!!retry)return;
+        const action=failed?retry:document.querySelector('[data-area=sources] button[aria-pressed=false]');
+        if(!action?.matches(':enabled'))return;
+        observer.disconnect();
+        action.focus();
+        requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          document.removeEventListener('focusin',observe);
+          resolve({trace,retained:document.activeElement===action});
+        }));
+      });
+      observer.observe(document.querySelector('.job-form'),{childList:true,attributes:true,subtree:true});
+    });
+  },failed);
+  const checkReload=async step=>{
+    const result=await (await p.waitForFunction(()=>window.focusSequence)).jsonValue();
+    console.log(locale,step,result);
+    assert.ok(result.retained,step+' lost keyboard focus: '+result.trace.join(' -> '));
+  };
   const prepare=async()=>{
     await hit(id('stream-prepare'));await waitForDrawer();
     await flink.selectOption('13');
@@ -152,13 +179,18 @@ async function exercise(locale,width,design=true,preflight=false,fastFocus=false
       assert.equal(await p.locator('#job-name').inputValue(),'Renamed');
     }
     const again=id('job-recheck-bindings');
+    const fastDirect=fastFocus&&!design;
     if(locale==='zh-TW'){
       failCatalog=true;
+      if(fastDirect)await watchReload(true);
       await hit(again);await id('binding-refresh-failed').waitFor();
       assert.ok(await apply.isDisabled());assert.equal(posts.length,1);
+      if(fastDirect)await checkReload('retry');
       failCatalog=false;
     }
-    await hit(again);
+    if(fastDirect)await watchReload(false);
+    if(fastDirect && locale==='zh-TW')await p.keyboard.press('Enter');
+    else await hit(again);
     if(design){
       await id('stream-input').waitFor();
       assert.equal(await id('stream-input').inputValue(),'');
@@ -177,7 +209,14 @@ async function exercise(locale,width,design=true,preflight=false,fastFocus=false
       await again.waitFor({state:'hidden'});
       assert.equal(await form.locator('button[aria-pressed=true]').count(),0);
       assert.ok(await apply.isDisabled());
-      await flink.selectOption('13');await choose(71,72);
+      if(fastDirect){
+        await checkReload('source');
+        await p.keyboard.press('Enter');
+        assert.equal(await form.locator('button[aria-pressed=true]').count(),1);
+        await flink.selectOption('13');await choose(72);
+      }else{
+        await flink.selectOption('13');await choose(71,72);
+      }
     }
     assert.equal(await p.locator('#job-code').inputValue(),code);
     assert.equal(await p.locator('#job-name').inputValue(),'Renamed');
@@ -197,8 +236,16 @@ async function exercise(locale,width,design=true,preflight=false,fastFocus=false
 }
 try{
   console.log('loopback',site.port);
+  if(!before && !process.argv.includes('--focus-only')){
+    const failures=[];
+    for(const locale of ['zh-TW','ja']){
+      try{await exercise(locale,1366,false,false,true)}
+      catch(error){failures.push(error)}
+    }
+    if(failures.length)throw new AggregateError(failures,'Direct creation lost keyboard focus');
+  }
   if(!before)await exercise('zh-TW',1366,true,true,true);
-  if(!process.argv.includes('--focus-only'))for(const locale of before?['zh-TW']:['zh-TW','zh-CN','en','ja'])for(const width of [375,1366]){
+  if(!process.argv.includes('--focus-only')&&!process.argv.includes('--direct-focus-only'))for(const locale of before?['zh-TW']:['zh-TW','zh-CN','en','ja'])for(const width of [375,1366]){
     await exercise(locale,width);
     if(!before)await exercise(locale,width,false);
     if(!before && locale==='zh-TW')await exercise(locale,width,true,true);

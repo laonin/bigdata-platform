@@ -226,10 +226,15 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
     target?.focus();target?.scrollIntoView({block:'center'});
   }
   const chosen=(ids:number[])=>datasources.filter(d=>ids.includes(d.id)).map(d=>d.datasourceCode).join(', ') || '—';
-  const focusArea=(area:string)=>requestAnimationFrame(()=>{
-    const el=createDrawerRef.current?.querySelector<HTMLElement>('[data-area="'+area+'"]');
+  // Focus once in the commit that enables the controls. Waiting for the next
+  // animation frame can steal a user's next Tab or Enter from the new control.
+  const [focusRequest,setFocusRequest]=useState<{area:string}>();
+  const focusArea=(area:string)=>setFocusRequest({area});
+  React.useLayoutEffect(()=>{
+    if(!focusRequest)return;
+    const el=createDrawerRef.current?.querySelector<HTMLElement>('[data-area="'+focusRequest.area+'"]');
     el?.focus();el?.scrollIntoView({block:'center'});
-  });
+  },[focusRequest,createDrawerRef]);
   const probes=new Map<string,string[]>();
   const health=(s?:string|null)=>t(s==='UP'?'ops.statusUp':s==='DOWN'?'ops.statusDown':s==='DEGRADED'?'ops.statusDegraded':'ops.statusUnknown');
   const record=(role:string,status?:string|null)=>{

@@ -228,3 +228,5 @@
 - [x] QA212 驗證關閉歷史抽屜後立即輸入、取消與明確覆蓋的焦點及草稿保護，見 docs/ux-review/qa212-draft/matrix.md。
 
 - [x] QA216 Graph 發佈閉環區分本次擬發佈與其他已發佈依賴，依權限引導修正，見 docs/ux-review/qa216-graph/matrix.md。
+
+- [x] QA221 直接新建作業重新核對資產時保留鍵盤焦點，驗證讀取失敗重查與兩端重選，見 docs/ux-review/qa221-focus/matrix.md。
