@@ -44,6 +44,9 @@ export const offlineApi = {
     request(base + '/' + id + '/readiness', {method:'PUT',body:JSON.stringify({versionNo,fqnHash,enabled,readyThrough})}),
   runs: (before?:number) => get<Run[]>('/instances' + (before ? '?before=' + before : '')),
   logs: (id:number,after:number,attempt=0) => get<{seq:number;message:string}[]>('/instances/' + id + '/logs?after=' + after + '&attempt=' + attempt),
+  reconcile:(id:number,attempt:number,signal:AbortSignal) =>
+    request<{status:string;checkedAt:number;added:number;hasMore:boolean}>(
+      base+'/instances/'+id+'/reconcile?attempt='+attempt,{method:'POST',signal}),
   kill: (id:number) => post('/instances/' + id + '/kill'),
   workers: () => get<Worker[]>('/workers'),
   batches: () => get<Batch[]>('/batches'),

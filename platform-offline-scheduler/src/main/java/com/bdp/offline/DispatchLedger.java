@@ -170,10 +170,7 @@ public class DispatchLedger {
             long seq=entry.path("seq").asLong();
             if (seq<=last) continue;
             check(seq==last+1 && seq<=4096,"INVALID_LOG_CURSOR");
-            String line=entry.path("message").asText();
-            if (line.matches("(?is).*(password|secret|token|api.key|private key).*")) line="[REDACTED]";
-            db.update("insert into bdp_offline_task_log(dispatch_id,seq,message) values(?,?,?)",
-                    attempt.dispatchId(),seq,line.substring(0,Math.min(4096,line.length())));
+            appendLog(attempt.dispatchId(),seq,entry.path("message").asText());
             last=seq;
         }
         db.update("update bdp_offline_task_attempt set heartbeat=? where dispatch_id=?",now,attempt.dispatchId());
@@ -184,6 +181,13 @@ public class DispatchLedger {
         if (!reason.matches("[A-Z0-9_]{0,100}")) reason="WORKER_ERROR";
         if (target==SUCCESS) reason="affectedRows="+response.path("affectedRows").asLong();
         finish(attempt,target,reason,now);
+    }
+
+    // Both live delivery and manual recovery use the same masking and storage limit.
+    void appendLog(String dispatchId,long seq,String line) {
+        if (line.matches("(?is).*(password|secret|token|api.key|private key).*")) line="[REDACTED]";
+        db.update("insert into bdp_offline_task_log(dispatch_id,seq,message) values(?,?,?)",
+                dispatchId,seq,line.substring(0,Math.min(4096,line.length())));
     }
 
     // 舊版 QUERY_CANCELLED 可能只代表本機程序停止。只採用同一派發、按序且無矛盾的完整證據。
