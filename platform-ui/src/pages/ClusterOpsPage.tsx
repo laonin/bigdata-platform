@@ -49,6 +49,23 @@ interface ClusterOpsPageProps {
 
 
 
+// Desktop scrolls the document. On narrow screens the app column above the dock scrolls.
+// Keep the row's viewport position rather than a container offset that can become stale
+// when polling reorders rows or the viewport changes during inspection.
+function restoreInspectionOrigin(id:string,top?:number) {
+  const row=document.getElementById(id);
+  const target=row??document.querySelector<HTMLElement>('.ops-switch [aria-pressed=true]');
+  if(!target)return;
+  target.focus({preventScroll:true});
+  const column=target.closest<HTMLElement>('.app-canvas > .flex-1');
+  const outer=column && /^(auto|scroll)$/.test(getComputedStyle(column).overflowY) ? column : window;
+  if(row && top!=null)outer.scrollBy(0,row.getBoundingClientRect().top-top);
+  const bounds=target.getBoundingClientRect();
+  const header=column?.querySelector(':scope > header')?.getBoundingClientRect().bottom??0;
+  const bottom=outer===window ? window.innerHeight : column!.getBoundingClientRect().bottom;
+  if(bounds.top<header || bounds.bottom>bottom)target.scrollIntoView({block:'center',inline:'nearest'});
+}
+
 const SHORT_NAMES: Record<string, string> = {
   KAFKA: 'Kafka',
   HBASE: 'HBase',
@@ -220,7 +237,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   const assetLink=(d:typeof assets[number],origin:string)=><button key={d.id} className="ops-link" onClick={()=>{setBack(origin);onAsset?.(d.datasourceCode,d.id);}}>#{d.id} · {d.datasourceType} · {d.datasourceCode}</button>;
   function reset(){setBinding('');setFilter('all');setQuery('');setJobQuery('');setJobStatus('');setJobScope('');setOrder('incident');}
   const [originView,setOriginView]=useState<{
-    view:'flow'|'components';focus:string;scroll:number;jobQuery:string;jobStatus:string;jobScope:string;jobId?:number;
+    view:'flow'|'components';focus:string;top?:number;jobQuery:string;jobStatus:string;jobScope:string;jobId?:number;
   }>();
   useEffect(()=>{
     if(jobId!=null && (jobsState.error || (jobsReady && !listed.some(j=>j.id===jobId))))selectJob(undefined);
@@ -238,13 +255,20 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
     }
     const seq=++navigation.current;
     const focus=scope?'instance-'+scope:view==='flow'?'flow-'+id:failed?'ops-failed':'ops-total';
-    setOriginView({view,focus,scroll:window.scrollY,jobQuery,jobStatus,jobScope,jobId});
+    const top=document.getElementById(focus)?.getBoundingClientRect().top;
+    setOriginView({view,focus,top,jobQuery,jobStatus,jobScope,jobId});
     setJobScope(scope);setJobQuery('');setJobStatus(failed?'FAILED':'');selectJob(id);setView('jobs');
     await reviewJobs();
     requestAnimationFrame(()=>{
       if(navigation.current===seq)(document.getElementById('job-'+id)??document.getElementById('ops-return'))?.focus();
     });
   }
+  const [restore,setRestore]=useState<{seq:number;focus:string;top?:number}>();
+  React.useLayoutEffect(()=>{
+    if(!restore)return;
+    setRestore(undefined);
+    if(active && navigation.current===restore.seq)restoreInspectionOrigin(restore.focus,restore.top);
+  },[restore,active]);
   async function switchView(next:typeof view){
     if(window.history.state?.opsPreview===statsRoute)window.history.replaceState({nav:'ops'},'');
     const seq=++navigation.current;
@@ -252,14 +276,14 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
       setJobQuery(originView.jobQuery);setJobStatus(originView.jobStatus);setJobScope(originView.jobScope);
       selectJob(originView.jobId);setOriginView(undefined);
     }
+    const previousFocus=document.activeElement;
     setView(next);
     if(!originView)return;
     await reviewJobs();
-    requestAnimationFrame(()=>{
-      if(navigation.current!==seq || next!==originView.view)return;
-      window.scrollTo(0,originView.scroll);
-      (document.getElementById(originView.focus)??document.querySelector<HTMLElement>('.ops-switch [aria-pressed=true]'))?.focus({preventScroll:true});
-    });
+    if(document.activeElement!==document.body && document.activeElement!==previousFocus)return;
+    // Commit with the refreshed list so the measured layout includes links and details.
+    if(navigation.current===seq && next===originView.view)
+      setRestore({seq,focus:originView.focus,top:originView.top});
   }
   useEffect(()=>{
     if(!active || !showJobs)return;
