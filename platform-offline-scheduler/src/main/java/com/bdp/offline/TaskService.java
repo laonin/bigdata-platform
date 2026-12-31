@@ -28,6 +28,7 @@ public class TaskService {
     private record PublishKey(long envId, long taskId, String requestId) {}
     private record PublishReceipt(long expectedRevision, int versionNo, String digest, String publisher) {}
     public record PublishReconcileResult(String status, Task task, Integer publishedVersion, String requestId) {}
+    public record TrialReconcileResult(String status, long taskId, String requestId, Long instanceId, String instanceState) {}
 
     private final ConcurrentMap<PublishKey, PublishReceipt> publishReceipts = new ConcurrentHashMap<>();
     private final TaskStore store;
@@ -87,7 +88,7 @@ public class TaskService {
     }
 
     /** 建立或修改草稿。移動目錄與複製走相同驗證，不修改已發佈指標。 */
-    @Transactional
+    @Transactional(isolation=Isolation.READ_COMMITTED)
     public Task save(long id,Edit edit) {
         long env=access.environment();
         store.lock(env);
@@ -124,7 +125,7 @@ public class TaskService {
     }
 
     /** 發佈快照與依賴在同一交易提交，發佈時再用當下已生效的圖驗環。 */
-    @Transactional
+    @Transactional(isolation=Isolation.READ_COMMITTED)
     public Task publish(long id,long revision) {
         return publish(id,revision,null);
     }
@@ -198,7 +199,7 @@ public class TaskService {
     }
 
     /** 帶可選冪等鍵發佈：重複送達同一 (taskId, revision, requestId) 絕不產生重複發佈版本。 */
-    @Transactional
+    @Transactional(isolation=Isolation.READ_COMMITTED)
     public Task publish(long id,long revision,String requestId) {
         String key=normalizeRequestKey(requestId);
         long env=access.environment();
@@ -252,7 +253,7 @@ public class TaskService {
     }
 
     /** 試跑不使用正式週期槽，保留當時草稿並停用自動重試。 */
-    @Transactional
+    @Transactional(isolation=Isolation.READ_COMMITTED)
     public long trial(long id,long revision) {
         return trial(id,revision,UUID.randomUUID());
     }
@@ -280,7 +281,22 @@ public class TaskService {
         return priorTrial(id,revision,trialPrefix(env,key));
     }
 
-    @Transactional
+    /** 唯讀查回整份試跑是否已在斷線前入隊受理，不探測 Worker 亦不建立實例。 */
+    public TrialReconcileResult reconcileTrial(long id,UUID key) {
+        long env=access.environment();
+        store.task(env,id);
+        String prefix=trialPrefix(env,key);
+        return store.db.query("""
+                select id,state from bdp_offline_task_instance
+                where task_id=? and version_no=0 and slot like ?
+                order by id desc limit 1
+                """,(row,n)->new TrialReconcileResult("ACCEPTED",id,key.toString(),
+                        row.getLong("id"),row.getString("state")),id,prefix+"%")
+                .stream().findFirst()
+                .orElseGet(()->new TrialReconcileResult("NOT_ACCEPTED",id,key.toString(),null,null));
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
     public long trial(long id,long revision,UUID key) {
         long env=access.environment();
         store.lock(env);
@@ -298,7 +314,7 @@ public class TaskService {
     }
 
     /** 軟刪除保留歷史，阻止刪除仍被有效版本引用的上游。恢復時從下一個未來週期開始。 */
-    @Transactional
+    @Transactional(isolation=Isolation.READ_COMMITTED)
     public void change(long id,long revision,String state) {
         long env=access.environment();
         store.lock(env);

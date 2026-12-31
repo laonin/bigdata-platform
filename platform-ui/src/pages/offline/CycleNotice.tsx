@@ -30,7 +30,7 @@ const copy = {
 };
 
 export function CycleNotice({tasks,path,publishId}:{
-  tasks:Task[]; path:{id:number}[]; publishId?:number;
+  tasks:Task[]; path:{id:number;name?:string}[]; publishId?:number;
 }) {
   const {locale}=useI18n();
   const t=copy[locale];
@@ -38,16 +38,21 @@ export function CycleNotice({tasks,path,publishId}:{
   const publishing=publishId!==undefined;
   // TaskGraph checks task -> upstream. Only the publishing task replaces its published edges.
   const codes=new Map(tasks.map(task=>[task.id,task.code]));
-  const visible=has('scheduler:lineage:view') && path.length>1 && path.every(node=>codes.has(node.id));
+  const labelOf=(node:{id:number;name?:string})=>codes.get(node.id) ?? node.name ?? ('#'+node.id);
+  const visible=has('scheduler:lineage:view') && path.length>1 && path.every(node=>codes.has(node.id) || !!node.name);
   const review=visible && act('scheduler:lineage:manage') && act('scheduler:task:edit') && act('scheduler:task:publish');
   return <>
     {publishing && <span> {t.stopped}</span>}
+    {visible && <p className="font-mono text-xs my-1 break-all" data-testid="cycle-chain">
+      {path.map(labelOf).join(' → ')}
+    </p>}
     {visible && <ol className="my-1 max-h-32 overflow-auto break-all" tabIndex={0}>
-      {path.slice(0,-1).map(({id},index)=>{
+      {path.slice(0,-1).map((node,index)=>{
+        const id=node.id;
         const kind=!publishing?'draft':id===publishId?'proposed':'published';
-        const upstream=path[index+1].id;
+        const upstream=path[index+1];
         return <li key={index} data-cycle-edge={kind}>
-          <strong>{t[kind]}</strong> · {codes.get(id)} #{id} {t.link} {codes.get(upstream)} #{upstream}
+          <strong>{t[kind]}</strong> · {labelOf(node)} #{id} {t.link} {labelOf(upstream)} #{upstream.id}
         </li>;
       })}
     </ol>}

@@ -203,14 +203,12 @@ test('Doris SELECT never falls back to dispatch after denied permission or a los
     throw new Error('no response');
   };
   u.open();
-  assert.ok(u.confirm().disabled);assert.deepEqual(calls,[]);
+  assert.ok(u.find({'data-testid':'query-error'}));assert.deepEqual(calls,[]);
   u.update({canQuery:true});
-  await act(async()=>u.buttons()[0].props.onClick());
-  assert.ok(!u.confirm().disabled);
-  const click=u.confirm().onClick;
+  const click=u.buttons()[0].props.onClick;
   await act(async()=>{click();click()});
-  assert.deepEqual(calls,['editor-preview','editor-query']);
-  assert.ok(u.confirm().disabled);
+  assert.deepEqual(calls,['editor-query']);
+  assert.ok(u.find({'data-testid':'query-error'}));
   assert.deepEqual(u.done,[]);
 });
 
@@ -337,7 +335,6 @@ test('Doris results require coherent preview counts, preserving exact cap vs ser
     globalThis.submit=async path=>path.endsWith('/editor-preview')?{script:buf.draft.script,limited:false,mysqlCast:false,write:false}:response;
     const prior=results.length;
     await act(async()=>u.buttons()[0].props.onClick());
-    await act(async()=>u.confirm().onClick());
     assert.equal(results.length,prior+Number(valid));
     if(valid)assert.equal(results.at(-1),response);
     assert.deepEqual(u.done,[]);
@@ -394,4 +391,38 @@ test('a leading SELECT cannot label mixed SQL as ready; a literal semicolon can 
   await act(async()=>u.buttons()[0].props.onClick());
   assert.equal(u.confirm().disabled,false);
   assert.deepEqual(calls,[mixed,literal].map(text=>['/api/v1/offline-tasks/8/editor-preview',text]));
+});
+
+test('scratch Doris reads are scoped to the live selection, without task, preview or dispatch',async t=>{
+  const target={...source,type:'DORIS_SQL',cluster:'qa'};
+  const buf={...saved,id:0,revision:0,draft:{...saved.draft,type:target.type,zone:'Asia/Taipei',script:'SELECT 5; SELECT 1+1'}};
+  const results=[];
+  const u=setup(t,{task:buf,saved:undefined,source:target,getSql:()=>'SELECT 1+1',canQuery:true,blocked:true,
+    getRange:()=>({from:10,to:20,text:'SELECT 1+1'}),onResult:r=>results.push(r)});
+  const calls=[];
+  globalThis.submit=async (url,opt)=>{
+    calls.push([url,JSON.parse(opt.body)]);
+    return {columns:['result'],database:'lab',rows:[{result:'2'}],rowCount:1,truncated:false};
+  };
+  await act(async()=>u.buttons()[0].props.onClick());
+  assert.deepEqual(calls,[['/api/v1/offline-tasks/editor-query',
+    {datasourceId:19,physicalClusterId:'unique',database:'lab',script:'SELECT 1+1'}]]);
+  assert.equal(results[0].from,10);assert.equal(results[0].to,20);
+  assert.equal(results[0].response.rows[0].result,'2');
+  for(const extra of [{source:undefined},{source:{...target,availability:'UNMAPPED'}},{getSql:()=>undefined},
+      {getRange:()=>null},{canQuery:false},{selected:false,statement:()=>undefined}]){
+    u.update(extra);await act(async()=>u.buttons()[0].props.onClick());
+    assert.equal(calls.length,1);
+  }
+  assert.deepEqual(u.done,[]);
+});
+
+test('cursor statement boundaries respect quotes, delimiters and line breaks',async()=>{
+  const {currentStatement}=await import('../src/pages/offline/currentStatement.ts');
+  const doc="SELECT 'a;b';\nSELECT 1+1;\nSELECT 9";
+  assert.equal(currentStatement(doc,8).text,"SELECT 'a;b';");
+  assert.equal(currentStatement(doc,13).text,"SELECT 'a;b';");
+  assert.equal(currentStatement(doc,20).text,'SELECT 1+1;');
+  assert.equal(currentStatement(doc,doc.length).text,'SELECT 9');
+  assert.equal(currentStatement('   ',1),undefined);
 });

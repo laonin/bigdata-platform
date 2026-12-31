@@ -84,6 +84,22 @@ export function descendants(tasks:Task[], root:number) {
 export function isActive(edge:Dependency) {
   return edge.decision === 'MANUAL_PINNED' || edge.decision === 'AUTO_CONFIRMED';
 }
+/** 擷取任務啟用中的歷史自依賴偏移量（例如 -1），用於提示首期基線起點。 */
+export function historicalSelfOffsets(task:Pick<Task,'id'|'draft'>): number[] {
+  if (!task.id) return [];
+  return [...new Set(task.draft.edges
+    .filter(edge => edge.upstreamId === task.id && edge.cycleOffset < 0 && isActive(edge))
+    .map(edge => edge.cycleOffset))].sort((a, b) => b - a);
+}
+export function selfDependencyBootstrapCopy(locale:'zh-TW'|'zh-CN'|'en'|'ja', offsets:number[]): string {
+  const list = offsets.join(', ');
+  return {
+    'zh-TW': `歷史自依賴首期起點提示（偏移 ${list}）：首個正式週期 T0 會等待前序基線槽位（如 T-1）的正式成功實例（version_no > 0），否則會維持 WAITING_DEPENDENCY。請先發佈不含自依賴的初始版本跑完首期基線（或以補算建立基線週期 T-1）作為起點；試跑（version_no = 0）無法滿足正式依賴。`,
+    'zh-CN': `历史自依赖首期起点提示（偏移 ${list}）：首个正式周期 T0 会等待前序基线槽位（如 T-1）的正式成功实例（version_no > 0），否则会保持 WAITING_DEPENDENCY。请先发布不含自依赖的初始版本跑完首期基线（或通过补算建立基线周期 T-1）作为起点；试跑（version_no = 0）无法满足正式依赖。`,
+    en: `Historical Self-Dependency Bootstrap Hint (offset ${list}): The first formal period T0 waits for a formal SUCCESS instance at the baseline slot (e.g. T-1, version_no > 0) and stays WAITING_DEPENDENCY until seeded. Publish an initial seed version without the self-edge (or backfill the T-1 baseline slot) first so T0 has a starting point; trial runs (version_no = 0) never satisfy formal dependencies.`,
+    ja: `履歴自己依存の初回起点ヒント（オフセット ${list}）：最初の正式周期 T0 は前期基準スロット（T-1 等、version_no > 0）の正式成功インスタンスを待機し、未準備の場合は WAITING_DEPENDENCY のままになります。まず自己依存なしの初回版で基準周期を完了させるか T-1 を補完して起点を用意してください。試行実行（version_no = 0）は正式依存を満たしません。`,
+  }[locale];
+}
 export const ended = (state:string) => ['SUCCESS','FAILED','KILLED','TIMEOUT','SKIPPED','LOST'].includes(state);
 export const failed = (state:string) => ['FAILED','TIMEOUT','LOST'].includes(state);
 export const tone = (state:string) => failed(state) ? 'fail' : state === 'SUCCESS' ? 'ok' : ended(state) ? '' : 'active';

@@ -15,6 +15,14 @@ export class PublishDenied extends ApiError {
   }
 }
 
+export interface SubmissionReconcile {
+  status: 'ACCEPTED' | 'NOT_ACCEPTED';
+  taskId: number;
+  requestId: string;
+  instanceId: number | null;
+  instanceState: string | null;
+}
+
 const base = '/api/v1/offline-tasks';
 const get = <T>(path:string) => request<T>(base + path,{cache:'no-store'});
 const post = <T>(path:string, data?:unknown) => request<T>(base + path, {method:'POST',body: JSON.stringify(data)});
@@ -44,6 +52,10 @@ export const offlineApi = {
     get<{status:'PUBLISHED'|'NOT_PUBLISHED'|'CONFLICT'; task:Task; publishedVersion?:number|null; requestId?:string|null}>(
       '/' + taskId + '/publish-reconcile?revision=' + revision +
       (requestId ? '&requestId=' + encodeURIComponent(requestId) : '')),
+  reconcileEditorRun: (taskId:number, requestId:string) =>
+    get<SubmissionReconcile>('/' + taskId + '/editor-runs/reconcile?requestId=' + encodeURIComponent(requestId)),
+  reconcileTrial: (taskId:number, requestId:string) =>
+    get<SubmissionReconcile>('/' + taskId + '/testrun-reconcile?requestId=' + encodeURIComponent(requestId)),
   versions: (id:number) => get<Version[]>('/' + id + '/versions'),
   preview: (draft:Pick<Draft,'script'|'params'|'zone'|'cron'>,bizTime:number) => post<{script:string; fires:number[]}>('/preview',{draft,bizTime}),
   lineage: ({id,draft}:Task) => post<Lineage>('/lineage',{id,draft}),

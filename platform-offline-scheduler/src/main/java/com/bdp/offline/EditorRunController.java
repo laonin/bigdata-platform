@@ -45,6 +45,15 @@ public class EditorRunController {
                 value.get("zone").textValue(),value.get("database").textValue(),value.get("physicalClusterId").textValue());
     }
 
+    @GetMapping("/{id}/editor-runs/reconcile")
+    @RequirePermission("scheduler:task:testrun")
+    public ApiResponse<EditorRunService.ReconcileResult> reconcile(
+            @PathVariable("id") long id,
+            @RequestParam(name = "requestId", required = false) String requestId) {
+        check(requestId != null && UUID_FORMAT.matcher(requestId).matches(), "INVALID_EDITOR_RUN");
+        return ApiResponse.ok(service.reconcile(id, UUID.fromString(requestId)));
+    }
+
     @PostMapping("/{id}/editor-runs")
     @RequirePermission("scheduler:task:testrun")
     public ApiResponse<Long> run(@PathVariable("id") long id, @RequestBody JsonNode body) {

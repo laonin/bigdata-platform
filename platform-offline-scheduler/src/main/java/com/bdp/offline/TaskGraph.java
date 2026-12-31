@@ -67,6 +67,10 @@ public class TaskGraph {
                     "INVALID_UPSTREAM");
             if (publishing) check(!"AUTO_SUGGESTED".equals(edge.decision()),"UNRESOLVED_UPSTREAM");
         }
+        if (!names.containsKey(id)) {
+            db.query("select code from bdp_offline_task where environment_id=? and id=?",
+                    r->{ names.put(id,r.getString(1)); },env,id);
+        }
         graph.put(id,Dag.sameCycle(edges));
         var cycle=Dag.cycle(graph);
         if (!cycle.isEmpty()) throw new BdpException("DAG_CYCLE_DETECTED","同週期依賴形成環路",409,

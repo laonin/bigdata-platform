@@ -10,6 +10,8 @@ import {candidateKey,dorisCandidates,localDay,startOfDay} from './selectionRevie
 import type {Task, Source} from './model';
 
 interface Props {
+  runButton?:React.RefObject<HTMLButtonElement>;
+  statement?:()=>{from:number;to:number;text:string}|undefined;
   adjustDate?:{current:((result:QueryResult)=>boolean)|null};
   uncertain?:Map<string,string>;
   task:Task; saved?:Task; source?:Source; selected:boolean; getSql:()=>string|undefined;
@@ -22,9 +24,15 @@ interface Review {
   original:string; from?:number; to?:number; selected:boolean; task:Task; target:string;
   business:string; candidates?:string; adjusting?:boolean; preview?:Preview; fingerprint:string; requestId:string;
 }
+interface ReconcileOutcome {
+  status:'ACCEPTED'|'NOT_ACCEPTED'|'UNKNOWN';
+  requestId:string;
+  instanceId?:number|null;
+  instanceState?:string|null;
+}
 
 export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,busy,onSubmitted,uncertain,
-  business,canQuery,onQueryStart,onResult,copySource,sources=[],adjustDate}:Props) {
+  business,canQuery,runButton,statement,onQueryStart,onResult,copySource,sources=[],adjustDate}:Props) {
   const local=useRef(new Map<string,string>());
   const pending=uncertain??local.current;
   const {locale,t}=useI18n();
@@ -35,15 +43,22 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   const [ack,setAck]=useState(false);
   const [sending,setSending]=useState(false);
   const [loading,setLoading]=useState(false);
+  const [reconciling,setReconciling]=useState(false);
+  const [reconcileOutcome,setReconcileOutcome]=useState<ReconcileOutcome>();
   const [error,setError]=useState('');
   const [rejected,setRejected]=useState(false);
   const sendingRef=useRef(false), sequence=useRef(0),alive=useRef(true);
   useEffect(()=>{alive.current=true;return ()=>{alive.current=false;sequence.current++;};},[]);
   const target=JSON.stringify([task.draft.datasourceId,source?.id,source?.type,source?.physicalClusterId,source?.database,saved?.draft.zone]);
   const available=executionTarget(task,saved,source);
+  const doris=task.draft.type==='DORIS_SQL';
+  useEffect(()=>{setError('');setReconcileOutcome(undefined);},[target,task.draft.script,selected]);
   const edited=saved?.draft.script!==task.draft.script;
   const bound=useRef(target);
   bound.current=target;
+  const queryBinding=JSON.stringify([task.id,task.revision,task.draft.type,canQuery,source?.availability,source?.cluster,target]);
+  const activeQuery=useRef(queryBinding);
+  activeQuery.current=queryBinding;
   function matches(r:Review){
     if(!available || r.task!==task || r.target!==target || r.selected!==selected || getSql()!==r.original)return false;
     if(!getRange)return true;
@@ -74,7 +89,9 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   },[catalogChanged,c.outdated]);
   const issue=!available ? l.saved+' '+c.source : stale ? c.outdated :
     direct ? (!canQuery || !source?.cluster || !onResult ? c.denied : '') : blocked ? l.noWorker : '';
-  const cannotRun=!!issue||!op||!checked||checked.limited||checked.mysqlCast||rejected||(write&&!ack)||busy||sending||loading;
+  const activeReconcile=review && reconcileOutcome?.requestId===review.requestId ? reconcileOutcome : undefined;
+  const hasUncertain=!direct && !!review && !stale && (pending.get(review.fingerprint)===review.requestId || activeReconcile!==undefined);
+  const cannotRun=!!issue||!op||!checked||checked.limited||checked.mysqlCast||rejected||(write&&!ack)||busy||sending||loading||reconciling||activeReconcile?.status==='ACCEPTED';
   const keyFor=(text:string)=>JSON.stringify([task.id,task.revision,task.draft.type,target,text]);
   const path='/api/v1/offline-tasks/'+task.id;
   function input(r:Review){
@@ -98,7 +115,7 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   async function expand(r:Review){
     if(!matches(r)||!Number.isFinite(Date.parse(r.business+'Z')))return;
     const seq=++sequence.current;
-    setLoading(true);setChosen('');setAck(false);setError('');setRejected(false);
+    setLoading(true);setChosen('');setAck(false);setError('');setRejected(false);setReconcileOutcome(undefined);
     try{
       const result=await request<Preview>(path+'/editor-preview',{method:'POST',body:JSON.stringify(input(r))});
       if(!alive.current||seq!==sequence.current)return;
@@ -129,7 +146,7 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
       original!==(previous.from===undefined ? previous.original : previous.original.slice(previous.from,previous.to))))return false;
     const fingerprint=keyFor(original);
     const outstanding=pending.get(fingerprint);
-    setError(outstanding?l.unknown:'');setAck(false);setRejected(false);setLoading(false);
+    setError(outstanding?l.unknown:'');setAck(false);setRejected(false);setLoading(false);setReconcileOutcome(undefined);
     const plan:Review={original,from:range?.from,to:range?.to,selected,task,target,fingerprint,requestId:outstanding??requestKey(),
       business:previous?.business!==undefined?new Date(previous.business).toISOString().slice(0,16):
         business??new Date().toISOString().slice(0,16)};
@@ -158,38 +175,111 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
   });
   function changeBusiness(value:string){
     if(!review)return;
-    sequence.current++;setLoading(false);setAck(false);setRejected(false);
+    sequence.current++;setLoading(false);setAck(false);setRejected(false);setReconcileOutcome(undefined);
     setError(value?'':c.badDate);
     setReview({...review,business:value,candidates:undefined,preview:undefined});
   }
   function close() {
-    if(!sendingRef.current){sequence.current++;setReview(undefined);}
+    if(!sendingRef.current && !reconciling){sequence.current++;setReconcileOutcome(undefined);setReview(undefined);}
   }
   function makeCopy(to?:Source) {
     if(!review||!copySource||sendingRef.current||busy||loading)return;
     if(available&&!matches(review)){setRejected(true);setError(c.outdated);return;}
     close();copySource(to);
   }
+  async function queryRows(plan:Review,sql:string,parameters:boolean,scratch:boolean) {
+    onQueryStart?.();
+    const response=await request<QueryResult['response']>((scratch?'/api/v1/offline-tasks':path)+'/editor-query',{
+      method:'POST',cache:'no-store',body:JSON.stringify(scratch?
+      {datasourceId:source?.id,database:source?.database,physicalClusterId:source?.physicalClusterId,script:sql}:
+      {...input(plan),script:sql})});
+    if(!alive.current)return;
+    if(bound.current!==plan.target || queryBinding!==activeQuery.current){setRejected(true);setError(c.outdated);return;}
+    if(!source||response?.database!==source.database||!Array.isArray(response.columns)||
+      !Array.isArray(response.rows)||response.rows.length>200||response.rowCount!==response.rows.length||
+      (response.columns.length===0 && response.rowCount>0)||
+      typeof response.truncated!=='boolean'||(response.truncated&&response.rowCount!==200)){
+      setRejected(true);setError(c.failure);return;
+    }
+    setReview(undefined);
+    onResult?.({response,sql,original:task.draft.script,taskId:task.id,revision:task.revision,
+      sourceId:source.id,database:source.database,physical:source.physicalClusterId,from:plan.from,to:plan.to,
+      business:parameters?input(plan).context.bizTime:undefined,zone:saved?.draft.zone??task.draft.zone});
+  }
+  // The fast path can only reach the read-only API. Never fall back to a scheduler run.
+  async function run(){
+    if(busy || sendingRef.current || loading)return;
+    if(!doris){open();return;}
+    const raw=getSql();
+    if(!raw?.trim()){setError(l.invalid);return;}
+    const range=selected?getRange?.():statement?.();
+    if(range===null || (!selected&&statement&&!range) || (selected&&getRange&&range?.text!==raw)){
+      setError(l.invalid);return;
+    }
+    const text=range?.text??raw;
+    if(!/^\s*(SELECT|WITH)\b/i.test(text)){
+      if(!selected && text.trim()!==raw.trim()){setError(l.invalid);return;}
+      open();return;
+    }
+    if(!source || source.type!=='DORIS_SQL' || source.id!==task.draft.datasourceId){setError(l.choose);return;}
+    if(source.availability!=='MAPPED' || !source.cluster){setError(l.mapping);return;}
+    if(!canQuery || !onResult){setError(c.denied);return;}
+    if(text.includes('${')){
+      if(!task.id){setError(l.params);return;}
+      open();return;
+    }
+    const scratch=task.id===0;
+    if(!scratch && !available){setError(l.saved+' '+c.source);return;}
+    const span=range && (selected || range.text!==raw) ? range : undefined;
+    const plan:Review={original:text,selected,task,target,from:span?.from,to:span?.to,
+      business:business??new Date().toISOString().slice(0,16),fingerprint:keyFor(text),requestId:requestKey()};
+    sendingRef.current=true;setSending(true);setError('');setRejected(false);
+    try{
+      await queryRows(plan,text,false,scratch);
+    }catch(e){
+      if(alive.current&&!isAbortError(e))setError(explain(e instanceof ApiError?e.code:undefined));
+    }finally{
+      sendingRef.current=false;
+      if(alive.current)setSending(false);
+    }
+  }
+  async function reconcileSubmission() {
+    if(!review||direct||sendingRef.current||reconciling||loading)return;
+    if(!matches(review)){setRejected(true);setError(c.outdated);return;}
+    setReconciling(true);
+    try {
+      const res=await request<{status:'ACCEPTED'|'NOT_ACCEPTED';taskId:number;requestId:string;instanceId:number|null;instanceState:string|null}>(
+        path+'/editor-runs/reconcile?requestId='+encodeURIComponent(review.requestId),{cache:'no-store'});
+      if(!alive.current)return;
+      if(res?.status==='ACCEPTED' && typeof res.instanceId==='number' && Number.isSafeInteger(res.instanceId) && res.instanceId>0){
+        if(pending.get(review.fingerprint)===review.requestId)pending.delete(review.fingerprint);
+        setError('');
+        setReconcileOutcome({status:'ACCEPTED',requestId:review.requestId,instanceId:res.instanceId,instanceState:res.instanceState});
+        return;
+      }
+      if(res?.status==='NOT_ACCEPTED'){
+        if(pending.get(review.fingerprint)===review.requestId)pending.delete(review.fingerprint);
+        setError('');
+        setReconcileOutcome({status:'NOT_ACCEPTED',requestId:review.requestId,instanceId:null,instanceState:null});
+        return;
+      }
+      setReconcileOutcome({status:'UNKNOWN',requestId:review.requestId});
+      setError(l.reconcileUnknown);
+    } catch(e) {
+      if(isAbortError(e)||!alive.current)return;
+      setReconcileOutcome({status:'UNKNOWN',requestId:review.requestId});
+      setError(l.reconcileUnknown);
+    } finally {
+      if(alive.current)setReconciling(false);
+    }
+  }
   async function submit() {
     if(!review||cannotRun||sendingRef.current)return;
     if(!matches(review)){setRejected(true);setError(c.outdated);return;}
-    sendingRef.current=true;setSending(true);setError('');
+    sendingRef.current=true;setSending(true);setError('');setReconcileOutcome(undefined);
     try {
       if(direct){
-        onQueryStart?.();
-        const response=await request<QueryResult['response']>(path+'/editor-query',{
-          method:'POST',cache:'no-store',body:JSON.stringify({...input(review),script:sql})});
-        if(!alive.current)return;
-        if(bound.current!==review.target||!source||response?.database!==source.database||!Array.isArray(response.columns)||
-          !Array.isArray(response.rows)||response.rows.length>200||response.rowCount!==response.rows.length||
-          (response.columns.length===0 && response.rowCount>0)||
-          typeof response.truncated!=='boolean'||(response.truncated&&response.rowCount!==200)){
-          setRejected(true);setError(c.failure);return;
-        }
-        setReview(undefined);
-        onResult?.({response,sql,original:task.draft.script,taskId:task.id,revision:task.revision,
-          sourceId:source.id,database:source.database,physical:source.physicalClusterId,from:review.from,to:review.to,
-          business:parameters?input(review).context.bizTime:undefined,zone:saved!.draft.zone});
+        await queryRows(review,sql,parameters,false);
         return;
       }
       pending.set(review.fingerprint,review.requestId);
@@ -215,9 +305,12 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
     }
   }
   return <>
-    <button type="button" className="bd-btn primary" disabled={busy} onClick={()=>open()} title={l.scope} data-testid="editor-run">
-      <Play size={14}/>{selected?l.part:edited?l.edits:l.full}
+    <button ref={runButton} type="button" className="bd-btn primary" disabled={busy||sending||loading}
+      onClick={()=>{void run();}} aria-keyshortcuts="Control+Enter Meta+Enter" title={'Ctrl+Enter · ⌘Enter · '+l.scope} data-testid="editor-run">
+      <Play size={14}/>{sending&&!review?l.running:selected?l.part:doris&&/^\s*(?:SELECT|WITH)\b/i.test(task.draft.script)?l.quick:edited?l.edits:l.full}
+      <kbd aria-hidden="true" className="hidden md:inline text-xs font-normal opacity-90">Ctrl+Enter</kbd>
     </button>
+    {!review && error && <span role="alert" className="bd-error text-sm break-words" data-testid="query-error">{error}</span>}
     {review && <WorkbenchDrawer title={l.title} close={close} initialFocusRef={review.adjusting?dayInput:undefined}>
       <section className="bd-review text-sm" data-testid="editor-review">
         <div className="bd-review-content space-y-3">
@@ -269,7 +362,15 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
             <strong>{l.write}</strong>
             <label className="flex min-h-10 items-center gap-2"><input type="checkbox" disabled={sending} checked={ack} onChange={e=>setAck(e.target.checked)}/>{l.ack}</label>
           </div>}
-          {(issue||!op||error) && <p className="bd-error break-words" role="alert">{issue || (!op?l.invalid:error)}</p>}
+          {activeReconcile && activeReconcile.status!=='UNKNOWN' && <p role="status" data-testid="editor-reconcile-status"
+            data-reconcile-status={activeReconcile.status} className="rounded-md border border-sky-500/50 bg-sky-500/10 p-2 text-xs break-words">
+            {activeReconcile.status==='ACCEPTED'
+              ? `${l.reconcileAccepted} · #${activeReconcile.instanceId}${activeReconcile.instanceState?' · '+activeReconcile.instanceState:''}`
+              : l.reconcileNotAccepted}
+          </p>}
+          {(issue||!op||error) && <p className="bd-error break-words" role="alert"
+            data-testid={activeReconcile?.status==='UNKNOWN'?'editor-reconcile-status':undefined}
+            data-reconcile-status={activeReconcile?.status==='UNKNOWN'?'UNKNOWN':undefined}>{issue || (!op?l.invalid:error)}</p>}
           {!issue && !checked && !error && !loading && <p role="status">{c.refresh}</p>}
           {mismatch && !stale && copySource && choices.length>0 && <div className="bd-doris-copy">
             {choices.length===1 ? <b>#{destination!.id} · {destination!.name} / {destination!.database} · {destination!.cluster}</b> :
@@ -293,9 +394,19 @@ export function EditorRun({task,saved,source,selected,getSql,getRange,blocked,bu
           <details><summary className="cursor-pointer">{c.rules}</summary><p>{l.scope}</p><p>{c.settings}</p></details>
         </div>
         <div className="bd-review-actions">
-          <button className="bd-btn" type="button" onClick={close} disabled={sending}>{issue||rejected||checked?.limited||checked?.mysqlCast?c.edit:t('common.cancel')}</button>
+          <button className="bd-btn" type="button" onClick={close} disabled={sending||reconciling}>{issue||rejected||checked?.limited||checked?.mysqlCast?c.edit:t('common.cancel')}</button>
+          {hasUncertain && activeReconcile?.status==='ACCEPTED' && activeReconcile.instanceId && <button className="bd-btn primary" type="button"
+            data-testid="editor-reconcile-open" disabled={sending||reconciling}
+            onClick={()=>{const id=activeReconcile.instanceId!;setReconcileOutcome(undefined);setReview(undefined);onSubmitted(id,sql,review.from,review.to);}}>
+            {l.reconcileOpen} #{activeReconcile.instanceId}
+          </button>}
+          {hasUncertain && activeReconcile?.status!=='ACCEPTED' && <button className="bd-btn" type="button"
+            data-testid="editor-reconcile" disabled={sending||reconciling||loading}
+            onClick={()=>void reconcileSubmission()}>
+            {reconciling?l.reconciling:l.reconcile}
+          </button>}
           <button className="bd-btn primary" type="button" onClick={()=>void submit()} data-testid="confirm-sql" disabled={cannotRun}>
-            {sending?l.submitting:direct?c.query:l.submit}
+            {sending?l.submitting:direct?c.query:activeReconcile?.status==='NOT_ACCEPTED'?l.reconcileRetry:l.submit}
           </button>
         </div>
       </section>

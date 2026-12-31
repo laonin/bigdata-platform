@@ -51,11 +51,27 @@ public class EditorRunService {
         }
     }
     public record ReadTarget(long environment,String cluster,String database,String physicalClusterId) {}
+    public record ReconcileResult(String status,long taskId,String requestId,Long instanceId,String instanceState) {}
 
     private void requireEditor(){
         access.require("scheduler:task:testrun");
         access.require("scheduler:task:edit");
         access.require("scheduler:instance:view");
+    }
+
+    /** 唯讀查回編輯器試跑是否已在斷線前入隊受理，絕不探測 Worker 或重複入隊。 */
+    public ReconcileResult reconcile(long id, UUID requestId) {
+        requireEditor();
+        long env = access.environment();
+        store.task(env, id);
+        String slot = slot(env, requestId);
+        return store.db.query("""
+                select id,state from bdp_offline_task_instance
+                where task_id=? and version_no=0 and slot=?
+                """, (row, index) -> new ReconcileResult("ACCEPTED", id, requestId.toString(),
+                        row.getLong("id"), row.getString("state")), id, slot)
+                .stream().findFirst()
+                .orElseGet(() -> new ReconcileResult("NOT_ACCEPTED", id, requestId.toString(), null, null));
     }
 
     public Preview preview(long id,Input input) {
@@ -90,12 +106,32 @@ public class EditorRunService {
                 info.otherDatabase()!=null && sources.editorDatabaseOnly(env,source),info.mysqlCast(),info.targetDatabase());
     }
 
-    /** A read is never queued. Recheck the approved, mapped asset and resolve the cluster server-side. */
-    public ReadTarget queryTarget(long id,Input input,String submitted) {
+    private long requireQueryAccess() {
         requireEditor();
         for(String permission:List.of("scheduler:task:view","datasources:datasource:view","menu:explorer","tab:explorer:doris",
                 "explorer:doris:view","button:explorer:doris:sql","explorer:doris:sql"))access.require(permission);
-        long env=access.environment();
+        return access.environment();
+    }
+
+    /** A scratch buffer has no revision or scheduler settings. Only literal, read-only Doris SQL is allowed. */
+    public ReadTarget scratchTarget(long datasourceId,String database,String physical,String sql) {
+        long env=requireQueryAccess();
+        var asset=sources.visible(env).stream().filter(o->o.id()==datasourceId && "DORIS_SQL".equals(o.type())
+                && "MAPPED".equals(o.availability()) && o.cluster()!=null && !o.cluster().isBlank()
+                && o.database().equals(database) && o.physicalClusterId().equals(physical)).findFirst()
+                .orElseThrow(()->new BdpException("EDITOR_QUERY_SOURCE","請核對 Doris 離線資產及執行映射",409));
+        check(sql!=null && !sql.isBlank() && sql.length()<=262144,"INVALID_EDITOR_SQL");
+        check(!sql.contains("${"),"EDITOR_PREVIEW_REQUIRED");
+        check(!SECRET.matcher(sql).find(),"SECRET_IN_SNAPSHOT");
+        Preview result=diagnose(env,asset.source(),sql);
+        check(!result.write(),"EDITOR_READ_ONLY");
+        check(result.otherDatabase()==null,"EDITOR_DATABASE_LIMIT");
+        return new ReadTarget(env,asset.cluster(),asset.database(),asset.physicalClusterId());
+    }
+
+    /** A read is never queued. Recheck the approved, mapped asset and resolve the cluster server-side. */
+    public ReadTarget queryTarget(long id,Input input,String submitted) {
+        long env=requireQueryAccess();
         check("DORIS_SQL".equals(input.engine()),"INVALID_SOURCE");
         Draft draft=store.current(env,id,input.revision()).draft();
         var source=sources.resolve(env,draft);

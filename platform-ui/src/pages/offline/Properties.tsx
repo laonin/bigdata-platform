@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
-import { decisionKeys, engines, putEdge, taskLabel, type Catalog, type Task, type Draft } from './model';
+import { decisionKeys, engines, historicalSelfOffsets, putEdge, selfDependencyBootstrapCopy, taskLabel, type Catalog, type Task, type Draft } from './model';
 
 type Props = {alternative?:string;errors?:Record<string,string>;cycle:number[];task:Task; catalog:Catalog; editable:boolean; update:(patch:Partial<Draft>)=>void; code:(value:string)=>void};
 /** 編輯草稿的排程、來源和依賴偏移，透過父層更新當前頁籤，已發佈版本不受影響。 */
@@ -27,6 +27,7 @@ export function Properties({alternative,errors={},cycle,task,catalog,editable,up
   const blocked=sources.filter(s=>s.availability==='UNVERIFIED'||s.availability==='CONFLICT');
   const folders = catalog.folders;
   const missingFolder=!!draft.folderId && !folders.some(f=>f.id===draft.folderId);
+  const selfOffsets = historicalSelfOffsets(task);
   return <div className="p-3 space-y-3">
     <fieldset disabled={!editable} className="space-y-3">
       <h3 className="bd-caption">{t('off.basic')}</h3>
@@ -104,6 +105,9 @@ export function Properties({alternative,errors={},cycle,task,catalog,editable,up
       <label className="bd-label">{t('off.description')}<textarea value={draft.description ?? ''} onChange={e => update({description:e.target.value})}/></label>
     </fieldset>
     <details open data-field="dependencies"><summary className="bd-caption cursor-pointer py-1">{t('off.upstream')}</summary>
+      {selfOffsets.length > 0 && <p role="note" data-testid="self-dep-bootstrap-hint" className="mb-2 rounded border border-sky-500/50 bg-sky-500/10 p-2 text-xs">
+        {selfDependencyBootstrapCopy(locale, selfOffsets)}
+      </p>}
       {draft.edges.map(edge => <div className={'bd-row mb-2 ' + (edge.cycleOffset===0 && cycle?.some((id,index) =>
         id===task.id && cycle[index+1]===edge.upstreamId) ? 'bd-error' : '')} key={edge.upstreamId + '/' + edge.cycleOffset}>
         <span>{taskLabel(catalog.tasks,edge.upstreamId)} ({edge.cycleOffset})</span>
