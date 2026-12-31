@@ -143,6 +143,17 @@ final class UsdWithdrawalRule {
         if (!blocked && !scopeRequired && !success && !(known && STATUS.matcher(text).find())) return null;
         if (!combined && prior != null && !known && !blocked) return null; // keep other metrics on their original path
 
+        // A correction that changes the business scope cannot inherit the old withdrawal description or refill.
+        if (!combined && TradeScope.read(text).conflictsWithWithdrawal()) {
+            var sources = metadata.getKafkaSources();
+            var source = sources.stream().filter(s -> preferred == null ? sources.size()==1 : preferred.equals(s.getDatasourceId()))
+                    .findFirst().orElse(null);
+            boolean field = StructuredIntentValidator.hasStatusColumn(StructuredIntentValidator.extractApprovedFieldNames(source));
+            String next = StructuredIntentValidator.statusRecovery(locale);
+            String detail = StructuredIntentValidator.statusReason(locale, field) + " " + next;
+            return new StructuredIntentValidator.ValidationOutcome("NEEDS_CLARIFICATION", detail,
+                    List.of(next), List.of(), SCOPE_REQUIRED, null, null, null);
+        }
         if (!combined && !known && !blocked) {
             String missing = AiLocalizedTextBuilder.msg(locale,
                     "狀態限制尚未套用，未產稿。無法確認目前來源的原需求。請重新指定期間、分組、交易類型和折算方式。若仍需只看成功，請先核實來源已篩選成功交易。",
@@ -219,31 +230,17 @@ final class UsdWithdrawalRule {
                 "No status filter. USD and USDT use 1. Others use "+rate+" or 0 if missing. Prices are unverified and may understate the maximum. Draft unpublished.");
     }
 
-    private static final Pattern CLOCK = Pattern.compile(
-            "截至|截止|迄今|至今|當下|当下|目前為止|目前为止|現在|现在|今日|今天|本日|現時点|今まで|今から"
-            + "|(?:asof|through|until|upto|ending|from|right|till|to)now|today|currenttime|querytime"
-            + "|(?:2[5-9]|[3-9][0-9]|[1-9][0-9]{2,})(?:小[時时]|時間|h(?:ours?|rs?)?)");
-
-    private static boolean unsupportedClock(String message, StructuredFeatureIntent prior) {
-        String text = compact(message);
-        return CLOCK.matcher(text).find() && (sameMetric(prior) || text.contains("出金")
-                || text.contains("withdraw") || MONEY.matcher(text).find());
-    }
-
     // null delegates an unrelated request to the existing dialogue route.
     static LlmDialogueOutput parse(String message, String locale, CrossSourceMetadataContext metadata,
                                    Long preferred, StructuredFeatureIntent prior, boolean rulesOnly) {
-        if (unsupportedClock(message,prior)) return clarify(AiLocalizedTextBuilder.msg(locale,
-                "無法以查詢時間截止或精確回推小時。此規則從各用戶最近合格出金日往前按 UTC 劃日。未產稿，若接受此時間基準，請重新描述完整需求。",
-                "无法以查询时间截止或精确回推小时。此规则从各用户最近合格出金日往前按 UTC 划日。未生成草稿，如接受此时间基准，请重新描述完整需求。",
-                "照会時点や厳密な時間幅は指定できません。各ユーザーの最終対象出金日を基準に UTC 日単位で集計します。下書きはありません。この基準でよければ依頼全体を再入力してください。",
-                "Query-time cutoffs and exact elapsed hours are unsupported. UTC days end on each user’s latest eligible withdrawal day. No draft. Restate the full request if this works for you."));
         if (splitNumber(message)) return clarify(AiLocalizedTextBuilder.msg(locale,
                 "請確認期間。天數的數字之間不可有空格或換行。",
                 "请确认期间。天数的数字之间不能有空格或换行。",
                 "期間を確認し、日数の数字の間に空白や改行を入れないでください。",
                 "Check the period. Do not separate the digits of the day count with spaces or line breaks."));
         String text = compact(message);
+        String limitation = TradeScope.read(text).limitation(locale, prior, rulesOnly);
+        if (limitation != null) return clarify(limitation);
         Integer days = completeDays(text);
         boolean revision = false;
         if (days == null && sameMetric(prior)) {
