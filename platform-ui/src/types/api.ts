@@ -357,6 +357,13 @@ export interface FeatureDraftResponse {
   fxReviewRequired?: boolean;
   fxReviewPolicy?: string | null;
   reviewedUtcBucketMs?: number | null;
+  aggregationReview?: {
+    declared: string;
+    realtime: string | null;
+    offline: string | null;
+    conflict: boolean;
+    canAlign: boolean;
+  } | null;
   draftId: string;
   stage: 'DRAFT_REVIEW' | 'CONFIRMED' | string;
   revision: number;

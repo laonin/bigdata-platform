@@ -22,6 +22,10 @@ public class FeatureDraftResponse {
     public Long getReviewedUtcBucketMs() { return reviewedUtcBucketMs; }
     public void setReviewedUtcBucketMs(Long value) { reviewedUtcBucketMs = value; }
 
+    private AggregationReview aggregationReview;
+    public AggregationReview getAggregationReview() { return aggregationReview; }
+    public void setAggregationReview(AggregationReview value) { aggregationReview = value; }
+
     private String fxReviewPolicy;
     public String getFxReviewPolicy() { return fxReviewPolicy; }
     public void setFxReviewPolicy(String value) { fxReviewPolicy = value; }

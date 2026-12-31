@@ -348,6 +348,23 @@ public class FeatureOnboardingService implements JobCutoverProvider {
                     "Revised script failed AST/readability pre-flight checks", 400, validation);
         }
 
+        if (update.getAlignAggregation() != null) {
+            if (!admin) throw ScriptAuthorization.denied();
+            var review = DraftAggregation.inspect(nextSummary, nextGroovy, nextPython);
+            if (regenerateRequested || !Objects.equals(nextGroovy,entity.getGroovyScript())
+                    || !Objects.equals(nextPython,entity.getPythonScript())
+                    || review == null || !review.canAlign() || !update.getAlignAggregation().equals(review.realtime())) {
+                throw new BdpException("DRAFT_AGGREGATION_CONFLICT", "Check the saved scripts and metric before revising", 409);
+            }
+            // Runtime accumulator selection uses the metadata, not the script comments.
+            String formula = nextSummary.getFormulaDescription().substring(review.declared().length())
+                    .replace(" with BigDecimal HALF_UP precision", "");
+            nextSummary.setFormulaDescription(review.realtime() + formula
+                    + ("SUM".equals(review.realtime()) ? " with BigDecimal HALF_UP precision" : ""));
+            nextSummary.setMetricType(review.realtime());
+            nextSummary.setAccumulatorType(review.realtime());
+            originalRequest.setMetricType(review.realtime());
+        }
         entity.setRevision(entity.getRevision() + 1);
         entity.setDatasourceId(nextDatasourceId);
         entity.setLookupDatasourceIdsJson(writeJson(nextLookupIds));
@@ -394,6 +411,11 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         validateRequest(originalRequest);
         if (summary == null || summary.getFeatureCode() == null || summary.getFeatureCode().isBlank()) {
             throw new BdpException("DRAFT_CORRUPTED", "Draft core logic summary is missing featureCode", 400);
+        }
+        var aggregation = DraftAggregation.inspect(summary, draftEntity.getGroovyScript(), draftEntity.getPythonScript());
+        if (aggregation != null && aggregation.conflict()) {
+            throw new BdpException("DRAFT_AGGREGATION_CONFLICT",
+                    "Saved aggregation differs from the draft metric. Review both scripts before confirming.", 409);
         }
         Long sinkId = draftEntity.getSinkDatasourceId();
         if (!Objects.equals(sinkId, originalRequest.getSinkDatasourceId())
@@ -1266,6 +1288,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         resp.setCoreLogicSummary(readSummary(entity.getCoreLogicSummaryJson()));
         resp.setGroovyScript(entity.getGroovyScript());
         resp.setPythonScript(entity.getPythonScript());
+        resp.setAggregationReview(DraftAggregation.inspect(resp.getCoreLogicSummary(), resp.getGroovyScript(), resp.getPythonScript()));
         var validation = readValidation(entity.getValidationResultJson());
         // Preserve the old response for historical rows, but never treat that default as evidence.
         resp.setValidationResult(validation != null ? validation : ScriptValidationResult.passed());

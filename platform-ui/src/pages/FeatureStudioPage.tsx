@@ -1038,17 +1038,20 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     (ai ? setAiValidation : setValidation)(null);
     return true;
   };
-  const saveScripts = async (review:FeatureDraftResponse, ai:boolean, groovy:string, python:string) => {
+  const saveScripts = async (review:FeatureDraftResponse, ai:boolean, groovy:string, python:string, alignAggregation?:string) => {
     if (!stillReviewing(review,ai) || reviewBlocked(review)) return;
     const revised = await bdpApi.reviseDraft(review.draftId, {
-      expectedRevision:review.revision, editedGroovyScript:groovy, editedPythonScript:isAdmin ? python : undefined,
+      expectedRevision:review.revision, alignAggregation, editedGroovyScript:groovy, editedPythonScript:isAdmin ? python : undefined,
     });
     if (!stillReviewing(review,ai)) return;
     if (revised?.draftId !== review.draftId || revised.environmentId !== review.environmentId ||
         revised.stage !== 'DRAFT_REVIEW' || revised.revision !== review.revision+1) {
       throw new ApiError('Unverified draft revision','DRAFT_REVISION_CONFLICT');
     }
-    if (ai) applyAiDraftState(revised);
+    if (ai) {
+      applyAiDraftState(revised);
+      setFxAccepted(false);
+    }
     else {
       setDraft(revised);
       setEditedGroovy(revised.groovyScript);
@@ -1067,7 +1070,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     return true;
   };
 
-  const handleValidateAiScripts = async () => {
+  const handleValidateAiScripts = async (alignAggregation?:string) => {
     if (isViewer || !aiDraft || reviewBlocked(aiDraft) || aiValidating || aiConfirming || aiDraft.fxReviewRequired) return;
     const current = beginReviewCheck(aiDraft,true);
     setAiValidating(true);
@@ -1078,9 +1081,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       setAiValidation(res);
       if (res.valid && aiDraft) {
         try {
-          const revised = await saveScripts(aiDraft,true,aiEditedGroovy,aiEditedPython);
+          const revised = await saveScripts(aiDraft,true,aiEditedGroovy,aiEditedPython,alignAggregation);
           if (!revised) return;
-          onNotify('success', t('feat.toastValidateOk'), t('feat.toastValidateOkDetail', { rev: revised.revision }));
+          if (revised.aggregationReview?.conflict) onNotify('error',revisionText('aggregateConflict'),revisionText('fixMetric'));
+          else onNotify('success', t('feat.toastValidateOk'), t('feat.toastValidateOkDetail', { rev: revised.revision }));
         } catch (revErr) {
           if (blockConflict(revErr,aiDraft,true) || needsFxReview(revErr, aiDraft, true)) return;
           onNotify('error', t('ai.toastReviseFail'), revErr instanceof Error ? revErr.message : String(revErr));
@@ -1110,6 +1114,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     if ((!ai && (staleDraft || generating)) || !review || review.fxReviewRequired || !canConfirm || (ai ? aiSending || aiConfirming : confirming)) return;
     if ((ai ? aiValidation : validation)?.valid === false) return;
     if (reviewBlocked(review) || (ai ? aiValidating : validating)) return;
+    if (review.aggregationReview?.conflict &&
+        !hasScriptEdits(review,ai?aiEditedGroovy:editedGroovy,ai?aiEditedPython:editedPython)) return;
     const dryRun = ai ? aiDryRunBackfill : dryRunBackfill;
     const boundJob = draftJob(review);
     if (checking.current || checkingJobs)return;
@@ -1187,6 +1193,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       await onRefreshFeatures();
     } catch (err) {
       if (isAbortError(err) || blockConflict(err,review,ai) || needsFxReview(err, review, ai)) return;
+      if (err instanceof ApiError && err.code==='DRAFT_AGGREGATION_CONFLICT') {
+        onNotify('error',revisionText('aggregateConflict'),revisionText('fixMetric'));
+        return;
+      }
       if (ai && err instanceof ApiError && err.code==='FEATURE_DUPLICATE_CODE') {
         setRejectedDraft({id:review.draftId,rows:features});
         requestAnimationFrame(()=>document.getElementById('ai-list-check')?.focus());
@@ -1281,7 +1291,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
   };
 
-  const handleValidateScripts = async () => {
+  const handleValidateScripts = async (alignAggregation?:string) => {
     if (isViewer || !draft || reviewBlocked(draft) || validating || confirming || draft.fxReviewRequired || staleDraft || generating) return;
     const current = beginReviewCheck(draft,false);
     setValidating(true);
@@ -1291,9 +1301,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       if (!current()) return;
       setValidation(res);
       if (res.valid && draft) {
-        const revised = await saveScripts(draft,false,editedGroovy,editedPython);
+        const revised = await saveScripts(draft,false,editedGroovy,editedPython,alignAggregation);
         if (!revised) return;
-        onNotify('success', t('feat.toastValidateOk'), t('feat.toastValidateOkDetail', { rev: revised.revision }));
+        if (revised.aggregationReview?.conflict) onNotify('error',revisionText('aggregateConflict'),revisionText('fixMetric'));
+        else onNotify('success', t('feat.toastValidateOk'), t('feat.toastValidateOkDetail', { rev: revised.revision }));
       } else if (!res.valid) {
         onNotify('error', t('feat.toastValidateFail', { count: res.violations.length }), res.violations[0]?.message);
       }
@@ -1685,7 +1696,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     activeValidation: ScriptValidationResult | null;
     activeViolations: ScriptViolation[];
     isValidating: boolean;
-    onValidate: () => void;
+    onValidate: (alignAggregation?:string) => void;
     isConfirming: boolean;
     onConfirm: () => void;
     dryRun: boolean;
@@ -1703,6 +1714,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const impact = fxReviewImpact(opts.activeDraft, opts.groovyVal, opts.pythonVal);
     const archived = archivedDrafts.has(opts.activeDraft.draftId);
     const conflict = reviewBlocked(opts.activeDraft);
+    const check = opts.activeDraft.aggregationReview;
+    const pendingEdits = hasScriptEdits(opts.activeDraft, opts.groovyVal, opts.pythonVal);
+    const inconsistent = !!check?.conflict && !pendingEdits;
     const blocked = impact === 'blocked' || conflict;
     const isCount = sum.metricType === 'COUNT';
     const hasLookup = !!opts.activeDraft.lookupDatasourceIds?.length;
@@ -1879,7 +1893,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
             <button
               type="button"
-              onClick={opts.onValidate}
+              onClick={()=>opts.onValidate()}
               disabled={isViewer || blocked || opts.disabled || opts.isValidating || opts.isConfirming}
               data-testid={opts.validateTestId}
               className="min-h-[40px] px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-500/35 dark:text-cyan-300 text-sm font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-50"
@@ -1903,7 +1917,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             </div>
           )}
 
-          {opts.activeValidation && (
+          {opts.activeValidation && (!opts.activeValidation.valid || !inconsistent) && (
             <div
               className={`rounded-xl px-4 py-3 border text-sm ${
                 opts.activeValidation.valid
@@ -1945,6 +1959,22 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             violations={opts.activeViolations}
           />
 
+          {check?.conflict && <section role="alert" data-testid="aggregate-conflict" className="bd-error break-words">
+            <strong>{revisionText('aggregateConflict')} · r{opts.activeDraft.revision}</strong>
+            <dl className="mt-1 flex flex-wrap gap-x-5 gap-y-1">
+              {([['declared',check.declared],['live',check.realtime],['batch',check.offline]] as const).map(([key,value])=>
+                <div key={key}><dt>{revisionText(key)}</dt><dd><strong>{value ?? revisionText('unknownMetric')}</strong></dd></div>)}
+            </dl>
+            <p>{revisionText('fixMetric')}</p>
+            {check.canAlign && check.realtime && !pendingEdits && isAdmin && !blocked && !isViewer && <>
+              <p>{revisionText('codeRetained')}</p>
+              <button type="button" data-testid="align-aggregation" className="bd-btn mt-2 !h-auto !whitespace-normal"
+                disabled={isViewer || opts.disabled || opts.isValidating || opts.isConfirming}
+                onClick={()=>opts.onValidate(check.realtime ?? undefined)}>
+                {revisionText('alignMetric')} · {check.realtime}
+              </button>
+            </>}
+          </section>}
           {archived && <p role="alert" data-testid="draft-archived" className="bd-error">{revisionText('archived')}</p>}
           {conflict && !archived && <DraftConflict key={revisionKey(opts.activeDraft)} draft={opts.activeDraft}
             groovy={opts.groovyVal} python={opts.pythonVal} adopt={latest=>{
@@ -1965,7 +1995,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           {opts.confirmTestId==='ai-confirm-btn' && !refreshingList && codeConflict && <AiConflictLink/>}
           {interrupted===revisionKey(opts.activeDraft) && <p role="alert" data-testid="review-interrupted"
             className="text-sm text-amber-800 dark:text-amber-300">{revisionText('interrupted')}</p>}
-          {opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && canConfirm &&
+          {!inconsistent && opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && canConfirm &&
             <label className="ai-fx-consent" data-testid="ai-fx-consent">
               <input type="checkbox" checked={fxAccepted} disabled={blocked||opts.disabled||opts.isConfirming}
                 onChange={e=>setFxAccepted(e.target.checked)}/>
@@ -1985,7 +2015,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
             <button
               type="button"
               disabled={
-                isViewer || !act('features:feature:confirm') ||
+                inconsistent || isViewer || !act('features:feature:confirm') ||
                 (!opts.dryRun && (!canUseJob(boundJob) || checkingJobs || !availableSink(opts.activeDraft.sinkDatasourceId))) ||
                 (opts.confirmTestId==='ai-confirm-btn' && (refreshingList || codeConflict)) ||
                 (opts.confirmTestId==='ai-confirm-btn' && fxPreview && !opts.dryRun && !fxAccepted) ||
@@ -1995,10 +2025,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               }
               onClick={opts.onConfirm}
               data-testid={opts.confirmTestId}
-              className="bd-btn primary"
+              className={inconsistent?'bd-btn !h-auto !whitespace-normal opacity-70':'bd-btn primary'}
             >
-              <Rocket className="w-4 h-4" />
-              <span>{opts.isConfirming ? t('feat.confirmingBtn') :
+              {!inconsistent && <Rocket className="w-4 h-4" />}
+              <span>{inconsistent ? revisionText('fixBeforeConfirm') : opts.isConfirming ? t('feat.confirmingBtn') :
                 hasScriptEdits(opts.activeDraft,opts.groovyVal,opts.pythonVal) ? revisionText('save') : opts.dryRun ? t('ux.onlyPreview') : t((sum.requiresOfflineBackfill ?? sum.windowType==='LIFETIME')?'ux.ajConfirmBase':'ux.ajConfirm')}</span>
             </button>
           </div>

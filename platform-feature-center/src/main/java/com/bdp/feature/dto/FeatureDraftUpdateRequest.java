@@ -6,6 +6,11 @@ import java.util.List;
  * Request to revise a DRAFT_REVIEW feature via prompt adjustment or direct code editing before confirmation.
  */
 public class FeatureDraftUpdateRequest extends EnvironmentRequest {
+    // Explicit opt-in for a saved, reviewed pair. Never supplied on confirmation.
+    private String alignAggregation;
+    public String getAlignAggregation() { return alignAggregation; }
+    public void setAlignAggregation(String value) { alignAggregation = value; }
+
     @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = ReviewedVersionDeserializer.class)
     private Integer expectedRevision;
     public Integer getExpectedRevision() { return expectedRevision; }
