@@ -110,6 +110,7 @@ class TradeIntentCheckTest {
     @ParameterizedTest @ValueSource(strings={"user_id","amount","event_time","biz_type","currency"})
     void candidatesDoNotProveColumnsExist(String missing) {
         fields.remove(missing);
+        if (missing.equals("biz_type")) fields.put("tx_type","STRING");
         var result=validate("近8天按用戶算入金折U總額",proposal(),null);
         assertNull(result.validatedIntent());
         assertTrue(result.assistantReply().contains(missing),result.assistantReply());

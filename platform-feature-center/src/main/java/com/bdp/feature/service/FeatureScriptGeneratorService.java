@@ -294,7 +294,8 @@ public class FeatureScriptGeneratorService {
             sb.append("    }\n");
         }
         if (filterTypeVal != null) {
-            sb.append("    String bizType = row.getStringOrDefault('biz_type', row.getStringOrDefault('tx_type', ''))\n");
+            // The validated direction is bound to biz_type in both SQL paths. Never infer an alias.
+            sb.append("    String bizType = row.getString('biz_type')\n");
             sb.append("    if (!'").append(filterTypeVal).append("'.equalsIgnoreCase(bizType)) {\n");
             sb.append("        return false\n");
             sb.append("    }\n");

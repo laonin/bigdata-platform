@@ -5,6 +5,7 @@ import com.bdp.common.spi.accumulator.AccumulatorState;
 import com.bdp.flink.accumulator.BuiltInAccumulators;
 import com.bdp.flink.accumulator.TimeBucketWindowView;
 import com.bdp.common.dto.flink.ResolvedStorageSpecDto;
+import com.bdp.flink.routing.CompositeKeyEncoder;
 import com.bdp.flink.script.GroovySandboxEngine;
 import com.bdp.flink.script.UnifiedEventRow;
 import com.bdp.common.exception.BdpException;
@@ -273,6 +274,86 @@ class FxParityTest {
                     assertEquals(0,new BigDecimal("36").compareTo(rs.getBigDecimal(sql.contains(" AS base_val")?"base_val":"expected_val")));
                     assertFalse(rs.next());
                 }
+            }
+        }
+    }
+
+    private record Event(String user, String channel, String currency, String biz, String alternate, int amount) {}
+
+    // Synthetic events at one timestamp. Check routing, generated Groovy, Python dry-run SQL
+    // and the independent verification query against the same expected composite keys.
+    private void comparePaths(GeneratedFeatureBundle bundle, List<Event> events,
+                              Map<String, String> expected) throws Exception {
+        var dims = bundle.summary().getDimensions();
+        var stream = new TreeMap<String,BigDecimal>();
+        try (var script = new GroovySandboxEngine().compile(bundle.summary().getFeatureCode(),1,bundle.groovyScript());
+             var db = DriverManager.getConnection("jdbc:h2:mem:;MODE=MySQL"); var sql = db.createStatement()) {
+            sql.execute("CREATE DOMAIN STRING AS VARCHAR");
+            sql.execute("CREATE SCHEMA lab");
+            sql.execute("CREATE TABLE lab.dwd_orders(user_id varchar, channel varchar, currency varchar, "
+                    + "biz_type varchar, tx_type varchar, amount decimal(38,8), event_time bigint)");
+            sql.execute("CREATE TABLE lab.rates(currency varchar,usd_rate decimal(38,8))");
+            sql.execute("INSERT INTO lab.rates VALUES ('BTC',20)");
+            try (var insert = db.prepareStatement("INSERT INTO lab.dwd_orders VALUES(?,?,?,?,?,?,?)")) {
+                for (var event : events) {
+                    insert.setString(1,event.user());
+                    insert.setString(2,event.channel());
+                    insert.setString(3,event.currency());
+                    insert.setString(4,event.biz());
+                    insert.setString(5,event.alternate());
+                    insert.setInt(6,event.amount());
+                    insert.setLong(7,T0);
+                    insert.executeUpdate();
+                    var fields = new HashMap<String,Object>();
+                    fields.put("user_id",event.user());
+                    fields.put("channel",event.channel());
+                    fields.put("currency",event.currency());
+                    fields.put("biz_type",event.biz());
+                    fields.put("tx_type",event.alternate());
+                    fields.put("amount",event.amount());
+                    var key = CompositeKeyEncoder.encode(1L, dims, fields);
+                    if (key == null) continue;
+                    var e = new UnifiedEvent();
+                    e.setEventTimeMs(T0);
+                    e.setTableName("orders");
+                    e.setFields(fields);
+                    var row = new UnifiedEventRow(e);
+                    if (!script.filter(row)) continue;
+                    var enriched = script.lookup(row, (table, code) ->
+                            "BTC".equals(code) ? Map.of("usd_rate","20") : Map.of());
+                    var metric = script.extractMetric(row, enriched);
+                    stream.merge(key.compositeKey().substring("user_id=".length()), metric,
+                            "MAX".equals(bundle.summary().getMetricType()) ? BigDecimal::max : BigDecimal::add);
+                }
+            }
+            var values = new TreeMap<String,String>();
+            stream.forEach((k,v) -> values.put(k,v.toPlainString()));
+            var batch = decimalResults(sql, preview(bundle),"base_val");
+            var audit = decimalResults(sql, inspect(bundle),"expected_val");
+            assertAll(() -> assertEquals(expected, values, "stream"),
+                    () -> assertEquals(expected, batch, "batch"), () -> assertEquals(expected, audit, "audit"));
+        }
+    }
+
+    @Test void directionUsesOnlyTheDeclaredField() throws Exception {
+        for (String direction : List.of("WITHDRAW", "DEPOSIT")) {
+            String other = direction.equals("WITHDRAW") ? "DEPOSIT" : "WITHDRAW";
+            var bundle = generate("MAX", "ROLLING", List.of("user_id"), direction, 259200L);
+            comparePaths(bundle, List.of(
+                    new Event("A",null,"BTC",null,direction,3),
+                    new Event("A",null,"BTC","",direction,4),
+                    new Event("A",null,"BTC"," \t",direction,5),
+                    new Event("A",null,"BTC"," "+direction+" ",direction,6),
+                    new Event("A",null,"BTC",other,direction,7),
+                    new Event("A",null,"USD",direction.toLowerCase(Locale.ROOT),other,2),
+                    new Event("B",null,"BTC",direction,null,3)),
+                    Map.of("A","2.00000000","B","60.00000000"));
+            assertFalse(bundle.groovyScript().contains("tx_type"));
+            try (var script = new GroovySandboxEngine().compile(bundle.summary().getFeatureCode(),1,bundle.groovyScript())) {
+                var e = new UnifiedEvent();
+                e.setTableName("orders");
+                e.setFields(Map.of("user_id","A","tx_type",direction,"amount",5));
+                assertFalse(script.filter(new UnifiedEventRow(e)));
             }
         }
     }
