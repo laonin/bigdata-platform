@@ -1,0 +1,7 @@
+QA79B #17 ARCHIVED turns=409 sign=200 meta=1 kb=1
+QA79B #17 ARCHIVED turns=409 sign=409 meta=0 kb=0
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0
+1366 en archived review blocked without replay
+375 zh-TW archived review blocked without replay
+375 zh-CN archived review blocked without replay
+1366 ja archived review blocked without replay

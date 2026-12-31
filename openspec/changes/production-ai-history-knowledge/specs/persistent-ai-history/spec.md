@@ -8,6 +8,11 @@
 ### Requirement: MySQL 事務持久化會話、各輪對話與草稿快照
 系統 MUST 透過可重入 `CREATE TABLE IF NOT EXISTS` 之 MySQL InnoDB `utf8mb4` 資料表（`bdp_feature_ai_session`、`bdp_feature_ai_turn`、`bdp_feature_draft`）持久化 AI 對話清單、完整各輪訊息與時間戳、追問、約束、已校驗結構化意圖、來源偏好與必要草稿快照。
 
+#### Scenario: 封存與待確認草稿的交易邊界
+- **WHEN** 已開啟的 AI 草稿正在儲存或確認，原會話已封存或正由管理員封存
+- **THEN** 系統 SHALL 在寫入交易內依序鎖定原會話與草稿，核對同環境、擁有者、活動狀態及當前草稿。先行提交的封存必須阻止後續草稿修改、正式確認與知識同步
+- **AND** 已封存歷史在原讀權範圍內可查。無會話的手動草稿仍受原審核與版本規則保護
+
 #### Scenario: 跨重啟與無時間／總輪數上限續聊
 - **WHEN** 用戶進行多輪 AI 對話並產生草稿，隨後刷新頁面、切換分頁或重啟 Spring Boot 服務
 - **THEN** 歷史對話與草稿快照 MUST 完整保留於 MySQL（不受 60 分鐘 TTL 或 12 輪總數上限清除）

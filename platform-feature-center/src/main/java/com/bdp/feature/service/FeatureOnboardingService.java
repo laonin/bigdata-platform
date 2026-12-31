@@ -1213,7 +1213,23 @@ public class FeatureOnboardingService implements JobCutoverProvider {
             throw new BdpException("DRAFT_REVISION_CONFLICT", "Draft changed. Review the latest revision before proceeding", 409);
     }
 
+    private record Origin(String sessionId,String owner,String status,String draftId) {}
+
+    // Session -> draft, matching dialogue edits and ownership claims. Use a
+    // locking scalar read so an entity cached before an archive cannot sign.
+    private Origin lockOrigin(String draftId) {
+        return jdbc.query("""
+                select session_id, owner_key, status, current_draft_id
+                  from bdp_feature_ai_session
+                 where environment_id=? and session_id=(
+                       select session_id from bdp_feature_draft where environment_id=? and draft_id=?)
+                 for update
+                """, (r,n)->new Origin(r.getString(1),r.getString(2),r.getString(3),r.getString(4)),
+                environment.id(),environment.id(),draftId).stream().findFirst().orElse(null);
+    }
+
     private BdpFeatureDraftEntity requireDraftForOwner(String draftId, String requesterOwnerKey, boolean forUpdate) {
+        Origin origin=forUpdate ? lockOrigin(draftId) : null;
         var row = forUpdate ? draftRepository.findByIdForUpdate(draftId) : draftRepository.findById(draftId);
         BdpFeatureDraftEntity entity = row
                 .orElseThrow(() -> new BdpException("DRAFT_NOT_FOUND", "Feature draft not found: " + draftId, 404));
@@ -1222,6 +1238,15 @@ public class FeatureOnboardingService implements JobCutoverProvider {
             if (requesterOwnerKey == null || !entity.getOwnerKey().equals(requesterOwnerKey)) {
                 throw new BdpException("AI_DRAFT_FORBIDDEN", "You do not have permission to access this draft", 403);
             }
+        }
+        if (forUpdate && entity.getSessionId()!=null && !"CONFIRMED".equals(entity.getStage())) {
+            if (origin==null || !entity.getSessionId().equals(origin.sessionId())
+                    || !Objects.equals(entity.getOwnerKey(),origin.owner()))
+                throw new BdpException("AI_DRAFT_FORBIDDEN","Draft ownership cannot be verified",403);
+            if (!"ACTIVE".equals(origin.status()))
+                throw new BdpException("AI_SESSION_ARCHIVED","Archived sessions are read-only",409);
+            if (!entity.getDraftId().equals(origin.draftId()))
+                throw new BdpException("DRAFT_REVISION_CONFLICT","Review the current draft before confirming",409);
         }
         return entity;
     }

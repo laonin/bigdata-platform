@@ -110,6 +110,7 @@ async function review(browser,origin,width,height,lang,scenario){
     if(req.method()==='POST' && path===endpoint+'/confirm'){
       const body=req.postDataJSON();
       writes.push({op:body.dryRunBackfill?'preview':'approve',...body});
+      if(scenario==='archive')return conflict('AI_SESSION_ARCHIVED');
       if(scenario==='duplicate')return conflict('FEATURE_DUPLICATE_CODE');
       if(body.expectedRevision!==current.revision)return conflict('DRAFT_REVISION_CONFLICT');
       if(body.dryRunBackfill)return ok({backfillStatus:'DRY_RUN_COMPLETED',lifecycleStage:'DRY_RUN_COMPLETED'});
@@ -193,6 +194,19 @@ async function review(browser,origin,width,height,lang,scenario){
       assert.deepEqual(writes,[]);
       assert.deepEqual(errors,[]);
       console.log(width,'missing revision blocked; 0 writes');
+      return false;
+    }
+    if(scenario==='archive'){
+      await approve();
+      await send('POST',409);
+      await id('draft-archived').waitFor();
+      assert.match(await id('draft-archived').innerText(),/封存|归档|archived|アーカイブ/);
+      assert(await confirm.isDisabled());
+      assert(await id('ai-validate-btn').isDisabled());
+      assert.equal(await load.count(),0);
+      assert.deepEqual(steps(),['approve@1']);
+      assert.deepEqual(errors,[]);
+      console.log(width,lang,'archived review blocked without replay');
       return false;
     }
     if(scenario!=='review'){
@@ -328,10 +342,10 @@ try{
   console.log(browser.version());
   const failures=[];
   const mode=process.argv.find(a=>a.startsWith('--suite='))?.slice(8)??'all';
-  const suites={contract:['rebuild','review','missing'],pending:['duplicate','input'],all:['rebuild','review','missing','duplicate','input']};
+  const suites={archive:['archive'],contract:['rebuild','review','missing'],pending:['duplicate','input'],all:['rebuild','review','missing','duplicate','input','archive']};
   assert.ok(Object.hasOwn(suites,mode));
   for(const scenario of suites[mode]){
-    for(const view of [[1366,768,'en'],[375,812,'zh-TW']]){
+    for(const view of [[1366,768,'en'],[375,812,'zh-TW'],...(scenario==='archive'?[[375,812,'zh-CN'],[1366,768,'ja']]:[])]){
       if(await review(browser,site.origin,...view,scenario))failures.push([scenario,view[0]]);
     }
   }

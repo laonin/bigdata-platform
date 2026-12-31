@@ -965,6 +965,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const revisionText = useRevisionText();
+  const [archivedDrafts,setArchivedDrafts]=useState<ReadonlySet<string>>(new Set());
   const [rejectedReviews, setRejectedReviews] = useState<ReadonlySet<string>>(new Set());
   const [rejectedRebuilds, setRejectedRebuilds] = useState<ReadonlySet<string>>(new Set());
   const activeReviews = useRef({aiDraft,draft});
@@ -989,9 +990,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     };
   };
   const reviewBlocked = (review: FeatureDraftResponse) => !validRevision(review.revision) ||
-    rejectedReviews.has(revisionKey(review));
+    archivedDrafts.has(review.draftId) || rejectedReviews.has(revisionKey(review));
   const blockConflict = (err: unknown, review: FeatureDraftResponse, ai: boolean) => {
     if (!stillReviewing(review,ai)) return true;
+    if (ai && err instanceof ApiError && err.code==='AI_SESSION_ARCHIVED') {
+      setArchivedDrafts(prev=>new Set(prev).add(review.draftId));
+      setAiValidation(null);
+      setFxAccepted(false);
+      return true;
+    }
     if (!(err instanceof ApiError) || !['DRAFT_REVISION_REQUIRED','DRAFT_REVISION_CONFLICT',
         'DRAFT_ALREADY_CONFIRMED','DRAFT_NOT_FOUND','OPTIMISTIC_LOCK_CONFLICT'].includes(err.code ?? '')) return false;
     setRejectedReviews(prev => new Set(prev).add(revisionKey(review)));
@@ -1643,6 +1650,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const directRule = sum.providerId === 'platform-rule';
     const isAiCompiled = sum.generationMode === 'AI_STRUCTURED_COMPILER';
     const impact = fxReviewImpact(opts.activeDraft, opts.groovyVal, opts.pythonVal);
+    const archived = archivedDrafts.has(opts.activeDraft.draftId);
     const conflict = reviewBlocked(opts.activeDraft);
     const blocked = impact === 'blocked' || conflict;
     const isCount = sum.metricType === 'COUNT';
@@ -1875,14 +1883,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
           <CodeViewer
             code={opts.activeCodeTab === 'groovy' ? opts.groovyVal : opts.pythonVal}
             language={opts.activeCodeTab}
-            editable={!isViewer && !opts.isConfirming && !opts.isValidating && (opts.activeCodeTab === 'groovy' || isAdmin)}
+            editable={!archived && !isViewer && !opts.isConfirming && !opts.isValidating && (opts.activeCodeTab === 'groovy' || isAdmin)}
             onChange={(val) =>
               opts.activeCodeTab === 'groovy' ? opts.onGroovyChange(val) : opts.onPythonChange(val)
             }
             violations={opts.activeViolations}
           />
 
-          {conflict && <DraftConflict key={revisionKey(opts.activeDraft)} draft={opts.activeDraft} adopt={latest=>{
+          {archived && <p role="alert" data-testid="draft-archived" className="bd-error">{revisionText('archived')}</p>}
+          {conflict && !archived && <DraftConflict key={revisionKey(opts.activeDraft)} draft={opts.activeDraft} adopt={latest=>{
             const ai = opts.confirmTestId==='ai-confirm-btn';
             if (!stillReviewing(opts.activeDraft,ai)) return;
             if (ai) {

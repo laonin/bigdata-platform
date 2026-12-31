@@ -4,6 +4,7 @@ import { useI18n } from '../i18n/I18nContext';
 import type { FeatureDraftResponse } from '../types/api';
 
 const text = {
+  archived: ['對話已封存，這份草稿僅供查閱，無法儲存或確認。請開啟新對話重新核對需求。','对话已归档，这份草稿仅供查看，无法保存或确认。请开启新对话重新核对需求。','This conversation is archived. The draft is read-only. Start a new conversation to review your request.','この会話はアーカイブ済みです。下書きは閲覧専用です。新しい会話で要件を再確認してください。'],
   blocked: ['草稿版本失效，已停止送出。本機編輯仍保留，請先核對最新版。','草稿版本失效，已停止提交。本地编辑仍保留，请先核对最新版。','Draft revision unavailable or changed. Submission stopped. Your edits are here. Review the latest revision.','下書きの版を確認できないため送信を停止しました。編集中の内容を残しています。最新版を確認してください。'],
   read: ['讀取最新版','读取最新版','Load latest revision','最新版を読み込む'],
   unavailable: ['無法讀取可編輯的新版，請檢查草稿是否已確認、重設或失去權限。','无法读取可编辑的新版，请检查草稿是否已确认、重置或失去权限。','No editable revision available. Check for confirmation, reset or access changes.','編集可能な版を取得できません。確定、リセット、権限を確認してください。'],
