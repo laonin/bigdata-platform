@@ -1,0 +1,206 @@
+{
+  "phase": "cancel",
+  "stage": "after",
+  "locale": "en",
+  "entry": "assets/index-DKLMTcKg.js",
+  "entryHash": "d7bdf35f063a5a5cea99e45f6caf9d26fe74e5d87019cde47f6dc2e8fdc07cef",
+  "cases": [
+    {
+      "width": 320,
+      "mobile": true,
+      "posts": [
+        {
+          "name": "/jobs/137/cancel",
+          "env": "a",
+          "payload": null
+        },
+        {
+          "name": "/jobs/137/cancel",
+          "env": "a",
+          "payload": null
+        },
+        {
+          "name": "/jobs/137/cancel",
+          "env": "a",
+          "payload": null
+        },
+        {
+          "name": "/jobs/137/cancel",
+          "env": "a",
+          "payload": null
+        },
+        {
+          "name": "/jobs/137/cancel",
+          "env": "a",
+          "payload": null
+        },
+        {
+          "name": "/jobs/137/cancel",
+          "env": "a",
+          "payload": null
+        }
+      ],
+      "reads": [
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          1
+        ]
+      ],
+      "shots": [
+        "cancel-320-alreadyFinished.png",
+        "cancel-320-pendingRetry.png",
+        "cancel-320-returnLost.png"
+      ],
+      "actions": [
+        {
+          "scenario": "normal",
+          "before": "RUNNING",
+          "reads": 1,
+          "arrivals": [
+            {
+              "state": "RUNNING",
+              "reads": 1
+            }
+          ],
+          "syntheticRemoteCalls": 1,
+          "providerState": "CANCELED",
+          "visible": "CANCELED",
+          "rereads": 1
+        },
+        {
+          "scenario": "alreadyFinished",
+          "before": "RUNNING",
+          "reads": 3,
+          "arrivals": [
+            {
+              "state": "FINISHED",
+              "reads": 3
+            }
+          ],
+          "syntheticRemoteCalls": 0,
+          "providerState": "FINISHED",
+          "visible": "FINISHED",
+          "rereads": 1
+        },
+        {
+          "scenario": "lostReply",
+          "before": "RUNNING",
+          "reads": 5,
+          "arrivals": [
+            {
+              "state": "RUNNING",
+              "reads": 5
+            }
+          ],
+          "syntheticRemoteCalls": 1,
+          "providerState": "CANCELED",
+          "notice": "Outcome unknown. Check status before sending another request.\nCheck status again",
+          "visible": "CANCELED",
+          "rereads": 1
+        },
+        {
+          "scenario": "pendingRetry",
+          "before": "RUNNING",
+          "reads": 7,
+          "arrivals": [
+            {
+              "state": "RUNNING",
+              "reads": 7
+            }
+          ],
+          "syntheticRemoteCalls": 1,
+          "providerState": "CANCEL_REQUESTED",
+          "notice": "Outcome unknown. Check status before sending another request.\nCheck status again",
+          "visible": "CANCEL_REQUESTED",
+          "rereads": 1
+        },
+        {
+          "scenario": "returnLost",
+          "before": "RUNNING",
+          "reads": 9,
+          "arrivals": [
+            {
+              "state": "RUNNING",
+              "reads": 9
+            }
+          ],
+          "syntheticRemoteCalls": 1,
+          "providerState": "CANCEL_REQUESTED",
+          "notice": "Outcome unknown. Check status before sending another request.\nCheck status again",
+          "returnStatus": "RUNNING",
+          "returnGuard": true,
+          "returnReads": 0,
+          "visible": "CANCEL_REQUESTED",
+          "rereads": 1
+        }
+      ],
+      "probes": 6,
+      "recovery": {
+        "attempt": "Environment a · #137 · qa137 · Attempt #1372 · Running\n↑ Back to list",
+        "reads": [
+          [
+            "a",
+            503
+          ],
+          [
+            "a",
+            1
+          ]
+        ]
+      },
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "port": 60650,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

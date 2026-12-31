@@ -365,7 +365,7 @@ export default function App() {
   const [lastOpsUpdatedAt, setLastOpsUpdatedAt] = useState<number | null>(null);
   const [loadState, setLoadState] = useState<{
     datasources: ResourceLoadState;
-    jobs: ResourceLoadState & { countsChanged?: boolean };
+    jobs: ResourceLoadState & { countsChanged?: boolean; readAt?: number };
     features: ResourceLoadState & { forbidden?: boolean };
   }>({
     datasources: { initialized: false, error: null },
@@ -612,13 +612,24 @@ export default function App() {
   };
 
   const jobSequence=useRef(0);
+  const jobReadPending=useRef<'poll'|'manual'>();
+  React.useLayoutEffect(()=>{
+    // Never let a pre-action poll commit after a round trip through the jobs page.
+    if(activeNav!=='ops' && jobReadPending.current==='poll'){
+      jobSequence.current++;
+      jobReadPending.current=undefined;
+    }
+  },[activeNav]);
   const comparison=React.useMemo<{last?:string}>(()=>({}),[queryScope]);
-  const readJobs = useCallback(async (signal?:AbortSignal,review=false) => {
-    if (!grants.has('jobs:job:view')) return;
+  const readJobs = useCallback(async (signal?:AbortSignal,review=false,background=false) => {
+    if (!grants.has('jobs:job:view') || (background && jobReadPending.current)) return;
+    jobReadPending.current=background?'poll':'manual';
     const seq=++jobSequence.current;
     const epoch = envEpochRef.current;
-    setLoadState(prev=>({...prev,jobs:{initialized:false,error:null}}));
-    const current=()=>seq===jobSequence.current && epoch===envEpochRef.current;
+    // A poll must not unmount open diagnostics or supersede a user-initiated read.
+    if(!background)setLoadState(prev=>({...prev,jobs:{initialized:false,error:null}}));
+    const current=()=>seq===jobSequence.current && epoch===envEpochRef.current &&
+      (!background || resolveNavFromPathname(window.location.pathname)==='ops');
     async function verifyVisibility(){
       const me=await bdpApi.getMe(signal);
       if(!current())return;
@@ -642,13 +653,15 @@ export default function App() {
       const countsChanged=review && comparison.last!=null && comparison.last!==counts;
       comparison.last=counts;
       setJobs(list);
-      setLoadState((prev) => ({ ...prev, jobs: { initialized: true, error: null,countsChanged } }));
+      setLoadState((prev) => ({ ...prev, jobs: { initialized: true, error: null,countsChanged,readAt:Date.now() } }));
       return list;
     } catch (err) {
       if (!current() || isAbortError(err))return;
       comparison.last=undefined;
       const msg = err instanceof Error ? err.message : String(err);
       setLoadState((prev) => ({ ...prev, jobs: { initialized: true, error: msg } }));
+    } finally {
+      if(seq===jobSequence.current)jobReadPending.current=undefined;
     }
   }, [grants,currentUser?.id,comparison]);
 
@@ -707,26 +720,25 @@ export default function App() {
     refreshAll();
   }, [currentUser, envReady, activeEnvCode, envGeneration, refreshAll]);
 
-  // Auto-Refresh strictly calls read-only GET /api/v1/ops/components and GET /api/v1/features
+  // Read-only polling. Only the visible overview needs the job counters.
   useEffect(() => {
     if (!autoRefresh || !currentUser || !envReady) return;
-    const timer = setInterval(() => {
+    const poll = () => {
       if (document.visibilityState !== 'visible') return;
       refreshOps();
       refreshFeatures();
-    }, 10000);
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        refreshOps();
-        refreshFeatures();
+      if (resolveNavFromPathname(window.location.pathname)==='ops' &&
+          mayOpen(grants,'ops') && mayOpen(grants,'jobs')) {
+        void readJobs(AbortSignal.timeout(15_000),true,true);
       }
     };
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    const timer = setInterval(poll, 10000);
+    document.addEventListener('visibilitychange', poll);
     return () => {
       clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('visibilitychange', poll);
     };
-  }, [autoRefresh, currentUser, envReady, refreshOps, refreshFeatures]);
+  }, [autoRefresh, currentUser, envReady, refreshOps, refreshFeatures, grants, readJobs]);
 
   // Active Probe All (OPERATOR / ADMIN only -> POST /api/v1/ops/components/probe)
   const handleProbeAll = useCallback(async () => {

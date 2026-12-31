@@ -1,0 +1,171 @@
+{
+  "phase": "overview",
+  "stage": "after",
+  "locale": "ja",
+  "entry": "assets/index-DKLMTcKg.js",
+  "entryHash": "d7bdf35f063a5a5cea99e45f6caf9d26fe74e5d87019cde47f6dc2e8fdc07cef",
+  "cases": [
+    {
+      "width": 320,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ]
+      ],
+      "shots": [
+        "overview-320-updated.png",
+        "overview-320-poll503.png"
+      ],
+      "probes": 5,
+      "initial": {
+        "time": "コンポーネント更新 10:28:02",
+        "jobsTime": "ジョブ更新 10:28:02",
+        "count": "異常終了 · 0",
+        "reads": 1,
+        "components": 1,
+        "sourceFailed": []
+      },
+      "tick": {
+        "time": "コンポーネント更新 10:28:12",
+        "jobsTime": "ジョブ更新 10:28:12",
+        "count": "異常終了 · 1",
+        "reads": 2,
+        "components": 2,
+        "sourceFailed": [
+          137
+        ]
+      },
+      "drill": {
+        "count": "現在の環境 · 3 件中 1 件",
+        "filter": "FAILED",
+        "change": "表示できるジョブの総数または失敗件数が変わりました。最新の一覧をご確認ください。"
+      },
+      "attemptA": {
+        "identity": "環境 a · #137 · qa137 · 実行 #1372 · 異常終了\n↑ 一覧へ",
+        "hit": "1\nERROR A_ONLY"
+      },
+      "attemptB": {
+        "identity": "環境 a · #137 · qa137 · 実行 #1373 · 異常終了\n↑ 一覧へ",
+        "hit": "2\nERROR B_ONLY"
+      },
+      "swap": {
+        "ids": [
+          "job-card-138"
+        ],
+        "filter": "FAILED",
+        "message": "概要から移動しました。現在閲覧できるジョブのみ表示します。"
+      },
+      "unavailable": {
+        "count": "—",
+        "oldLogVisible": false
+      },
+      "returned": {
+        "filter": "FAILED",
+        "count": "現在の環境 · 3 件中 1 件"
+      },
+      "all": {
+        "ids": [
+          "job-card-139",
+          "job-card-138",
+          "job-card-137"
+        ],
+        "filter": "",
+        "missingState": "UNKNOWN"
+      },
+      "pollError": {
+        "time": "コンポーネント更新 10:28:16",
+        "jobsTime": "ジョブ更新 —",
+        "count": "異常終了 · —",
+        "reads": 14,
+        "components": 4,
+        "sourceFailed": [
+          138
+        ]
+      },
+      "superseded": {
+        "time": "コンポーネント更新 10:28:17",
+        "jobsTime": "ジョブ更新 10:28:17",
+        "count": "異常終了 · 0",
+        "reads": 18,
+        "components": 5,
+        "sourceFailed": []
+      },
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "port": 52836,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

@@ -54,7 +54,7 @@ type Phase = 'stopping' | 'checking' | 'detached' | 'uncertain';
 // Mutation endpoints do not support cancellation. Detach only the UI waiter.
 // A newer list read owns the screen, including when it fails or changes attempts.
 export function useJobActions(jobs: ComputeJob[], environmentId: number | null | undefined,
-  initialized: boolean, refresh: () => Promise<void>) {
+  initialized: boolean, refresh: () => Promise<void>, unverifiedStops: WeakSet<ComputeJob>) {
   const waiting = useRef(new Map<number, ComputeJob>());
   const [phases, setPhases] = useState<Record<number, Phase>>({});
 
@@ -70,8 +70,12 @@ export function useJobActions(jobs: ComputeJob[], environmentId: number | null |
     setPhases(prev => ({...prev, [job.id]: phase}));
   };
 
+  // Leaving the page detaches the waiter, but cannot make the pre-stop snapshot safe
+  // to submit again. A successful list read supplies fresh row objects.
+  const phaseFor = (job: ComputeJob) => phases[job.id] ?? (unverifiedStops.has(job) ? 'uncertain' : undefined);
   async function run(job: ComputeJob, phase: 'checking' | 'stopping', send: () => Promise<ComputeJob>) {
-    if (!initialized || !jobs.includes(job) || phases[job.id] || waiting.current.has(job.id)) return;
+    if (!initialized || !jobs.includes(job) || phaseFor(job) || waiting.current.has(job.id)) return;
+    if (phase === 'stopping') unverifiedStops.add(job);
     waiting.current.set(job.id, job);
     setPhases(prev => ({...prev, [job.id]: phase}));
     try {
@@ -90,7 +94,7 @@ export function useJobActions(jobs: ComputeJob[], environmentId: number | null |
     }
   }
 
-  return {phases, run, detach: (job: ComputeJob) => finish(job, 'detached')};
+  return {phaseFor, run, detach: (job: ComputeJob) => finish(job, 'detached')};
 }
 
 export function JobActionStatus({phase, detach, refresh}: {

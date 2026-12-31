@@ -1,0 +1,171 @@
+{
+  "phase": "overview",
+  "stage": "after",
+  "locale": "en",
+  "entry": "assets/index-DKLMTcKg.js",
+  "entryHash": "d7bdf35f063a5a5cea99e45f6caf9d26fe74e5d87019cde47f6dc2e8fdc07cef",
+  "cases": [
+    {
+      "width": 320,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ]
+      ],
+      "shots": [
+        "overview-320-updated.png",
+        "overview-320-poll503.png"
+      ],
+      "probes": 5,
+      "initial": {
+        "time": "Components refreshed 10:26:44",
+        "jobsTime": "Jobs refreshed 10:26:44",
+        "count": "Failed · 0",
+        "reads": 1,
+        "components": 1,
+        "sourceFailed": []
+      },
+      "tick": {
+        "time": "Components refreshed 10:26:54",
+        "jobsTime": "Jobs refreshed 10:26:54",
+        "count": "Failed · 1",
+        "reads": 2,
+        "components": 2,
+        "sourceFailed": [
+          137
+        ]
+      },
+      "drill": {
+        "count": "Current environment · 1 of 3 jobs",
+        "filter": "FAILED",
+        "change": "The visible job total or failure count changed. Check the current list."
+      },
+      "attemptA": {
+        "identity": "Environment a · #137 · qa137 · Attempt #1372 · Failed\n↑ Back to list",
+        "hit": "1\nERROR A_ONLY"
+      },
+      "attemptB": {
+        "identity": "Environment a · #137 · qa137 · Attempt #1373 · Failed\n↑ Back to list",
+        "hit": "2\nERROR B_ONLY"
+      },
+      "swap": {
+        "ids": [
+          "job-card-138"
+        ],
+        "filter": "FAILED",
+        "message": "From Overview. Only currently visible jobs are listed."
+      },
+      "unavailable": {
+        "count": "—",
+        "oldLogVisible": false
+      },
+      "returned": {
+        "filter": "FAILED",
+        "count": "Current environment · 1 of 3 jobs"
+      },
+      "all": {
+        "ids": [
+          "job-card-139",
+          "job-card-138",
+          "job-card-137"
+        ],
+        "filter": "",
+        "missingState": "UNKNOWN"
+      },
+      "pollError": {
+        "time": "Components refreshed 10:26:58",
+        "jobsTime": "Jobs refreshed —",
+        "count": "Failed · —",
+        "reads": 14,
+        "components": 4,
+        "sourceFailed": [
+          138
+        ]
+      },
+      "superseded": {
+        "time": "Components refreshed 10:26:58",
+        "jobsTime": "Jobs refreshed 10:26:59",
+        "count": "Failed · 0",
+        "reads": 18,
+        "components": 5,
+        "sourceFailed": []
+      },
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "port": 60758,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

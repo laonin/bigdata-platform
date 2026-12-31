@@ -25,7 +25,7 @@ interface ClusterOpsPageProps {
   reduced:boolean;
   reviewJobs:()=>Promise<ComputeJob[]|undefined>;
   openJobs:(term:string,status:string)=>void;
-  jobsState: { initialized: boolean; error: string | null; countsChanged?:boolean };
+  jobsState: { initialized: boolean; error: string | null; countsChanged?:boolean; readAt?:number };
   associationsReady?:boolean;
   stats: {
     datasources?: number;
@@ -330,6 +330,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
         {showJobs && <button aria-pressed={view==='jobs'} onClick={()=>switchView('jobs')}>{t('ux.watch')}</button>}
       </div>
       <span role="status">{lastUpdatedAt?t('ux.pageRead',{time:formatTime(lastUpdatedAt)}):'—'}</span>
+      {showJobs && <span data-testid="ops-jobs-read">{t('ux.jobsRead',{time:jobsReady && jobsState.readAt?formatTime(jobsState.readAt):'—'})}</span>}
       <label title={t('ops.cachedReadOnlyHint')}><input type="checkbox" checked={autoRefresh} onChange={onToggleAutoRefresh}/> {t('ux.autoCheck')}</label>
       {canProbe && <button className="ops-probe" data-testid="ops-hero-refresh" disabled={probingAll||!!probingCode||loading}
         onClick={onProbeAll}><RefreshCw size={14}/>{t(probingAll?'ops.probing':'ops.activeProbeAll')}</button>}

@@ -37,6 +37,7 @@ export interface JobFilters {
   term?:string; statusFilter?:string; order?:string; selected?:number;
 }
 export interface JobView extends JobFilters {
+  unverifiedStops?:WeakSet<ComputeJob>;
   gate?:LaunchGate;
   returnPlan?:Deployment;
   seed?:FeatureJobSeed & {deployment?:Deployment};
@@ -126,7 +127,9 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   const [stopTarget, setStopTarget] = useState<ComputeJob | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const actions = useJobActions(jobs, environmentId, initialized, onRefresh);
+  const unverifiedStops = useMemo(() => view
+    ? (view.unverifiedStops ??= new WeakSet<ComputeJob>()) : new WeakSet<ComputeJob>(), [view]);
+  const actions = useJobActions(jobs, environmentId, initialized, onRefresh, unverifiedStops);
 
   useEffect(() => {
     if (openMenuJobId === null) return;
@@ -222,7 +225,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
   // A list replacement must invalidate a confirmation opened on the old snapshot.
   const repeatingStop = !!stopTarget && stateOf(stopTarget) === 'CANCEL_REQUESTED';
   const stopCurrent = !!stopTarget && cancel && initialized && !loadError &&
-    jobs.includes(stopTarget) && !actions.phases[stopTarget.id];
+    jobs.includes(stopTarget) && !actions.phaseFor(stopTarget);
   useEffect(()=>{if(!stopCurrent)setStopTarget(null)},[stopCurrent]);
   const handleConfirmStop = () => {
     if (!stopTarget || !stopCurrent) return;
@@ -365,7 +368,7 @@ export const ComputeJobsPage: React.FC<ComputeJobsPageProps> = ({
           </tr></thead><tbody>
             {listing.map((job) => {
               const effectiveStatus = stateOf(job);
-              const phase = actions.phases[job.id];
+              const phase = actions.phaseFor(job);
               const requested = effectiveStatus === 'CANCEL_REQUESTED';
               const isActive = ACTIVE_JOB_STATES.has(effectiveStatus);
               const isStoppable =

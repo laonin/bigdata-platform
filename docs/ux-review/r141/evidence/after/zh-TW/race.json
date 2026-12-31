@@ -1,0 +1,109 @@
+{
+  "phase": "race",
+  "stage": "after",
+  "locale": "zh-TW",
+  "entry": "assets/index-DKLMTcKg.js",
+  "entryHash": "d7bdf35f063a5a5cea99e45f6caf9d26fe74e5d87019cde47f6dc2e8fdc07cef",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [
+        {
+          "name": "/jobs/137/cancel",
+          "env": "a",
+          "payload": null
+        },
+        {
+          "name": "/jobs/137/cancel",
+          "env": "a",
+          "payload": null
+        }
+      ],
+      "reads": [
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ]
+      ],
+      "shots": [],
+      "probes": 4,
+      "receipts": [
+        {
+          "current": "RUNNING",
+          "reads": 2
+        },
+        {
+          "current": "CANCEL_REQUESTED",
+          "reads": 3
+        }
+      ],
+      "deniedReads": 0,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [
+        {
+          "name": "/jobs/137/cancel",
+          "env": "a",
+          "payload": null
+        },
+        {
+          "name": "/jobs/137/cancel",
+          "env": "a",
+          "payload": null
+        }
+      ],
+      "reads": [
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ],
+        [
+          "a",
+          1
+        ]
+      ],
+      "shots": [],
+      "probes": 4,
+      "receipts": [
+        {
+          "current": "RUNNING",
+          "reads": 2
+        },
+        {
+          "current": "CANCEL_REQUESTED",
+          "reads": 3
+        }
+      ],
+      "deniedReads": 0,
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "port": 53210,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}

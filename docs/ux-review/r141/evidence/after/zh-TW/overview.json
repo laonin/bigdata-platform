@@ -1,0 +1,329 @@
+{
+  "phase": "overview",
+  "stage": "after",
+  "locale": "zh-TW",
+  "entry": "assets/index-DKLMTcKg.js",
+  "entryHash": "d7bdf35f063a5a5cea99e45f6caf9d26fe74e5d87019cde47f6dc2e8fdc07cef",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ]
+      ],
+      "shots": [
+        "overview-1366-updated.png",
+        "overview-1366-poll503.png"
+      ],
+      "probes": 5,
+      "initial": {
+        "time": "組件更新 10:25:58",
+        "jobsTime": "作業更新 10:25:58",
+        "count": "失敗 · 0",
+        "reads": 1,
+        "components": 1,
+        "sourceFailed": []
+      },
+      "tick": {
+        "time": "組件更新 10:26:08",
+        "jobsTime": "作業更新 10:26:08",
+        "count": "失敗 · 1",
+        "reads": 2,
+        "components": 2,
+        "sourceFailed": [
+          137
+        ]
+      },
+      "drill": {
+        "count": "目前環境 · 顯示 1 / 3 個作業",
+        "filter": "FAILED",
+        "change": "可見作業總數或失敗筆數已更新，請以目前清單為準。"
+      },
+      "attemptA": {
+        "identity": "環境 a · #137 · qa137 · 執行 #1372 · 失敗\n↑ 返回清單",
+        "hit": "1\nERROR A_ONLY"
+      },
+      "attemptB": {
+        "identity": "環境 a · #137 · qa137 · 執行 #1373 · 失敗\n↑ 返回清單",
+        "hit": "2\nERROR B_ONLY"
+      },
+      "swap": {
+        "ids": [
+          "job-card-138"
+        ],
+        "filter": "FAILED",
+        "message": "來自系統概覽，僅顯示目前可見的作業。"
+      },
+      "unavailable": {
+        "count": "—",
+        "oldLogVisible": false
+      },
+      "returned": {
+        "filter": "FAILED",
+        "count": "目前環境 · 顯示 1 / 3 個作業"
+      },
+      "all": {
+        "ids": [
+          "job-card-139",
+          "job-card-138",
+          "job-card-137"
+        ],
+        "filter": "",
+        "missingState": "UNKNOWN"
+      },
+      "pollError": {
+        "time": "組件更新 10:26:13",
+        "jobsTime": "作業更新 —",
+        "count": "失敗 · —",
+        "reads": 14,
+        "components": 4,
+        "sourceFailed": [
+          138
+        ]
+      },
+      "superseded": {
+        "time": "組件更新 10:26:14",
+        "jobsTime": "作業更新 10:26:14",
+        "count": "失敗 · 0",
+        "reads": 18,
+        "components": 5,
+        "sourceFailed": []
+      },
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [],
+      "reads": [
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          503
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "a",
+          3
+        ]
+      ],
+      "shots": [
+        "overview-375-updated.png",
+        "overview-375-poll503.png"
+      ],
+      "probes": 5,
+      "initial": {
+        "time": "組件更新 10:26:15",
+        "jobsTime": "作業更新 10:26:15",
+        "count": "失敗 · 0",
+        "reads": 1,
+        "components": 1,
+        "sourceFailed": []
+      },
+      "tick": {
+        "time": "組件更新 10:26:25",
+        "jobsTime": "作業更新 10:26:25",
+        "count": "失敗 · 1",
+        "reads": 2,
+        "components": 2,
+        "sourceFailed": [
+          137
+        ]
+      },
+      "drill": {
+        "count": "目前環境 · 顯示 1 / 3 個作業",
+        "filter": "FAILED",
+        "change": "可見作業總數或失敗筆數已更新，請以目前清單為準。"
+      },
+      "attemptA": {
+        "identity": "環境 a · #137 · qa137 · 執行 #1372 · 失敗\n↑ 返回清單",
+        "hit": "1\nERROR A_ONLY"
+      },
+      "attemptB": {
+        "identity": "環境 a · #137 · qa137 · 執行 #1373 · 失敗\n↑ 返回清單",
+        "hit": "2\nERROR B_ONLY"
+      },
+      "swap": {
+        "ids": [
+          "job-card-138"
+        ],
+        "filter": "FAILED",
+        "message": "來自系統概覽，僅顯示目前可見的作業。"
+      },
+      "unavailable": {
+        "count": "—",
+        "oldLogVisible": false
+      },
+      "returned": {
+        "filter": "FAILED",
+        "count": "目前環境 · 顯示 1 / 3 個作業"
+      },
+      "all": {
+        "ids": [
+          "job-card-139",
+          "job-card-138",
+          "job-card-137"
+        ],
+        "filter": "",
+        "missingState": "UNKNOWN"
+      },
+      "pollError": {
+        "time": "組件更新 10:26:28",
+        "jobsTime": "作業更新 —",
+        "count": "失敗 · —",
+        "reads": 14,
+        "components": 4,
+        "sourceFailed": [
+          138
+        ]
+      },
+      "superseded": {
+        "time": "組件更新 10:26:28",
+        "jobsTime": "作業更新 10:26:29",
+        "count": "失敗 · 0",
+        "reads": 18,
+        "components": 5,
+        "sourceFailed": []
+      },
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "port": 56184,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}
