@@ -468,7 +468,7 @@ public class AiFeatureDialogueService {
                 && TradeTermsParser.parse(compact)==null;
         boolean restate = sameBindings && issues.contains(TradeWindow.PENDING)
                 && requestedPeriod == null && statusReview == null;
-        boolean rejectedEdit = proposal == null && WindowReview.amountEdit(compact);
+        boolean rejectedEdit = proposal == null && (WindowReview.amountEdit(compact) || WindowReview.nativeEdit(compact));
         var rule = rejectedEdit ? UsdWithdrawalRule.clarify(AiLocalizedTextBuilder.msg(locale,
                 "無法核對前稿的金額指標或範圍，未產稿。請確認上一版指標、期間和幣別後再修改。",
                 "无法核对前稿的金额指标或范围，未生成草稿。请确认上一版指标、时段和币种后再修改。",

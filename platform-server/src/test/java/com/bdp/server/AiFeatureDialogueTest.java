@@ -1356,6 +1356,33 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void groupOriginalCurrencyByRequestAndAfterRevisingUsd() throws Exception {
+        MockProviderConfig.HANDLER.set(msgs->{throw new AssertionError("No provider");});
+        for(boolean only:List.of(true,false)){
+            var keys=List.of("user_id","currency");
+            var labelled=scoped(createSession("zh-TW"),0,"入金、原幣分組不換匯、粒度渠道、30天最小金額",null,only);
+            assertDailyMoney(labelled,"DEPOSIT",30,"MIN",List.of("channel","currency"),false);
+            var direct=scoped(createSession("zh-TW"),0,"按用戶和幣種分組統計最近63天的出金單筆最高金額，按原幣計算，不折算",null,only);
+            assertDailyMoney(direct,"WITHDRAW",63,"MAX",keys,false);
+            var session=createSession("zh-CN");
+            assertDailyMoney(scoped(session,0,DAILY_USD,null,only),"WITHDRAW",63,"MAX",List.of("user_id"),true);
+            var revised=scoped(session,1,"取消折U，改按币种分组，其他条件不变。",null,only);
+            assertDailyMoney(revised,"WITHDRAW",63,"MAX",keys,false);
+            assertDailyMoney(scoped(session,2,"改算總額",null,only),"WITHDRAW",63,"SUM",keys,false);
+            assertDailyMoney(scoped(session,3,"取消原幣分組，改成逐筆折U",null,only),"WITHDRAW",63,"SUM",List.of("user_id"),true);
+        }
+    }
+
+    @Test
+    void removalOfConversionAloneCannotMixCurrencies() throws Exception {
+        for(String change:List.of("取消折U","改按幣種分組","取消折U，改按幣種分組，只看成功","取消折U，全部合併")){
+            var session=createSession("zh-TW");
+            assertDailyMoney(scoped(session,0,DAILY_USD,null,true),"WITHDRAW",63,"MAX",List.of("user_id"),true);
+            assertFalse(scoped(session,1,change,null,true).hasNonNull("draft"),change);
+        }
+    }
+
+    @Test
     void dayTermsAreCheckedBeforeCallingTheProvider() throws Exception {
         MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Complete requests use platform rules");});
         for (var row:List.of(

@@ -71,15 +71,24 @@ record WindowReview(Binding binding, Terms terms, String offerId, Integer draftR
         if (phrase.contains("最小") || phrase.contains("最低")) return "MIN";
         return "SUM";
     }
+    // Removing FX alone is not permission to pool amounts across different currencies.
+    private static final String END_FX = "(?:取消|不再|不用|不)(?:折(?:算|合)?(?:美元|usd|u)?|[換换](?:算|[匯汇])(?:美元|usd|u)?)";
+    private static final String BY_CURRENCY = "(?:改(?:成|[為为])?)?按(?:原?[幣币][種种別别]|原[幣币]|currency)分[組组開开]";
+    private static final Pattern TO_NATIVE = Pattern.compile(PLEASE + "(?:" + END_FX + ",?" + BY_CURRENCY
+            + "|" + BY_CURRENCY + ",?" + END_FX + ")" + END_EDIT);
     private static final Pattern TO_USD = Pattern.compile(
             "(?:取消|移除|不再按)原[幣币](?:分[組组])?,?(?:改[為为成]|改用)?(?:逐[筆笔])?(?:折(?:算|合)?|[換换]算)(?:成|[為为])?(?:美元|usd|u)"+KEEP);
+
+    static boolean nativeEdit(String text) {
+        return TO_NATIVE.matcher(text).matches();
+    }
 
     static boolean amountEdit(String text) {
         return METRIC.matcher(text).matches();
     }
 
     static boolean explicitEdit(String text) {
-        return DIMENSION.matcher(text).matches() || DAILY.matcher(text).matches() || amountEdit(text) || TO_USD.matcher(text).matches()
+        return DIMENSION.matcher(text).matches() || DAILY.matcher(text).matches() || amountEdit(text) || nativeEdit(text) || TO_USD.matcher(text).matches()
                 || CHANGE.matcher(text).matches() || RANGE.matcher(text).matches();
     }
 
@@ -110,6 +119,12 @@ record WindowReview(Binding binding, Terms terms, String offerId, Integer draftR
             if (DAILY.matcher(compact).matches()) return new Terms(direction,metric,dims,fx,TradeWindow.read(compact));
             if (TO_USD.matcher(compact).matches() && dims.contains("currency") && !metric.equals("COUNT"))
                 return new Terms(direction,metric,dims.stream().filter(d->!d.equals("currency")).toList(),true,window);
+            if (nativeEdit(compact)) {
+                if (!fx || metric.equals("COUNT") || dims.contains("currency")) return null;
+                var grouped = new ArrayList<>(dims);
+                grouped.add("currency");
+                return new Terms(direction,metric,List.copyOf(grouped),false,window);
+            }
             var aggregate = METRIC.matcher(compact);
             if (aggregate.matches()) {
                 // This edit keeps the existing amount unit and time boundary. A negated
