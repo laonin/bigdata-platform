@@ -19,6 +19,8 @@ public interface BdpFeatureDraftRepository extends JpaRepository<BdpFeatureDraft
 
     List<BdpFeatureDraftEntity> findBySessionIdOrderByUpdatedAtDesc(String sessionId);
 
+    List<BdpFeatureDraftEntity> findByEnvironmentIdAndStageAndSessionIdOrderByRevisionDesc(
+            Long environmentId, String stage, String sessionId);
 
     long countByEnvironmentIdAndStage(Long environmentId, String stage);
 }

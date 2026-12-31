@@ -34,6 +34,8 @@ import type {
   FeatureKnowledgeRebuildResponse,
   FeatureMeta,
   FeatureConfirmation,
+  FeatureRollbackRequest,
+  FeatureVersionSnapshot,
   RebackfillRequest,
   FeatureValueQueryResponse,
   FeatureVerifyResponse,
@@ -403,6 +405,10 @@ export const bdpApi = {
   getFeature: (id: number) => request<FeatureMeta>(`/api/v1/features/${id}`),
   rebackfillFeature: (id: number, body: RebackfillRequest) =>
     reviewedWrite<FeatureMeta>(`/api/v1/features/${id}/rebackfill`, 'POST', body, body?.expectedVersion, 'FEATURE_VERSION_REQUIRED'),
+  listFeatureVersions: (id: number) =>
+    request<FeatureVersionSnapshot[]>(`/api/v1/features/${id}/versions`, { cache: 'no-store' }),
+  rollbackFeature: (id: number, body: FeatureRollbackRequest) =>
+    reviewedWrite<FeatureMeta>(`/api/v1/features/${id}/rollback`, 'POST', body, body?.expectedVersion, 'FEATURE_VERSION_REQUIRED'),
   createDraft: (body: FeatureDraftRequest) =>
     request<FeatureDraftResponse>('/api/v1/features/draft', { method: 'POST', body: JSON.stringify(body) }),
   getDraft: (draftId: string) =>

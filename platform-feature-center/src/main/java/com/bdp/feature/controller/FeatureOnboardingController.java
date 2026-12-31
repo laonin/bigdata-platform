@@ -139,6 +139,36 @@ public class FeatureOnboardingController {
         }
     }
 
+    @RequirePermission("features:feature:view")
+    @GetMapping("/{id}/versions")
+    public ApiResponse<List<FeatureVersionSnapshotResponse>> listFeatureVersions(@PathVariable("id") Long id,
+            HttpServletRequest http) {
+        var previous = com.bdp.cluster.context.EnvironmentContextHolder.get();
+        var context = environments.resolveForRead(http.getHeader("X-BDP-Environment"), http.getParameter("environment"));
+        com.bdp.cluster.context.EnvironmentContextHolder.set(context);
+        try {
+            return ApiResponse.ok(onboardingService.listFeatureVersions(id));
+        } finally {
+            com.bdp.cluster.context.EnvironmentContextHolder.set(previous);
+        }
+    }
+
+    @RequirePermission("features:feature:backfill")
+    @PostMapping("/{id}/rollback")
+    public ApiResponse<FeatureMetaResponse> rollbackFeature(@PathVariable("id") Long id,
+            @RequestBody(required = false) FeatureRollbackRequest request, HttpServletRequest http) {
+        var previous = com.bdp.cluster.context.EnvironmentContextHolder.get();
+        var context = EnvironmentRequest.mutation(environments, http.getHeader("X-BDP-Environment"), request);
+        maintenance.assertReadyForMutation();
+        com.bdp.cluster.context.EnvironmentContextHolder.set(context);
+        try {
+            return ApiResponse.ok(onboardingService.rollbackFeature(id,
+                    request == null ? new FeatureRollbackRequest() : request));
+        } finally {
+            com.bdp.cluster.context.EnvironmentContextHolder.set(previous);
+        }
+    }
+
     @RequirePermission("features:feature:draft")
     @PostMapping("/validate")
     public ApiResponse<ScriptValidationResult> validateScripts(@RequestBody Map<String, String> body, jakarta.servlet.http.HttpServletRequest environmentRequest) {

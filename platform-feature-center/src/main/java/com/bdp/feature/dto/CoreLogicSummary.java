@@ -1,5 +1,6 @@
 package com.bdp.feature.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -7,6 +8,21 @@ import java.util.List;
  * Structured human-readable Core Logic Review Sheet presented to users before confirming status = 0 persistence.
  */
 public class CoreLogicSummary {
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String versionOperation;
+    public String getVersionOperation() { return versionOperation; }
+    public void setVersionOperation(String value) { versionOperation = value; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Integer restoredFromVersion;
+    public Integer getRestoredFromVersion() { return restoredFromVersion; }
+    public void setRestoredFromVersion(Integer value) { restoredFromVersion = value; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String rollbackReason;
+    public String getRollbackReason() { return rollbackReason; }
+    public void setRollbackReason(String value) { rollbackReason = value; }
+
     private String offlineFxTable;
     public String getOfflineFxTable() { return offlineFxTable; }
     public void setOfflineFxTable(String value) { offlineFxTable = value; }

@@ -2299,6 +2299,15 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                           <Code2 className="w-4 h-4" />
                           <span>{t('feat.actionDetails')}</span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setInspectState({ feature: f, tab: 'versions' })}
+                          data-testid={`feature-versions-btn-${f.id}`}
+                          className="min-h-[42px] px-3.5 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 dark:bg-violet-500/15 dark:hover:bg-violet-500/25 dark:border-violet-500/35 dark:text-violet-300 text-sm font-medium inline-flex items-center justify-center gap-1.5 transition"
+                        >
+                          <History className="w-4 h-4" />
+                          <span>{t('feat.actionVersions')}</span>
+                        </button>
                       </div>
                     </div>
                   </div>
