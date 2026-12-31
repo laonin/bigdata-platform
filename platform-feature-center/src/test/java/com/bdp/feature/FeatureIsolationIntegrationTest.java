@@ -61,6 +61,7 @@ class FeatureIsolationIntegrationTest {
     @Autowired FeatureScriptGeneratorService compiler;
     @Autowired BdpFeatureMetaRepository features;
     @Autowired BdpFeatureDraftRepository drafts;
+    @Autowired BdpFeatureAiSessionRepository sessions;
     @Autowired BdpFeatureLoadAckRepository acks;
     @SpyBean FeatureKnowledgeService knowledge;
     @Autowired com.bdp.datasource.service.DatasourceService registry;
@@ -274,7 +275,15 @@ class FeatureIsolationIntegrationTest {
         error("SINK_DATASOURCE_REQUIRED",400,() -> dialogue.createSession("legacy",explicit));
     }
 
-    @Test void previewKeepsDraftReviewableAndRealRunPublishesOnlyAnchoredBaseline() throws Exception {
+    // The dialogue service creates the parent before compiling and sets
+    // currentDraftId before returning the draft to the caller.
+    private FeatureDraftResponse compiledDialogueDraft(boolean withOrigin) {
+        var origin = new BdpFeatureAiSessionEntity();
+        origin.setEnvironmentId(1L);
+        origin.setSessionId("session");
+        origin.setOwnerKey("owner");
+        origin.setTitle("Synthetic lifetime metric");
+        if (withOrigin) origin = sessions.saveAndFlush(origin);
         startAttempt();
         var req = request(12);
         req.setWindowType("LIFETIME");
@@ -292,6 +301,44 @@ class FeatureIsolationIntegrationTest {
         var bundle = compiler.compileFromStructuredIntent(intent, ctx, ctx.getKafkaSources().get(0), null,
                 new FeatureScriptGeneratorService.AiTraceabilityMeta("test", "test", "1", "session", 1));
         var draft = service.registerCompiledDraft(null, "owner", "session", req, bundle, ctx);
+        assertEquals(bundle.summary().getFeatureCode(), draft.getCoreLogicSummary().getFeatureCode());
+        if (withOrigin) {
+            origin.setCurrentDraftId(draft.getDraftId());
+            sessions.saveAndFlush(origin);
+        }
+        return draft;
+    }
+
+    private void deniedBeforeExecution(FeatureDraftResponse draft, String owner, String code, int status) {
+        for (boolean preview : List.of(true, false)) {
+            var confirm = reviewed(1);
+            confirm.setCutoffTs(1000L);
+            confirm.setDryRunBackfill(preview);
+            error(code, status, () -> service.confirmDraft(draft.getDraftId(), confirm, owner));
+            assertEquals("DRAFT_REVIEW", service.getDraft(draft.getDraftId(), "owner").getStage());
+            assertEquals(0, features.count());
+            verifyNoInteractions(executor, storage);
+        }
+    }
+
+    @Test void orphanDialogueDraftDoesNotBecomeAManualDraft() {
+        deniedBeforeExecution(compiledDialogueDraft(false), "owner", "AI_DRAFT_FORBIDDEN", 403);
+    }
+
+    @Test void boundDraftRequiresActiveMatchingOriginForPreviewAndConfirmation() {
+        var draft = compiledDialogueDraft(true);
+        deniedBeforeExecution(draft, "other", "AI_DRAFT_FORBIDDEN", 403);
+        jdbc.update("update bdp_feature_ai_session set owner_key='other' where session_id='session'");
+        deniedBeforeExecution(draft, "owner", "AI_DRAFT_FORBIDDEN", 403);
+        jdbc.update("update bdp_feature_ai_session set owner_key='owner',current_draft_id='other' where session_id='session'");
+        deniedBeforeExecution(draft, "owner", "DRAFT_REVISION_CONFLICT", 409);
+        jdbc.update("update bdp_feature_ai_session set current_draft_id=?,status='ARCHIVED' where session_id='session'",
+                draft.getDraftId());
+        deniedBeforeExecution(draft, "owner", "AI_SESSION_ARCHIVED", 409);
+    }
+
+    @Test void previewKeepsDraftReviewableAndRealRunPublishesOnlyAnchoredBaseline() throws Exception {
+        var draft = compiledDialogueDraft(true);
         var local = new LocalDevSubprocessBackfillExecutor(true,mapper,
                 System.getProperty("os.name").startsWith("Windows") ? "python" : "python3",
                 "offline-backfill-runner/backfill_runner.py",10);
@@ -318,7 +365,7 @@ class FeatureIsolationIntegrationTest {
             Map<String,Object> payload = call.getArgument(0);
             assertEquals(900L, payload.get("cutoffTs"));
             assertEquals(false, payload.get("dryRun"));
-            var row = Map.of("feature_code",bundle.summary().getFeatureCode(),"composite_key","user_id=u",
+            var row = Map.of("feature_code",draft.getCoreLogicSummary().getFeatureCode(),"composite_key","user_id=u",
                     "cutoff_ts",900L,"base_val","100","feature_version",payload.get("featureVersion"));
             return Map.of("status","READY","dry_run",false,"cutoff_ts",900,"feature_version",payload.get("featureVersion"),"rows_written",1,"baseline_rows",List.of(row));
         });

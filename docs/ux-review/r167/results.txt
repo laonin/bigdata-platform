@@ -1,0 +1,18 @@
+[WARNING] Tests run: 14, Failures: 0, Errors: 0, Skipped: 2, Time elapsed: 56.83 s -- in com.bdp.feature.ai.AiModelRuntimeConfigTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in com.bdp.feature.ai.provider.ModelDestinationTest
+[INFO] Tests run: 49, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.302 s -- in com.bdp.feature.ai.service.UsdWithdrawalRuleTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.117 s -- in com.bdp.feature.BackfillExecutorTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 17.42 s -- in com.bdp.feature.BaselineFenceLiveTest
+[INFO] Tests run: 84, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 25.93 s -- in com.bdp.feature.FeatureIsolationIntegrationTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.033 s -- in com.bdp.feature.FeaturePolicyTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.100 s -- in com.bdp.feature.service.BackfillWriterGuardTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in com.bdp.feature.service.DorisVersionFenceTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.112 s -- in com.bdp.feature.service.FxParityTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.031 s -- in com.bdp.feature.service.FxQualifierTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.200 s -- in com.bdp.feature.service.PythonAstProcessTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.082 s -- in com.bdp.feature.StorageAndDispatcherTest
+[WARNING] Tests run: 192, Failures: 0, Errors: 0, Skipped: 2
+QA79B #17 ARCHIVED turns=409 sign=409 meta=0 kb=0
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 30.64 s -- in com.bdp.server.FeatureHistory157Test
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
