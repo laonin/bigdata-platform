@@ -25,6 +25,9 @@ public class AuditResponseAdvice implements ResponseBodyAdvice<ApiResponse<?>> {
         if (!(request instanceof ServletServerHttpRequest servlet) || request.getMethod() == HttpMethod.GET
                 || body == null || body.getData() == null) return body;
         var req = servlet.getServletRequest();
+        if (body.isSuccess() && request.getMethod() == HttpMethod.POST
+                && req.getRequestURI().startsWith(req.getContextPath() + "/api/v1/offline-tasks/"))
+            OfflineAudit.capture(req, body.getData());
         var bean = new BeanWrapperImpl(body.getData());
         for (String field : List.of("id", "draftId", "sessionId", "clusterId", "featureId")) {
             if (bean.isReadableProperty(field) && bean.getPropertyValue(field) != null) {

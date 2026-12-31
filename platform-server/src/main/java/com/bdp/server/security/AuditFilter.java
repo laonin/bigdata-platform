@@ -98,7 +98,7 @@ public class AuditFilter extends OncePerRequestFilter {
         row.resourceType = switch (group) {
             case "auth" -> "AUTH";
             case "rbac" -> "RBAC";
-            case "offline-tasks" -> "OFFLINE_TASK";
+            case "offline-tasks" -> parts.length > 4 && "batches".equals(parts[4]) ? "OFFLINE_BATCH" : "OFFLINE_TASK";
             case "environments" -> "ENVIRONMENT";
             case "clusters" -> "CLUSTER";
             case "ops" -> "COMPONENT";
@@ -139,6 +139,8 @@ public class AuditFilter extends OncePerRequestFilter {
                 if (vars.containsKey(key)) { row.resourceId = identifier(vars.get(key)); break; }
             }
         } else if (parts.length > 4 && parts[4].matches("[0-9]+")) row.resourceId = identifier(parts[4]);
+        if ("OFFLINE_TASK".equals(row.resourceType) || "OFFLINE_BATCH".equals(row.resourceType))
+            OfflineAudit.describe(req, parts, row);
     }
 
     // Intersect actual JSON keys with the declared DTO. Never serialize values, nested keys or unknown properties.

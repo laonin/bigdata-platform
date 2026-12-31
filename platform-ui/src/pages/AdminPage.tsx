@@ -44,12 +44,13 @@ import type { NavModule } from '../App';
 
 import { usePermission } from '../security/PermissionGate';
 import { AccessPanel } from './access/AccessPanel';
+import { offlineAuditLabel } from './offlineAuditLabel';
 
 type AdminTab = 'rbac' | 'environments' | 'clusters' | 'users' | 'audit';
 
 const EXPERIMENTAL_MODES = new Set(['YARN_APPLICATION', 'KUBERNETES_APPLICATION']);
 const auditResourceTypes = ['AI_SESSION', 'API', 'AUDIT_LOG', 'AUTH', 'CLUSTER', 'COMPONENT', 'COMPUTE_JOB',
-  'DATASOURCE', 'ENVIRONMENT', 'EXPLORER', 'FEATURE', 'FLINK_ATTEMPT', 'KNOWLEDGE', 'USER'];
+  'DATASOURCE', 'ENVIRONMENT', 'EXPLORER', 'FEATURE', 'FLINK_ATTEMPT', 'KNOWLEDGE', 'OFFLINE_TASK', 'OFFLINE_BATCH', 'USER'];
 
 import {mayOpen,type Grants} from '../security/policy';
 import { clusterLinks, matchesEdit, sameRevision, versioned, type ClusterLinks } from './clusterEdit';
@@ -1119,7 +1120,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <option value="ALL">ALL</option>
                   {auditResourceTypes.map((rt) => (
                     <option key={rt} value={rt}>
-                      {rt}
+                      {offlineAuditLabel(locale,rt)}
                     </option>
                   ))}
                 </select>
@@ -1207,7 +1208,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           {item.outcome}
                         </span>
                         <span className="text-xs font-mono font-bold text-slate-900 dark:text-white">
-                          {item.action}
+                          {offlineAuditLabel(locale,item.resourceType,item.action)}
                         </span>
                         <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-xs font-mono text-sky-700 dark:text-cyan-300">
                           {item.resourceType}
