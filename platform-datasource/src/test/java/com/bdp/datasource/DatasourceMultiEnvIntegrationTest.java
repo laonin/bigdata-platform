@@ -891,6 +891,98 @@ class DatasourceMultiEnvIntegrationTest {
     @Autowired
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
+    private DatasourceRequest statusPatch(String status, Integer version) {
+        var req = new DatasourceRequest();
+        req.setStatus(status);
+        req.setExpectedVersion(version);
+        req.setVerifyConnectivity(false);
+        return req;
+    }
+
+    @Test
+    void referencedKafkaStatusRequiresVersionAndCannotDisableLiveJob() throws Exception {
+        var env = ensureEnv("edit189", "Edit 189").getId();
+        var cluster = createVerifiedCluster(env, "events189", "KAFKA", "kafka189",
+                Map.of("bootstrapServers", "fixture.invalid:9092"));
+        var initial = binding(cluster.getId(), "same189", DatasourceType.KAFKA, "topic_a");
+        initial.setConnectionConfig(Map.of("topic", "topic_a"));
+        long id = datasourceService.create(env, initial).getId();
+        assertEquals("DISABLED", datasourceService.update(env, id, statusPatch("DISABLED", null)).getStatus());
+        assertEquals(3, datasourceService.update(env, id, statusPatch("ACTIVE", 2)).getVersion());
+        jdbcTemplate.update("INSERT INTO bdp_compute_job "
+                        + "(environment_id,job_code,job_name,flink_rest_url,datasource_ids_json,sink_ids_json,status) "
+                        + "VALUES (?, 'live189','Live','http://fixture.invalid',?,'[]','RUNNING')",
+                env, "[" + id + "]");
+        var changed = binding(cluster.getId(), "same189", DatasourceType.KAFKA, "topic_new");
+        changed.setExpectedVersion(3);
+        changed.setConnectionConfig(Map.of("topic", "topic_new"));
+        changed.setEventFormat("flat-json");
+        changed.setDiscriminatorField("type");
+        assertEquals(4, datasourceService.update(env, id, changed).getVersion());
+        assertEquals("DATASOURCE_VERSION_REQUIRED", assertThrows(BdpException.class,
+                () -> datasourceService.update(env, id, statusPatch("DISABLED", null))).getErrorCode());
+        assertEquals("DATASOURCE_VERSION_CONFLICT", assertThrows(BdpException.class,
+                () -> datasourceService.update(env, id, statusPatch("DISABLED", 3))).getErrorCode());
+        assertEquals("DATASOURCE_JOB_IN_USE", assertThrows(BdpException.class,
+                () -> datasourceService.update(id, statusPatch("DISABLED", 4))).getErrorCode());
+        changed.setStatus("DISABLED");
+        changed.setExpectedVersion(4);
+        mockMvc.perform(put("/api/v1/datasources/" + id)
+                        .header(EnvironmentContextResolver.HEADER_NAME, "edit189")
+                        .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(changed)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DATASOURCE_JOB_IN_USE"));
+        assertEquals("topic_new", datasourceService.getById(env, id).getTableName());
+        assertEquals(4, datasourceService.getById(env, id).getVersion());
+        datasourceService.requireActiveVerifiedDatasource(env, id);
+        assertEquals("RUNNING", jdbcTemplate.queryForObject(
+                "SELECT status FROM bdp_compute_job WHERE job_code='live189'", String.class));
+
+        jdbcTemplate.update("UPDATE bdp_compute_job SET status='FINISHED' WHERE job_code='live189'");
+        assertEquals("DISABLED", datasourceService.update(env, id, changed).getStatus());
+        assertEquals("DATASOURCE_VERSION_REQUIRED", assertThrows(BdpException.class,
+                () -> datasourceService.update(env, id, statusPatch("ACTIVE", null))).getErrorCode());
+        assertEquals("DATASOURCE_VERSION_CONFLICT", assertThrows(BdpException.class,
+                () -> datasourceService.update(env, id, statusPatch("ACTIVE", 4))).getErrorCode());
+        assertEquals("ACTIVE", datasourceService.update(env, id, statusPatch("ACTIVE", 5)).getStatus());
+        datasourceService.requireActiveVerifiedDatasource(env, id);
+    }
+
+    @Test
+    void statusGuardCoversPendingVerificationAttemptDriftAndOnlyMatchingEnvironmentAndId() {
+        long env = ensureEnv("attempt189", "Attempt 189").getId();
+        long other = ensureEnv("other189", "Other 189").getId();
+        var cluster = createVerifiedCluster(env, "attempt_k189", "KAFKA", "kafka189a",
+                Map.of("bootstrapServers", "fixture.invalid:9092"));
+        var another = createVerifiedCluster(other, "other_k189", "KAFKA", "kafka189b",
+                Map.of("bootstrapServers", "fixture.invalid:9092"));
+        long id = datasourceService.create(env, binding(cluster.getId(), "same189", DatasourceType.KAFKA, "events")).getId();
+        long sibling = datasourceService.create(other, binding(another.getId(), "same189", DatasourceType.KAFKA, "events")).getId();
+        jdbcTemplate.update("""
+                INSERT INTO bdp_compute_job(environment_id,job_code,job_name,datasource_ids_json,status)
+                VALUES (?, 'unresolved189', 'Test', ?, 'FAILED')
+                """, env, "[\"" + id + "\"]");
+        long job = jdbcTemplate.queryForObject("SELECT id FROM bdp_compute_job WHERE job_code='unresolved189'", Long.class);
+        jdbcTemplate.update("""
+                INSERT INTO bdp_job_submission_attempt(environment_id,job_id,submission_mode,idempotency_key,correlation_id,status)
+                VALUES (?,?,'SESSION_REST','attempt189','test189','UNKNOWN')
+                """, env, job);
+        long attempt = jdbcTemplate.queryForObject(
+                "SELECT id FROM bdp_job_submission_attempt WHERE job_id=?", Long.class, job);
+        assertEquals("CROSS_ENV_REFERENCE_DENIED", assertThrows(BdpException.class,
+                () -> datasourceService.update(other, id, statusPatch("DISABLED", 1))).getErrorCode());
+        assertEquals("DISABLED", datasourceService.update(other, sibling, statusPatch("DISABLED", null)).getStatus());
+        for (Long pointer : java.util.Arrays.asList(null, attempt, attempt + 100)) {
+            jdbcTemplate.update("UPDATE bdp_compute_job SET active_attempt_id=? WHERE id=?", pointer, job);
+            assertEquals("DATASOURCE_JOB_IN_USE", assertThrows(BdpException.class,
+                    () -> datasourceService.update(env, id, statusPatch(" pending_verification ", 1))).getErrorCode());
+        }
+        jdbcTemplate.update("UPDATE bdp_job_submission_attempt SET status='CANCELED' WHERE id=?", attempt);
+        assertEquals("DATASOURCE_JOB_IN_USE", assertThrows(BdpException.class,
+                () -> datasourceService.update(env, id, statusPatch("DISABLED", 1))).getErrorCode());
+        jdbcTemplate.update("UPDATE bdp_compute_job SET active_attempt_id=? WHERE id=?", attempt, job);
+        assertEquals("DISABLED", datasourceService.update(env, id, statusPatch("DISABLED", 1)).getStatus());
+    }
+
     @Test
     void staleAndUnversionedKafkaEditorsCannotRestoreOldTopicWhileJobReferencesSource() throws Exception {
         var env = ensureEnv("edit154", "Edit 154").getId();

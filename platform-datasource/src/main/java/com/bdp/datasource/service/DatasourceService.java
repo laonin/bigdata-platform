@@ -369,6 +369,10 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
                 requestedStatus != null
         );
         cluster = verification.cluster();
+        // A verification result can also downgrade an asset when the request omits status.
+        if (!Objects.equals(entity.getStatus(), verification.finalStatus())) {
+            checkJobStatusChange(environmentId, id, request.getExpectedVersion(), verification.finalStatus());
+        }
         if (!checkOffline && effectiveType == DatasourceType.DORIS && BdpDatasourceEntity.STATUS_ACTIVE.equals(entity.getStatus())
                 && !BdpDatasourceEntity.STATUS_ACTIVE.equals(verification.finalStatus())) {
             new OfflineDatasourceUsage(jdbcTemplate, objectMapper).requireUnused(environmentId, id);
@@ -1405,6 +1409,54 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
                 """, String.class, environmentId);
         return Objects.requireNonNull(direct) + lookups.stream()
                 .filter(json -> jsonArrayContainsLong(json, datasourceId)).count();
+    }
+
+    private record JobBinding(long id, String status, Long attempt) {}
+
+    /** Current reads, in job -> attempt lock order. A new launch rechecks its sources before submission. */
+    private void checkJobStatusChange(long environmentId, long datasourceId, Integer version, String nextStatus) {
+        List<JobBinding> jobs = jdbcTemplate.query("""
+                SELECT id, status, active_attempt_id, datasource_ids_json, sink_ids_json
+                FROM bdp_compute_job WHERE environment_id=? ORDER BY id FOR UPDATE
+                """, rs -> {
+            List<JobBinding> matches = new ArrayList<>();
+            while (rs.next()) {
+                if (jsonArrayContainsLong(rs.getString("datasource_ids_json"), datasourceId)
+                        || jsonArrayContainsLong(rs.getString("sink_ids_json"), datasourceId)) {
+                    matches.add(new JobBinding(rs.getLong("id"), rs.getString("status"),
+                            rs.getObject("active_attempt_id", Long.class)));
+                }
+            }
+            return matches;
+        }, environmentId);
+        if (jobs.isEmpty()) return; // Preserve legacy edits on unreferenced assets.
+        if (version == null) {
+            throw new BdpException("DATASOURCE_VERSION_REQUIRED",
+                    "Review the referenced datasource before changing its status", 409);
+        }
+        if (BdpDatasourceEntity.STATUS_ACTIVE.equals(nextStatus)) return;
+        for (JobBinding job : jobs) {
+            // An old job can have no attempt. A missing current attempt or an unknown state
+            // is not evidence that processing stopped. Never expose job IDs to an asset editor.
+            if (!Set.of("CANCELED", "FAILED", "FINISHED", "CREATED").contains(job.status())
+                    || hasUnresolvedAttempt(environmentId, job)) {
+                throw new BdpException("DATASOURCE_JOB_IN_USE",
+                        "Reconcile the active or uncertain compute job before deactivating this asset", 409);
+            }
+        }
+    }
+
+    private boolean hasUnresolvedAttempt(long environmentId, JobBinding job) {
+        var attempts = jdbcTemplate.queryForList("""
+                SELECT id, status FROM bdp_job_submission_attempt
+                WHERE environment_id=? AND job_id=?
+                  AND (id=? OR status NOT IN ('CANCELED','FAILED','FINISHED','LEGACY_MIGRATED'))
+                FOR UPDATE
+                """, environmentId, job.id(), job.attempt());
+        if (job.attempt() == null) return !attempts.isEmpty();
+        return attempts.size() != 1
+                || ((Number) attempts.get(0).get("id")).longValue() != job.attempt()
+                || !Set.of("CANCELED", "FAILED", "FINISHED", "LEGACY_MIGRATED").contains(attempts.get(0).get("status"));
     }
 
     private long countJobReferences(Long environmentId, Long datasourceId) {

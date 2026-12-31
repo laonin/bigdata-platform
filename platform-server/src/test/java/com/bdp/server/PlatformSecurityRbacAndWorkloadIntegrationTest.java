@@ -569,6 +569,32 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
         assertEquals("DENIED", denied.get(0).path("outcome").asText());
     }
 
+    @Test
+    void activeKafkaBindingRejectsDisableAfterPermissionCheck() throws Exception {
+        var viewer = account("VIEWER");
+        var operator = account("OPERATOR");
+        long source = source(operator);
+        activeAttempt(1, "remote189");
+        String url = API + "datasources/" + source;
+        var disable = Map.of("expectedVersion", 1, "status", "DISABLED", "verifyConnectivity", false);
+        assertEquals("FORBIDDEN", call(viewer, put(url), disable, 403).path("code").asText());
+        for (var editor : List.of(operator, admin)) {
+            assertEquals("DATASOURCE_JOB_IN_USE", call(editor, put(url), disable, 409).path("code").asText());
+        }
+        var unchanged = call(viewer, get(url), null, 200).path("data");
+        assertEquals(1, unchanged.path("version").asInt());
+        assertEquals("ACTIVE", unchanged.path("status").asText());
+        assertEquals("RUNNING", jdbc.queryForObject(
+                "SELECT status FROM bdp_job_submission_attempt WHERE id=100", String.class));
+        jdbc.update("UPDATE bdp_compute_job SET status='CANCELED' WHERE id=10");
+        jdbc.update("UPDATE bdp_job_submission_attempt SET status='CANCELED' WHERE id=100");
+        assertEquals("DISABLED", call(operator, put(url), disable, 200).path("data").path("status").asText());
+        assertEquals("DATASOURCE_VERSION_CONFLICT", call(admin, put(url), disable, 409).path("code").asText());
+        var activate = Map.of("expectedVersion", 2, "status", "ACTIVE", "verifyConnectivity", false);
+        assertEquals(3, call(operator, put(url), activate, 200).path("data").path("version").asInt());
+        assets.requireActiveVerifiedDatasource(1L, source);
+    }
+
     private long source(Browser operator) throws Exception {
         offlineId = storage(DatasourceType.DORIS, "fin_ledger");
         var offline = assets.getById(1L, offlineId);
