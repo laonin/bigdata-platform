@@ -13,12 +13,19 @@ import static com.bdp.feature.ai.service.AiLocalizedTextBuilder.msg;
  */
 record TradeFilterReview(String message, List<UnsupportedConstraint> constraints) {
     private static final String SETTLEMENT = "[結结]算";
+    private static final String CURRENCY = "(?:[a-z]{3,6}|[歐欧美日加澳韓韩]元|美金|日[圓圆]|人民[幣币]|港[幣币元]|新?[台臺][幣币]|英[鎊镑])";
     private static final String INPUT = "(?:原(?:始)?(?:" + SETTLEMENT + "|交易)?|" + SETTLEMENT
             + "原?|[來来]源|交易|支付|入[賬账])(?:[貨货]?[幣币])(?:[別别種种])?";
     private static final String RESTRICT = "(?:只|[僅仅])(?:算|看|要|限|[計计]入?|保留|包含|[納纳]入|[篩筛][選选]|[統统][計计])";
     private static final String COMPARISON = "(?:[大小高低多少等][於于]|超[過过]|至少|最多|不[足滿满]|"
             + "介[於于]|[達达滿满]|[門门][檻槛]|[=<>≤≥]|[0-9一二三四五六七八九十百千萬万兩两]+(?:元)?以[上下])";
-    private static final String CONVERSION = "(?:折(?:合|算)?|[換换](?:算|[匯汇]))(?:[為为成至到]?(?:美元|usd|u))?[之以]?";
+    // 轉帳 and 轉入 alone are not a conversion. Require a direction and a currency.
+    private static final String TO = "[為为成至到]";
+    private static final String USD = "(?:美[金元]|usd(?![a-z])|u(?![a-z]))";
+    private static final String CHANGE_TO = "[轉转](?:[換换])?" + TO;
+    private static final Pattern CHANGE_TO_USD = Pattern.compile(CHANGE_TO + USD);
+    private static final String CONVERSION = "(?:(?:折(?:合|算)?|[換换](?:算|[匯汇]))(?:" + TO + "?" + USD
+            + ")?|" + CHANGE_TO + USD + ")[之以]?";
     private static final String BEFORE = "(?:" + INPUT + "(?:[單单][筆笔])?金[額额]|原[額额]|未(?:[換换]算|折算)(?:的|[單单][筆笔])?金[額额]|原始(?:交易|[單单][筆笔])?金[額额]|" + CONVERSION + "前)";
     private static final String AFTER = CONVERSION + "[後后]";
     // A comparison belongs to a specific amount. Do not cross another conversion,
@@ -33,13 +40,15 @@ record TradeFilterReview(String message, List<UnsupportedConstraint> constraints
     // Keep a conservative acknowledgement separate from parsing the executable proposal.
     // A cancelled conversion and ticker prefixes like USDT do not establish a USD target.
     private static final Pattern UNCERTAIN_USD = Pattern.compile(
-            "(?:取消|別|别|不(?:要|需(?:要)?|再|得|用|做)?)(?:折|[換换]算)"
-            + "|(?:折(?:合|算)?|[換换]算)(?:[為为成]|到)?(?:usd[a-z]|u(?!sd)[a-z])");
+            "(?:取消|別|别|勿|未|[無无]需|不(?:要|需要?|再|得|用|做)?)(?:折|[換换](?:算|[匯汇])|" + CHANGE_TO + ")"
+            + "|(?:(?:折(?:合|算)?|[換换]算)" + TO + "?|" + CHANGE_TO + ")(?!" + USD + ")(?:u[a-z]|" + CURRENCY + ")");
 
     private enum Condition {
         INPUT_CURRENCY(INPUT + "(?:必[須须]|[須须需應应]|限定|只允[許许]|只能|只可|[僅仅]限)?"
                 + "(?:[為为是]|等[於于]|[=限]|不[為为是]|不等[於于]|屬於|属于|在|[篩筛][選选])"
-                + "|" + RESTRICT + "(?:交易)?(?:以|[將将])(?:[a-z]{3,6}|[歐欧美日加澳]元|日[圓圆]|人民[幣币]|[港台臺英][幣币鎊镑])(?:作[為为]|[為为])" + INPUT
+                + "|" + INPUT + "[並并]?非" + CURRENCY
+                + "|原(?:始|本|先|[來来])?是?(?:以|(?:使|[採采])?用)" + CURRENCY + "(?:[進进]行)?" + SETTLEMENT
+                + "|" + RESTRICT + "(?:交易)?(?:以|[將将])" + CURRENCY + "(?:作[為为]|[為为])" + INPUT
                 + "|" + RESTRICT + "(?:交易)?(?:以)?" + INPUT + "(?:[a-z]{3,6}|[歐欧美日]元)",
                 "來源幣別篩選", "来源币种筛选", "元通貨の絞り込み", "source currency filtering"),
         BEFORE_FX(BEFORE + THRESHOLD,
@@ -85,7 +94,8 @@ record TradeFilterReview(String message, List<UnsupportedConstraint> constraints
                     "目前無法套用此條件。", "当前无法应用此条件。", "この条件には未対応です。", "This condition is not supported.")));
         }
         if (labels.isEmpty()) return null;
-        boolean usd = TradeIntentCheck.conversionRequested(text) && !UNCERTAIN_USD.matcher(text).find();
+        boolean usd = (TradeIntentCheck.conversionRequested(text) || CHANGE_TO_USD.matcher(text).find())
+                && !UNCERTAIN_USD.matcher(text).find();
         String fx = usd ? msg(locale,
                 "已識別折算為 USD。", "已识别折算为 USD。", "USD 換算の指定を認識しました。", "USD conversion was requested. ") : "";
         String reason = msg(locale, "目前無法套用", "当前无法应用", "未対応の条件は ", "Unsupported conditions include ")
