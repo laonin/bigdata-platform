@@ -571,6 +571,13 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
 
     private long source(Browser operator) throws Exception {
         offlineId = storage(DatasourceType.DORIS, "fin_ledger");
+        var offline = assets.getById(1L, offlineId);
+        assertEquals("ACTIVE", offline.getStatus());
+        assertTrue(offline.isPhysicalVerified());
+        return bindLedger(operator);
+    }
+
+    private long bindLedger(Browser operator) throws Exception {
         hbaseSinkId = storage(DatasourceType.HBASE_SINK, "feature_results");
         var payload = Map.of("datasourceCode", "kafka_fin", "datasourceName", "Ledger",
                 "datasourceType", "KAFKA", "eventFormat", "flat-json", "discriminatorField", "table_name",
@@ -584,9 +591,36 @@ class PlatformSecurityRbacAndWorkloadIntegrationTest extends BackfillTestAssets 
     private JsonNode draft(Browser operator) throws Exception {
         long source = source(operator);
         activeAttempt(2, "remote-job");
-        return call(operator, post(API + "features/draft"), Map.of("featureCode", "ledger_total", "datasourceId", source,
+        return call(operator, post(API + "features/draft"), draftRequest(source), 200).path("data");
+    }
+
+    private Map<String, Object> draftRequest(long source) {
+        return Map.of("featureCode", "ledger_total", "datasourceId", source,
                 "jobId", 10, "sinkDatasourceId", hbaseSinkId, "sourceTable", "fin_ledger", "dimensions", List.of("user_id"),
-                "metricType", "SUM", "windowType", "LIFETIME", "amountField", "amount"), 200).path("data");
+                "metricType", "SUM", "windowType", "LIFETIME", "amountField", "amount");
+    }
+
+    @Test
+    void verifiedClusterAloneDoesNotAuthorizeAnUncheckedOfflineSource() throws Exception {
+        var operator = account("OPERATOR");
+        offlineId = storage(DatasourceType.DORIS, "fin_ledger", false);
+        var offline = assets.getById(1L, offlineId);
+        assertEquals("PENDING_VERIFICATION", offline.getStatus());
+        assertFalse(offline.isPhysicalVerified());
+        long source = bindLedger(operator);
+        activeAttempt(2, "remote-job");
+        var response = call(operator, post(API + "features/draft"), draftRequest(source), 409);
+        assertEquals("DATASOURCE_VERIFICATION_REQUIRED", response.path("code").asText());
+        assertEquals(0, jdbc.queryForObject("select count(*) from bdp_feature_draft", Integer.class));
+        assertEquals(0, jdbc.queryForObject("select count(*) from bdp_feature_meta", Integer.class));
+        verifyNoInteractions(executor, storageAccessor);
+    }
+
+    @Test
+    void verifiedClusterDoesNotMakeAMissingDorisTableReadable() {
+        var denied = assertThrows(BdpException.class, () -> storage(DatasourceType.DORIS, "missing_ledger"));
+        assertEquals("DORIS_TABLE_MISSING", denied.getErrorCode());
+        assertEquals(0, jdbc.queryForObject("select count(*) from bdp_datasource", Integer.class));
     }
 
     @Test

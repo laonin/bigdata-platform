@@ -1,5 +1,7 @@
 package com.bdp.server;
 
+import com.bdp.cluster.connectivity.ClusterPhysicalProber;
+import com.bdp.cluster.connectivity.DorisJdbcFactory;
 import com.bdp.common.domain.DatasourceType;
 import com.bdp.datasource.dto.DatasourceRequest;
 import com.bdp.datasource.service.DatasourceService;
@@ -10,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.sql.DriverManager;
 import java.util.List;
 import java.util.Map;
 
@@ -20,6 +23,8 @@ import static org.mockito.Mockito.when;
 abstract class FeatureTestAssets {
     @Autowired JdbcTemplate jdbc;
     @Autowired DatasourceService assets;
+    @MockBean ClusterPhysicalProber physicalProber;
+    @MockBean DorisJdbcFactory dorisJdbc;
     Long hbaseSinkId;
     Long dorisSinkId;
     Long offlineId;
@@ -38,6 +43,18 @@ abstract class FeatureTestAssets {
         cluster("DORIS", """
                 {"feHost":"127.0.0.1","queryPort":9030,"username":"test"}
                 """);
+        // Replace only the external transport. The real identity comparison and LIMIT 0
+        // projection run for each registered source. Closing the connection drops this private DB.
+        when(physicalProber.probe(eq("test-DORIS"), eq("DORIS"), anyInt(), anyMap(), anyMap()))
+                .thenReturn(new ClusterPhysicalProber.ProbeOutcome(true, "UP", "physical-DORIS",
+                        "fixture", "OK", 1, Map.of()));
+        when(dorisJdbc.openConnection(eq("test-DORIS"), anyInt(), anyMap(), anyMap()))
+                .thenAnswer(ignored -> DriverManager.getConnection(
+                        "jdbc:h2:mem:;MODE=MySQL;DATABASE_TO_LOWER=TRUE;INIT="
+                        + "CREATE SCHEMA bdp_demo\\;CREATE SCHEMA bdp_dw\\;"
+                        + "CREATE TABLE bdp_demo.fin_ledger(user_id VARCHAR, currency VARCHAR, channel VARCHAR,"
+                        + " amount DECIMAL(20,4), biz_type VARCHAR, event_time BIGINT)\\;"
+                        + "CREATE TABLE bdp_dw.dwd_fin_ledger AS SELECT * FROM bdp_demo.fin_ledger"));
     }
 
     private void cluster(String type, String config) {
@@ -49,12 +66,16 @@ abstract class FeatureTestAssets {
     }
 
     Long storage(DatasourceType type, String table) {
+        return storage(type, table, type == DatasourceType.DORIS);
+    }
+
+    Long storage(DatasourceType type, String table, boolean verifyRead) {
         var request = new DatasourceRequest();
         request.setDatasourceCode("test_" + table);
         request.setDatasourceName(table);
         request.setDatasourceType(type);
         request.setTableName(table);
-        request.setVerifyConnectivity(false);
+        request.setVerifyConnectivity(verifyRead);
         request.setConnectionConfig(type == DatasourceType.HBASE_SINK
                 ? Map.of("columnFamily", "cf") : Map.of("database", "bdp_demo"));
         return assets.create(1L, request).getId();

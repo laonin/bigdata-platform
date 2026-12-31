@@ -104,7 +104,7 @@ class FeatureInspectionAndReconciliationTest extends BackfillTestAssets {
         doris.setDatasourceType(DatasourceType.DORIS);
         doris.setConnectionConfig(Map.of("host", "127.0.0.1", "queryPort", 9030, "database", "bdp_demo", "table", "fin_ledger"));
         doris.setSchemaMetadata(Map.of("tableName", "fin_ledger"));
-        doris.setVerifyConnectivity(false);
+        doris.setVerifyConnectivity(true);
         offlineId = datasourceService.create(doris).getId();
 
         DatasourceRequest hbaseFx = new DatasourceRequest();

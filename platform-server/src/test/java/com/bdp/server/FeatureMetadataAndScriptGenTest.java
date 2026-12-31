@@ -75,7 +75,7 @@ class FeatureMetadataAndScriptGenTest extends FeatureTestAssets {
         doris.setDatasourceType(DatasourceType.DORIS);
         doris.setConnectionConfig(Map.of("host", "127.0.0.1", "queryPort", 9030, "database", "bdp_dw", "table", "dwd_fin_ledger"));
         doris.setSchemaMetadata(Map.of("tableName", "dwd_fin_ledger", "columns", List.of("user_id", "currency", "amount", "biz_type", "event_time")));
-        doris.setVerifyConnectivity(false);
+        doris.setVerifyConnectivity(true);
         offlineId = datasourceService.create(doris).getId();
 
         DatasourceRequest hbase = new DatasourceRequest();
