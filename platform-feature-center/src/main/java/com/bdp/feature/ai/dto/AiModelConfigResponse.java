@@ -12,6 +12,8 @@ public class AiModelConfigResponse {
     private String updatedAt;
     private String provider;
     private List<String> availableProviders = new ArrayList<>();
+    private boolean localCliEnabled;
+    private List<AiCliProviderDto> cliProviders = new ArrayList<>();
     private OllamaProfileDto ollama = new OllamaProfileDto();
     private OpenAiProfileDto openai = new OpenAiProfileDto();
 
@@ -95,6 +97,12 @@ public class AiModelConfigResponse {
     public List<String> getAvailableProviders() { return availableProviders; }
     public void setAvailableProviders(List<String> availableProviders) {
         this.availableProviders = availableProviders == null ? new ArrayList<>() : availableProviders;
+    }
+    public boolean isLocalCliEnabled() { return localCliEnabled; }
+    public void setLocalCliEnabled(boolean localCliEnabled) { this.localCliEnabled = localCliEnabled; }
+    public List<AiCliProviderDto> getCliProviders() { return cliProviders; }
+    public void setCliProviders(List<AiCliProviderDto> cliProviders) {
+        this.cliProviders = cliProviders == null ? new ArrayList<>() : cliProviders;
     }
     public OllamaProfileDto getOllama() { return ollama; }
     public void setOllama(OllamaProfileDto ollama) { this.ollama = ollama; }

@@ -1672,5 +1672,11 @@ export const en: Record<TranslationKey, string> = {
   'ai.cfgRescanModels': 'Rescan Models',
   'ai.cfgGroupOllama': 'Available Ollama models',
   'ai.cfgGroupOpenai': 'OpenAI-Compatible Usable Models',
+  'ai.cfgGroupLocalCli': 'Local CLI Assistants (Cloud-backed · Consent Required)',
+  'ai.cfgProviderCliDesc': 'Fixed allowlisted CLI invoking cloud-hosted models (network & billing apply)',
+  'ai.cfgCliDetected': 'Binary detected',
+  'ai.cfgCliNotDetected': 'Not installed',
+  'ai.cfgCliCloudBanner': 'Cloud & Billing Disclosure: Although invoked via a local CLI binary on this server, prompts are transmitted to cloud-hosted models and may incur external network transmission and quota/billing. No automatic fallback is performed on error or timeout.',
+  'ai.cfgCliFixedPathNotice': 'Executable paths are resolved strictly from server-allowlisted locations and cannot be edited by users.',
   'ai.cfgSelectToEnable': '── Select a Model to Enable AI ──',
 };

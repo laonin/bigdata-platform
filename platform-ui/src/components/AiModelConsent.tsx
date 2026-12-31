@@ -12,6 +12,7 @@ export const disclosure={
       '核准的來源代碼、資料庫、表名、欄位、維度與查表規則，可能涵蓋其他來源。',
       '最多 20 筆既有特徵摘要，以及平台指令與輸出格式。'],
     risk:'無法保證資料留在內部。請移除敏感內容，必要時另開對話。',
+    cliCloud:'本機 CLI 雲端計費告知：雖然由伺服器上的本機 CLI 執行檔呼叫，實際提示詞會傳送至雲端託管模型處理，可能產生外部網路傳輸與配額／計費。失敗時絕不自動回退其他供應商。',
     route:'回環只代表模型服務的第一站，後續轉送未核實。',
     settings:'切換或儲存會影響此環境的即時特徵 AI。掃描或驗證可聯絡服務並傳送固定測試訊息，不會附帶對話。',
     rule:'平台規則不呼叫模型。模型生成可能傳送對話、元資料及特徵摘要。',
@@ -24,6 +25,7 @@ export const disclosure={
       '已批准的来源代码、数据库、表名、字段、维度和查表规则，可能涉及其他来源。',
       '最多 20 条现有特征摘要，以及平台指令与输出格式。'],
     risk:'无法保证数据留在内部。请移除敏感内容，必要时新建对话。',
+    cliCloud:'本机 CLI 云端计费告知：虽然由服务器上的本机 CLI 可执行文件调用，实际提示词会发送至云端托管模型处理，可能产生外部网络传输与配额/计费。失败时绝不自动回退其他供应商。',
     route:'回环只代表模型服务的第一站，后续转发未核实。',
     settings:'切换或保存会影响此环境的实时特征 AI。扫描或验证可联系服务并发送固定测试消息，不会附带对话。',
     rule:'平台规则不调用模型。模型生成可能发送对话、元数据和特征摘要。',
@@ -36,6 +38,7 @@ export const disclosure={
       'Approved source codes, databases, tables, fields, dimensions and lookup rules, possibly across sources.',
       'Up to 20 feature summaries, platform instructions and output format.'],
     risk:'Data may leave your organization. Remove sensitive text or start a new chat.',
+    cliCloud:'Local CLI Cloud & Billing Disclosure: Although invoked through a local CLI binary on this server, prompts are sent to cloud-hosted models and may incur external network transmission and quota/billing. No automatic fallback is performed on error.',
     route:'Loopback describes the first hop only. Further forwarding is unverified.',
     settings:'Switching or saving affects feature AI in this environment. Scans or checks may contact services and send a fixed test message without chat content.',
     rule:'Platform rules skip models. Generation may send chat, metadata and feature summaries.',
@@ -48,6 +51,7 @@ export const disclosure={
       '承認済みのソースコード名、データベース、テーブル、列、集計キー、参照ルール。他のソースを含む場合があります。',
       '既存の特徴量の要約（最大 20 件）、システム指示、出力形式。'],
     risk:'組織外へ送信される可能性があります。機密情報を除き、必要なら新しい会話を開始してください。',
+    cliCloud:'ローカル CLI クラウド・課金告知：サーバー上のローカル CLI 経由で起動されますが、プロンプトはクラウド上のモデルへ送信され、外部通信やクォータ・課金が発生する場合があります。エラー時も自動フォールバックは行いません。',
     route:'ループバックは最初の接続先です。その先の転送は未確認です。',
     settings:'切替・保存はこの環境の特徴量 AI に適用されます。スキャンや検証でサービスに接続し、会話を含まない定型テスト文を送る場合があります。',
     rule:'組み込みルールはモデルを使いません。生成時に会話、メタデータ、特徴量の要約を送る場合があります。',
@@ -55,9 +59,16 @@ export const disclosure={
   },
 };
 
+export const LOCAL_CLI_PROVIDERS = new Set(['agy', 'codex-cli', 'claude-cli']);
+
+export function isCliProvider(providerId?: string | null): boolean {
+  return Boolean(providerId && LOCAL_CLI_PROVIDERS.has(providerId.trim().toLowerCase()));
+}
+
 export function modelDestination(status?:AiStatusResponse|null) {
   if(!status)return 'UNKNOWN';
   if(status.enabled===false)return 'DISABLED';
+  if(isCliProvider(status.providerId))return 'MAY_LEAVE';
   const route=status.modelDestination;
   if(route==='MAY_LEAVE')return route;
   if(status.localOnly===true && (route==='LOOPBACK'||route==='LOCAL_ONLY'))return route;
@@ -95,6 +106,11 @@ export function ModelConsent({status,source,onCancel,onAllow}:{
       <div id="model-consent-scope" className="overflow-y-auto px-5 pb-2 space-y-3 [overflow-wrap:anywhere]">
         <p className="font-semibold text-amber-800 dark:text-amber-300">{m[modelDestination(status)]} · {status.providerId} / {status.modelName}</p>
         <p>#{status.environmentId} · {status.environmentCode} {source&&' / '+source}</p>
+        {isCliProvider(status.providerId) && (
+          <p data-testid="ai-cli-cloud-disclosure" className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200 font-medium">
+            {m.cliCloud}
+          </p>
+        )}
         <ul className="space-y-2 list-disc pl-5">{m.scope.map(line=><li key={line}>{line}</li>)}</ul>
         <p className="font-medium">{m.risk}</p>
       </div>

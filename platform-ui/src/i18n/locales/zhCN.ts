@@ -1672,5 +1672,11 @@ export const zhCN: Record<TranslationKey, string> = {
   'ai.cfgRescanModels': '重新扫描模型',
   'ai.cfgGroupOllama': 'Ollama 可用模型',
   'ai.cfgGroupOpenai': 'OpenAI 兼容端点可用模型',
+  'ai.cfgGroupLocalCli': '本机 CLI 助手（云端模型 · 需明确同意）',
+  'ai.cfgProviderCliDesc': '通过服务器固定白名单 CLI 调用云端模型（可能联网与计费）',
+  'ai.cfgCliDetected': '已检测本机可执行文件',
+  'ai.cfgCliNotDetected': '未检测到可执行文件',
+  'ai.cfgCliCloudBanner': '云端传输与计费告知：虽然通过服务器本机 CLI 调用，实际仍由云端模型处理并可能产生网络传输与配额/计费。失败或超时绝不自动切换其他供应商。',
+  'ai.cfgCliFixedPathNotice': '可执行文件位置由服务器固定白名单检测，不开放用户自定义路径，亦不读取登录凭据。',
   'ai.cfgSelectToEnable': '── 选择模型以启用 AI ──',
 };

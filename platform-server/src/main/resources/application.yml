@@ -107,6 +107,16 @@ bdp:
       temperature: ${BDP_AI_OPENAI_TEMPERATURE:0.0}
       max-tokens: ${BDP_AI_OPENAI_MAX_TOKENS:2048}
       structured-output-mode: ${BDP_AI_OPENAI_STRUCTURED_MODE:json_schema}
+    local-cli:
+      enabled: ${BDP_AI_LOCAL_CLI_ENABLED:false}
+      timeout-seconds: ${BDP_AI_LOCAL_CLI_TIMEOUT_SECONDS:75}
+      max-concurrency: ${BDP_AI_LOCAL_CLI_MAX_CONCURRENCY:2}
+      agy-enabled: ${BDP_AI_LOCAL_CLI_AGY_ENABLED:true}
+      codex-enabled: ${BDP_AI_LOCAL_CLI_CODEX_ENABLED:true}
+      claude-enabled: ${BDP_AI_LOCAL_CLI_CLAUDE_ENABLED:true}
+      agy-model: ${BDP_AI_LOCAL_CLI_AGY_MODEL:gemini-4-neon-medium}
+      codex-model: ${BDP_AI_LOCAL_CLI_CODEX_MODEL:codex-cli}
+      claude-model: ${BDP_AI_LOCAL_CLI_CLAUDE_MODEL:claude-cli}
     session:
       max-turns: ${BDP_AI_MAX_TURNS:0}
       context-window-turns: ${BDP_AI_CONTEXT_WINDOW_TURNS:6}

@@ -509,6 +509,18 @@ export interface AiDiscoveredModel {
   active: boolean;
 }
 
+export interface AiCliProviderInfo {
+  providerId: string;
+  displayName: string;
+  modelName: string;
+  enabled: boolean;
+  available: boolean;
+  localOnly: boolean;
+  destination: 'MAY_LEAVE' | string;
+  endpointSummary: string;
+  disclosure: string;
+}
+
 export interface AiStatusResponse {
   environmentId?: number | null;
   environmentCode?: string | null;
@@ -520,6 +532,8 @@ export interface AiStatusResponse {
   modelDestination?: 'LOOPBACK' | 'LOCAL_ONLY' | 'MAY_LEAVE' | 'UNKNOWN' | 'DISABLED';
   providerId: string;
   availableProviders: string[];
+  localCliEnabled?: boolean;
+  cliProviders?: AiCliProviderInfo[];
   modelName: string;
   endpointSummary: string;
   configSource?: 'SERVER_DEFAULT' | 'RUNTIME_OVERRIDE' | string;
@@ -538,8 +552,10 @@ export interface AiModelConfigResponse {
   optVersion: number;
   updatedBy?: string | null;
   updatedAt?: string | null;
-  provider: 'ollama' | 'openai-compatible' | 'disabled' | string;
+  provider: 'ollama' | 'openai-compatible' | 'disabled' | 'agy' | 'codex-cli' | 'claude-cli' | string;
   availableProviders: string[];
+  localCliEnabled?: boolean;
+  cliProviders?: AiCliProviderInfo[];
   ollama: {
     baseUrl: string;
     model: string;

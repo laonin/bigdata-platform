@@ -1,5 +1,6 @@
 import { request, ApiError } from './client';
 import type { Task, Draft, Version, FeatureLink, Watermark, Source, Folder, Lineage, Run, Batch, Worker, Plan, Impact } from '../pages/offline/model';
+import type { ScriptAssistantProvidersStatus } from '../pages/offline/ScriptAssistant';
 
 // Keep only a bounded, non-sensitive receipt for the rejected POST, never a failed follow-up read.
 export class PublishDenied extends ApiError {
@@ -63,4 +64,6 @@ export const offlineApi = {
   submit: (plan:Plan & {fingerprint:string}) => post<Impact>('/batches',plan),
   batch: (id:number,op:'pause'|'resume'|'retry'|'cancel',expected?:number) =>
     post('/batches/' + id + '/' + op + (op==='retry' && expected!==undefined?'?expected='+expected:'')),
+  scriptAssistantProviders: (signal?: AbortSignal) =>
+    request<ScriptAssistantProvidersStatus>(base + '/script-assistant/providers', { cache: 'no-store', signal }),
 };

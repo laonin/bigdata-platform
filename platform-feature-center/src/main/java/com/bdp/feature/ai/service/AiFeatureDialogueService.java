@@ -1,6 +1,8 @@
 package com.bdp.feature.ai.service;
 
 import com.bdp.common.exception.BdpException;
+import com.bdp.feature.ai.cli.LocalCliAssistantExecutor;
+import com.bdp.feature.ai.cli.LocalProviderPolicy;
 import com.bdp.feature.ai.config.AiProperties;
 import com.bdp.feature.ai.dto.*;
 import com.bdp.feature.ai.provider.FeatureLlmProvider;
@@ -67,6 +69,12 @@ public class AiFeatureDialogueService {
     private final com.bdp.feature.service.FeatureActorContext actor;
 
     private final com.bdp.datasource.service.DatasourceService datasources;
+    private LocalCliAssistantExecutor cliExecutor;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCliExecutor(LocalCliAssistantExecutor cliExecutor) {
+        this.cliExecutor = cliExecutor;
+    }
 
     public AiFeatureDialogueService(AiProperties properties,
                                     AiRuntimeConfigService runtimeConfigService,
@@ -174,6 +182,9 @@ public class AiFeatureDialogueService {
         resp.setLocalOnly(status.localOnly());
         resp.setProviderId(status.providerId());
         resp.setAvailableProviders(providerRouter.availableProviderIds());
+        boolean cliGateEnabled = properties.getLocalCli() != null && properties.getLocalCli().isEnabled();
+        resp.setLocalCliEnabled(cliGateEnabled);
+        resp.setCliProviders(cliExecutor != null ? cliExecutor.listCliProviders() : List.of());
         resp.setModelName(status.modelName());
         resp.setEndpointSummary(status.endpointSummary());
         resp.setConfigSource(configSource);
@@ -497,6 +508,11 @@ public class AiFeatureDialogueService {
                     null, System.currentTimeMillis()-startMs, null, null);
         } else {
             var bound = providerRouter.bindSnapshot(config);
+            if (LocalProviderPolicy.isCliProvider(bound.providerId())
+                    && (properties.getLocalCli() == null || !properties.getLocalCli().isEnabled())) {
+                throw new BdpException("AI_LOCAL_CLI_DISABLED",
+                        "Local CLI providers are disabled by machine policy.", 503);
+            }
             requireModelConsent(req, sessionId, expectedTurnCount, preferredDsId, preferredSink, preferredJobId,
                     config, bound, providerRouter.destination(config));
             var messages = buildPromptMessages(skill, metadata, knowledgeService.buildCompactPromptCatalog(20),

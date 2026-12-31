@@ -23,6 +23,7 @@ public class AiProperties {
 
     private OllamaConfig ollama = new OllamaConfig();
     private OpenAiConfig openai = new OpenAiConfig();
+    private LocalCliConfig localCli = new LocalCliConfig();
     private SessionConfig session = new SessionConfig();
     private SkillConfig skill = new SkillConfig();
     private OwnerConfig owner = new OwnerConfig();
@@ -33,6 +34,8 @@ public class AiProperties {
     public void setOllama(OllamaConfig ollama) { this.ollama = ollama; }
     public OpenAiConfig getOpenai() { return openai; }
     public void setOpenai(OpenAiConfig openai) { this.openai = openai; }
+    public LocalCliConfig getLocalCli() { return localCli; }
+    public void setLocalCli(LocalCliConfig localCli) { this.localCli = localCli == null ? new LocalCliConfig() : localCli; }
     public SessionConfig getSession() { return session; }
     public void setSession(SessionConfig session) { this.session = session; }
     public SkillConfig getSkill() { return skill; }
@@ -143,5 +146,40 @@ public class AiProperties {
 
         public String getResourcePath() { return resourcePath; }
         public void setResourcePath(String resourcePath) { this.resourcePath = resourcePath; }
+    }
+
+    /**
+     * Machine-level capability gate for controlled local CLI providers ({@code agy}, {@code codex-cli}, {@code claude-cli}).
+     * Disabled by default ({@code enabled = false}). Never exposes user-editable executable paths.
+     */
+    public static class LocalCliConfig {
+        private boolean enabled = false;
+        private int timeoutSeconds = 75;
+        private int maxConcurrency = 2;
+        private boolean agyEnabled = true;
+        private boolean codexEnabled = true;
+        private boolean claudeEnabled = true;
+        private String agyModel = "gemini-4-neon-medium";
+        private String codexModel = "codex-cli";
+        private String claudeModel = "claude-cli";
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public int getTimeoutSeconds() { return timeoutSeconds; }
+        public void setTimeoutSeconds(int timeoutSeconds) { this.timeoutSeconds = timeoutSeconds; }
+        public int getMaxConcurrency() { return maxConcurrency; }
+        public void setMaxConcurrency(int maxConcurrency) { this.maxConcurrency = maxConcurrency; }
+        public boolean isAgyEnabled() { return agyEnabled; }
+        public void setAgyEnabled(boolean agyEnabled) { this.agyEnabled = agyEnabled; }
+        public boolean isCodexEnabled() { return codexEnabled; }
+        public void setCodexEnabled(boolean codexEnabled) { this.codexEnabled = codexEnabled; }
+        public boolean isClaudeEnabled() { return claudeEnabled; }
+        public void setClaudeEnabled(boolean claudeEnabled) { this.claudeEnabled = claudeEnabled; }
+        public String getAgyModel() { return agyModel; }
+        public void setAgyModel(String agyModel) { this.agyModel = agyModel; }
+        public String getCodexModel() { return codexModel; }
+        public void setCodexModel(String codexModel) { this.codexModel = codexModel; }
+        public String getClaudeModel() { return claudeModel; }
+        public void setClaudeModel(String claudeModel) { this.claudeModel = claudeModel; }
     }
 }

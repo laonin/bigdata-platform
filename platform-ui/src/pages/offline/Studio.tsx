@@ -13,7 +13,7 @@ import { runCopy, runTiming } from './runTiming';
 import { instant, wallClock } from './scheduleTime';
 import { ScriptDiff, ScriptEditor, type EditorRangeReader, type ReplaceSelection, type ReturnToEditor } from './ScriptEditor';
 import { PublishReview, type PublishRetryInfo } from './PublishReview';
-import { ScriptAssistant } from './ScriptAssistant';
+import { ScriptAssistant, type ScriptAssistantProvidersStatus } from './ScriptAssistant';
 import { EditorRun } from './EditorRun';
 import { executionTarget, requestKey, reviewWholeScript, runText } from './editorRunPolicy';
 import { Properties } from './Properties';
@@ -133,6 +133,22 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     setFitQuery(false);
     setSizes(prev=>({...prev,result:Math.min(450,Math.max(105,n))}));
   };
+  const [assistantProviders, setAssistantProviders] = useState<ScriptAssistantProvidersStatus | null>(null);
+  const canUseAssistant = act('features:ai:dialogue');
+  useEffect(() => {
+    if (!canUseAssistant || typeof api.scriptAssistantProviders !== 'function') {
+      setAssistantProviders(null);
+      return;
+    }
+    const controller = new AbortController();
+    api.scriptAssistantProviders(controller.signal)
+      .then((res) => setAssistantProviders(res))
+      .catch(() => {
+        // Default remains Ollama-only when provider status endpoint is unavailable.
+      });
+    return () => controller.abort();
+  }, [canUseAssistant, scope]);
+
   const [maximized,maximize]=useState(false);
   const [panel,setPanel]=useState<'preview'|'history'|'query'>();
   const [query,setQuery]=useState<QueryResult>();
@@ -741,6 +757,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             {editable && <button className="bd-btn primary" title="Ctrl+S" disabled={data.busy || !current?.dirty} onClick={save}>
               <Save size={14}/>{t('common.save')}</button>}
             {editable && act('features:ai:dialogue') && <ScriptAssistant key={selected} task={task} source={source}
+              providersStatus={assistantProviders}
               readRange={()=>rangeReader.current ? rangeReader.current() : null}
               disabled={data.busy} onApply={(script,edit)=>{
                 if(edit) return replaceSelection.current?.(task.draft.script,edit)??false;

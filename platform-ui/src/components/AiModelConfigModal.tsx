@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Save,
   ShieldCheck,
+  Terminal,
   X,
 } from 'lucide-react';
 import { bdpApi, isAbortError } from '../api/client';
@@ -21,7 +22,7 @@ import type {
   AiStatusResponse,
 } from '../types/api';
 import { useI18n } from '../i18n/I18nContext';
-import {disclosure,modelDestination} from './AiModelConsent';
+import {disclosure,isCliProvider,modelDestination} from './AiModelConsent';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
 interface AiModelConfigModalProps {
@@ -101,7 +102,8 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
   }>({ ollama: '', 'openai-compatible': '' });
 
   // Form state
-  const [provider, setProvider] = useState<'ollama' | 'openai-compatible' | 'disabled'>('ollama');
+  type ProviderChoice = 'ollama' | 'openai-compatible' | 'disabled' | 'agy' | 'codex-cli' | 'claude-cli';
+  const [provider, setProvider] = useState<ProviderChoice>('ollama');
   const [verifyConnectivity, setVerifyConnectivity] = useState(true);
 
   // Ollama fields
@@ -124,8 +126,14 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
 
   const hydrateFromResponse = (cfg: AiModelConfigResponse, models: AiDiscoveredModel[]) => {
     setLoadedConfig(cfg);
-    const p =
-      cfg.provider === 'openai-compatible' || cfg.provider === 'disabled' ? cfg.provider : 'ollama';
+    const p: ProviderChoice =
+      cfg.provider === 'openai-compatible' ||
+      cfg.provider === 'disabled' ||
+      cfg.provider === 'agy' ||
+      cfg.provider === 'codex-cli' ||
+      cfg.provider === 'claude-cli'
+        ? cfg.provider
+        : 'ollama';
     setProvider(p);
     const olUrl = cfg.ollama.baseUrl || 'http://127.0.0.1:11434';
     const oaUrl = cfg.openai.baseUrl || '';
@@ -225,7 +233,7 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
     openaiKeyMode === 'keep';
 
   const reconcileInactiveProfilesFromConfig = (
-    nextProvider: 'ollama' | 'openai-compatible' | 'disabled',
+    nextProvider: ProviderChoice,
     cfg: AiModelConfigResponse | null,
   ) => {
     if (!cfg) return;
@@ -332,11 +340,13 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
     loadedConfig.environmentId===activeStatus.environmentId && loadedConfig.optVersion===activeStatus.optVersion &&
     provider===loadedConfig.provider && provider===activeStatus.providerId &&
     (provider==='ollama' ? ollamaBaseUrl===loadedConfig.ollama.baseUrl && ollamaModel===activeStatus.modelName :
-      openaiBaseUrl===loadedConfig.openai.baseUrl && openaiModel===activeStatus.modelName);
-  const destination=provider==='disabled'?'DISABLED':modelDestination(probeStatus??(activeUnchanged?activeStatus:null));
+      provider==='openai-compatible' ? openaiBaseUrl===loadedConfig.openai.baseUrl && openaiModel===activeStatus.modelName :
+      true);
+  const destination=provider==='disabled'?'DISABLED':isCliProvider(provider)?'MAY_LEAVE':modelDestination(probeStatus??(activeUnchanged?activeStatus:null));
+  const selectedCliInfo = (loadedConfig?.cliProviders || []).find((c) => c.providerId === provider) ?? null;
 
   const probeCandidateAndRefreshCatalog = async (updateBanner: boolean) => {
-    if (!loadedConfig || (provider !== 'ollama' && provider !== 'openai-compatible')) return;
+    if (!loadedConfig || provider === 'disabled') return;
     const { sessionEpoch, seq, signal } = startOperation();
     const testedProvider = provider;
     const testedSignature = currentFormCatalogSignature;
@@ -348,15 +358,17 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
       if (updateBanner) {
         setProbeStatus(st);
       }
-      const refreshedForProvider = (st.installedModels || []).filter((m) => m.providerId === testedProvider);
-      setDiscoveredModels((prev) => [
-        ...prev.filter((m) => m.providerId !== testedProvider),
-        ...refreshedForProvider,
-      ]);
-      setCatalogSignatureByProvider((prev) => ({
-        ...prev,
-        [testedProvider]: st.reachable ? testedSignature : '',
-      }));
+      if (testedProvider === 'ollama' || testedProvider === 'openai-compatible') {
+        const refreshedForProvider = (st.installedModels || []).filter((m) => m.providerId === testedProvider);
+        setDiscoveredModels((prev) => [
+          ...prev.filter((m) => m.providerId !== testedProvider),
+          ...refreshedForProvider,
+        ]);
+        setCatalogSignatureByProvider((prev) => ({
+          ...prev,
+          [testedProvider]: st.reachable ? testedSignature : '',
+        }));
+      }
       if (!updateBanner && !st.reachable) {
         setErrorMsg(st.message);
       }
@@ -391,7 +403,9 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
           ? saved.ollama.model
           : saved.provider === 'openai-compatible'
             ? saved.openai.model
-            : 'disabled';
+            : isCliProvider(saved.provider)
+              ? (saved.cliProviders || []).find((c) => c.providerId === saved.provider)?.modelName || saved.provider
+              : 'disabled';
       onNotify('success', t('ai.cfgSavedToast', { provider: saved.provider, model: activeModel }));
       await onSaved();
       if (modalSessionRef.current !== sessionEpoch || opSeqRef.current !== seq) return;
@@ -567,24 +581,36 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
               {(
                 [
                   {
-                    id: 'ollama' as const,
+                    id: 'ollama' as ProviderChoice,
                     title: t('ai.cfgProviderOllama'),
                     desc: t('ai.cfgProviderOllamaDesc'),
                     icon: Cpu,
+                    disabledCard: false,
                   },
                   {
-                    id: 'openai-compatible' as const,
+                    id: 'openai-compatible' as ProviderChoice,
                     title: t('ai.cfgProviderOpenai'),
                     desc: t('ai.cfgProviderOpenaiDesc'),
                     icon: Globe,
+                    disabledCard: false,
                   },
                   {
-                    id: 'disabled' as const,
+                    id: 'disabled' as ProviderChoice,
                     title: t('ai.cfgProviderDisabled'),
                     desc: t('ai.cfgProviderDisabledDesc'),
                     icon: PowerOff,
+                    disabledCard: false,
                   },
-                ] as const
+                  ...(loadedConfig?.localCliEnabled
+                    ? (loadedConfig.cliProviders || []).map((cli) => ({
+                        id: cli.providerId as ProviderChoice,
+                        title: cli.displayName,
+                        desc: `${cli.available ? t('ai.cfgCliDetected') : t('ai.cfgCliNotDetected')} · ${t('ai.cfgProviderCliDesc')}`,
+                        icon: Terminal,
+                        disabledCard: !cli.available && provider !== cli.providerId,
+                      }))
+                    : []),
+                ]
               ).map((item) => {
                 const Icon = item.icon;
                 const active = provider === item.id;
@@ -592,7 +618,7 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
                   <button
                     key={item.id}
                     type="button"
-                    disabled={busy || !configReady}
+                    disabled={busy || !configReady || item.disabledCard}
                     data-testid={`ai-provider-card-${item.id}`}
                     onClick={() => {
                       reconcileInactiveProfilesFromConfig(item.id, loadedConfig);
@@ -616,6 +642,29 @@ export const AiModelConfigModal: React.FC<AiModelConfigModalProps> = ({
               })}
             </div>
           </div>
+
+          {isCliProvider(provider) && (
+            <div
+              data-testid="ai-cli-config-disclosure"
+              className="rounded-xl p-3.5 border border-amber-300 bg-amber-50/90 text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100 space-y-2 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold inline-flex items-center gap-1.5">
+                  <Terminal className="w-3.5 h-3.5 shrink-0" />
+                  <span>{selectedCliInfo?.displayName || provider} · {selectedCliInfo?.modelName || provider}</span>
+                </span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${
+                  selectedCliInfo?.available
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35'
+                    : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/35'
+                }`}>
+                  {selectedCliInfo?.available ? t('ai.cfgCliDetected') : t('ai.cfgCliNotDetected')}
+                </span>
+              </div>
+              <p className="font-medium leading-relaxed">{t('ai.cfgCliCloudBanner')}</p>
+              <p className="text-[11px] text-amber-800/90 dark:text-amber-200/85">{t('ai.cfgCliFixedPathNotice')}</p>
+            </div>
+          )}
 
           {provider === 'ollama' && (
             <div className="space-y-3.5 pt-1">

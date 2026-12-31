@@ -4,6 +4,8 @@ import com.bdp.cluster.context.EnvironmentContextHolder;
 import com.bdp.cluster.context.EnvironmentContextResolver;
 import com.bdp.common.exception.BdpException;
 import com.bdp.common.security.SecretCipher;
+import com.bdp.feature.ai.cli.LocalCliAssistantExecutor;
+import com.bdp.feature.ai.cli.LocalProviderPolicy;
 import com.bdp.feature.ai.config.AiProperties;
 import com.bdp.feature.ai.dto.AiModelConfigResponse;
 import com.bdp.feature.ai.dto.AiModelConfigUpdateRequest;
@@ -53,7 +55,11 @@ public class AiRuntimeConfigService {
     public static final String SOURCE_SERVER_DEFAULT = "SERVER_DEFAULT";
     public static final String SOURCE_RUNTIME_OVERRIDE = "RUNTIME_OVERRIDE";
     public static final int MAX_MODEL_NAME_LENGTH = 64;
-    public static final Set<String> SUPPORTED_PROVIDERS = Set.of("ollama", "openai-compatible", "disabled");
+    public static final Set<String> SUPPORTED_PROVIDERS = Set.of(
+            "ollama", "openai-compatible", "disabled",
+            LocalProviderPolicy.PROVIDER_AGY,
+            LocalProviderPolicy.PROVIDER_CODEX_CLI,
+            LocalProviderPolicy.PROVIDER_CLAUDE_CLI);
     public static final Set<String> SUPPORTED_STRUCTURED_MODES = Set.of("json_schema", "json_object");
 
     public record OllamaSettings(
@@ -127,6 +133,12 @@ public class AiRuntimeConfigService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate writeTxTemplate;
+    private LocalCliAssistantExecutor cliExecutor;
+
+    @Autowired(required = false)
+    public void setCliExecutor(LocalCliAssistantExecutor cliExecutor) {
+        this.cliExecutor = cliExecutor;
+    }
 
     public AiRuntimeConfigService(AiProperties properties,
                                   SecretCipher secretCipher,
@@ -315,6 +327,9 @@ public class AiRuntimeConfigService {
         resp.setUpdatedAt(cfg.updatedAt());
         resp.setProvider(cfg.provider());
         resp.setAvailableProviders(availableProviders == null ? List.of() : new ArrayList<>(availableProviders));
+        boolean cliGateEnabled = properties.getLocalCli() != null && properties.getLocalCli().isEnabled();
+        resp.setLocalCliEnabled(cliGateEnabled);
+        resp.setCliProviders(cliExecutor != null ? cliExecutor.listCliProviders() : List.of());
 
         AiModelConfigResponse.OllamaProfileDto ol = new AiModelConfigResponse.OllamaProfileDto();
         ol.setBaseUrl(cfg.ollama().baseUrl());
@@ -496,6 +511,14 @@ public class AiRuntimeConfigService {
                                                       boolean requireActiveModel) {
         PersistedOverridePayload next = new PersistedOverridePayload();
         String provider = normalizeProvider(req.getProvider() != null ? req.getProvider() : currentEffective.provider());
+        if (LocalProviderPolicy.isCliProvider(provider)
+                && (properties.getLocalCli() == null || !properties.getLocalCli().isEnabled())) {
+            throw new BdpException(
+                    "AI_LOCAL_CLI_DISABLED",
+                    "Local CLI providers are disabled by machine policy (bdp.ai.local-cli.enabled=false).",
+                    400
+            );
+        }
         next.provider = provider;
 
         // 1. Ollama profile merge (only enforce model validity on active or explicitly patched profile)
@@ -591,6 +614,16 @@ public class AiRuntimeConfigService {
     }
 
     public void validateEffectiveEndpointPolicy(EffectiveAiConfig cfg) {
+        if (LocalProviderPolicy.isCliProvider(cfg.provider())) {
+            if (properties.getLocalCli() == null || !properties.getLocalCli().isEnabled()) {
+                throw new BdpException(
+                        "AI_LOCAL_CLI_DISABLED",
+                        "Local CLI providers are disabled by machine policy (bdp.ai.local-cli.enabled=false).",
+                        400
+                );
+            }
+            return;
+        }
         if ("ollama".equals(cfg.provider())) {
             var check = AiEndpointSecurityPolicy.validate(
                     cfg.ollama().baseUrl(),

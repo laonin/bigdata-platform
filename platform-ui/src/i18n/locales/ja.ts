@@ -1672,5 +1672,11 @@ export const ja: Record<TranslationKey, string> = {
   'ai.cfgRescanModels': 'モデルを再スキャン',
   'ai.cfgGroupOllama': '利用可能な Ollama モデル',
   'ai.cfgGroupOpenai': 'OpenAI 互換エンドポイント利用可能モデル',
+  'ai.cfgGroupLocalCli': 'ローカル CLI アシスタント（クラウドモデル・同意必須）',
+  'ai.cfgProviderCliDesc': 'サーバー固定許可リストの CLI 経由でクラウドモデルを呼び出し（通信・課金発生の可能性あり）',
+  'ai.cfgCliDetected': 'バイナリ検出済み',
+  'ai.cfgCliNotDetected': '未インストール',
+  'ai.cfgCliCloudBanner': 'クラウド送信・課金の告知：ローカル CLI バイナリ経由でも、プロンプトはクラウド上のモデルへ送信され、外部通信やクォータ・課金が発生する場合があります。失敗・タイムアウト時も他のプロバイダへ自動切替しません。',
+  'ai.cfgCliFixedPathNotice': '実行ファイルの場所はサーバーの固定許可リストから検出され、ユーザーによる任意パスの指定はできません。',
   'ai.cfgSelectToEnable': '── モデルを選択して AI を有効化 ──',
 };
