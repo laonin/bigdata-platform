@@ -15,10 +15,32 @@ import static com.bdp.offline.Tasks.*;
 public final class Tasks {
     private Tasks() {}
 
+    public enum QualityRule {
+        RETURNED_WARN, RETURNED_BLOCK, AFFECTED_WARN, AFFECTED_BLOCK;
+        @com.fasterxml.jackson.annotation.JsonCreator
+        public static QualityRule parse(JsonNode input) {
+            if (!input.isTextual()) throw new IllegalArgumentException("Expected a named quality rule");
+            return QualityRule.valueOf(input.textValue());
+        }
+        boolean returned() { return this==RETURNED_WARN || this==RETURNED_BLOCK; }
+        boolean block() { return this==RETURNED_BLOCK || this==AFFECTED_BLOCK; }
+    }
+
     public record Draft(String name, long folderId, String owner, String type, Long datasourceId, String script,
                         String cron, String zone, int priority, int timeoutSeconds, int maxRetries, int retrySeconds,
                         boolean exponential, int maxParallel, boolean idempotent, Map<String,String> params,
-                        String description, String tags, List<Dag.Edge> edges, boolean confirmed) {
+                        String description, String tags, List<Dag.Edge> edges, boolean confirmed,
+                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                        QualityRule qualityRule) {
+        // Preserve the pre-rule constructor and serialisation for existing drafts and editor trials.
+        public Draft(String name, long folderId, String owner, String type, Long datasourceId, String script,
+                     String cron, String zone, int priority, int timeoutSeconds, int maxRetries, int retrySeconds,
+                     boolean exponential, int maxParallel, boolean idempotent, Map<String,String> params,
+                     String description, String tags, List<Dag.Edge> edges, boolean confirmed) {
+            this(name,folderId,owner,type,datasourceId,script,cron,zone,priority,timeoutSeconds,maxRetries,retrySeconds,
+                    exponential,maxParallel,idempotent,params,description,tags,edges,confirmed,null);
+        }
+
         public Draft {
             params = params == null ? Map.of() : Map.copyOf(params);
             edges = edges == null ? List.of() : List.copyOf(edges);

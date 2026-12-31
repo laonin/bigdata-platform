@@ -64,6 +64,8 @@ public class TaskService {
                 d.type()!=null && d.timeoutSeconds()>0 && d.timeoutSeconds()<=86400 &&
                 d.maxParallel()>0 && d.maxParallel()<=128 && d.maxRetries()>=0 && d.maxRetries()<=20 &&
                 d.retrySeconds()>=0 && d.retrySeconds()<=86400 && d.edges().size()<=1024,"INVALID_TASK");
+        check(d.qualityRule()==null || Set.of("DORIS_SQL","MYSQL_SQL","STARROCKS_SQL").contains(d.type()),
+                "UNSUPPORTED_QUALITY_RULE");
         check(!SECRET.matcher(store.json(d)).find(),"SECRET_IN_SNAPSHOT");
         store.requireFolder(env,d.folderId());
         if ("SHELL".equals(d.type())) {

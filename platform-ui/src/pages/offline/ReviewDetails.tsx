@@ -1,3 +1,4 @@
+import {quality,qualityLabel} from './quality';
 import { useI18n } from '../../i18n/I18nContext';
 import { configChanges, decisionKeys, tableAddress, taskLabel, type Catalog, type Draft } from './model';
 
@@ -10,7 +11,8 @@ export function TableAddress({value}:{value:string}) {
 }
 
 export function SettingsDiff({before,after,catalog}:{before:Draft;after:Draft;catalog:Catalog}) {
-  const {t}=useI18n();
+  const {t,locale}=useI18n();
+  const q=quality[locale], ruleChanged=before.qualityRule!==after.qualityRule;
   const changes=configChanges(before,after);
   const edges=(draft:Draft)=>draft.edges.map(edge=>taskLabel(catalog.tasks,edge.upstreamId)+' · #'+edge.upstreamId+
     ' (T'+edge.cycleOffset+') · '+t(decisionKeys[edge.decision])).sort();
@@ -24,8 +26,9 @@ export function SettingsDiff({before,after,catalog}:{before:Draft;after:Draft;ca
     return value ?? '—';
   };
   return <section className="space-y-2">
-    <h3 className="bd-caption">{t('off.basic')} · {t('perm.changed')} {changes.length + params.length +
+    <h3 className="bd-caption">{t('off.basic')} · {t('perm.changed')} {changes.length + Number(ruleChanged) + params.length +
       a.filter(x=>!b.includes(x)).length+b.filter(x=>!a.includes(x)).length}</h3>
+    {ruleChanged && <p>{q.title} · {qualityLabel(q,before.qualityRule)} → {qualityLabel(q,after.qualityRule)}</p>}
     {changes.map(({key,label,before,after})=><div key={key} className="bd-grid">
       <strong>{t(label)}</strong><span>{present(key,before)} → {present(key,after)}</span></div>)}
     {a.filter(x=>!b.includes(x)).map(e=><div key={e} className="text-rose-700 dark:text-rose-300">− {e}</div>)}

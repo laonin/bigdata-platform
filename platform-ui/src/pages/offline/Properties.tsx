@@ -1,4 +1,5 @@
 import {folderCopy} from './folderCopy';
+import {countable,quality,qualityLabel,qualityRules} from './quality';
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
@@ -9,6 +10,7 @@ type Props = {alternative?:string;errors?:Record<string,string>;cycle:number[];t
 /** 編輯草稿的排程、來源和依賴偏移，透過父層更新當前頁籤，已發佈版本不受影響。 */
 export function Properties({alternative,errors={},cycle,task,catalog,editable,update,code}: Props) {
   const { t,locale } = useI18n();
+  const q=quality[locale];
   const { act,has } = usePermission();
   const note=(field:string)=>errors[field] && <span role="alert" className="bd-error">{errors[field]}</span>;
   const draft = task.draft;
@@ -43,7 +45,7 @@ export function Properties({alternative,errors={},cycle,task,catalog,editable,up
       <label className="bd-label">{t('off.type')}<select value={draft.type} onChange={e => {
         const type = engines.find(x => x === e.target.value);
         if (type) update({type,datasourceId:null,confirmed:false});
-      }}>{engines.filter(x => x !== 'SHELL' || act('scheduler:task:shell')).map(x => <option key={x}>{x}</option>)}</select></label>
+      }}>{engines.filter(x => x !== 'SHELL' || act('scheduler:task:shell')).map(x => <option key={x} disabled={!!draft.qualityRule&&!countable(x)}>{x}</option>)}</select></label>
       {(draft.type.endsWith('_SQL') || draft.type==='PYTHON') && <div className="bd-label"><label htmlFor="studio-source">{t('off.source')}</label>
         {note('source')}<select id="studio-source" data-field="source" aria-invalid={!!errors.source} className="bd-source" value={draft.datasourceId ?? ''} onChange={e => update({datasourceId:Number(e.target.value) || null,confirmed:false})}>
           <option value="">{t(sources.length ? 'off.select' : 'off.empty')}</option>
@@ -75,6 +77,14 @@ export function Properties({alternative,errors={},cycle,task,catalog,editable,up
           <label className="bd-row"><input type="checkbox" aria-describedby="bd-retry-terms" checked={draft.idempotent} onChange={e => update({idempotent:e.target.checked})}/>{t('off.idempotent')}</label>
           <p id="bd-retry-terms" className="bd-muted">{t('ux.retryTerms')}</p>
           {draft.type.endsWith('_SQL') && <p className="bd-muted">{t('ux.retrySql')}</p>}
+          {countable(draft.type) && <label className="bd-label">{q.title}
+            <select data-testid="quality-rule" value={draft.qualityRule??''}
+              onChange={e=>update({qualityRule:qualityRules.find(r=>r===e.target.value)})}>
+              <option value="">{q.off}</option>
+              {qualityRules.map(r=><option key={r} value={r}>{qualityLabel(q,r)}</option>)}
+            </select>
+            {draft.qualityRule && <span className="bd-muted">{qualityLabel(q,draft.qualityRule)} · {q.policy}</span>}
+          </label>}
         </div>
       </details>
       <details><summary className="bd-caption cursor-pointer py-1">{t('off.params')}</summary>

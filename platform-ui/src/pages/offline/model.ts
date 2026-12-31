@@ -5,7 +5,13 @@ export interface Dependency {
   upstreamId:number; cycleOffset:number;
   decision:'AUTO_CONFIRMED'|'AUTO_SUGGESTED'|'MANUAL_PINNED'|'MANUAL_EXCLUDED';
 }
+export type QualityRule='RETURNED_WARN'|'RETURNED_BLOCK'|'AFFECTED_WARN'|'AFFECTED_BLOCK';
+export interface RowStats {
+  resultSet:'PRESENT'|'NONE'|'UNKNOWN'; returnedRows?:string|null; affectedRows?:string|null;
+  rule?:QualityRule|null; outcome?:'PASS'|'ZERO'|'UNKNOWN'|null;
+}
 export interface Draft {
+  qualityRule?:QualityRule;
   name:string; folderId:number; owner:string; type:Engine; datasourceId:number|null; script:string;
   cron:string; zone:string; priority:number; timeoutSeconds:number; maxRetries:number; retrySeconds:number;
   exponential:boolean; maxParallel:number; idempotent:boolean; params:Record<string,string>;
@@ -28,6 +34,7 @@ export interface Lineage {
   added:Dependency[]; removed:Dependency[]; multiple:Record<string,number[]>; unresolved:string[];
 }
 export interface Run {
+  rowStats?:RowStats|null;
   id:number; taskId:number; versionNo:number; slot:string; batchId:number|null; bizTime:number;
   state:string; attemptNo:number; createdAt:number; updatedAt:number; reason:string|null;
   hiveInterrupted?:boolean; firstDispatchAt?:number|null; attemptStartedAt?:number|null; attemptFinishedAt?:number|null;
