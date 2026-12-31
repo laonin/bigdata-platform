@@ -106,7 +106,7 @@ type ChatNote = {
 
 interface FeatureStudioPageProps {
   clusters?: import('../types/api').ClusterItem[];
-  notes?: {manual?:string;chat?:string;lastSession?:string;chats?:Map<string,ChatNote>;review?:RuleMemory;resumeManual?:boolean;returnToLookup?:boolean;returnToJob?:boolean};
+  notes?: {manual?:string;manualOrigin?:string;chat?:string;lastSession?:string;chats?:Map<string,ChatNote>;review?:RuleMemory;resumeManual?:boolean;returnToLookup?:boolean;returnToJob?:boolean};
   lookupPage?:()=>void;
   sourcesPage?:()=>void;
   jobsPage?:()=>void;
@@ -1141,7 +1141,14 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         onNotify('success', t('ux.ajRegistered', { code: created.featureCode }), t(lifecycleHint(created,visibleJobs)));
       }
       if (ai) clearAiDraftState();
-      else {setDraft(null);setReviewing(false);if(notes)delete notes.review;}
+      else {
+        setDraft(null);
+        setReviewing(false);
+        if (notes) {
+          delete notes.review;
+          if (notes.manual === prompt) delete notes.manualOrigin;
+        }
+      }
       setSubTab('registry');
       setInspectState({ feature: created, tab: result.kind === 'backfill_failed' ? 'scripts' : 'query' });
       await onRefreshFeatures();
@@ -1181,6 +1188,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   };
 
   const applyPreset = (preset: (typeof TEMPLATE_PRESETS)[number]) => {
+    if (notes) delete notes.manualOrigin;
     setPrompt(t(preset.promptKey));
     setSelectedLookups([]);
     setRate(undefined);
@@ -2701,7 +2709,14 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 <textarea id="rule-prompt" rows={3}
                     value={prompt}
                     onChange={(e) => {
-                      setPrompt(e.target.value);
+                      const next = e.target.value;
+                      if (notes) {
+                        // promptDirty also covers untouched templates and transferred designs.
+                        // Warn only for edits in this field, including across workspace navigation.
+                        const origin = notes.manualOrigin ?? prompt;
+                        notes.manualOrigin = next === origin ? undefined : origin;
+                      }
+                      setPrompt(next);
                       setPromptDirty(true);
                     }}
                     placeholder={t('feat.formRequirementPlaceholder')}

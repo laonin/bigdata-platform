@@ -50,6 +50,7 @@ import { ToastContainer, type ToastMessage } from './components/Toast';
 import {ModuleBoundary} from './components/ModuleBoundary';
 import { ThemeToggle } from './components/ThemeToggle';
 import { CommandPalette } from './components/CommandPalette';
+import { useManualEnvironmentSwitch } from './pages/features/useManualEnvironmentSwitch';
 import { useModalBehavior } from './hooks/useModalBehavior';
 import { ClusterOpsPage } from './pages/ClusterOpsPage';
 const DatasourcesPage = React.lazy(() => import('./pages/DatasourcesPage').then(mod => ({default: mod.DatasourcesPage})));
@@ -516,7 +517,7 @@ export default function App() {
     if (currentUser && pendingEnvironments) void refreshEnvironments();
   }, [currentUser, pendingEnvironments, envGeneration, refreshEnvironments]);
 
-  const handleSwitchEnvironment = useCallback(
+  const switchAfterManualCheck = useCallback(
     (nextEnvCode: string) => {
       if (!nextEnvCode || nextEnvCode === activeEnvCode) return;
       const envMeta = environments.find((e) => e.envCode === nextEnvCode && e.status === 'ACTIVE');
@@ -530,6 +531,10 @@ export default function App() {
       else change();
     },
     [activeEnvCode, applyEnvironment, environments, notify, t],
+  );
+
+  const { handleSwitchEnvironment, manualSwitchDialog } = useManualEnvironmentSwitch(
+    requirements, queryScope, activeEnvCode, environments, switchAfterManualCheck,
   );
 
   // Pure Read-Only Ops Refresh (safe for VIEWER & Auto-Refresh)
@@ -1447,6 +1452,7 @@ export default function App() {
           </div>
         </div>,document.body)}
 
+      {manualSwitchDialog}
       <CommandPalette
         key={envGeneration}
         open={commandOpen}
