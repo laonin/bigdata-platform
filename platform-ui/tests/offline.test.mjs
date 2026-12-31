@@ -170,6 +170,20 @@ test('V6 replay rejection explains how to preview a new date-scoped backfill wit
   assert.match(text,/business date/i);
 });
 
+test('historical plan advice requires the exact API rejection and a deliberate new date range',async ()=>{
+  const {ApiError}=await import('../src/api/client.ts');
+  const {overlapMessage}=await import('../src/pages/offline/batchReview.ts');
+  const reject=(status,code='UPSTREAM_PLAN_UNVERIFIED')=>new ApiError('private content',code,{},status);
+  for(const [locale,date] of [['zh-TW','業務日期'],['zh-CN','业务日期'],['en','business date'],['ja','業務日']]){
+    const advice=overlapMessage(reject(409),locale);
+    assert.ok(advice.includes(date));
+    assert.ok(!advice.includes('private content'));
+    assert.equal(overlapMessage(reject(403),locale),undefined);
+    assert.equal(overlapMessage(reject(409,'UNKNOWN'),locale),undefined);
+    assert.equal(overlapMessage(new Error('UPSTREAM_PLAN_UNVERIFIED'),locale),undefined);
+  }
+});
+
 test('five-step backfill wizard invalidates old preview and submits only confirmed fingerprint',async t => {
   const done=t.mock.fn(),submit=t.mock.method(offlineApi,'submit',async () => ({}));
   let version=0;
