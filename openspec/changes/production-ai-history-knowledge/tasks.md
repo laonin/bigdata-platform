@@ -42,3 +42,5 @@
 - [x] R205 核對逐筆折算的自然語序、時窗、限制與後續改口，見 docs/ux-review/r205/matrix.md。
 
 - [x] QA204-Undo 區分原句與編譯日窗整理稿，見 docs/ux-review/qa204-undo/matrix.md。
+
+- [x] QA210 每日逐筆折算的詞彙與語序，含規則、來源不符及 H2 平台多輪驗收，見 docs/ux-review/qa210-phrases/matrix.md。

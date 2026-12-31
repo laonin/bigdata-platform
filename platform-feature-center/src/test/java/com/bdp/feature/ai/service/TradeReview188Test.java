@@ -310,4 +310,69 @@ class TradeReview188Test {
         var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true);
         if(out!=null) assertNull(review(text,"zh-TW",out,null).validatedIntent());
     }
+
+    @ParameterizedTest
+    @CsvSource(delimiter='|',value={
+            "能不能做個特徵，按渠道分組來看過去233天的存款，並且逐筆換算為美元後將金額加總？|channel|233|DEPOSIT|SUM",
+            "新增特徵：按渠道分組，逐筆換算為美元後取單筆最小值，統計過去271日的入金。|channel|271|DEPOSIT|MIN",
+            "做个特征，取最近235天，逐笔换算为美元后取单笔最小值，针对提款且按渠道分组。|channel|235|WITHDRAW|MIN",
+            "请帮我新增一个特征：针对存款，统计近12天的数据，依用户与渠道分组，逐笔折算成美元后把金额合计。|user_id,channel|12|DEPOSIT|SUM",
+            "我想建立一個特徵。就提款而言，請按用戶分組，取最近68天，每一筆都換算成美元，再取其中的最大值。|user_id|68|WITHDRAW|MAX",
+            "帮我配置特征：统计最近8日的充值交易，按用户分组后，将每笔金额换算成USD，再求金额最小值。|user_id|8|DEPOSIT|MIN"})
+    void reorderedRequestsCompile(String text,String keys,int days,String direction,String metric) {
+        compositionalDailyFx(text,keys,days,direction,metric);
+    }
+
+    @Test void conversationalWordingCannotSupplyMissingMetadata(){
+        String text="新增特征：按渠道分组，针对取款，取最近15日，每笔折算为美元后把金额加总";
+        var proposal=UsdWithdrawalRule.parse(text,"zh-CN",ctx,22L,null,true);
+        assertNotNull(review(text,"zh-CN",proposal,null).validatedIntent());
+        assertEquals("CLARIFY",UsdWithdrawalRule.parse(text,"zh-CN",ctx,999L,null,true).getAction());
+        ctx.getKafkaSources().get(0).setCandidateDimensions(List.of("user_id"));
+        assertEquals("CLARIFY",UsdWithdrawalRule.parse(text,"zh-CN",ctx,22L,null,true).getAction());
+        assertNull(review(text,"zh-CN",proposal,null).validatedIntent());
+        ctx.getKafkaSources().get(0).setCandidateDimensions(List.of("channel"));
+        ctx.setHbaseLookups(List.of());
+        assertEquals("CLARIFY",UsdWithdrawalRule.parse(text,"zh-CN",ctx,22L,null,true).getAction());
+    }
+
+    @Test void distinctPhrasesCanMoveWithoutChangingBusinessTerms(){
+        for(var simple:List.of(false,true))for(var metric:List.of("SUM","MAX","MIN")){
+            var aggregate=switch(metric){
+                case "SUM" -> simple ? "把金额加总" : "將金額合計";
+                case "MAX" -> simple ? "求单笔最高金额" : "取最大值";
+                default -> simple ? "求最小值" : "取單筆最低金額";
+            };
+            var parts= simple
+                ? List.of("针对提现","取过去17天的数据","按用户分组","逐笔换算成美元",aggregate)
+                : List.of("只看存款","統計最近17日","按渠道分組","每筆折算為美元",aggregate);
+            for(int i=0;i<5;i++)for(int j=i+1;j<5;j++)for(int k=0;k<3;k++)for(int l=0;l<3;l++){
+                if(k==l) continue;
+                var order=new java.util.ArrayList<>(List.of(parts.get(k),parts.get(l),parts.get(3-k-l)));
+                order.add(i,parts.get(3));order.add(j,parts.get(4));
+                String text=(simple?"帮我做个特征：":"請新增特徵：")+String.join("，",order);
+                var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true);
+                assertNotNull(out,text);
+                var result=review(text,"zh-TW",out,null);
+                var intent=result.validatedIntent();
+                assertNotNull(intent,text+" "+result.assistantReply());
+                assertEquals(metric,intent.getMetricType());
+                assertEquals(simple?"WITHDRAW":"DEPOSIT",intent.getFilterBizType());
+                assertEquals(List.of(simple?"user_id":"channel"),intent.getDimensions());
+                assertEquals(17*86400L,intent.getWindowSizeSeconds());
+                assertTrue(intent.isUseFxConversion());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"只收成功的","排除存款","不按用户","但不换汇","只统计大额","金额大于20","另按国籍分组",
+            "且按用户分组","近3天","不含今天","或者入金","且只看提现","精确过去72小时","且按渠道分组",
+            "逐笔折算成美元","先加总金额","另求最高值","并且排除部分渠道","再换算为港币","每小时一次"})
+    void neverStripExtraScope(String clause) {
+        String text="新增特征：针对提现，"+clause+"，按渠道分组，取最近3天，逐笔折算成美元后将金额加总。";
+        assertNull(DailyFxPhrase.parse(UsdWithdrawalRule.compact(text)));
+        var out=UsdWithdrawalRule.parse(text,"zh-CN",ctx,22L,null,true);
+        if(out!=null)assertNull(review(text,"zh-CN",out,null).validatedIntent());
+    }
 }

@@ -1269,6 +1269,34 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void dailyFxPhraseOrderingSurvivesBindingCompilationAndEdits() throws Exception {
+        MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Rules only");});
+        var cases=List.of(
+            List.of("zh-TW","能不能做個特徵，按渠道分組來看過去233天的存款，並且逐筆換算為美元後將金額加總？","DEPOSIT","SUM","233"),
+            List.of("zh-TW","新增特徵：按渠道分組，逐筆換算為美元後取單筆最小值，統計過去271日的入金。","DEPOSIT","MIN","271"),
+            List.of("zh-CN","做个特征，取最近235天，逐笔换算为美元后取单笔最小值，针对提款且按渠道分组。","WITHDRAW","MIN","235"),
+            List.of("zh-CN","请新增一个特征：针对充值，取最近22天，按渠道分组，每笔折算成美元再求单笔最高金额。","DEPOSIT","MAX","22"));
+        for(var row:cases){
+            var session=createSession(row.get(0));
+            var response=scoped(session,0,row.get(1),null,true);
+            assertEquals("READY_FOR_DRAFT",response.path("status").asText(),response.path("assistantReply").asText());
+            assertTrue(response.hasNonNull("draft"));
+            var draft=response.path("compiledDraftRequest");
+            assertEquals(List.of("channel"),objectMapper.convertValue(draft.path("dimensions"),List.class));
+            assertEquals(row.get(2),draft.path("filterTypeValue").asText());
+            assertEquals(row.get(3),draft.path("metricType").asText());
+            assertEquals(Long.parseLong(row.get(4))*86400L,draft.path("windowSizeSeconds").asLong());
+            assertEquals("usd_rate",draft.path("fxQualifier").asText());
+            var revised=scoped(session,1,"改成最近7天，其他不变。",null,true);
+            var update=revised.path("compiledDraftRequest");
+            assertEquals(7*86400L,update.path("windowSizeSeconds").asLong(),revised.path("assistantReply").asText());
+            for(var key:List.of("dimensions","filterTypeValue","metricType","fxQualifier"))
+                assertEquals(draft.get(key),update.get(key),key);
+            assertFalse(scoped(session,2,"再加條件，只計成功訂單。",null,true).hasNonNull("draft"));
+        }
+    }
+
+    @Test
     void rulesOnlyKeepsDayTermsWhenChangingToMinutes() throws Exception {
         MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Rules only");});
         var session=createSession("zh-TW");
