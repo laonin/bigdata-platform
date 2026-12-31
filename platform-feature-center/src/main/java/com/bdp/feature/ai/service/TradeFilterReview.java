@@ -1,0 +1,85 @@
+package com.bdp.feature.ai.service;
+
+import com.bdp.feature.ai.dto.UnsupportedConstraint;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
+import static com.bdp.feature.ai.service.AiLocalizedTextBuilder.msg;
+
+/**
+ * Unsupported row operations in Chinese trade requests. These are diagnostic only:
+ * never remove a predicate to obtain a compilable request or use a label as a field.
+ */
+record TradeFilterReview(String message, List<UnsupportedConstraint> constraints) {
+    private static final String INPUT = "(?:原(?:始)?|[來来]源|交易|支付|入[賬账])[幣币](?:[別别種种])?";
+    private static final String RESTRICT = "(?:只|[僅仅])(?:算|看|要|限|[計计]入?|保留|包含|[統统][計计])";
+    private static final String COMPARISON = "(?:[大小高低多][於于]|超[過过]|至少|最多|不[足滿满]|"
+            + "達到|达到|[滿满]|[門门][檻槛]|[<>≤≥]|[0-9一二三四五六七八九十百千萬万兩两]+(?:元)?以[上下])";
+    private static final String BEFORE = "(?:" + INPUT + "(?:金[額额])?|原[額额]|(?:折算?|[換换]算|[換换][匯汇])前)";
+    private static final String HOUR = "(?:[0-9]{1,2}:[0-9]{2}|[0-9一二三四五六七八九十兩两]{1,3}(?:[點点]|[時时](?![間间])))";
+    private static final String REGION = "(?:地[區区]|[區区]域|地域|所在地|[國国]家|[境海][內内外]|[臺台][灣湾]|香港|澳[門门]|"
+            + "[歐欧]洲|[亞亚]洲|美[國国]|[東东]南[亞亚]|大[陸陆]|[註注][冊册]地|[華华][東东南北西中]|[國国][內内外])";
+    private static final String NEAR = "[^,;。!?]{0,10}";
+
+    // Keep a conservative acknowledgement separate from parsing the executable proposal.
+    // A cancelled conversion and ticker prefixes like USDT do not establish a USD target.
+    private static final Pattern UNCERTAIN_USD = Pattern.compile(
+            "(?:取消|別|别|不(?:要|需(?:要)?|再|得|用|做)?)(?:折|[換换]算)"
+            + "|(?:折(?:合|算)?|[換换]算)(?:[為为成]|到)?(?:usd[a-z]|u(?!sd)[a-z])");
+
+    private enum Condition {
+        INPUT_CURRENCY(INPUT + "(?:[為为是]|等[於于]|[=限]|不[為为是]|屬於|属于|在|[篩筛][選选])"
+                + "|" + RESTRICT + "(?:交易)?(?:以)?" + INPUT + "(?:[a-z]{3,6}|[歐欧美日]元)",
+                "來源幣別篩選", "来源币种筛选", "元通貨の絞り込み", "source currency filtering"),
+        BEFORE_FX(BEFORE + NEAR + COMPARISON,
+                "折算前的原幣金額門檻", "折算前的原币金额门槛", "換算前の原通貨金額のしきい値", "pre-conversion amount threshold"),
+        DEDUP("去重|[刪删]除重[複复]|[過过][濾滤]重[複复]|[排剔]除重[複复]|不重[複复]|"
+                + "(?:同一|相同|重[複复]|[訂订][單单]|流水)" + NEAR + "(?:只|[僅仅])(?:算|[計计](?:入|算)?|留|保留)(?:[一1]次|[一1][筆笔]|首|最新|最早|第一)",
+                "交易去重", "交易去重", "取引の重複排除", "transaction deduplication"),
+        EXCLUDE("(?:排除|剔除|去掉|不含|不包含|不[計计]入?|不要算|不算|忽略|[過过][濾滤]掉)"
+                + "(?!入金|出金|提款|提[現现]|存款|充值|重[複复]|失[敗败]|成功)"
+                + NEAR + "(?:退款|退回|退[單单]|[沖冲]正|手[續续][費费]|[內内]部|[測测][試试]|[異异]常|"
+                + "取消|[機机]器人|名[單单]|[賬账帳][戶户]|[關关][聯联]|[轉转][帳賬账]|[贈赠]金|[紅红]包|交易|[訂订][單单])"
+                + "|(?:退款|[沖冲]正|[內内]部|[測测][試试])" + NEAR + "(?:不要算|不算|排除|剔除)",
+                "按條件排除交易", "按条件排除交易", "条件による取引除外", "conditional transaction exclusions"),
+        INTRADAY(HOUR + "(?:至|到|[-~–—])|(?:每天|每日|[僅仅]限|只看|只算|[時时]段)" + NEAR + HOUR
+                + "|(?:早上|凌晨|上午|中午|下午|晚上|夜[間间]|白天|[營营][業业][時时][間间])",
+                "日內時段篩選", "日内时段筛选", "日中の時間帯の絞り込み", "time-of-day filtering"),
+        GEOGRAPHY("(?:" + RESTRICT + "|限於|限于|限定|來自|来自|排除)" + NEAR + REGION
+                + "|" + REGION + "(?:[為为是]|[=限]|[篩筛][選选]|[過过][濾滤]|[碼码][為为])",
+                "地域篩選", "地域筛选", "地域の絞り込み", "geographic filtering");
+
+        private final Pattern pattern;
+        private final String tw, cn, ja, en;
+
+        Condition(String expression, String tw, String cn, String ja, String en) {
+            this.pattern = Pattern.compile(expression);
+            this.tw = tw;
+            this.cn = cn;
+            this.ja = ja;
+            this.en = en;
+        }
+    }
+
+    static TradeFilterReview read(String text, String locale) {
+        var unsupported = new ArrayList<UnsupportedConstraint>();
+        var labels = new ArrayList<String>();
+        for (var condition : Condition.values()) {
+            if (!condition.pattern.matcher(text).find()) continue;
+            String label = msg(locale, condition.tw, condition.cn, condition.ja, condition.en);
+            labels.add(label);
+            unsupported.add(new UnsupportedConstraint(label, condition.name(), msg(locale,
+                    "目前無法套用此條件。", "当前无法应用此条件。", "この条件には未対応です。", "This condition is not supported.")));
+        }
+        if (labels.isEmpty()) return null;
+        boolean usd = TradeIntentCheck.conversionRequested(text) && !UNCERTAIN_USD.matcher(text).find();
+        String fx = usd ? msg(locale,
+                "已識別折算為 USD。", "已识别折算为 USD。", "USD 換算の指定を認識しました。", "USD conversion was requested. ") : "";
+        String reason = msg(locale, "目前無法套用", "当前无法应用", "未対応の条件は ", "Unsupported conditions include ")
+                + String.join("en".equals(locale) ? ", " : "、", labels) + msg(locale,
+                "。未省略條件，未產稿。", "。未省略条件，未生成草稿。",
+                " です。条件は省略せず、下書きは作成していません。", ". No conditions were dropped. No draft was created.");
+        return new TradeFilterReview(fx + reason, List.copyOf(unsupported));
+    }
+}

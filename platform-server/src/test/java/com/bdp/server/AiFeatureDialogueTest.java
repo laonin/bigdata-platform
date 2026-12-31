@@ -1273,6 +1273,25 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void tradePredicatesRetainTheirRoleAtTheDialogueBoundary() throws Exception {
+        MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Rules only");});
+        for (var row : List.of(
+                List.of("zh-TW", "可以幫我配一個特徵嗎？抓近266天的資料，按用戶分組後逐筆換算為美元後取單筆最小值，只看提款就好，只算原幣是歐元的", "來源幣別", "USD"),
+                List.of("zh-CN", "按用户统计近38天的入金单笔最低金额，逐笔折U，单笔原币金额至少要满两百", "折算前", "USD"),
+                List.of("zh-TW", "按渠道統計近8日的存款總額，逐筆折U，同一訂單只算一次，排除退款", "去重", "排除"),
+                List.of("zh-CN", "按渠道统计近8日的提款总额，逐笔折U，仅限香港，每天9点到12点", "地域", "日内"))) {
+            String locale = row.get(0);
+            var response = scoped(createSession(locale), 0, row.get(1), null, true, locale);
+            String reply = response.path("assistantReply").asText();
+            assertEquals("NEEDS_CLARIFICATION", response.path("status").asText(), reply);
+            assertFalse(response.hasNonNull("draft"));
+            assertFalse(response.hasNonNull("compiledDraftRequest"));
+            assertTrue(reply.contains(row.get(2)) && reply.contains(row.get(3)), reply);
+            assertFalse(reply.matches("(?s).*(原币不折算|原幣不折算|改為換算|改为换算|[？?]).*"), reply);
+        }
+    }
+
+    @Test
     void naturalScopeLabelsCompileLikeTheirShortForms() throws Exception {
         MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Rules only");});
         var pairs=List.of(

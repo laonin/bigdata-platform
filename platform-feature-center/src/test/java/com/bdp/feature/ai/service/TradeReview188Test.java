@@ -389,6 +389,64 @@ class TradeReview188Test {
         if(out!=null)assertNull(review(text,"zh-TW",out,null).validatedIntent());
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter='|',value={
+        "可以幫我配一個特徵嗎？抓近266天的資料，按用戶分組後逐筆換算為美元後取單筆最小值，只看提款就好，只算原幣是歐元的|zh-TW|來源幣別",
+        "按用户统计近38天的入金单笔最低金额，逐笔折U，单笔原币金额至少要满两百|zh-CN|折算前",
+        "近10日按渠道分组，只看存款，逐笔折U后取最大值，只保留原始币种为日元的记录|zh-CN|来源币种",
+        "按用戶統計最近5日的出金總額，逐筆折U，換算前單筆金額需大於500|zh-TW|折算前"})
+    void explicitUsdWithInputRestrictions(String request,String locale,String reason){
+        var out=UsdWithdrawalRule.parse(request,locale,ctx,22L,null,true);
+        var result=review(request,locale,out,null);
+        assertEquals("NEEDS_CLARIFICATION",result.status());
+        assertNull(result.validatedIntent());
+        assertTrue(result.assistantReply().contains(reason),result.assistantReply());
+        assertTrue(result.assistantReply().contains("USD"));
+        assertFalse(result.assistantReply().matches("(?s).*(原币不折算|原幣不折算|改為換算|改为换算|[？?]).*"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter='|',value={
+        "交易流水號相同只計一次|去重","同一筆訂單只留最新一筆|去重","按订单号去重|去重","重复交易只算一次|去重",
+        "排除內部轉帳|排除","退款的不要算|排除","不計入測試帳戶|排除","剔除沖正交易|排除",
+        "每天只算上午九點至下午五點|日內","只留每日09:30到11:00|日內","只要夜間交易|日內","只统计每日8点到18点|日內",
+        "僅限台灣地區|地域","只看香港用戶|地域","只要境外交易|地域","地域限上海|地域",
+        "同一订单号只计算一笔|去重","按交易流水去重|去重","排除机器人下单|排除","不要算內部轉賬|排除",
+        "只计注册地为华东的用户|地域","仅统计北京时间10:00至17:00|日內"})
+    void ignoredRestrictionStillBlocksACompleteProposal(String clause,String reason){
+        String base="按渠道統計最近12日的出金總額，逐筆折U";
+        var proposal=UsdWithdrawalRule.parse(base,"zh-TW",ctx,22L,null,true);
+        assertNotNull(review(base,"zh-TW",proposal,null).validatedIntent());
+        String request=base+"，"+clause;
+        var rule=UsdWithdrawalRule.parse(request,"zh-TW",ctx,22L,null,true);
+        for(var result:List.of(review(request,"zh-TW",rule,null),
+                validator.validate(request,"zh-TW",proposal,ctx,SKILL,22L,"DORIS","metrics"))){
+            assertEquals("NEEDS_CLARIFICATION",result.status());
+            assertNull(result.validatedIntent());
+            assertTrue(result.assistantReply().contains(reason),result.assistantReply());
+        }
+    }
+
+    @Test void actualTargetAndNativeGroupingAreNotInputFilters(){
+        String request="按渠道統計最近12日的出金總額，逐筆折算成歐元";
+        var target=review(request,"zh-TW",UsdWithdrawalRule.parse(request,"zh-TW",ctx,22L,null,true),null);
+        assertEquals("NEEDS_CLARIFICATION",target.status());
+        assertNull(target.validatedIntent());
+        assertTrue(target.assistantReply().contains("歐元"),target.assistantReply());
+        assertFalse(target.assistantReply().contains("來源幣別"));
+        for(String ordinary:List.of("按原幣分組，不折算","排除入金只算提款","去掉渠道維度","忽略上輪","不含今天",
+                "不計入金，改看提款","不重算以前的稿","按地區分組","每天統計近3小時")) {
+            assertNull(TradeFilterReview.read(ordinary,"zh-TW"),ordinary);
+        }
+        for(String locale:List.of("zh-TW","zh-CN","ja","en")){
+            for (String prefix:List.of("不要折U","不折算成美元","折算為USDT","不需要換算為美元")) {
+                var exclusion=TradeFilterReview.read(UsdWithdrawalRule.compact(prefix+"，只算原幣是歐元的"),locale);
+                assertNotNull(exclusion);
+                assertFalse(exclusion.message().contains("USD"),exclusion.message());
+            }
+        }
+    }
+
     @Test void conversationalWordingCannotSupplyMissingMetadata(){
         String text="新增特征：按渠道分组，针对取款，取最近15日，每笔折算为美元后把金额加总";
         var proposal=UsdWithdrawalRule.parse(text,"zh-CN",ctx,22L,null,true);

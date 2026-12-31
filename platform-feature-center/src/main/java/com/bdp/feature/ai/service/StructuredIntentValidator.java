@@ -262,6 +262,13 @@ public class StructuredIntentValidator {
             );
         }
 
+        // Distinguish filter operands from the FX target before scanning for currency names.
+        var filters = TradeFilterReview.read(UsdWithdrawalRule.compact(msgText), loc);
+        if (filters != null && !"REJECT".equals(output.getAction())) {
+            return new ValidationOutcome("NEEDS_CLARIFICATION", filters.message(), List.of(filters.message()),
+                    filters.constraints(), List.of("Unsupported trade filters"), null, resolvedKafka, null);
+        }
+
         // Guard 2b: Specific channel value filter (must NOT silently turn into grouping by channel!)
         Matcher chanMatcher = CHANNEL_VALUE_FILTER_PATTERN.matcher(msgText);
         if (!msgText.isBlank() && chanMatcher.find()) {

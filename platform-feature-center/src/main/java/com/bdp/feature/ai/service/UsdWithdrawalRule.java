@@ -254,6 +254,8 @@ final class UsdWithdrawalRule {
                 "期間を確認し、日数の数字の間に空白や改行を入れないでください。",
                 "Check the period. Do not separate the digits of the day count with spaces or line breaks."));
         String text = compact(message);
+        var filters = TradeFilterReview.read(text, locale);
+        if (filters != null) return clarify(filters.message());
         // Preserve the existing per-user withdrawal rule's detailed field and rate recovery.
         Integer days = completeDays(text);
         if (days == null) {

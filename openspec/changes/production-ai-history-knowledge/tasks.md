@@ -46,3 +46,5 @@
 - [x] QA210 每日逐筆折算的詞彙與語序，含規則、來源不符及 H2 平台多輪驗收，見 docs/ux-review/qa210-phrases/matrix.md。
 
 - [x] QA213 核對交易標題、時間標籤和成對換算片語。驗收見 docs/ux-review/qa213-phrases/matrix.md。
+
+- [x] QA213 核對來源幣別、原額門檻與額外條件的澄清訊息及攔截。驗收見 docs/ux-review/qa213-filters/matrix.md。
