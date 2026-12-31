@@ -319,6 +319,7 @@ export interface ScriptValidationResult {
 }
 
 export interface CoreLogicSummary {
+  naming?: {nameTemplate?: string | null; automaticCode: boolean; alignedFrom?: string | null} | null;
   featureCode: string;
   featureName: string;
   sourceDatasourceCode: string;
@@ -363,6 +364,8 @@ export interface FeatureDraftResponse {
     offline: string | null;
     conflict: boolean;
     canAlign: boolean;
+    suggestedName?: string | null;
+    suggestedCode?: string | null;
   } | null;
   draftId: string;
   stage: 'DRAFT_REVIEW' | 'CONFIRMED' | string;
