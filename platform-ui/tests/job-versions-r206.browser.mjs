@@ -16,7 +16,7 @@ function asset(id,type,version){
     physicalVerified:true,schemaMetadata:{fields:{user_id:'LONG',region:'STRING'}},
     candidateDimensions:['region','user_id'],connectionConfig:{topic:'test'+id},storageBinding:{}};
 }
-async function exercise(locale,width,design=true,preflight=false){
+async function exercise(locale,width,design=true,preflight=false,fastFocus=false){
   const ctx=await site.setup(locale,width),p=await ctx.newPage(),mobile=width===375;
   const id=name=>p.getByTestId(name),hit=el=>mobile?el.tap():el.press('Enter');
   const shot=name=>site.screenshot(p,[before?'before':'after',locale,width,name].join('-'));
@@ -75,7 +75,31 @@ async function exercise(locale,width,design=true,preflight=false){
       await choose(73,71,72,74);
     }
     const code=await p.locator('#job-code').inputValue();
-    if(preflight)src.version=2;
+    if(preflight){
+      src.version=2;
+      if(fastFocus)await p.evaluate(()=>{
+        // Move to the next action as soon as the refusal is announced, before the next paint.
+        window.focusSequence=new Promise(resolve=>{
+          const trace=[];
+          function observe(e){
+            const target=e.target;
+            if(target.matches('[data-area=rejected]')){
+              trace.push('rejected');
+              if(trace.length===1)queueMicrotask(()=>{
+                const action=document.querySelector('[data-testid=job-recheck-bindings]');
+                action.focus();
+                requestAnimationFrame(()=>requestAnimationFrame(()=>{
+                  document.removeEventListener('focusin',observe);
+                  resolve({trace,retained:document.activeElement===action});
+                }));
+              });
+            }
+            if(target.matches('[data-testid=job-recheck-bindings]'))trace.push('recheck');
+          }
+          document.addEventListener('focusin',observe);
+        });
+      });
+    }
     const starting=reads;
     await hit(apply);
     const error=form.locator('[data-area=rejected]');
@@ -83,7 +107,13 @@ async function exercise(locale,width,design=true,preflight=false){
     if(preflight){
       assert.equal(posts.length,0);assert.ok(reads>starting);
       assert.ok(await apply.isDisabled());
-      await hit(id('job-recheck-bindings'));
+      if(!fastFocus)await hit(id('job-recheck-bindings'));
+      else{
+        const result=await (await p.waitForFunction(()=>window.focusSequence)).jsonValue();
+        console.log('preflight focus',result);
+        assert.deepEqual(result,{trace:['rejected','recheck'],retained:true});
+        await p.keyboard.press('Enter');
+      }
       await id('stream-input').waitFor();
       assert.equal(await id('stream-input').inputValue(),'');
       assert.ok(await id('stream-prepare').isDisabled());
@@ -167,7 +197,8 @@ async function exercise(locale,width,design=true,preflight=false){
 }
 try{
   console.log('loopback',site.port);
-  for(const locale of before?['zh-TW']:['zh-TW','zh-CN','en','ja'])for(const width of [375,1366]){
+  if(!before)await exercise('zh-TW',1366,true,true,true);
+  if(!process.argv.includes('--focus-only'))for(const locale of before?['zh-TW']:['zh-TW','zh-CN','en','ja'])for(const width of [375,1366]){
     await exercise(locale,width);
     if(!before)await exercise(locale,width,false);
     if(!before && locale==='zh-TW')await exercise(locale,width,true,true);

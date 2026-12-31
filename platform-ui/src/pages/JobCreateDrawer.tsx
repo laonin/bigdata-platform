@@ -304,7 +304,8 @@ export function JobCreateDrawer({jobs,datasources,clusters,flinkClusters,gate,cl
         gate.sending=undefined;
         setLaunching(false);
         setRefused(issue??'checkFailed');
-        focusArea(issue==='staleInput'||issue==='staleOutput'?'rejected':'review');
+        // Binding errors already focus on mount. A second focus on the next frame steals Tab.
+        if(issue!=='staleInput' && issue!=='staleOutput')focusArea('review');
         return;
       }
     }
