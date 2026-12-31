@@ -35,10 +35,14 @@ export const offlineApi = {
   remove: (task:Task) => request(base + '/' + task.id + '?revision=' + task.revision, {method:'DELETE'}),
   action: (task:Task, action:'publish'|'pause'|'resume'|'testrun',requestId?:string) =>
     post<unknown>('/' + task.id + '/' + action + '?revision=' + task.revision +
-      (action==='testrun' && requestId ? '&requestId='+encodeURIComponent(requestId) : '')).catch(error=>{
+      ((action==='testrun' || action==='publish') && requestId ? '&requestId='+encodeURIComponent(requestId) : '')).catch(error=>{
       if(action==='publish' && error instanceof ApiError && error.status===403)throw new PublishDenied(task,error);
       throw error;
     }),
+  reconcilePublish: (taskId:number, revision:number, requestId?:string) =>
+    get<{status:'PUBLISHED'|'NOT_PUBLISHED'|'CONFLICT'; task:Task; publishedVersion?:number|null; requestId?:string|null}>(
+      '/' + taskId + '/publish-reconcile?revision=' + revision +
+      (requestId ? '&requestId=' + encodeURIComponent(requestId) : '')),
   versions: (id:number) => get<Version[]>('/' + id + '/versions'),
   preview: (draft:Pick<Draft,'script'|'params'|'zone'|'cron'>,bizTime:number) => post<{script:string; fires:number[]}>('/preview',{draft,bizTime}),
   lineage: ({id,draft}:Task) => post<Lineage>('/lineage',{id,draft}),

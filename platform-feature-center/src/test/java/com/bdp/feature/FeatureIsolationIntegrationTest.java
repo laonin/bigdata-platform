@@ -732,6 +732,7 @@ class FeatureIsolationIntegrationTest {
         assertEquals(15000L,log.getAsOfTs());
         var next = request(12);
         next.setFeatureCode("new_feature");
+        next.setFeatureName("New Feature");
         var second = service.confirmDraft(service.createDraft(next).getDraftId(),reviewed(1)).getId();
         error("FEATURE_NOT_READY_FOR_VERIFICATION",409,() -> inspection.verifyFeature(id,request));
         for (int i=0;i<2;i++) assertEquals(0,service.handleLoadAck(ack(second,i,true)).getStatus());
@@ -798,6 +799,7 @@ class FeatureIsolationIntegrationTest {
         var confirm = reviewed(1);
         for (long cutoff : List.of(2_000_000L, 3_000_000L)) {
             life.setFeatureCode("lifetime_" + cutoff);
+            life.setFeatureName("Lifetime " + cutoff);
             confirm.setCutoffTs(cutoff);
             service.confirmDraft(service.createDraft(life).getDraftId(),confirm);
             if (cutoff == 2_000_000L) {

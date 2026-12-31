@@ -71,7 +71,9 @@ public class IsolatedWorkerBackfillExecutor implements BackfillExecutor {
             SSLContext ssl = SSLContext.getInstance("TLS"); ssl.init(managers, tmf.getTrustManagers(), new SecureRandom());
             SSLParameters parameters = new SSLParameters(); parameters.setProtocols(new String[]{"TLSv1.3", "TLSv1.2"});
             parameters.setEndpointIdentificationAlgorithm("HTTPS");
-            client = HttpClient.newBuilder().sslContext(ssl).sslParameters(parameters)
+            client = HttpClient.newBuilder()
+                    .version(HttpClient.Version.HTTP_1_1)
+                    .sslContext(ssl).sslParameters(parameters)
                     .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(this.timeout)).build();
         } catch (Exception ex) { throw new IllegalStateException("Invalid backfill worker TLS configuration"); }
     }

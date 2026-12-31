@@ -22,11 +22,17 @@ public class DispatchLedger {
     private final RunStore runs;
     private final BatchService batches;
     private final JdbcTemplate db;
+    private QualityAlertDispatcher qualityAlerts;
 
     public DispatchLedger(RunStore runs,BatchService batches) {
         this.runs=runs;
         this.batches=batches;
         this.db=runs.store().db;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    void attachQualityAlerts(QualityAlertDispatcher qualityAlerts) {
+        this.qualityAlerts = qualityAlerts;
     }
 
     private static final int PAGE = 256;
@@ -241,7 +247,7 @@ public class DispatchLedger {
         if (runs.move(run,target,reason,ready,now) && target!=RUNNING && target!=CANCEL_REQUESTED) {
             db.update("update bdp_offline_task_attempt set finished_at=?,summary=? where dispatch_id=? and finished_at is null",
                     now,reason,a.dispatchId());
-            if (target==SUCCESS) RunTelemetry.quality(run,OutputStats.read(reason));
+            if (target==SUCCESS) RunTelemetry.quality(run,OutputStats.read(reason),qualityAlerts);
             RunTelemetry.attempt(run,run.attemptNo(),a.dispatchId(),a.worker(),target,now-a.started());
         }
     }

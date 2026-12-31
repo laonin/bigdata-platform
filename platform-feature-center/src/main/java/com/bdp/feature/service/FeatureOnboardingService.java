@@ -19,6 +19,7 @@ import com.bdp.feature.repository.BdpFeatureMetaRepository;
 import com.bdp.feature.repository.BdpFeatureVerifyLogRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -31,6 +32,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.text.Normalizer;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -439,10 +441,7 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         validateOffline(summary);
         if ("LIFETIME".equals(summary.getWindowType()) != summary.isRequiresOfflineBackfill())
             throw new BdpException("DRAFT_CORRUPTED", "Recompile inconsistent backfill settings", 409);
-        if (featureMetaRepository.existsByEnvironmentIdAndFeatureCode(environment.id(), summary.getFeatureCode())) {
-            throw new BdpException("FEATURE_DUPLICATE_CODE",
-                    "Feature code already exists in bdp_feature_meta: " + summary.getFeatureCode(), 409);
-        }
+        assertUniqueFeatureIdentity(environment.id(), summary.getFeatureCode(), summary.getFeatureName());
 
         long cutoffTs = (confirmReq != null && confirmReq.getCutoffTs() != null && confirmReq.getCutoffTs() > 0)
                 ? confirmReq.getCutoffTs()
@@ -495,6 +494,51 @@ public class FeatureOnboardingService implements JobCutoverProvider {
 
     private void lockBindings() {
         jdbc.queryForObject("SELECT id FROM bdp_environment WHERE id=? FOR UPDATE", Long.class, environment.id());
+    }
+
+    static String normalizeFeatureCode(String raw) {
+        if (raw == null) return "";
+        return Normalizer.normalize(raw, Normalizer.Form.NFKC).trim().toLowerCase(Locale.ROOT);
+    }
+
+    static String normalizeFeatureName(String raw) {
+        if (raw == null) return "";
+        return Normalizer.normalize(raw, Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("\\s+", "");
+    }
+
+    private void assertUniqueFeatureIdentity(Long envId, String featureCode, String featureName) {
+        String normalizedCode = normalizeFeatureCode(featureCode);
+        String normalizedName = normalizeFeatureName(featureName);
+        record ExistingIdentity(long id, String code, String name) {}
+        List<ExistingIdentity> existing = jdbc.query(
+                "SELECT id, feature_code, feature_name FROM bdp_feature_meta WHERE environment_id = ?",
+                (rs, idx) -> new ExistingIdentity(rs.getLong(1), rs.getString(2), rs.getString(3)),
+                envId);
+        for (ExistingIdentity row : existing) {
+            if (!normalizedCode.isEmpty() && normalizedCode.equals(normalizeFeatureCode(row.code()))) {
+                Map<String, Object> details = new LinkedHashMap<>();
+                details.put("conflictField", "featureCode");
+                details.put("featureCode", featureCode);
+                details.put("existingFeatureId", row.id());
+                throw new BdpException("FEATURE_CODE_CONFLICT",
+                        "Feature code already exists in this environment: " + featureCode, 409, details);
+            }
+        }
+        if (!normalizedName.isEmpty()) {
+            for (ExistingIdentity row : existing) {
+                if (normalizedName.equals(normalizeFeatureName(row.name()))) {
+                    Map<String, Object> details = new LinkedHashMap<>();
+                    details.put("conflictField", "featureName");
+                    details.put("featureName", featureName);
+                    details.put("existingFeatureId", row.id());
+                    details.put("existingFeatureCode", row.code());
+                    throw new BdpException("FEATURE_NAME_CONFLICT",
+                            "Feature name already exists in this environment: " + featureName, 409, details);
+                }
+            }
+        }
     }
 
     private Long confirmedJob(Long bound, FeatureConfirmRequest req) {
@@ -565,10 +609,25 @@ public class FeatureOnboardingService implements JobCutoverProvider {
         try {
             var publication = publicationTx.execute(tx -> prepare.apply(batch));
             return finishBackfill(publication);
+        } catch (DataIntegrityViolationException conflict) {
+            throw translateFeatureConflict(conflict);
         } finally {
             // Also covers phase-one commit failure and a failed compensation transaction.
             activeBackfillBatches.remove(batch);
         }
+    }
+
+    private static BdpException translateFeatureConflict(DataIntegrityViolationException ex) {
+        String msg = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage();
+        String lower = msg == null ? "" : msg.toLowerCase(Locale.ROOT);
+        if (lower.contains("feature_name") || lower.contains("uk_bdp_env_feature_name")) {
+            return new BdpException("FEATURE_NAME_CONFLICT",
+                    "Feature name already exists in this environment", 409,
+                    Map.of("conflictField", "featureName"));
+        }
+        return new BdpException("FEATURE_CODE_CONFLICT",
+                "Feature code already exists in this environment", 409,
+                Map.of("conflictField", "featureCode"));
     }
 
     // RUNNING and proof revocation are durable before the dispatcher can touch either store.
@@ -1241,8 +1300,15 @@ public class FeatureOnboardingService implements JobCutoverProvider {
     private static void requireRevision(Integer expected, BdpFeatureDraftEntity draft) {
         if (expected == null || expected < 1)
             throw new BdpException("DRAFT_REVISION_REQUIRED", "Review the draft and supply expectedRevision", 400);
-        if (!expected.equals(draft.getRevision()))
-            throw new BdpException("DRAFT_REVISION_CONFLICT", "Draft changed. Review the latest revision before proceeding", 409);
+        if (!expected.equals(draft.getRevision())) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("draftId", draft.getDraftId());
+            details.put("expectedRevision", expected);
+            details.put("currentRevision", draft.getRevision());
+            details.put("stage", draft.getStage());
+            throw new BdpException("DRAFT_REVISION_CONFLICT",
+                    "Draft changed. Review the latest revision before proceeding", 409, details);
+        }
     }
 
     private record Origin(String sessionId,String owner,String status,String draftId) {}

@@ -6,11 +6,14 @@ import com.bdp.explorer.cluster.ExplorerClusterRegistry;
 import com.bdp.explorer.cluster.ExplorerClusterRegistry.ResolvedDorisExplorerTarget;
 import org.springframework.stereotype.Service;
 
+import java.net.SocketTimeoutException;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.SQLTimeoutException;
 import java.sql.Statement;
+import java.util.regex.Pattern;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -31,7 +34,13 @@ public class DorisExplorerService {
     public static final int MAX_LIMIT = 1000;
     public static final int MAX_METADATA_ITEMS = 2000;
     private static final int QUERY_TIMEOUT_SECONDS = 15;
+    private static final int MIN_SOCKET_TIMEOUT_MS = (QUERY_TIMEOUT_SECONDS + 5) * 1000;
     private static final int MAX_CELL_CHARS = 8192;
+    private static final Pattern JDBC_TIMEOUT_PATTERN = Pattern.compile(
+            "(?i)statement cancelled due to timeout|cancelling statement due to|read timed out|socket timeout");
+    private static final Pattern DORIS_FE_TIMEOUT_PATTERN = Pattern.compile(
+            "(?i)\\breach timeout\\b|\\bquery timeout\\b|\\bexecute timeout\\b|\\bexecution timeout\\b"
+                    + "|\\btimeout exceeded\\b|\\bquery_timeout\\b|\\bwait_timeout\\b|errCode\\s*=\\s*2[^\\r\\n]*timeout");
 
     private static final Set<String> SYSTEM_DATABASES = Set.of(
             "information_schema", "__internal_schema", "mysql"
@@ -282,6 +291,20 @@ public class DorisExplorerService {
         } else {
             connCfg.remove("database");
         }
+        // Keep JDBC socketTimeout above Statement.setQueryTimeout so client-side query cancellation
+        // produces a deterministic JDBC_STATEMENT_TIMEOUT rather than racing an abrupt socket cut.
+        Object rawSocketTimeout = connCfg.get("socketTimeoutMs");
+        int configuredSocketTimeout = MIN_SOCKET_TIMEOUT_MS;
+        if (rawSocketTimeout instanceof Number n) {
+            configuredSocketTimeout = Math.max(n.intValue(), MIN_SOCKET_TIMEOUT_MS);
+        } else if (rawSocketTimeout != null) {
+            try {
+                configuredSocketTimeout = Math.max(Integer.parseInt(String.valueOf(rawSocketTimeout).trim()), MIN_SOCKET_TIMEOUT_MS);
+            } catch (NumberFormatException ignored) {
+                configuredSocketTimeout = MIN_SOCKET_TIMEOUT_MS;
+            }
+        }
+        connCfg.put("socketTimeoutMs", configuredSocketTimeout);
         return dorisJdbcFactory.openConnection(
                 target.info().id(),
                 target.info().configVersion(),
@@ -348,10 +371,102 @@ public class DorisExplorerService {
         return s == null ? "" : s;
     }
 
-    private BdpException mapSqlException(ResolvedDorisExplorerTarget target, SQLException ex) {
+    BdpException mapSqlException(ResolvedDorisExplorerTarget target, SQLException ex) {
         String pwd = String.valueOf(target.secretConfig().getOrDefault("password", ""));
         String dorisPwd = String.valueOf(target.secretConfig().getOrDefault("dorisPassword", ""));
         String safeMsg = DorisJdbcFactory.sanitizeSecretText(ex.getMessage(), pwd, dorisPwd);
+        String clusterId = target.info().id();
+
+        String timeoutLayer = detectTimeoutLayer(ex);
+        if (timeoutLayer != null) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("timeoutLayer", timeoutLayer);
+            details.put("timeoutSeconds", QUERY_TIMEOUT_SECONDS);
+            details.put("clusterId", clusterId);
+            return new BdpException(
+                    "DORIS_QUERY_TIMEOUT",
+                    "Doris query timed out [" + timeoutLayer + ", limit=" + QUERY_TIMEOUT_SECONDS + "s]: " + safeMsg,
+                    408,
+                    details
+            );
+        }
+
+        if (DorisJdbcFactory.isUnknownDatabaseError(ex)) {
+            return new BdpException(
+                    "DORIS_DATABASE_NOT_FOUND",
+                    "Doris database not found: " + safeMsg,
+                    400,
+                    Map.of("clusterId", clusterId)
+            );
+        }
+
+        SQLException authErr = DorisJdbcFactory.findAuthSqlException(ex);
+        if (authErr != null) {
+            if (authErr.getErrorCode() == 1045 || "28000".equals(authErr.getSQLState())) {
+                return new BdpException("DORIS_AUTH_FAILED", "Doris authentication failed: " + safeMsg, 401);
+            }
+            return new BdpException("DORIS_ACCESS_DENIED", "Doris access denied: " + safeMsg, 403);
+        }
+
+        if (isConnectionFailure(ex)) {
+            return new BdpException("DORIS_JDBC_CONNECT_FAILED", "Doris connection failed: " + safeMsg, 502);
+        }
+
         return new BdpException("DORIS_SQL_EXECUTION_FAILED", "Doris query failed: " + safeMsg, 400);
+    }
+
+    static String detectTimeoutLayer(Throwable ex) {
+        int depth = 0;
+        Throwable cur = ex;
+        boolean sawFeTimeout = false;
+        while (cur != null && depth++ < 16) {
+            String simpleName = cur.getClass().getSimpleName();
+            String msg = cur.getMessage() == null ? "" : cur.getMessage();
+            if (cur instanceof SQLTimeoutException
+                    || cur instanceof SocketTimeoutException
+                    || simpleName.contains("TimeoutException")
+                    || simpleName.contains("StatementCancelled")
+                    || JDBC_TIMEOUT_PATTERN.matcher(msg).find()) {
+                return "JDBC_STATEMENT_TIMEOUT";
+            }
+            if (DORIS_FE_TIMEOUT_PATTERN.matcher(msg).find()) {
+                sawFeTimeout = true;
+            } else if (cur instanceof SQLException sqlEx
+                    && sqlEx.getErrorCode() == 1317
+                    && msg.toLowerCase(Locale.ROOT).contains("timeout")) {
+                sawFeTimeout = true;
+            }
+            if (cur instanceof SQLException sqlEx && sqlEx.getNextException() != null && sqlEx.getNextException() != sqlEx) {
+                String nextLayer = detectTimeoutLayer(sqlEx.getNextException());
+                if (nextLayer != null) {
+                    return nextLayer;
+                }
+            }
+            cur = cur.getCause();
+        }
+        return sawFeTimeout ? "DORIS_FE_TIMEOUT" : null;
+    }
+
+    private static boolean isConnectionFailure(Throwable ex) {
+        int depth = 0;
+        Throwable cur = ex;
+        while (cur != null && depth++ < 16) {
+            if (cur instanceof SQLException sqlEx) {
+                String state = sqlEx.getSQLState();
+                if (state != null && state.startsWith("08")) {
+                    return true;
+                }
+            }
+            String name = cur.getClass().getSimpleName();
+            if (name.contains("CommunicationsException")
+                    || name.contains("ConnectException")
+                    || name.contains("UnknownHostException")
+                    || name.contains("SSLHandshakeException")
+                    || name.contains("SSLException")) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
     }
 }

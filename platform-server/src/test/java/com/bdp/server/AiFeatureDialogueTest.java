@@ -874,7 +874,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
                 .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(Map.of("expectedRevision",draft.path("revision").asInt(),"confirmedBy","fixture","dryRunBackfill",true))))
                 .andExpect(status().isConflict()).andReturn().getResponse();
-        assertEquals("FEATURE_DUPLICATE_CODE",objectMapper.readTree(response.getContentAsByteArray()).path("code").asText());
+        assertEquals("FEATURE_CODE_CONFLICT",objectMapper.readTree(response.getContentAsByteArray()).path("code").asText());
         var retained = featureMetaRepository.findById(id).orElseThrow();
         assertEquals(1,featureMetaRepository.count());
         assertEquals(8,retained.getVersion());
@@ -1562,7 +1562,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         assertEquals(fixed.at("/coreLogicSummary/featureName").asText(),registered.getFeatureName());
         assertEquals(fixed.at("/coreLogicSummary/featureCode").asText(),registered.getFeatureCode());
         var other=alignMetric(aggregateEdit(sevenDayMax(), groovy, python),"MIN",200);
-        assertEquals("FEATURE_DUPLICATE_CODE",aggregateConfirm(other,false,409).path("code").asText());
+        assertEquals("FEATURE_CODE_CONFLICT",aggregateConfirm(other,false,409).path("code").asText());
         assertEquals(1,featureMetaRepository.count());
         assertEquals(registered.getId(),featureMetaRepository.findAll().get(0).getId());
     }
