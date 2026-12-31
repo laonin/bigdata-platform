@@ -1191,6 +1191,29 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void naturalDailyFxUsesTheSameCompilerAndKeepsTheRevisionScope() throws Exception {
+        MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Rules only");});
+        var original=scoped(createSession("zh-TW"),0,"按用戶統計最近258日的入金單筆最高金額，逐筆折U",null,true);
+        var session=createSession("zh-TW");
+        var first=scoped(session,0,"能不能做個特徵，按用戶分組來看最近258日的入金，並且逐筆換算為美元後取單筆最大值？",null,true);
+        assertEquals("READY_FOR_DRAFT",first.path("status").asText(),first.path("assistantReply").asText());
+        assertTrue(first.hasNonNull("draft"));
+        for (var field:List.of("metricType","dimensions","filterTypeValue","windowSizeSeconds","fxQualifier"))
+            assertEquals(original.path("compiledDraftRequest").get(field),first.path("compiledDraftRequest").get(field),field);
+        var revised=scoped(session,1,"交易改為出金，保留先前其他設定。",null,true);
+        var c=revised.path("compiledDraftRequest");
+        assertEquals("WITHDRAW",c.path("filterTypeValue").asText(),revised.path("assistantReply").asText());
+        assertEquals("MAX",c.path("metricType").asText());
+        assertEquals(258*86400L,c.path("windowSizeSeconds").asLong());
+        assertEquals("usd_rate",c.path("fxQualifier").asText());
+        var another=scoped(createSession("zh-CN"),0,"可以帮我配一个特征吗？抓近266天的资料，按用户分组后逐笔换算为美元后取单笔最小值，只看提款就好。",null,true);
+        assertEquals("MIN",another.at("/compiledDraftRequest/metricType").asText());
+        assertEquals("WITHDRAW",another.at("/compiledDraftRequest/filterTypeValue").asText());
+        var blocked=scoped(session,2,"只要成功的交易",null,true);
+        assertFalse(blocked.hasNonNull("draft"));
+    }
+
+    @Test
     void rulesOnlyKeepsDayTermsWhenChangingToMinutes() throws Exception {
         MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Rules only");});
         var session=createSession("zh-TW");

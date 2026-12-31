@@ -39,13 +39,21 @@ final class DailyTradeRule {
 
     static List<String> explicitDimensions(String text) {
         var m = REQUEST.matcher(text);
-        if (!m.matches()) return List.of();
+        if (!m.matches()) {
+            var phrase = DailyFxPhrase.parse(text);
+            return phrase == null ? List.of() : phrase.dimensions();
+        }
         return dimensions(m.group("group") == null ? m.group("groupLast") : m.group("group"));
     }
 
     static LlmDialogueOutput parse(String text, String locale, CrossSourceMetadataContext ctx, Long preferred, boolean rulesOnly) {
         var m = REQUEST.matcher(text);
-        if (!m.matches()) return null;
+        if (!m.matches()) {
+            var phrase = DailyFxPhrase.parse(text);
+            if (phrase == null) return null;
+            return build(text, locale, ctx, preferred, phrase.dimensions(), phrase.days(),
+                    phrase.direction(), phrase.metric(), true);
+        }
         var dims = dimensions(m.group("group") == null ? m.group("groupLast") : m.group("group"));
         boolean channelOnly = dims.equals(List.of("channel"));
         // Keep existing model-assisted paths except for explicit channel grouping and per-event FX requests.
@@ -59,12 +67,18 @@ final class DailyTradeRule {
         boolean fx = m.group("fx")!=null || m.group("convert")!=null
                 || m.group("beforeAggregation")!=null || m.group("perEvent")!=null;
         boolean byCurrency = dims.contains("currency");
-        if (days<2 || days>365) return UsdWithdrawalRule.clarify(msg(locale,
-                "請指定 2 至 365 個 UTC 日。", "请指定 2 至 365 个 UTC 日。",
-                "UTC で 2～365 日を指定してください。", "Specify 2–365 UTC days."));
         if (fx && (m.group("native")!=null || byCurrency || metric.equals("COUNT"))
                 || !fx && !byCurrency && !metric.equals("COUNT")
                 || text.matches(".*再加[總总]") && !metric.equals("SUM")) return null;
+        return build(text, locale, ctx, preferred, dims, days, direction, metric, fx);
+    }
+
+    private static LlmDialogueOutput build(String text, String locale, CrossSourceMetadataContext ctx, Long preferred,
+                                           List<String> dims, int days, String direction, String metric, boolean fx) {
+        boolean channelOnly = dims.equals(List.of("channel"));
+        if (days<2 || days>365) return UsdWithdrawalRule.clarify(msg(locale,
+                "請指定 2 至 365 個 UTC 日。", "请指定 2 至 365 个 UTC 日。",
+                "UTC で 2～365 日を指定してください。", "Specify 2–365 UTC days."));
         var sources = ctx.getKafkaSources().stream()
                 .filter(k -> preferred==null || preferred.equals(k.getDatasourceId())).toList();
         if (sources.size()!=1) return UsdWithdrawalRule.clarify(msg(locale,"請選擇一個來源。","请选择一个来源。",

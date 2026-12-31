@@ -240,4 +240,74 @@ class TradeReview188Test {
         assertTrue(checked.assistantReply().contains(phrase),checked.assistantReply());
         assertNull(checked.validatedIntent());
     }
+
+    @ParameterizedTest
+    @CsvSource(delimiter='|',value={
+            "能不能做個特徵，按用戶分組來看最近258日的入金，並且逐筆換算為美元後取單筆最大值？|user_id|258|DEPOSIT|MAX",
+            "可以幫我配一個特徵嗎？抓近266天的資料，按用戶分組後逐筆換算為美元後取單筆最小值，只看提款就好。|user_id|266|WITHDRAW|MIN",
+            "麻烦帮我做一个特征。按渠道分组，抓近14天的数据，只看充值，逐笔折U后加总|channel|14|DEPOSIT|SUM",
+            "近9日的提现，按用户与渠道分组，每笔换算为美元后取最高金额|user_id,channel|9|WITHDRAW|MAX",
+            "請按渠道分組看過去11日存款，逐筆折算成USD再取最低金額|channel|11|DEPOSIT|MIN",
+            "可以幫我算一下嗎？只看出金，近31日按用戶分組，先逐筆折U再統計總額|user_id|31|WITHDRAW|SUM"})
+    void compositionalDailyFx(String text,String dims,int days,String direction,String metric) {
+        var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true);
+        assertNotNull(out);
+        var result=review(text,"zh-TW",out,null);
+        assertEquals("READY_FOR_DRAFT",result.status(),result.assistantReply());
+        var i=result.validatedIntent();
+        assertEquals(List.of(dims.split(",")),i.getDimensions());
+        assertEquals(direction,i.getFilterBizType());
+        assertEquals(metric,i.getMetricType());
+        assertEquals("DAY",i.getWindowUnit());
+        assertEquals(days*86400L,i.getWindowSizeSeconds());
+        assertTrue(i.isUseFxConversion());
+        i.setSinkDatasourceId(45L);
+        var bundle=new FeatureScriptGeneratorService().compileFromStructuredIntent(i,ctx,result.resolvedKafka(),
+                result.resolvedLookup(),new FeatureScriptGeneratorService.AiTraceabilityMeta("test","synthetic","test","a",1));
+        assertTrue(bundle.pythonScript().contains(metric+"(CASE WHEN UPPER(t.currency)"));
+        assertTrue(bundle.groovyScript().contains("rawAmount.multiply(fxRate)"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"僅成功","只看提款","排除入金","改為提現","每筆大於零","只限台灣","不要算","近2日","精確456小時",
+            "不換匯","只換歐元","不按用戶","另按城市","排除失敗","總額再折U","幣別分開","每人前五筆","只計週末",
+            "只保留USD","最小值","另看渠道","合併交易","不含今天","含退款"})
+    void conversationalExtraConditionsCannotDisappear(String extra) {
+        String text="按用戶分組來看最近19天的入金，逐筆折U後取最大金額，"+extra;
+        var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true);
+        if(out!=null) assertNull(review(text,"zh-TW",out,null).validatedIntent());
+    }
+
+    @Test void dayPhrasesAreIndependentOfThePlacementOfTheFilterAndGrouping() {
+        for (var filter:List.of("入金","提款"))
+            for (var group:List.of("用戶","渠道","用户与渠道"))
+                for (var op:List.of("取單筆最大值","取最低金额","加總金額")) {
+                    var convert="每一笔金额换算成美元再"+op;
+                    var by="按"+group+"分組";
+                    for (var text:List.of(by+"來看最近37日的"+filter+"，"+convert,
+                            "只看"+filter+"，"+by+"，近37天，"+convert,
+                            "抓近37天的数据，"+by+"後"+convert+"，只看"+filter+"就好")) {
+                        var result=review(text,"zh-CN",UsdWithdrawalRule.parse(text,"zh-CN",ctx,22L,null,true),null);
+                        assertEquals("READY_FOR_DRAFT",result.status(),text+" "+result.assistantReply());
+                        var intent=result.validatedIntent();
+                        assertEquals(filter.equals("入金")?"DEPOSIT":"WITHDRAW",intent.getFilterBizType());
+                        assertEquals(group.equals("用戶")?List.of("user_id"):group.equals("渠道")?List.of("channel"):
+                                List.of("user_id","channel"),intent.getDimensions());
+                        assertEquals(op.contains("最大")?"MAX":op.contains("最低")?"MIN":"SUM",intent.getMetricType());
+                        assertEquals(37,intent.getWindowValue());
+                        assertEquals("USD",intent.getTargetCurrency());
+                    }
+                }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"先取單筆最高金額再逐筆折U","加總金額，然後逐筆折U","逐筆折U後取最高及最低金額",
+            "不要逐筆折U後取最高金額","逐筆折U後只對大額取最高金額","逐筆折USD後取最高金額，精確往前456小時",
+            "逐筆折U後再折日元取最低金額","逐筆折U後取最大金額，保留未指定條件"})
+    void orderAndScopeMustBeUnambiguous(String operation) {
+        String text="可以幫我做個特徵嗎？按用戶分組，近19日只看入金，"+operation;
+        assertNull(DailyFxPhrase.parse(UsdWithdrawalRule.compact(text)));
+        var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true);
+        if(out!=null) assertNull(review(text,"zh-TW",out,null).validatedIntent());
+    }
 }
