@@ -1257,6 +1257,117 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         assertEquals(2,aiSessionRepository.findById(session).orElseThrow().getTurnCount());
     }
 
+    @Test
+    void nativeRevisionCannotDropCurrencyAfterClarification() throws Exception {
+        for (String initial:List.of("按使用者统计过去30日的提現最小一笔金额，原币分组，不换匯",
+                "按用戶統計最近7日的入金金額最小值，各幣種分組保留原幣",
+                "按channel統計過去1天的存入單筆最低金額，不折U且按原幣別分開")) {
+            String session=createSession("zh-TW");
+            boolean out=initial.contains("提現"), channel=initial.startsWith("按channel");
+            int days=out?30:channel?1:7;
+            var before=List.of(channel?"channel":"user_id");
+            String dir=out?"WITHDRAW":"DEPOSIT";
+            MockProviderConfig.HANDLER.set(msgs->okResult(intentJson("PRODUCE_INTENT","draft",
+                    before,"MIN","amount","ROLLING",days,"DAY",dir,false,"","","HBASE","bdp_rt_feature_store","Synthetic")));
+            var first=scoped(session,0,initial,null);
+            assertEquals("NEEDS_CLARIFICATION",first.path("status").asText(),first.toString());
+            assertTrue(first.path("assistantReply").asText().contains("currency"), first.toString());
+            var after=channel?before:List.of("user_id","channel");
+            MockProviderConfig.HANDLER.set(msgs->okResult(intentJson("PRODUCE_INTENT","draft",
+                    after,"MIN","amount","ROLLING",out?30:7,"DAY",dir,false,"","","HBASE","bdp_rt_feature_store","Synthetic")));
+            var revised=scoped(session,1,channel?"改成最近7天，其他不變。":"再加渠道維度，其他口徑保留。",null);
+            assertNative(revised,dir,out?30:7,channel?List.of("channel","currency"):List.of("user_id","currency","channel"));
+        }
+    }
+
+    private void assertNative(JsonNode response,String direction,int days,List<String> dims){
+        assertEquals("READY_FOR_DRAFT",response.path("status").asText(),response.toString());
+        for (String key:List.of("structuredIntent","compiledDraftRequest")) {
+            var scope=response.path(key);
+            assertEquals(dims,objectMapper.convertValue(scope.path("dimensions"),List.class),key);
+            assertEquals("MIN",scope.path("metricType").asText());
+            assertEquals(days*86400L,scope.path("windowSizeSeconds").asLong());
+        }
+        assertEquals(direction,response.at("/structuredIntent/filterBizType").asText());
+        assertEquals(direction,response.at("/compiledDraftRequest/filterTypeValue").asText());
+        assertFalse(response.at("/structuredIntent/useFxConversion").asBoolean(true));
+        assertTrue(response.at("/compiledDraftRequest/lookupDatasourceIds").isEmpty());
+    }
+
+    private static final String NATIVE_MIN = "按使用者统计过去30日的提現最小一笔金额，原币分组，不换匯";
+
+    private String nativeConversation(boolean valid) throws Exception {
+        var session=createSession("zh-TW");
+        var dims=valid?List.of("user_id","currency"):List.of("user_id");
+        MockProviderConfig.HANDLER.set(msgs->okResult(intentJson("PRODUCE_INTENT","draft",
+                dims,"MIN","amount","ROLLING",30,"DAY","WITHDRAW",false,"","","HBASE","bdp_rt_feature_store","Synthetic")));
+        var answer=scoped(session,0,NATIVE_MIN,null);
+        assertEquals(valid?"READY_FOR_DRAFT":"NEEDS_CLARIFICATION",answer.path("status").asText(),answer.toString());
+        MockProviderConfig.HANDLER.set(msgs->{throw new AssertionError("No model during scoped edit");});
+        return session;
+    }
+
+    @Test
+    void nativeRevisionRetainsKeysAcrossEditsAndOnlyExplicitConversionCanRemoveCurrency() throws Exception {
+        String session=nativeConversation(true);
+        assertNative(scoped(session,1,"新增渠道維度",null),"WITHDRAW",30,List.of("user_id","currency","channel"));
+        assertNative(scoped(session,2,"移除用戶維度",null),"WITHDRAW",30,List.of("currency","channel"));
+        assertNative(scoped(session,3,"方向改為入金",null),"DEPOSIT",30,List.of("currency","channel"));
+        assertNative(scoped(session,4,"改成近7天，其他不變",null),"DEPOSIT",7,List.of("currency","channel"));
+        var usd=scoped(session,5,"取消原幣分組，改成逐筆折U",null);
+        assertEquals("READY_FOR_DRAFT",usd.path("status").asText(),usd.toString());
+        assertEquals(List.of("channel"),objectMapper.convertValue(usd.at("/compiledDraftRequest/dimensions"),List.class));
+        assertEquals("usd_rate",usd.at("/compiledDraftRequest/fxQualifier").asText());
+        assertTrue(usd.at("/structuredIntent/useFxConversion").asBoolean());
+    }
+
+    @Test
+    void nativeRevisionNeverGuessesWhenGroupingIsDeniedOrSourceChanges() throws Exception {
+        for (String edit:List.of("不要加渠道維度，其他不變","新增渠道維度，但不要按幣種分組",
+                "再加渠道維度，其他口徑保留，但只看成功","取消原幣分組，其他不變")) {
+            var res=scoped(nativeConversation(false),1,edit,null);
+            assertFalse(res.hasNonNull("draft"),res.toString());
+            assertFalse(res.hasNonNull("bucketOfferId"));
+        }
+        String session=nativeConversation(false);
+        var source=datasourceRepository.findById(kafkaId).orElseThrow();
+        source.setVersion(source.getVersion()+1);
+        datasourceRepository.saveAndFlush(source);
+        var blocked=scoped(session,1,"改成近7天",null);
+        assertFalse(blocked.hasNonNull("draft"),blocked.toString());
+        assertFalse(scoped(session,2,"增加渠道維度",null).hasNonNull("draft"));
+    }
+
+    @Test
+    void nativeRevisionMissingFieldStaysBlocked() throws Exception {
+        var source=datasourceRepository.findById(kafkaId).orElseThrow();
+        var schema = objectMapper.readTree(source.getSchemaMetadata());
+        ((com.fasterxml.jackson.databind.node.ObjectNode)schema.path("fields")).remove("currency");
+        source.setSchemaMetadata(objectMapper.writeValueAsString(schema));
+        datasourceRepository.saveAndFlush(source);
+        var blocked=scoped(nativeConversation(false),1,"增加渠道維度",null);
+        assertFalse(blocked.hasNonNull("draft"));
+        assertTrue(blocked.path("assistantReply").asText().contains("currency"),blocked.toString());
+    }
+
+    @Test
+    void nativeRevisionDoesNotOverwriteOutsideEdit() throws Exception {
+        var session=nativeConversation(true);
+        String id=aiSessionRepository.findById(session).orElseThrow().getCurrentDraftId();
+        var edited=draftRepository.findById(id).orElseThrow();
+        edited.setRevision(2);
+        draftRepository.saveAndFlush(edited);
+        mockMvc.perform(post("/api/v1/ai/sessions/"+session+"/turns").header("X-BDP-Environment","default")
+                .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("message","新增渠道維度","expectedTurnCount",1,
+                        "datasourceId",kafkaId,"sinkDatasourceId",hbaseSinkId))))
+                .andExpect(status().isConflict());
+        var kept=draftRepository.findById(id).orElseThrow();
+        assertEquals(2,kept.getRevision());
+        assertEquals("DRAFT_REVIEW",kept.getStage());
+        assertEquals(1,aiSessionRepository.findById(session).orElseThrow().getTurnCount());
+    }
+
     private String createSession(String locale) throws Exception {
         MvcResult res = mockMvc.perform(post("/api/v1/ai/sessions").header("X-BDP-Environment", "default")
                         .cookie(ownerCookie)

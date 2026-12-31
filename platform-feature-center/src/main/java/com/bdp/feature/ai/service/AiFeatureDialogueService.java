@@ -444,22 +444,23 @@ public class AiFeatureDialogueService {
                 && active.offerId().equals(req.getBucketOfferId()) && "NEEDS_CLARIFICATION".equals(instruction.getStatus());
         String compact = UsdWithdrawalRule.compact(userMessage);
         var update = active==null ? null : active.terms().edit(compact);
-        boolean fromDraft = active!=null && active.offerId()==null && update!=null;
-        boolean liveDraft = fromDraft && prior!=null && instruction.getDraftId()!=null
-                && instruction.getDraftId().equals(sessionSnap.getCurrentDraftId())
-                && draftRepository.findById(instruction.getDraftId()).filter(d ->
-                Objects.equals(d.getEnvironmentId(), binding.environment()) && ownerKey.equals(d.getOwnerKey())
-                && sessionId.equals(d.getSessionId()) && "DRAFT_REVIEW".equals(d.getStage())
-                && Integer.valueOf(1).equals(d.getRevision()) && "COMPILER_TEMPLATE".equals(d.getScriptOrigin())).isPresent();
-        var terms = confirmed ? active.terms() : update!=null && (!fromDraft || liveDraft)
-                ? update : TradeTermsParser.subDay(compact);
+        boolean fromDraft = update!=null && "READY_FOR_DRAFT".equals(instruction.getStatus());
+        var terms = confirmed ? active.terms() : update!=null ? update : TradeTermsParser.subDay(compact);
         var proposal = binding!=null && terms!=null && terms.supported() ? terms.proposal(metadata,binding) : null;
-        boolean stale = (req.getBucketOfferId()!=null && (!confirmed || proposal==null)) || (fromDraft && !liveDraft);
+        boolean stale = req.getBucketOfferId()!=null && (!confirmed || proposal==null);
         if (stale) throw new BdpException("AI_BUCKET_OFFER_EXPIRED", "Review the latest time range before confirming.", 409);
         var requestedPeriod = TradeWindow.read(UsdWithdrawalRule.compact(requestText));
+        // An incomplete edit may not fall back to a model that never saw the previous grouping.
+        // For old or out-of-scope turns the marker is only a reason to stop, never authorization.
+        boolean nativeHistory = instruction!=null && (TradeIntentCheck.byCurrency(UsdWithdrawalRule.compact(instruction.getUserMessage()))
+                || snap.currentIntent()!=null && snap.currentIntent().getDimensions().contains("currency")
+                || WindowReview.nativeMarker(instruction.getValidationIssuesJson()));
+        boolean unsafeEdit = nativeHistory && proposal==null && WindowReview.dependent(compact)
+                && TradeTermsParser.parse(compact)==null;
         boolean restate = sameBindings && issues.contains(TradeWindow.PENDING)
                 && requestedPeriod == null && statusReview == null;
-        var rule = proposal != null ? proposal : (restate || accepting) ? UsdWithdrawalRule.clarify(TradeWindow.restate(locale)) : statusReview == null
+        var rule = unsafeEdit ? UsdWithdrawalRule.clarify(WindowReview.uncertain(locale))
+                : proposal != null ? proposal : (restate || accepting) ? UsdWithdrawalRule.clarify(TradeWindow.restate(locale)) : statusReview == null
                 ? UsdWithdrawalRule.parse(requestText, locale, metadata, preferredDsId, prior, req.isRulesOnly()) : null;
         FeatureLlmProvider.LlmChatResult chatResult;
         LlmDialogueOutput parsedOutput;
@@ -489,7 +490,9 @@ public class AiFeatureDialogueService {
                 req.getSinkDatasourceId() != null && preferredSpec != null,
                 previous, rule != null);
 
-        boolean offer = proposal!=null && !confirmed && "READY_FOR_DRAFT".equals(checked.status());
+        if (proposal!=null && "READY_FOR_DRAFT".equals(checked.status()) && !terms.matches(checked.validatedIntent()))
+            throw new BdpException("AI_SCOPE_CHANGED", "Reviewed conditions no longer match the validated intent.", 409);
+        boolean offer = proposal!=null && !terms.window().days() && !confirmed && "READY_FOR_DRAFT".equals(checked.status());
         String offerId = offer ? UUID.randomUUID().toString() : null;
         var outcome = offer ? new StructuredIntentValidator.ValidationOutcome("NEEDS_CLARIFICATION",
                 terms.question(locale), List.of(terms.question(locale)), List.of(), List.of(), null,null,null) : checked;
@@ -500,6 +503,14 @@ public class AiFeatureDialogueService {
         return transactionTemplate.execute(status -> {
             BdpFeatureAiSessionEntity locked = requireOwnedSessionForUpdate(ownerKey, sessionId);
             assertLockedSessionFreshAndWithinTurnLimit(locked, expectedSessionOptVersion, expectedTurnCount);
+            // Only the precise revision written by the last compiler turn may be replaced.
+            if (fromDraft && (instruction.getDraftId()==null || !instruction.getDraftId().equals(locked.getCurrentDraftId())
+                    || draftRepository.findByIdForUpdate(instruction.getDraftId()).filter(d ->
+                    Objects.equals(d.getEnvironmentId(),binding.environment()) && ownerKey.equals(d.getOwnerKey())
+                    && sessionId.equals(d.getSessionId()) && "DRAFT_REVIEW".equals(d.getStage())
+                    && active.draftRevision()!=null && active.draftRevision().equals(d.getRevision())
+                    && "COMPILER_TEMPLATE".equals(d.getScriptOrigin())).isEmpty()))
+                throw new BdpException("AI_BUCKET_OFFER_EXPIRED","The draft was changed outside this turn.",409);
             int nextTurnIndex = expectedTurnCount + 1;
             Instant now = Instant.now();
 
@@ -584,8 +595,17 @@ public class AiFeatureDialogueService {
                 diagnostics.add(TradeWindow.PENDING);
             }
             var retained = offer ? terms : WindowReview.Terms.from(intentForResponse);
+            if (retained==null && "NEEDS_CLARIFICATION".equals(outcome.status())) {
+                // Never restore an intent from provider prose. Only a fully consumed human request
+                // can seed a later revision, and it must pass the current validator again.
+                var explicit = TradeTermsParser.parse(compact);
+                if (explicit!=null && explicit.supported() && explicit.dims().contains("currency"))
+                    retained = explicit;
+                if (unsafeEdit || TradeIntentCheck.byCurrency(compact) || nativeHistory && update!=null)
+                    diagnostics.add(WindowReview.NATIVE_PENDING);
+            }
             if (retained!=null && nextBinding!=null) {
-                diagnostics.add(WindowReview.PREFIX + writeCompactJson(new WindowReview(nextBinding, retained, offerId)));
+                diagnostics.add(WindowReview.PREFIX + writeCompactJson(new WindowReview(nextBinding, retained, offerId, draft==null?null:draft.getRevision())));
             }
             turnEntity.setValidationIssuesJson(writeCompactJson(diagnostics));
             turnEntity.setStructuredIntentJson(intentForResponse != null ? writeCompactJson(intentForResponse) : null);
