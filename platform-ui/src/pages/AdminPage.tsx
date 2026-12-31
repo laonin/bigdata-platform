@@ -23,12 +23,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ApiError, bdpApi, isAbortError } from '../api/client';
+import { ApiError, bdpApi, isAbortError, request } from '../api/client';
 import type {
   AuditLogItem,
   AuthUser,
   ClusterItem,
   ClusterRequest,
+  ComputeJob,
   ComponentPluginDescriptor,
   EnvironmentItem,
   EnvironmentRequest,
@@ -50,36 +51,44 @@ const EXPERIMENTAL_MODES = new Set(['YARN_APPLICATION', 'KUBERNETES_APPLICATION'
 const auditResourceTypes = ['AI_SESSION', 'API', 'AUDIT_LOG', 'AUTH', 'CLUSTER', 'COMPONENT', 'COMPUTE_JOB',
   'DATASOURCE', 'ENVIRONMENT', 'EXPLORER', 'FEATURE', 'FLINK_ATTEMPT', 'KNOWLEDGE', 'USER'];
 
-import {mayOpen} from '../security/policy';
+import {mayOpen,type Grants} from '../security/policy';
+import { clusterLinks, matchesEdit, sameRevision, versioned, type ClusterLinks } from './clusterEdit';
+import {editCopy,type EditIssue} from './clusterEditCopy';
 import {ClusterRegistry,type UsageData} from './ClusterRegistry';
 
-// Only join server-issued IDs in the same environment. A configured sink is not proof of a live write.
-function ClusterImpact({cluster, assetUsage, jobUsage}: UsageData & {cluster: ClusterItem}) {
+// Reads are isolated from the registry's cached rows. A failed check must never
+// turn a previously visible reference into a confirmed zero.
+async function readClusterReview(cluster: ClusterItem, actor: number | undefined, grants: Grants) {
+  const signal = AbortSignal.timeout(12000);
+  const me = await bdpApi.getMe(signal);
+  const current = new Set(me.permissions);
+  if (!actor || actor !== me.id || current.size !== grants.size || [...grants].some(key=>!current.has(key))) {
+    window.dispatchEvent(new Event('bdp-policy-changed'));
+    throw new Error('scope');
+  }
+  const sources = mayOpen(grants,'datasources'), jobs = mayOpen(grants,'jobs');
+  const [row,assets,runs] = await Promise.all([
+    request<ClusterItem>(`/api/v1/clusters/${cluster.id}`,{signal,cache:'no-store'}),
+    sources ? bdpApi.listDatasources(undefined,signal) : undefined,
+    jobs ? request<ComputeJob[]>('/api/v1/jobs',{signal,cache:'no-store'}) : undefined,
+  ]);
+  if (!row || (sources && !Array.isArray(assets)) || (jobs && !Array.isArray(runs))) throw new Error('incomplete');
+  const links = clusterLinks(cluster,assets,runs);
+  if ((sources && !links.assets) || (jobs && !links.direct) ||
+      (sources && jobs && (!links.inputs || !links.outputs))) throw new Error('incomplete');
+  return {row,links};
+}
+
+function ClusterImpact({links}: {links: ClusterLinks}) {
   const {t} = useI18n();
-  const {grants} = usePermission();
-  const assets = mayOpen(grants, 'datasources') && assetUsage?.every(d => d.environmentId != null)
-    ? assetUsage.filter(d => d.environmentId === cluster.environmentId && d.clusterId === cluster.id) : undefined;
-  const jobs = mayOpen(grants, 'jobs') && jobUsage?.every(j => j.environmentId != null)
-    ? jobUsage.filter(j => j.environmentId === cluster.environmentId) : undefined;
-  const direct = jobs?.filter(j => j.flinkClusterId === cluster.id);
-  const associated = (direction: 'datasourceIds' | 'sinkIds') => {
-    if (!assets || !jobs || !jobs.every(j => Array.isArray(j[direction]))) return;
-    const ids = new Set(assets.filter(d => direction === 'datasourceIds'
-      ? cluster.clusterType === 'KAFKA' && d.datasourceType === 'KAFKA'
-      : ['HBASE', 'DORIS'].includes(cluster.clusterType) && d.datasourceType === cluster.clusterType + '_SINK'
-    ).map(d => d.id));
-    return jobs.filter(j => j[direction].some(id => ids.has(id)));
-  };
-  const summary = (rows?: {id: number}[]) => {
-    if (!rows) return t('common.unknown');
-    if (!rows.length) return '0';
-    return rows.length + ' (' + rows.slice(0, 3).map(row => '#' + row.id).join(', ') + (rows.length > 3 ? '…)' : ')');
+  const summary = (ids?: number[]) => {
+    if (!ids) return t('common.unknown');
+    if (!ids.length) return '0';
+    return ids.length + ' (' + ids.slice(0, 3).map(id => '#' + id).join(', ') + (ids.length > 3 ? '…)' : ')');
   };
   return <span className="block space-y-1 break-words" data-testid="cluster-impact">
-    <strong>{t('ux.regImpact', {assets: summary(assets), jobs: summary(direct)})}</strong>
-    <span className="block">{t('ux.regRoutes', {
-      inputs: summary(associated('datasourceIds')), outputs: summary(associated('sinkIds')),
-    })}</span>
+    <strong>{t('ux.regImpact', {assets: summary(links.assets), jobs: summary(links.direct)})}</strong>
+    <span className="block">{t('ux.regRoutes', {inputs: summary(links.inputs), outputs: summary(links.outputs)})}</span>
     <span className="block">{t('ux.regLimits')}</span>
   </span>;
 }
@@ -112,8 +121,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onNavigate,
   onNotify,
 }) => {
-  const { t, formatDateTime, formatNumber } = useI18n();
-  const { has, act } = usePermission();
+  const { t, locale, formatDateTime, formatNumber } = useI18n();
+  const editText = editCopy(locale);
+  const { has, act, grants } = usePermission();
   const tabs: Record<AdminTab, string> = {
     clusters: 'cluster', environments: 'environment', users: 'user', rbac: 'rbac', audit: 'audit',
   };
@@ -168,7 +178,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const canManageCluster = visible('clusters') && has('menu:admin') && act('admin:cluster:manage');
   const canTestCluster = act('admin:cluster:test');
   const [review, setReview] = useState<'save' | 'discard' | null>(null);
-  const [saveIssue, setSaveIssue] = useState<'regRejected' | 'regUncertain' | null>(null);
+  const [saveIssue, setSaveIssue] = useState<'regRejected' | 'regUncertain' | EditIssue | null>(null);
+  const [checkingReview,setCheckingReview] = useState(false);
+  const [checkedLinks,setCheckedLinks] = useState<ClusterLinks>();
   const [dirty, setDirty] = useState(false);
   const [connectionEdited, setConnectionEdited] = useState(false);
   const revision = React.useRef(0);
@@ -180,6 +192,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     const wasOpen = !!initialConnection.current;
     if (!clusterModalOpen || !canManageCluster) {
       initialConnection.current = null;
+      setCheckedLinks(undefined);
       if (wasOpen) {
         setEditingCluster(null);
         setSecretValues({});
@@ -199,6 +212,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setModalProbeResult(null);
     setClusterTesting(false);
     setSaveIssue(null);
+    setCheckingReview(false);
     return () => { revision.current++; };
   }, [clusterModalOpen, canManageCluster, connection, clusterCode, clusterName, clusterVersion, defaultCluster, verifyNow]);
 
@@ -210,10 +224,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   }, [canTestCluster]);
 
+  const dismissClusterEditor = () => {
+    setClusterModalOpen(false);
+    // Review can discover that the registry behind the editor is already stale.
+    if (editingCluster && checkedLinks) void Promise.allSettled([onRefreshClusters(), onRefreshUsage?.()]);
+  };
+
   const closeCluster = () => {
     if (clusterSaving || review) return;
+    if (checkingReview) {
+      revision.current++;
+      setCheckingReview(false);
+    }
     if (dirty) setReview('discard');
-    else setClusterModalOpen(false);
+    else dismissClusterEditor();
   };
   const clusterModalRef = useModalBehavior(clusterModalOpen, closeCluster,
     { initialFocusRef: editingCluster ? nameField : codeField });
@@ -525,14 +549,58 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const recheck = !!editingCluster && connectionEdited;
   const willVerify = recheck || verifyNow;
-  const canSave = canManageCluster && !clusterSaving && !clusterTesting && !!selectedDescriptor;
-  const impact = editingCluster && <ClusterImpact cluster={editingCluster}
-    assetUsage={assetError ? undefined : assetUsage} jobUsage={jobError ? undefined : jobUsage} />;
+  const canSave = canManageCluster && !clusterSaving && !clusterTesting && !checkingReview && !!selectedDescriptor;
+  const initialLinks = editingCluster && clusterLinks(editingCluster,
+    !assetError && mayOpen(grants,'datasources') ? assetUsage : undefined,
+    !jobError && mayOpen(grants,'jobs') ? jobUsage : undefined);
+  const impact = initialLinks && <ClusterImpact links={checkedLinks ?? initialLinks}/>;
   const verifyLabel: 'regKeepDisabled' | 'regRecheck' | 'regActivate' = editingCluster?.status === 'DISABLED' ? 'regKeepDisabled'
     : editingCluster?.status === 'ACTIVE' ? 'regRecheck' : 'regActivate';
-  const requestReview = (e: React.FormEvent) => {
+
+  // Check the opening revision both before review and after the user confirms.
+  // The PUT always carries the original optVersion, never the version just read.
+  const checkEdit = async (base: ClusterItem, expected?: ClusterLinks) => {
+    const form = revision.current;
+    try {
+      if (!versioned(base) || base.environmentCode !== activeEnvCode) throw new Error('invalid base');
+      const {row,links} = await readClusterReview(base,currentUser?.id,grants);
+      if (form !== revision.current) return false;
+      if (!versioned(row)) throw new Error('invalid revision');
+      setCheckedLinks(links);
+      if (!sameRevision(base,row)) {
+        setSaveIssue('conflict');
+        return false;
+      }
+      if (expected && expected.signature !== links.signature) {
+        setSaveIssue('links');
+        return false;
+      }
+      return true;
+    } catch {
+      if (form === revision.current) {
+        setCheckedLinks(clusterLinks(base));
+        setSaveIssue('unavailable');
+      }
+      return false;
+    }
+  };
+
+  const requestReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (canSave && !review && validateApplication()) setReview('save');
+    if (!canSave || review || !validateApplication()) return;
+    if (editingCluster) {
+      const form = revision.current;
+      setCheckingReview(true);
+      setSaveIssue(null);
+      const ready = await checkEdit(editingCluster);
+      if (form !== revision.current) return;
+      setCheckingReview(false);
+      if (!ready) {
+        setModalProbeResult(null);
+        return;
+      }
+    }
+    setReview('save');
   };
 
   const handleTestClusterInModal = async () => {
@@ -570,6 +638,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setSaveIssue(null);
     setModalProbeResult(null);
     try {
+      if (editingCluster && (!checkedLinks || !await checkEdit(editingCluster,checkedLinks))) return;
+      if (form !== revision.current) return;
       const effectiveMode =
         (typeof connValues.deploymentMode === 'string' && connValues.deploymentMode) ||
         deploymentMode ||
@@ -598,6 +668,29 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         setSaveIssue('regUncertain');
         return;
       }
+      if (editingCluster) {
+        if (!matchesEdit(editingCluster, saved, payload, connectionEdited)) {
+          setSaveIssue('unconfirmed');
+          return;
+        }
+        // A 2xx response alone does not establish which revision is currently visible.
+        let latest: Awaited<ReturnType<typeof readClusterReview>>;
+        try {
+          latest = await readClusterReview(editingCluster,currentUser?.id,grants);
+        } catch {
+          if (form === revision.current) {
+            setCheckedLinks(clusterLinks(editingCluster));
+            setSaveIssue('unconfirmed');
+          }
+          return;
+        }
+        if (form !== revision.current) return;
+        setCheckedLinks(latest.links);
+        if (!sameRevision(saved,latest.row) || latest.links.signature !== checkedLinks?.signature) {
+          setSaveIssue('superseded');
+          return;
+        }
+      }
       const active = saved.status === 'ACTIVE' && !!saved.physicalClusterId?.trim();
       const status = active ? 'badge.active' : saved.status === 'DISABLED' ? 'badge.disabled'
         : saved.status === 'PENDING_VERIFICATION' ? 'badge.pendingVerification'
@@ -605,10 +698,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       onNotify(active ? 'success' : 'info', t('ux.regSaved', {code:saved.clusterCode, status:t(status)}),
         saved.status === 'PENDING_VERIFICATION' ? t('ux.notVerified') : t('ux.regWriteUnknown'));
       setClusterModalOpen(false);
-      void Promise.allSettled([onRefreshClusters(), onRefreshOps()]);
+      void Promise.allSettled([onRefreshClusters(), onRefreshOps(), editingCluster && onRefreshUsage?.()]);
     } catch (err) {
       if (form === revision.current) {
-        setSaveIssue(err instanceof ApiError && [400,403,404,409,422].includes(err.status ?? 0)
+        setSaveIssue(editingCluster && err instanceof ApiError && err.code === 'OPTIMISTIC_LOCK_CONFLICT' ? 'conflict'
+          : err instanceof ApiError && [400,403,404,409,422].includes(err.status ?? 0)
           ? 'regRejected' : 'regUncertain');
       }
     } finally {
@@ -1477,7 +1571,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </strong>}
                   <p>{t('ux.regProbeOnly')}</p>
                   {!selectedDescriptor && <p>{t('ux.regSchemaMissing')}</p>}
-                  {saveIssue && <div role="alert" data-testid="cluster-save-issue">{t(`ux.${saveIssue}`)}</div>}
+                  {saveIssue && <div role="alert" data-testid="cluster-save-issue">{saveIssue === 'regRejected' || saveIssue === 'regUncertain' ? t(`ux.${saveIssue}`) : editText(saveIssue)}</div>}
                 </div>
 
                 <div className="cluster-actions">
@@ -1505,7 +1599,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       data-testid="cluster-modal-save-btn"
                       className="px-5 bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold disabled:opacity-60"
                     >
-                      {clusterSaving ? t('common.saving') : t('ux.regReview')}
+                      {checkingReview ? editText('checking') : clusterSaving ? t('common.saving') : t('ux.regReview')}
                     </button>
                   </div>
                 </div>
@@ -1522,6 +1616,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         description={<>
           <strong className="cluster-review-target">{activeEnvCode} · {clusterType} · {clusterCode.trim()}</strong>
           {review === 'save' && <>
+            {editingCluster && <span className="block mt-2">{editText('revision')} · {editingCluster.optVersion}</span>}
+            {checkedLinks && checkedLinks.signature !== initialLinks?.signature &&
+              <strong className="block mt-2">{editText('refreshed')}</strong>}
             {impact && <span className="block mt-2">{impact}</span>}
             {(defaultCluster || editingCluster?.defaultCluster) && <span className="block mt-2">{t('ux.regDefault')}</span>}
             <span className="block mt-2 font-semibold">{willVerify ? t(`ux.${verifyLabel}`) :
@@ -1534,7 +1631,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         cancelLabel={t('common.cancel')}
         onCancel={() => setReview(null)}
         onConfirm={() => {
-          if (review === 'discard') setClusterModalOpen(false);
+          if (review === 'discard') dismissClusterEditor();
           else void handleSaveCluster();
         }}
       />

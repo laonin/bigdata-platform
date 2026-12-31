@@ -1,0 +1,309 @@
+{
+  "phase": "before",
+  "cases": [
+    {
+      "width": 1366,
+      "mobile": false,
+      "posts": [
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "optVersion": 7,
+          "defaultCluster": false
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "defaultCluster": false
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "optVersion": 7,
+          "defaultCluster": false
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "optVersion": 7,
+          "defaultCluster": false
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "optVersion": 7,
+          "defaultCluster": false
+        }
+      ],
+      "reads": [
+        "/auth/me",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/clusters",
+        "/ops/components",
+        "/ops/providers",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/clusters",
+        "/ops/components",
+        "/ops/providers",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/clusters",
+        "/ops/components",
+        "/ops/providers",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/clusters",
+        "/ops/components",
+        "/ops/providers"
+      ],
+      "shots": [
+        "before-1366-changed-before.png",
+        "before-1366-no-version.png",
+        "before-1366-replaced.png",
+        "before-1366-echo.png",
+        "before-1366-superseded.png"
+      ],
+      "checks": [
+        {
+          "label": "changed-before",
+          "writes": 1,
+          "versionReads": 0,
+          "referenceReads": 0,
+          "result": "伺服器拒絕儲存。設定已保留，請核對設定、權限和版本再重試。"
+        },
+        {
+          "label": "no-version",
+          "writes": 1,
+          "versionReads": 0,
+          "referenceReads": 0,
+          "result": "saved toast"
+        },
+        {
+          "label": "replaced",
+          "writes": 1,
+          "versionReads": 0,
+          "referenceReads": 0,
+          "result": "saved toast"
+        },
+        {
+          "label": "echo",
+          "writes": 1,
+          "versionReads": 0,
+          "referenceReads": 0,
+          "result": "saved toast"
+        },
+        {
+          "label": "superseded",
+          "writes": 1,
+          "versionReads": 0,
+          "referenceReads": 0,
+          "result": "saved toast"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "width": 375,
+      "mobile": true,
+      "posts": [
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "optVersion": 7,
+          "defaultCluster": false
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "defaultCluster": false
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "optVersion": 7,
+          "defaultCluster": false
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "optVersion": 7,
+          "defaultCluster": false
+        },
+        {
+          "name": "/clusters/11",
+          "environmentCode": "a",
+          "clusterCode": "qa-k",
+          "verifyNow": true,
+          "optVersion": 7,
+          "defaultCluster": false
+        }
+      ],
+      "reads": [
+        "/auth/me",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/clusters",
+        "/ops/components",
+        "/ops/providers",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/clusters",
+        "/ops/components",
+        "/ops/providers",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/clusters",
+        "/ops/components",
+        "/ops/providers",
+        "/auth/me",
+        "/environments",
+        "/auth/me",
+        "/ops/components",
+        "/ops/providers",
+        "/clusters",
+        "/datasources",
+        "/jobs",
+        "/cluster-plugins",
+        "/clusters",
+        "/ops/components",
+        "/ops/providers"
+      ],
+      "shots": [
+        "before-375-changed-before.png",
+        "before-375-no-version.png",
+        "before-375-replaced.png",
+        "before-375-echo.png",
+        "before-375-superseded.png"
+      ],
+      "checks": [
+        {
+          "label": "changed-before",
+          "writes": 1,
+          "versionReads": 0,
+          "referenceReads": 0,
+          "result": "伺服器拒絕儲存。設定已保留，請核對設定、權限和版本再重試。"
+        },
+        {
+          "label": "no-version",
+          "writes": 1,
+          "versionReads": 0,
+          "referenceReads": 0,
+          "result": "saved toast"
+        },
+        {
+          "label": "replaced",
+          "writes": 1,
+          "versionReads": 0,
+          "referenceReads": 0,
+          "result": "saved toast"
+        },
+        {
+          "label": "echo",
+          "writes": 1,
+          "versionReads": 0,
+          "referenceReads": 0,
+          "result": "saved toast"
+        },
+        {
+          "label": "superseded",
+          "writes": 1,
+          "versionReads": 0,
+          "referenceReads": 0,
+          "result": "saved toast"
+        }
+      ],
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "port": 57591,
+  "chrome": "159.0.8154.113",
+  "stopped": true
+}
