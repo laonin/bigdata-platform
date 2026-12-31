@@ -202,7 +202,7 @@ final class UsdWithdrawalRule {
                 List.of(), List.of(issue), null, null, null);
     }
 
-    private static LlmDialogueOutput clarify(String question) {
+    static LlmDialogueOutput clarify(String question) {
         var out = new LlmDialogueOutput();
         out.setAction("CLARIFY");
         out.setClarificationQuestions(List.of(question));
@@ -222,6 +222,14 @@ final class UsdWithdrawalRule {
     }
 
     static String review(String locale, StructuredFeatureIntent intent) {
+        if (!sameMetric(intent) || !intent.isUseFxConversion()) {
+            return AiLocalizedTextBuilder.buildReadySummary(locale, intent, intent.isUseFxConversion() ? "usd_rate" : null)
+                    + " " + AiLocalizedTextBuilder.msg(locale,
+                    "只計正金額，不篩狀態。按各組最近合格事件的 UTC 日分桶。",
+                    "只计正金额，不筛状态。按各组最近合格事件的 UTC 日分桶。",
+                    "正の金額のみ、状態不問。各グループの最終対象イベントを基準に UTC 日単位で集計します。",
+                    "Positive amounts only, all statuses. UTC day buckets end on the latest qualifying event per group.");
+        }
         String rate = intent.getFxLookupCode()+".usd_rate";
         return description(locale,intent.getWindowValue()) + " " + AiLocalizedTextBuilder.msg(locale,
                 "不篩交易狀態。USD、USDT 按 1，其他幣別查 "+rate+"，缺率計 0，可能低估。未核實幣價，草稿尚未發佈。",
@@ -239,6 +247,10 @@ final class UsdWithdrawalRule {
                 "期間を確認し、日数の数字の間に空白や改行を入れないでください。",
                 "Check the period. Do not separate the digits of the day count with spaces or line breaks."));
         String text = compact(message);
+        if (rulesOnly) {
+            var daily = DailyTradeRule.parse(text, locale, metadata, preferred);
+            if (daily != null) return daily;
+        }
         String limitation = TradeScope.read(text).limitation(locale, prior, rulesOnly);
         if (limitation != null) return clarify(limitation);
         Integer days = completeDays(text);

@@ -186,6 +186,85 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void dailyRulesOnlyDoesNotCallProviderOrLoseDepositGrouping() throws Exception {
+        var session = createSession("zh-TW");
+        MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model invocation"); });
+        var response = mockMvc.perform(post("/api/v1/ai/sessions/" + session + "/turns")
+                        .header("X-BDP-Environment","default").cookie(ownerCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("rulesOnly",true,
+                                "message","近5天按用戶與渠道統計入金筆數","locale","zh-TW"))))
+                .andExpect(status().isOk()).andReturn();
+        var turn = objectMapper.readTree(response.getResponse().getContentAsByteArray()).path("data");
+        assertEquals("READY_FOR_DRAFT",turn.path("status").asText());
+        assertEquals("platform-rule",turn.path("providerId").asText());
+        assertFalse(turn.path("assistantReply").asText().contains("出金"));
+        var compiled = turn.path("compiledDraftRequest");
+        assertEquals("COUNT",compiled.path("metricType").asText());
+        assertEquals("DEPOSIT",compiled.path("filterTypeValue").asText());
+        assertEquals(List.of("user_id","channel"),objectMapper.convertValue(compiled.path("dimensions"),List.class));
+        assertEquals(432000,compiled.path("windowSizeSeconds").asInt());
+    }
+
+    @Test
+    void nativeDepositsRequireCurrencyInChannelMinimum() throws Exception {
+        String session = createSession("zh-TW");
+        for (var dims : List.of(List.of("channel"), List.of("channel", "currency"))) {
+            MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "draft",
+                    dims, "MIN", "amount", "ROLLING", 30, "DAY", "DEPOSIT",
+                    false, "", "", "HBASE", "bdp_rt_feature_store", "Synthetic deposit")));
+            var turn = sendTurn(session, "入金、原幣分組不換匯、粒度渠道、30天最小金額", "zh-TW");
+            if (!dims.contains("currency")) {
+                assertEquals("NEEDS_CLARIFICATION", turn.path("status").asText());
+                assertTrue(turn.path("assistantReply").asText().contains("currency"));
+                assertFalse(turn.hasNonNull("draft"));
+                assertFalse(turn.hasNonNull("compiledDraftRequest"));
+            } else {
+                assertEquals("READY_FOR_DRAFT", turn.path("status").asText());
+                for (String key : List.of("structuredIntent", "compiledDraftRequest")) {
+                    var scope = turn.path(key);
+                    assertEquals(2592000L, scope.path("windowSizeSeconds").asLong());
+                    assertEquals("MIN", scope.path("metricType").asText());
+                    assertEquals(dims, objectMapper.convertValue(scope.path("dimensions"),List.class));
+                }
+                assertFalse(turn.at("/structuredIntent/useFxConversion").asBoolean(true));
+                assertEquals("DEPOSIT", turn.at("/compiledDraftRequest/filterTypeValue").asText());
+                assertTrue(turn.at("/compiledDraftRequest/lookupDatasourceIds").isEmpty());
+            }
+        }
+    }
+
+    @Test
+    void nativeCurrencyCannotDisappearBetweenRequestIntentAndCompiledDraft() throws Exception {
+        String text = "我要看提現，口徑是金額最大值，原幣分組，不換匯，粒度是每個人的各個渠道，時間取近3小時。";
+        String session = createSession("zh-TW");
+        for (var dims : List.of(List.of("user_id", "channel"), List.of("user_id", "channel", "currency"))) {
+            MockProviderConfig.HANDLER.set(msgs -> okResult(intentJson("PRODUCE_INTENT", "draft",
+                    dims, "MAX", "amount", "ROLLING", 3, "HOUR", "WITHDRAW",
+                    false, "", "", "HBASE", "bdp_rt_feature_store", "Synthetic withdrawal")));
+            var turn = sendTurn(session, text, "zh-TW");
+            if (!dims.contains("currency")) {
+                assertEquals("NEEDS_CLARIFICATION", turn.path("status").asText());
+                assertTrue(turn.path("assistantReply").asText().contains("currency"));
+                for (String key : List.of("draft", "structuredIntent", "compiledDraftRequest"))
+                    assertFalse(turn.hasNonNull(key));
+            } else {
+                assertEquals("READY_FOR_DRAFT", turn.path("status").asText());
+                for (String key : List.of("structuredIntent", "compiledDraftRequest")) {
+                    var scope = turn.path(key);
+                    assertEquals(10800, scope.path("windowSizeSeconds").asLong());
+                    assertEquals("MAX", scope.path("metricType").asText());
+                    assertEquals(dims, objectMapper.convertValue(scope.path("dimensions"),List.class));
+                }
+                assertFalse(turn.at("/structuredIntent/useFxConversion").asBoolean(true));
+                assertEquals("WITHDRAW",turn.at("/compiledDraftRequest/filterTypeValue").asText());
+                assertTrue(turn.at("/compiledDraftRequest/lookupDatasourceIds").isArray());
+                assertTrue(turn.at("/compiledDraftRequest/lookupDatasourceIds").isEmpty());
+            }
+        }
+    }
+
+    @Test
     void multiTurnRevisionCompilesAlignedBucketAndFxSemanticsAndInvalidatesStaleDraftOnClarify() throws Exception {
         String sessionId = createSession("zh-TW");
 

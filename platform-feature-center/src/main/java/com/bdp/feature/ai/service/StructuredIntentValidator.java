@@ -56,10 +56,10 @@ public class StructuredIntentValidator {
 
     // 3. Specific single-currency/coin row filter (distinct from FX conversion!) across zh-TW / zh-CN / ja / en
     private static final Pattern CURRENCY_VALUE_FILTER_PATTERN = Pattern.compile(
-            "((只算|僅算|仅算|只統計|只统计|僅統計|仅统计|只要|僅限|仅限|限定|只看|僅看|仅看)\\s*(BTC|ETH|USDT|USDC|SOL|BNB|XRP|DOGE|TRX))|"
+            "((只算|僅算|仅算|只統計|只统计|僅統計|仅统计|只要|僅限|仅限|限定|只看|僅看|仅看)\\s*(BTC|ETH|USDT|USDC|USD|SOL|BNB|XRP|DOGE|TRX))|"
                     + "(currency\\s*(=|==|in|is)\\s*['\"]?[A-Za-z]{3,6})|"
-                    + "(\\bonly\\s+(btc|eth|usdt|usdc|sol|bnb)\\b)|"
-                    + "((BTC|ETH|USDT|USDC|SOL|BNB)\\s*(のみ|限定))",
+                    + "(\\bonly\\s+(btc|eth|usdt|usdc|usd|sol|bnb)\\b)|"
+                    + "((BTC|ETH|USDT|USDC|USD|SOL|BNB)\\s*(のみ|限定))",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -259,7 +259,8 @@ public class StructuredIntentValidator {
         }
 
         // Guard 2c: Specific single-currency value filter (e.g. "只算 BTC")
-        Matcher coinMatcher = CURRENCY_VALUE_FILTER_PATTERN.matcher(msgText);
+        Matcher coinMatcher = CURRENCY_VALUE_FILTER_PATTERN.matcher(
+                msgText.replaceAll("([仅僅])(?=\\s*[A-Za-z]{3,6}\\b)", "$1算"));
         if (!msgText.isBlank() && coinMatcher.find()) {
             String matchedExpr = coinMatcher.group().trim();
             unsupported.clear();
@@ -286,7 +287,9 @@ public class StructuredIntentValidator {
         }
 
         // Guard 2d: Numeric threshold filter (e.g. "單筆金額大於 5000")
-        Matcher threshMatcher = NUMERIC_THRESHOLD_PATTERN.matcher(msgText);
+        // "over 3 hours" is a duration. Keep other thresholds in the sentence.
+        String withoutPeriod = msgText.replaceAll("(?i)\\bover\\s+(?=\\d+\\s*(?:hours?|minutes?|days?)\\b)", "");
+        Matcher threshMatcher = NUMERIC_THRESHOLD_PATTERN.matcher(withoutPeriod);
         if (!msgText.isBlank() && threshMatcher.find()) {
             String matchedExpr = threshMatcher.group().trim();
             unsupported.clear();
@@ -490,32 +493,31 @@ public class StructuredIntentValidator {
 
         String amountField = (raw.getAmountField() == null || raw.getAmountField().isBlank())
                 ? "amount" : raw.getAmountField().trim();
-        if (!approvedFields.isEmpty()) {
-            if (!approvedFields.contains(amountField)) {
-                issues.add("Metric field '" + amountField + "' does not exist in approved fields " + approvedFields);
+        // COUNT uses the same positive amount predicate as monetary metrics.
+        if (!approvedFields.contains(amountField)) {
+            issues.add("Metric field '" + amountField + "' does not exist in approved fields " + approvedFields);
+            unsupported.add(new UnsupportedConstraint(
+                    amountField,
+                    "approvedFields",
+                    AiLocalizedTextBuilder.msg(loc,
+                            "表 " + resolvedTable + " 不存在欄位 " + amountField + "（現有欄位：" + approvedFields + "）。",
+                            "表 " + resolvedTable + " 不存在字段 " + amountField + "（现有字段：" + approvedFields + "）。",
+                            "テーブル " + resolvedTable + " にカラム " + amountField + " は存在しません（利用可能：" + approvedFields + "）。",
+                            "Field '" + amountField + "' does not exist in table " + resolvedTable + " (available: " + approvedFields + ").")
+            ));
+        } else {
+            String colType = approvedFieldTypes.getOrDefault(amountField, "").toUpperCase(Locale.ROOT);
+            if (!isNumericType(colType)) {
+                issues.add("Metric field '" + amountField + "' has non-numeric type '" + colType + "'");
                 unsupported.add(new UnsupportedConstraint(
                         amountField,
-                        "approvedFields",
+                        "numeric_field_required",
                         AiLocalizedTextBuilder.msg(loc,
-                                "表 " + resolvedTable + " 不存在欄位 " + amountField + "（現有欄位：" + approvedFields + "）。",
-                                "表 " + resolvedTable + " 不存在字段 " + amountField + "（现有字段：" + approvedFields + "）。",
-                                "テーブル " + resolvedTable + " にカラム " + amountField + " は存在しません（利用可能：" + approvedFields + "）。",
-                                "Field '" + amountField + "' does not exist in table " + resolvedTable + " (available: " + approvedFields + ").")
+                                "欄位 " + amountField + " 型別為 " + colType + "，無法執行數值聚合 " + metricType + "。",
+                                "字段 " + amountField + " 类型为 " + colType + "，无法执行数值聚合 " + metricType + "。",
+                                "カラム " + amountField + " は " + colType + " 型のため数値集計 " + metricType + " に使用できません。",
+                                "Field '" + amountField + "' is of non-numeric type " + colType + " and cannot be used for " + metricType + ".")
                 ));
-            } else if (!"COUNT".equals(metricType)) {
-                String colType = approvedFieldTypes.getOrDefault(amountField, "").toUpperCase(Locale.ROOT);
-                if (!colType.isBlank() && !isNumericType(colType)) {
-                    issues.add("Metric field '" + amountField + "' has non-numeric type '" + colType + "'");
-                    unsupported.add(new UnsupportedConstraint(
-                            amountField,
-                            "numeric_field_required",
-                            AiLocalizedTextBuilder.msg(loc,
-                                    "欄位 " + amountField + " 型別為 " + colType + "，無法執行數值聚合 " + metricType + "。",
-                                    "字段 " + amountField + " 类型为 " + colType + "，无法执行数值聚合 " + metricType + "。",
-                                    "カラム " + amountField + " は " + colType + " 型のため数値集計 " + metricType + " に使用できません。",
-                                    "Field '" + amountField + "' is of non-numeric type " + colType + " and cannot be used for " + metricType + ".")
-                    ));
-                }
             }
         }
 
@@ -612,7 +614,8 @@ public class StructuredIntentValidator {
         boolean explicitMax = text.contains("最大金額") || text.contains("最大金额") || fieldCorrection;
         if (scopeMismatch || (explicitMax && (!"MAX".equals(metricType) || !"amount".equals(amountField)))
                 || (text.matches(".*交易(?:次數|次数|筆數|笔数).*") && !"COUNT".equals(metricType))
-                || (text.contains("出金") && !"WITHDRAW".equals(filterBizType))
+                || (TradeScope.read(UsdWithdrawalRule.compact(msgText)).direction() == TradeScope.Direction.WITHDRAW
+                    && !"WITHDRAW".equals(filterBizType))
                 || (fieldCorrection && (!validatedDims.equals(List.of("user_id")) || !retainingWindow))) {
             issues.add("Business scope differs from request");
             questions.add(AiLocalizedTextBuilder.msg(loc,
@@ -620,6 +623,29 @@ public class StructuredIntentValidator {
                     "时间、筛选或指标与需求不一致。请一起指定期间、分组、交易类别和计算方式。",
                     "期間、絞り込み、指標が一致しません。期間、グループ、取引種別、集計方法を指定してください。",
                     "The window, filter or metric does not match. Specify the period, grouping, transaction type and aggregation together."));
+        }
+
+        var missing = new LinkedHashSet<>(validatedDims);
+        if ("ROLLING".equals(windowType)) missing.add("event_time");
+        missing.removeAll(approvedFields);
+        if (!missing.isEmpty()) {
+            issues.add("Missing mapped fields: " + missing);
+            questions.add(AiLocalizedTextBuilder.msg(loc, "請核對來源欄位映射", "请核对来源字段映射",
+                    "ソースの列マッピングを確認してください", "Check the source field mappings") + " · " + String.join(", ", missing));
+        }
+        var differences = TradeIntentCheck.differences(msgText, previous, raw, validatedDims,
+                metricType, filterBizType, windowType, windowSizeSeconds, amountField);
+        if (!differences.isEmpty()) {
+            issues.add("Request differs from proposed aggregation");
+            if (differences.contains("currency")) {
+                questions.add(0, AiLocalizedTextBuilder.msg(loc,
+                        "未產稿。幣別分組與需求不一致。請確認是否要按 currency 分組，與換匯分開設定。",
+                        "未生成草稿。币种分组与需求不一致。请确认是否按 currency 分组，与换汇分开设置。",
+                        "通貨の集計単位が一致しません。換算とは別に、currency 別に集計するか確認してください。",
+                        "No draft. Currency grouping differs from the request. Check grouping by currency separately from conversion."));
+            } else questions.add(0, AiLocalizedTextBuilder.msg(loc, "未產稿。請核對需求與計算條件的差異",
+                    "未生成草稿。请核对需求与计算条件的差异", "未作成です。依頼と集計条件の違いを確認してください",
+                    "No draft. Check where the proposed calculation differs from your request") + " · " + String.join(", ", differences));
         }
 
         // 4g. Validate FX conversion + COUNT combination + USD-only targetCurrency
@@ -861,11 +887,8 @@ public class StructuredIntentValidator {
                 }
             }
         }
-        if (kafka.getCandidateDimensions() != null) {
-            for (String dim : kafka.getCandidateDimensions()) {
-                fields.putIfAbsent(dim, "STRING");
-            }
-        }
+        // Candidate dimensions are an allow-list, not evidence that a field exists.
+        fields.values().removeIf(String::isBlank);
         return fields;
     }
 

@@ -15,8 +15,8 @@ record TradeScope(Direction direction, boolean originalCurrency, boolean unsuppo
     private static final String DEPOSIT = "入金|存入|存款|儲值|储值|充值|deposit(?:s)?";
     private static final String WITHDRAW = "出金|提[現现]|提款|取款|withdraw(?:als?|s)?";
     private static final Pattern TYPE = Pattern.compile(
-            "(排除|去除|剔除|去掉|不(?:要|用|是|含|包括)?|[別别]|非|without|exclude|except|not|no)?"
-            + "(?:算|看|統計|统计|計算|计算|計入|计入|保留)?(?:(" + DEPOSIT + ")|(" + WITHDRAW + "))(を除く|以外)?");
+            "(排除|去除|剔除|去掉|不(?:要|用|是|含|包括)?|(?<![分組组種种幣币貨])(?:別|别)|非|without|exclude|except|not|no)?"
+            + "(?:算|看|統計|统计|計算|计算|計入|计入|[計计]|保留)?(?:(" + DEPOSIT + ")|(" + WITHDRAW + "))(を除く|以外)?");
     private static final Pattern NATIVE = Pattern.compile(
             "原[幣币值]|原始金[額额]|不(?:要|用|做|需)?(?:折|[換换])|未[換换]算|nativecurrency|originalcurrency|withoutconversion");
     private static final Pattern OTHER_TARGET = Pattern.compile(

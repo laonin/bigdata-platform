@@ -1,0 +1,19 @@
+R168 baseline
+[ERROR] Tests run: 42, Failures: 27, Errors: 0, Skipped: 0, Time elapsed: 1.149 s <<< FAILURE! -- in com.bdp.feature.ai.service.TradeIntentCheckTest
+R169 direct + API
+[INFO] Tests run: 48, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.493 s -- in com.bdp.feature.ai.service.TradeIntentCheckTest
+[INFO] Tests run: 49, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.098 s -- in com.bdp.feature.ai.service.UsdWithdrawalRuleTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.854 s -- in com.bdp.feature.service.FxQualifierTest
+[INFO] Tests run: 104, Failures: 0, Errors: 0, Skipped: 0
+[WARNING] Tests run: 34, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 47.19 s -- in com.bdp.server.AiFeatureDialogueTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.654 s -- in com.bdp.server.FeatureHistory157Test
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.830 s -- in com.bdp.server.ProductionAiHistoryAndKnowledgeTest
+[WARNING] Tests run: 40, Failures: 0, Errors: 0, Skipped: 1
+[INFO] BUILD SUCCESS
+R169 plus R167 fixture
+[INFO] Tests run: 48, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.539 s -- in com.bdp.feature.ai.service.TradeIntentCheckTest
+[INFO] Tests run: 49, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.095 s -- in com.bdp.feature.ai.service.UsdWithdrawalRuleTest
+[INFO] Tests run: 84, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 26.81 s -- in com.bdp.feature.FeatureIsolationIntegrationTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.022 s -- in com.bdp.feature.service.FxQualifierTest
+[INFO] Tests run: 188, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
