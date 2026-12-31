@@ -13,6 +13,7 @@ import java.util.Map;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class DatasourceRequest {
+    private Integer expectedVersion;
     private Long environmentId;
     private String environmentCode;
     private Long clusterId;
@@ -30,6 +31,14 @@ public class DatasourceRequest {
     private Map<String, Object> storageBinding = new LinkedHashMap<>();
     private String status;
     private boolean verifyConnectivity = true;
+
+    public Integer getExpectedVersion() {
+        return expectedVersion;
+    }
+
+    public void setExpectedVersion(Integer expectedVersion) {
+        this.expectedVersion = expectedVersion;
+    }
 
     public Long getEnvironmentId() {
         return environmentId;

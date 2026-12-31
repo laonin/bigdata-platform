@@ -1,0 +1,44 @@
+export const revisionCopy = {
+  'zh-TW': {
+    stale:'來源已有新版，這次沒有儲存。原輸入仍保留，請先核對最新綁定。',
+    compare:'查看最新綁定', replace:'捨棄表單修改並載入新版', error:'無法取得同環境的新版。請重新整理來源清單。',
+    current:'目前表單', latest:'伺服器版本',
+    DATASOURCE_OFFLINE_PUBLISHED:'現行發佈版本仍引用此來源。請先更換來源並重新發佈，或移除任務。僅暫停不會解除引用。',
+    DATASOURCE_OFFLINE_DRAFT:'離線草稿仍引用此來源。請先改用其他來源並儲存，或移除草稿。',
+    DATASOURCE_OFFLINE_PENDING:'仍有未結束的離線實例或補算。請先至調度運維核對進度。',
+    DATASOURCE_REFERENCE_UNKNOWN:'無法確認離線引用，請管理員核對任務版本與補算資料。',
+  },
+  'zh-CN': {
+    stale:'来源已有新版，本次没有保存。原输入仍保留，请先核对最新绑定。',
+    compare:'查看最新绑定', replace:'放弃表单修改并载入新版', error:'无法获取同环境的新版。请刷新来源清单。',
+    current:'当前表单', latest:'服务器版本',
+    DATASOURCE_OFFLINE_PUBLISHED:'当前发布版本仍引用此来源。请先更换来源并重新发布，或移除任务。仅暂停不会解除引用。',
+    DATASOURCE_OFFLINE_DRAFT:'离线草稿仍引用此来源。请先改用其他来源并保存，或移除草稿。',
+    DATASOURCE_OFFLINE_PENDING:'仍有未结束的离线实例或补算。请先到调度运维核对进度。',
+    DATASOURCE_REFERENCE_UNKNOWN:'无法确认离线引用，请管理员核对任务版本与补算数据。',
+  },
+  en: {
+    stale:'A newer version exists. Your changes were not saved. Review the current binding before discarding your edits.',
+    compare:'View latest binding', replace:'Discard edits and load latest', error:'No newer version available in this environment. Refresh the list.',
+    current:'Your form', latest:'Server version',
+    DATASOURCE_OFFLINE_PUBLISHED:'A published task still uses this source. Change its source and republish or retire the task. Pausing keeps the binding.',
+    DATASOURCE_OFFLINE_DRAFT:'An offline draft still uses this source. Save it with a different source or remove the draft first.',
+    DATASOURCE_OFFLINE_PENDING:'Check unfinished runs or backfills in scheduling operations first.',
+    DATASOURCE_REFERENCE_UNKNOWN:'Offline usage unavailable. Ask an administrator to check task versions and backfills.',
+  },
+  ja: {
+    stale:'新しい版があります。変更は保存されていません。入力内容を残したまま最新の設定を確認できます。',
+    compare:'最新の設定を確認', replace:'変更を破棄して最新版を読み込む', error:'この環境で最新版を取得できません。一覧を更新してください。',
+    current:'入力内容', latest:'サーバーの版',
+    DATASOURCE_OFFLINE_PUBLISHED:'公開済みのタスクで使用中です。ソースを変更して再公開するか、タスクを削除してください。一時停止では解除されません。',
+    DATASOURCE_OFFLINE_DRAFT:'下書きが使用中です。別のソースを指定して保存するか、下書きを削除してください。',
+    DATASOURCE_OFFLINE_PENDING:'未完了の実行またはバックフィルがあります。スケジュール運用で進捗を確認してください。',
+    DATASOURCE_REFERENCE_UNKNOWN:'参照状況を確認できません。管理者にタスクの版とバックフィルの確認を依頼してください。',
+  },
+};
+
+export function referenceReason(locale: keyof typeof revisionCopy, code?: string) {
+  const messages=revisionCopy[locale];
+  return code?.startsWith('DATASOURCE_') && Object.prototype.hasOwnProperty.call(messages, code)
+    ? messages[code as keyof typeof messages] : undefined;
+}

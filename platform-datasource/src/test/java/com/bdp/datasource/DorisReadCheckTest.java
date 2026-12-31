@@ -24,6 +24,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 import java.sql.DriverManager;
 import java.util.Map;
@@ -75,6 +78,8 @@ class DorisReadCheckTest {
             s.execute("CREATE TABLE qa152.rebind152(user_id BIGINT)");
             s.execute("GRANT SELECT ON qa152.rebind152 TO reader");
             s.execute("CREATE TABLE qa152.badcols(other_id BIGINT)");
+            s.execute("CREATE TABLE qa152.bound154(user_id BIGINT)");
+            s.execute("GRANT SELECT ON qa152.bound154 TO reader");
             s.execute("CREATE TABLE qa152.denied(user_id BIGINT)");
             s.execute("GRANT SELECT ON qa152.allowed TO reader");
             s.execute("GRANT SELECT ON qa152.badcols TO reader");
@@ -184,5 +189,67 @@ class DorisReadCheckTest {
         req.setStatus("ACTIVE");
         assertEquals("DATASOURCE_VERIFICATION_REQUIRED", assertThrows(BdpException.class,
                 () -> service.update(env, stored.getId(), req)).getErrorCode());
+    }
+
+    @Autowired JdbcTemplate db;
+
+    @Test
+    void currentSnapshotBlocksRemovalEvenWhenDraftHasMovedOn() {
+        var script = DatasourceTestApplication.resolveMigrationDir().resolve("V6__offline_scheduler.sql");
+        new ResourceDatabasePopulator(new FileSystemResource(script)).execute(db.getDataSource());
+        var asset = service.create(env, request("bound154"));
+        Long id = asset.getId();
+        String snapshot = "{\"type\":\"DORIS_SQL\",\"datasourceId\":" + id + "}";
+        db.update("INSERT INTO bdp_offline_task(id,environment_id,code,revision,draft,published_no,state) "
+                        + "VALUES(79,?,'bound154',2,?,1,'ACTIVE')", env, "{\"type\":\"PYTHON\"}");
+        db.update("INSERT INTO bdp_offline_task_version(task_id,version_no,snapshot,digest,publisher,published_at)"
+                + " VALUES(79,1,?,'test','fixture',1)",snapshot);
+        assertEquals("DATASOURCE_OFFLINE_PUBLISHED", assertThrows(BdpException.class,
+                () -> service.delete(env, id)).getErrorCode());
+        assertTrue(sources.existsById(id));
+        var disabled = new DatasourceRequest();
+        disabled.setStatus("DISABLED");
+        disabled.setVerifyConnectivity(false);
+        db.update("UPDATE bdp_offline_task SET state='PAUSED' WHERE id=79");
+        assertEquals("DATASOURCE_OFFLINE_PUBLISHED", assertThrows(BdpException.class,
+                () -> service.update(env, id, disabled)).getErrorCode());
+        assertEquals("ACTIVE", service.getById(env,id).getStatus());
+
+        db.update("UPDATE bdp_offline_task SET state='DRAFT',draft=?,published_no=0 WHERE id=79",snapshot);
+        assertEquals("DATASOURCE_OFFLINE_DRAFT", assertThrows(BdpException.class,
+                () -> service.delete(env,id)).getErrorCode());
+
+        db.update("UPDATE bdp_offline_task SET state='DELETED' WHERE id=79");
+        db.update("""
+                INSERT INTO bdp_offline_task_instance(task_id,version_no,slot,biz_time,priority,state,
+                attempt_no,ready_at,created_at,updated_at) VALUES(79,1,'CRON',1,1,'CANCEL_REQUESTED',1,1,1,1)
+                """);
+        assertEquals("DATASOURCE_OFFLINE_PENDING", assertThrows(BdpException.class,
+                () -> service.delete(env,id)).getErrorCode());
+        db.update("UPDATE bdp_offline_task_instance SET state='KILLED' WHERE task_id=79");
+        db.update("""
+                INSERT INTO bdp_offline_backfill_batch(environment_id,plan,max_parallel,cursor_no,state,created_at)
+                VALUES(?, '{"lanes":[{"taskId":79,"version":1}]}',1,0,'PAUSED',1)
+                """,env);
+        assertEquals("DATASOURCE_OFFLINE_PENDING", assertThrows(BdpException.class,
+                () -> service.delete(env,id)).getErrorCode());
+        db.update("UPDATE bdp_offline_backfill_batch SET state='DONE' WHERE environment_id=?",env);
+        db.update("UPDATE bdp_offline_task SET state='ACTIVE',published_no=2 WHERE id=79");
+        assertEquals("DATASOURCE_REFERENCE_UNKNOWN", assertThrows(BdpException.class,
+                () -> service.delete(env,id)).getErrorCode());
+
+        // A superseded snapshot, an unrelated engine and ID-like text do not keep the source alive.
+        var replacement = "{\"type\":\"MYSQL_SQL\",\"datasourceId\":" + id + "}";
+        db.update("INSERT INTO bdp_offline_task_version(task_id,version_no,snapshot,digest,publisher,published_at)"
+                + " VALUES(79,2,?,'test','fixture',2)",replacement);
+        db.update("UPDATE bdp_offline_task SET draft=? WHERE id=79","{\"params\":" + snapshot + "}");
+        db.update("INSERT INTO bdp_offline_task(id,environment_id,code,revision,draft,published_no,state) "
+                + "VALUES(80,?,'other154',1,?,0,'DRAFT')",env + 1,snapshot);
+        service.delete(env,id);
+        assertFalse(sources.existsById(id));
+        var recreated = service.create(env,request("bound154"));
+        assertNotEquals(id,recreated.getId());
+        assertEquals(snapshot, db.queryForObject(
+                "SELECT snapshot FROM bdp_offline_task_version WHERE task_id=79 AND version_no=1",String.class));
     }
 }

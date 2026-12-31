@@ -890,4 +890,50 @@ class DatasourceMultiEnvIntegrationTest {
 
     @Autowired
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @Test
+    void staleAndUnversionedKafkaEditorsCannotRestoreOldTopicWhileJobReferencesSource() throws Exception {
+        var env = ensureEnv("edit154", "Edit 154").getId();
+        var cluster = createVerifiedCluster(env, "events154", "KAFKA", "kafka154",
+                Map.of("bootstrapServers", "fixture.invalid:9092"));
+        var initial = binding(cluster.getId(), "same154", DatasourceType.KAFKA, "topic_a");
+        initial.setConnectionConfig(Map.of("topic", "topic_a"));
+        var saved = datasourceService.create(env, initial);
+        jdbcTemplate.update("INSERT INTO bdp_compute_job "
+                        + "(environment_id,job_code,job_name,flink_rest_url,datasource_ids_json,sink_ids_json,status) "
+                        + "VALUES (?, 'live154','Live','http://fixture.invalid',?,'[]','RUNNING')",
+                env, "[" + saved.getId() + "]");
+        var changed = Map.of("expectedVersion", saved.getVersion(), "tableName", "topic_new",
+                "connectionConfig", Map.of("topic", "topic_new"), "eventFormat", "flat-json",
+                "discriminatorField", "type", "verifyConnectivity", false);
+        var next = datasourceService.update(env, saved.getId(), objectMapper.convertValue(changed, DatasourceRequest.class));
+        assertEquals("topic_new", next.getTableName());
+        var stale = Map.of("expectedVersion", saved.getVersion(), "tableName", "topic_a",
+                "connectionConfig", Map.of("topic", "topic_a"), "eventFormat", "canal-json",
+                "datasourceName", "stale name", "verifyConnectivity", false);
+        mockMvc.perform(put("/api/v1/datasources/" + saved.getId())
+                        .header(EnvironmentContextResolver.HEADER_NAME, "edit154")
+                        .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(stale)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DATASOURCE_VERSION_CONFLICT"));
+        assertEquals("DATASOURCE_VERSION_REQUIRED", assertThrows(BdpException.class,
+                () -> datasourceService.update(env, saved.getId(), initial)).getErrorCode());
+        var current = datasourceService.getById(env, saved.getId());
+        assertEquals("topic_new", current.getTableName());
+        assertEquals(next.getVersion(), current.getVersion());
+        assertEquals("flat-json", current.getEventFormat());
+        assertEquals("same154", current.getDatasourceName());
+        var fresh = new DatasourceRequest();
+        fresh.setDatasourceName("fresh rename");
+        fresh.setExpectedVersion(current.getVersion());
+        fresh.setVerifyConnectivity(false);
+        var renamed = datasourceService.update(env, saved.getId(), fresh);
+        assertEquals("fresh rename", renamed.getDatasourceName());
+        assertEquals("topic_new", renamed.getTableName());
+        assertEquals(next.getVersion()+1, renamed.getVersion());
+        assertEquals("DATASOURCE_IN_USE", assertThrows(BdpException.class,
+                () -> datasourceService.delete(env,saved.getId())).getErrorCode());
+        jdbcTemplate.update("DELETE FROM bdp_compute_job WHERE job_code='live154'");
+        // Legacy clients without version support can still change unreferenced bindings.
+        assertEquals("topic_a", datasourceService.update(env, saved.getId(), initial).getTableName());
+    }
 }

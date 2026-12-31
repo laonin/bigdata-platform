@@ -240,6 +240,7 @@ export interface DatasourceAsset {
 }
 
 export interface DatasourceRequest {
+  expectedVersion?: number;
   clusterId?: number | null;
   tableName?: string | null;
   datasourceCode: string;

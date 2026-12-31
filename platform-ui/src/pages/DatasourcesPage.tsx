@@ -1,5 +1,6 @@
 import { CatalogIssue } from '../components/CatalogIssue';
 import { AssetChecks, assetCopy } from './AssetChecks';
+import { referenceReason, revisionCopy } from './datasourceRevision';
 import { assetProbeKey,registrationKey } from '../utils/assetStatus';
 import { offlineApi } from '../api/offline';
 import { developmentSource,type Source } from './offline/model';
@@ -128,6 +129,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
 }) => {
   const { t, formatNumber, locale } = useI18n();
   const copy = assetCopy[locale];
+  const revisionText = revisionCopy[locale];
   const { act } = usePermission();
   const create = act('datasources:datasource:create');
   const edit = act('datasources:datasource:edit');
@@ -206,6 +208,20 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   const [editingAsset, setEditingAsset] = useState<DatasourceAsset | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DatasourceAsset | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [bindingError, setBindingError] = useState('');
+  const [conflict,setConflict] = useState<'stale'|'loading'|'error'|DatasourceAsset>();
+  const editScope = React.useRef(0);
+  const review = React.useRef<HTMLDivElement>(null);
+  const nameInput = React.useRef<HTMLInputElement>(null);
+  React.useLayoutEffect(()=>{
+    setConflict(undefined);
+    setBindingError('');
+    return ()=>{ ++editScope.current; };
+  },[modalOpen,editingAsset,environment,edit]);
+  React.useLayoutEffect(()=>{
+    if (conflict==='stale' || bindingError) review.current?.focus();
+  },[conflict,bindingError]);
   const modalRef = useModalBehavior(modalOpen, () => setModalOpen(false));
 
   // Modal form state (zero hardcoded 127.0.0.1 defaults)
@@ -356,7 +372,8 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
     setTopic(String(asset.connectionConfig?.topic || asset.tableName || ''));
     setTableName(
       String(
-        asset.tableName ||
+        (asset.datasourceType === 'KAFKA' && asset.schemaMetadata?.tableName) ||
+          asset.tableName ||
           asset.connectionConfig?.tableName ||
           asset.connectionConfig?.table ||
           asset.schemaMetadata?.tableName ||
@@ -418,7 +435,9 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         discriminatorField: eventFormat === 'flat-json' ? discriminatorField.trim() : null,
         connectionConfig: connCfg,
         secretConfig: secretPayload,
-        schemaMetadata: {
+        schemaMetadata: editingAsset ? {
+          ...editingAsset.schemaMetadata, tableName: cleanLogicalTable,
+        } : {
           tableName: cleanLogicalTable,
           fields: {
             user_id: 'STRING',
@@ -527,14 +546,38 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
     }
   };
 
+  const compareBinding = async () => {
+    if (!edit || !editingAsset || conflict === 'loading') return;
+    const scope = editScope.current;
+    setConflict('loading');
+    try {
+      const options = await bdpApi.listDatasources(editingAsset.datasourceType);
+      if (scope !== editScope.current) return;
+      const latest = options.find(item =>
+        item.id === editingAsset.id && item.datasourceCode === editingAsset.datasourceCode &&
+        item.environmentId === editingAsset.environmentId && item.environmentCode === editingAsset.environmentCode &&
+        item.datasourceType === editingAsset.datasourceType && !item.catalogIssue &&
+        Number.isSafeInteger(item.version) && item.version > editingAsset.version);
+      setConflict(latest ?? 'error');
+    } catch {
+      if (scope === editScope.current) setConflict('error');
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!(editingAsset ? edit : create)) return;
+    if (saving || conflict || !(editingAsset ? edit : create)) return;
+    const scope = editScope.current;
+    setBindingError('');
     setSaving(true);
     try {
       const payload = buildPayload();
       if (editingAsset) {
-        const updated = await bdpApi.updateDatasource(editingAsset.id, payload);
+        if (!Number.isSafeInteger(editingAsset.version) || editingAsset.version < 1) {
+          setBindingError(revisionText.error);
+          return;
+        }
+        const updated = await bdpApi.updateDatasource(editingAsset.id, {...payload, expectedVersion: editingAsset.version});
         onNotify(
           'success',
           t('ds.toastUpdateOk', { version: updated.version }),
@@ -550,9 +593,21 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
             : `#${created.id} · ${created.datasourceType} (${created.status})`,
         );
       }
-      setModalOpen(false);
+      if (scope === editScope.current) setModalOpen(false);
       await onRefresh();
     } catch (err) {
+      if (scope !== editScope.current) return;
+      if (editingAsset && err instanceof ApiError) {
+        if (err.code === 'DATASOURCE_VERSION_CONFLICT' || err.code === 'DATASOURCE_VERSION_REQUIRED') {
+          setConflict('stale');
+          return;
+        }
+        const blocked = referenceReason(locale, err.code);
+        if (blocked) {
+          setBindingError(blocked);
+          return;
+        }
+      }
       const reason = err instanceof ApiError && dsType === 'DORIS' ? dorisReadMessage(locale, err.code) : undefined;
       onNotify('error', t('ds.toastSaveFail'), reason ?? (err instanceof Error ? err.message : String(err)));
     } finally {
@@ -561,7 +616,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget || !remove) return;
+    if (!deleteTarget || !remove || deleteReason || deleting) return;
     setDeleting(true);
     try {
       await bdpApi.deleteDatasource(deleteTarget.id);
@@ -569,6 +624,11 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
       setDeleteTarget(null);
       await onRefresh();
     } catch (err) {
+      const blocked = err instanceof ApiError && referenceReason(locale, err.code);
+      if (blocked) {
+        setDeleteReason(blocked);
+        return;
+      }
       onNotify('error', t('ds.toastDeleteFail'), err instanceof Error ? err.message : String(err));
     } finally {
       setDeleting(false);
@@ -870,7 +930,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                 </div>
                 <div className="asset-actions">
                   {edit && <button type="button" onClick={()=>openEditModal(ds)}><Edit3 size={14}/>{t('common.edit')}</button>}
-                  {remove && <button type="button" onClick={()=>setDeleteTarget(ds)}><Trash2 size={14}/>{t('common.delete')}</button>}
+                  {remove && <button type="button" onClick={()=>{setDeleteReason('');setDeleteTarget(ds);}}><Trash2 size={14}/>{t('common.delete')}</button>}
                   <button onClick={()=>{toggle();document.getElementById('asset-name-'+ds.id)?.focus();}} aria-label={t('common.close')}><X size={15}/></button>
                 </div>
               </section>}
@@ -996,7 +1056,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                     </label>
                     <input
                       required
-                      aria-label={t('ds.formName')} placeholder={typeLabel(dsType)} value={dsName}
+                      ref={nameInput} aria-label={t('ds.formName')} placeholder={typeLabel(dsType)} value={dsName}
                       onChange={(e) => setDsName(e.target.value)}
                       className={inputClass}
                     />
@@ -1407,6 +1467,25 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                   <span>{t('ds.formVerifyOnSave')}</span>
                 </label>}
 
+                {(conflict || bindingError) && <div ref={review} tabIndex={-1} role="alert"
+                  data-testid="ds-conflict" className="rounded-lg border border-amber-500 p-3 text-sm space-y-2 break-words">
+                  <p>{bindingError || revisionText.stale}</p>
+                  {conflict && editingAsset && <>
+                    {conflict === 'error' && <p>{revisionText.error}</p>}
+                    <button type="button" data-testid="ds-conflict-compare" className="ops-link min-h-[40px]"
+                      disabled={conflict==='loading'} onClick={compareBinding}>
+                      {conflict==='loading' ? t('common.loading') : revisionText.compare}
+                    </button>
+                    {typeof conflict==='object' && <>
+                      <p>{revisionText.current} · v{editingAsset.version} · {dsName} · {selectedClusterId ? '#'+selectedClusterId : '—'} · {dsType==='KAFKA' ? topic+' · '+eventFormat : tableName}</p>
+                      <p>{revisionText.latest} · v{conflict.version} · {conflict.datasourceName} · {conflict.clusterId ? '#'+conflict.clusterId : '—'} · {conflict.tableName} {conflict.eventFormat}</p>
+                      <button type="button" data-testid="ds-conflict-replace" className="ops-link min-h-[40px]"
+                        onClick={()=>{openEditModal(conflict);nameInput.current?.focus();}}>
+                        {revisionText.replace}
+                      </button>
+                    </>}
+                  </>}
+                </div>}
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 safe-bottom">
                   {act('datasources:datasource:test') && (<button
                     type="button"
@@ -1427,7 +1506,7 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
                     </button>
                     <button
                       type="submit"
-                      disabled={saving}
+                      disabled={saving || !!conflict}
                       data-testid="ds-modal-save"
                       className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white text-sm font-semibold shadow-md shadow-sky-500/20 transition disabled:opacity-60"
                     >
@@ -1446,13 +1525,14 @@ export const DatasourcesPage: React.FC<DatasourcesPageProps> = ({
         open={Boolean(deleteTarget)}
         title={t('ds.deleteConfirmTitle')}
         description={
-          deleteTarget
+          deleteReason ? <span role="alert">{deleteReason}</span> : deleteTarget
             ? t('ds.deleteConfirmDesc', { name: deleteTarget.datasourceName, code: deleteTarget.datasourceCode })
             : ''
         }
         confirmLabel={deleting ? t('common.deleting') : t('ds.deleteConfirmBtn')}
         cancelLabel={t('common.cancel')}
         destructive
+        confirmDisabled={!!deleteReason}
         busy={deleting}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={handleConfirmDelete}

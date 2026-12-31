@@ -292,6 +292,12 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
         BdpDatasourceEntity entity = requireEntity(id);
         environmentContextResolver.requireSameEnvironment(environmentId, entity.getEnvironmentId(), "DATASOURCE", id);
 
+        // The convenience overload may have loaded the entity before waiting for the environment lock.
+        entityManager.refresh(entity, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if (request.getExpectedVersion() != null && !request.getExpectedVersion().equals(entity.getVersion())) {
+            throw new BdpException("DATASOURCE_VERSION_CONFLICT", "Review the latest datasource before saving", 409);
+        }
+
         DatasourceType existingType = DatasourceType.valueOf(entity.getDatasourceType());
         if (request.getDatasourceType() != null && request.getDatasourceType() != existingType) {
             throw new BdpException("DATASOURCE_TYPE_IMMUTABLE", "datasourceType cannot be changed after creation", 400);
@@ -336,6 +342,22 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
         String canonicalTable = validateAndCanonicalizeTable(effectiveType, requestedTable, incomingConn, clusterConn);
         validateRequestFields(effectiveReq, incomingConn, clusterConn, cluster != null, false);
 
+        boolean moved = !Objects.equals(entity.getClusterId(), cluster == null ? null : cluster.getId())
+                || !Objects.equals(entity.getTableName(), canonicalTable);
+        if (effectiveType == DatasourceType.KAFKA && request.getExpectedVersion() == null
+                && (moved || !Objects.equals(entity.getEventFormat(), effectiveReq.getEventFormat())
+                    || !Objects.equals(entity.getDiscriminatorField(), effectiveReq.getDiscriminatorField()))
+                && countJobReferences(environmentId, id) > 0) {
+            // Old clients may rename an asset. A job's input cannot change on an unversioned edit.
+            throw new BdpException("DATASOURCE_VERSION_REQUIRED", "Review the referenced Kafka binding before changing it", 409);
+        }
+        boolean checkOffline = effectiveType == DatasourceType.DORIS && (moved
+                || !Objects.equals(firstNonBlank(existingConn, "database"), firstNonBlank(incomingConn, "database"))
+                || (requestedStatus != null && !BdpDatasourceEntity.STATUS_ACTIVE.equals(requestedStatus)));
+        if (checkOffline) {
+            new OfflineDatasourceUsage(jdbcTemplate, objectMapper).requireUnused(environmentId, id);
+        }
+
         VerificationDecision verification = evaluateVerificationAndConnectivity(
                 environmentId,
                 effectiveReq,
@@ -347,6 +369,10 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
                 requestedStatus != null
         );
         cluster = verification.cluster();
+        if (!checkOffline && effectiveType == DatasourceType.DORIS && BdpDatasourceEntity.STATUS_ACTIVE.equals(entity.getStatus())
+                && !BdpDatasourceEntity.STATUS_ACTIVE.equals(verification.finalStatus())) {
+            new OfflineDatasourceUsage(jdbcTemplate, objectMapper).requireUnused(environmentId, id);
+        }
 
         entity.setClusterId(cluster != null ? cluster.getId() : null);
         applyMutableFields(entity, effectiveReq, incomingConn, mergedPlainSecrets, canonicalTable);
@@ -516,6 +542,9 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
             );
         }
 
+        if (DatasourceType.DORIS.name().equals(entity.getDatasourceType())) {
+            new OfflineDatasourceUsage(jdbcTemplate, objectMapper).requireUnused(environmentId, id);
+        }
         storageCoordinateLockService.releaseLocksForDatasource(id);
         repository.delete(entity);
         repository.flush();
