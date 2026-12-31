@@ -468,7 +468,13 @@ public class AiFeatureDialogueService {
                 && TradeTermsParser.parse(compact)==null;
         boolean restate = sameBindings && issues.contains(TradeWindow.PENDING)
                 && requestedPeriod == null && statusReview == null;
-        var rule = unsafeEdit ? UsdWithdrawalRule.clarify(WindowReview.uncertain(locale))
+        boolean rejectedEdit = proposal == null && (WindowReview.amountEdit(compact) || WindowReview.nativeEdit(compact));
+        var rule = rejectedEdit ? UsdWithdrawalRule.clarify(AiLocalizedTextBuilder.msg(locale,
+                "無法核對前稿的金額指標或範圍，未產稿。請確認上一版指標、期間和幣別後再修改。",
+                "无法核对前稿的金额指标或范围，未生成草稿。请确认上一版指标、时段和币种后再修改。",
+                "直前の金額集計を確認できません。指標、期間、通貨を確認してください。下書きは未作成です。",
+                "No draft. Check the preceding amount metric, period and currency before changing the aggregation."))
+                : unsafeEdit ? UsdWithdrawalRule.clarify(WindowReview.uncertain(locale))
                 : proposal != null ? proposal : (restate || accepting) ? UsdWithdrawalRule.clarify(TradeWindow.restate(locale)) : statusReview == null
                 ? UsdWithdrawalRule.parse(requestText, locale, metadata, preferredDsId, prior, req.isRulesOnly()) : null;
         FeatureLlmProvider.LlmChatResult chatResult;

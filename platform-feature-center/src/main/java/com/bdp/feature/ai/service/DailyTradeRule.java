@@ -15,9 +15,10 @@ final class DailyTradeRule {
     private static final String PERIOD = "(?:近|最近|[過过]去|往前[滾滚][動动])[1-9][0-9]{0,2}[天日]";
     private static final String CHANNEL = "(?:渠道|channel)(?:代[碼码])?";
     private static final String USER = "(?:用[戶户](?:id)?|使用者|user_id)";
-    private static final String GROUP = "(?:(?:按|依|每[個个])" + CHANNEL
-            + "|(?:按|依|每位|每[個个])" + USER + "(?:[與与和及](?:渠道|channel|[幣币][別别種种]))?"
-            + "|以(?:" + CHANNEL + "|" + USER + ")[為为][單单]位)";
+    private static final String CURRENCY_KEY = "(?:原?[幣币][別别種种]|原[幣币]|currency)";
+    private static final String GROUP = "(?:(?:按|依|每[個个])" + CHANNEL + "(?:[與与和及]" + CURRENCY_KEY + ")?"
+            + "|(?:按|依|每位|每[個个])" + USER + "(?:[與与和及](?:渠道|channel|" + CURRENCY_KEY + "))?"
+            + "|以(?:" + CHANNEL + "|" + USER + ")[為为][單单]位)(?:分[組组])?";
     private static final String ACTION = "(?:[統统][計计]|[計计]算|算)?";
     private static final String DIRECTION = "(?:入金|存入|存款|充值|提款|出金|提[現现])";
     private static final String FX = "(?:折(?:合|算)?|[換换]算)(?:[為为成])?(?:美元|usd|u)";
@@ -34,13 +35,14 @@ final class DailyTradeRule {
             + "(?:(?<direction>" + DIRECTION + ")的?(?<fx>" + FX + ")?(?<metric>" + METRIC + ")"
             + "|(?<metricFirst>" + METRIC + ")(?:是多少)?[,?]交易[僅仅]?限(?<directionLast>" + DIRECTION + ")))"
             + "(?:,?(?:先(?<convert>" + FX + ")再(?:[統统][計计]|加[總总])|(?<beforeAggregation>" + FX + ")[後后][統统][計计]|逐[筆笔](?<perEvent>" + FX + ")"
-            + "|(?<native>(?<groupCurrency>原[幣币]分[組组],?)?(?:保留原[幣币]|不[換换][匯汇]))))?");
+            + "|(?<native>(?<groupCurrency>原[幣币]分[組组],?)?(?:按原[幣币][計计]算,?)?(?:保留原[幣币]|不[換换][匯汇]|不折算?))))?");
 
     private static List<String> dimensions(String group) {
+        group = group.replaceFirst("分[組组]$", "");
         boolean user = group.matches(".*" + USER + ".*");
+        if (group.matches(".*[與与和及]" + CURRENCY_KEY)) return List.of(user?"user_id":"channel","currency");
         if (!user) return List.of("channel");
         if (group.endsWith("渠道") || group.endsWith("channel")) return List.of("user_id", "channel");
-        if (group.matches(".*[幣币][別别種种]$")) return List.of("user_id", "currency");
         return List.of("user_id");
     }
 
@@ -66,18 +68,33 @@ final class DailyTradeRule {
     static LlmDialogueOutput parse(String text, String locale, CrossSourceMetadataContext ctx, Long preferred, boolean rulesOnly) {
         var m = REQUEST.matcher(text);
         if (!m.matches()) {
+            // A labelled grain can precede or follow the currency instruction. Only
+            // accept fully consumed, native daily amounts with a bound source.
+            if (preferred!=null && text.contains("粒度") && TradeIntentCheck.byCurrency(text)) {
+                var spec=TradeTermsParser.parse(text);
+                if (spec!=null && spec.supported() && spec.window().days() && !spec.fx()
+                        && !spec.metric().equals("COUNT") && spec.dims().contains("currency") && spec.dims().size()>1
+                        && !text.contains("代碼") && !text.contains("代码")) {
+                    var dims=new ArrayList<>(spec.dims());
+                    dims.remove("currency");
+                    dims.add("currency");
+                    return build(text,locale,ctx,preferred,List.copyOf(dims),
+                            Math.toIntExact(spec.window().seconds()/86400),TradeScope.Direction.valueOf(spec.direction()),spec.metric(),false);
+                }
+            }
             var phrase = DailyFxPhrase.parse(text);
             if (phrase == null) return null;
             return build(text, locale, ctx, preferred, phrase.dimensions(), phrase.days(),
-                    phrase.direction(), phrase.metric(), true);
+                    TradeScope.read(phrase.direction()).direction(), phrase.metric(), true);
         }
         var dims = keys(m);
         if (dims.isEmpty()) return null;
         boolean display = m.group("displayGroup") != null;
         if (display && m.group("perEvent") == null && m.group("convert") == null) return null;
-        // Keep user-level native grouping on its existing assisted path, including its
-        // clarification and revision binding. A currency key is not a user key.
-        if (!rulesOnly && !display && dims.contains("user_id") && m.group("perEvent") == null) return null;
+        // Inline currency keys plus an explicit native basis are unambiguous.
+        // Keep the previous assisted path for less explicit user-level requests.
+        boolean explicitNative = dims.contains("currency") && m.group("native")!=null && m.group("groupCurrency")==null;
+        if (!rulesOnly && !display && dims.contains("user_id") && m.group("perEvent") == null && !explicitNative) return null;
         String period = display ? m.group("displayPeriod")
                 : m.group("period") == null ? m.group("periodFirst") : m.group("period");
         int days = Integer.parseInt(period.replaceAll("[^0-9]", ""));
@@ -94,14 +111,14 @@ final class DailyTradeRule {
         if (fx && (m.group("native")!=null || byCurrency || metric.equals("COUNT"))
                 || !fx && !byCurrency && !metric.equals("COUNT")
                 || text.matches(".*再加[總总]") && !metric.equals("SUM")) return null;
-        return build(text, locale, ctx, preferred, dims, days, direction, metric, fx);
+        return build(text, locale, ctx, preferred, dims, days, TradeScope.read(direction).direction(), metric, fx);
     }
 
     private static LlmDialogueOutput build(String text, String locale, CrossSourceMetadataContext ctx, Long preferred,
-                                           List<String> dims, int days, String direction, String metric, boolean fx) {
+                                           List<String> dims, int days, TradeScope.Direction direction, String metric, boolean fx) {
         boolean channelOnly = dims.contains("channel") && !dims.contains("user_id");
         if (days == 1) return UsdWithdrawalRule.clarify(
-                String.join(" × ", dims) + " · " + TradeScope.read(direction).direction() + " · " + metric
+                String.join(" × ", dims) + " · " + direction + " · " + metric
                 + (fx ? " · USD" : "") + " · " + TradeWindow.oneDayBoundary(locale));
         if (days<2 || days>365) return UsdWithdrawalRule.clarify(msg(locale,
                 "請指定 2 至 365 個 UTC 日。", "请指定 2 至 365 个 UTC 日。",
@@ -134,7 +151,7 @@ final class DailyTradeRule {
         intent.setWindowType("ROLLING");
         intent.setWindowUnit("DAY");
         intent.setWindowValue(days);
-        intent.setFilterBizType(TradeScope.read(direction).direction().name());
+        intent.setFilterBizType(direction.name());
         intent.setMetricType(metric);
         intent.setAmountField("amount");
         intent.setUseFxConversion(fx);

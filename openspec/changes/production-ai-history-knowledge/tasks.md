@@ -54,3 +54,11 @@
 - [x] QA215 原始結算幣、折算前後門檻及範圍語序。驗收見 docs/ux-review/qa215/matrix.md。
 
 - [x] #23 草稿版本衝突時按腳本核對並支援複製本機內容，見 docs/ux-review/qa216-scripts/matrix.md。
+
+- [x] QA218 沿用有效版本的分組、方向及金額單位，逐項修改日數或聚合，見 docs/ux-review/qa218-edit/matrix.md。
+
+- [x] QA218 核對原幣分組與取消折算，見 docs/ux-review/qa218-native/matrix.md。
+
+- [x] QA218 驗證明確撤銷的歷史範圍，見 docs/ux-review/qa218-history/matrix.md。
+
+- [x] QA218 分離篩選和指定的換算目標，見 docs/ux-review/qa218-filters/matrix.md。

@@ -53,6 +53,32 @@ class TradeReview188Test {
         return validator.validate(text,loc,out,ctx,SKILL,22L,"DORIS","metrics",45L,true,previous,true);
     }
 
+    @Test void explicitCurrencyKeysPreserveAmountUnitsAndRequireApproval() {
+        for (String group:List.of("用戶和幣種","用户与原币","channel和币别","使用者及currency")) {
+            for (int days:List.of(2,7,15,63,365)) {
+                String text="按"+group+"分組統計最近"+days+"天的出金單筆最高金額，按原幣計算，不折算";
+                var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true);
+                var result=review(text,"zh-TW",out,null);
+                assertEquals("READY_FOR_DRAFT",result.status(),text+" "+result.assistantReply());
+                var intent=result.validatedIntent();
+                assertEquals(List.of(group.startsWith("channel")?"channel":"user_id","currency"),intent.getDimensions());
+                assertEquals("WITHDRAW",intent.getFilterBizType());
+                assertEquals("MAX",intent.getMetricType());
+                assertEquals(days,intent.getWindowValue());
+                assertFalse(intent.isUseFxConversion());
+            }
+        }
+        String daily="按用戶和幣種分組統計近8天的出金總額，按原幣計算，不折算";
+        var out=UsdWithdrawalRule.parse(daily,"zh-TW",ctx,22L,null,true);
+        for (String extra:List.of("只算美元","只看成功","合併所有幣別","取消幣種分組","逐筆折U","只限渠道7")) {
+            assertNull(DailyTradeRule.parse(UsdWithdrawalRule.compact(daily+"，"+extra),"zh-TW",ctx,22L,true));
+        }
+        ctx.getKafkaSources().get(0).setCandidateDimensions(List.of("user_id","channel"));
+        assertNotEquals("READY_FOR_DRAFT",review(daily,"zh-TW",out,null).status());
+        fields.remove("currency");
+        assertNotEquals("READY_FOR_DRAFT",review(daily,"zh-TW",out,null).status());
+    }
+
     @Test void completionAndTimeMustBothBeExplained() {
         var response=UsdWithdrawalRule.parse(STATUS,"zh-TW",ctx,22L,null,false);
         assertNotNull(response);
