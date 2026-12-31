@@ -447,6 +447,93 @@ class TradeReview188Test {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter='|',value={
+        "按channel統計往前滾動5天的存款金額最小值，逐筆折U|channel|5|DEPOSIT|MIN",
+        "不用統計出金。這次往前滾動3日 充值，幫我把單筆最高金額按渠道代碼列出來，先換算 USD 再統計|channel|3|DEPOSIT|MAX",
+        "想查一下最近28天的存入，分组用user_id 与 channel，逐笔折U。只需要金额最大值。|user_id,channel|28|DEPOSIT|MAX",
+        "不用统计充值。这次过去31天提款，帮我把总金额按用户列出来，先换算美元再统计|user_id|31|WITHDRAW|SUM",
+        "近6日存款，把單筆最低金額按用戶和渠道列出，逐筆換算為美元|user_id,channel|6|DEPOSIT|MIN",
+        "想查一下近4日的出金，分組用渠道，逐筆折U。只需要金額最小值。|channel|4|WITHDRAW|MIN"})
+    void dailyDisplayRequests(String text,String dims,int days,String direction,String metric) {
+        for(boolean pureRules:List.of(false,true)) {
+            var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,pureRules);
+            assertNotNull(out,text);
+            var result=review(text,"zh-TW",out,null);
+            assertEquals("READY_FOR_DRAFT",result.status(),result.assistantReply());
+            var i=result.validatedIntent();
+            assertEquals(List.of(dims.split(",")),i.getDimensions());
+            assertEquals(direction,i.getFilterBizType());
+            assertEquals(metric,i.getMetricType());
+            assertEquals("DAY",i.getWindowUnit());
+            assertEquals(days*86400L,i.getWindowSizeSeconds());
+            assertTrue(i.isUseFxConversion());
+            assertEquals("rates",i.getFxLookupCode());
+            assertEquals("USD",i.getTargetCurrency());
+            assertTrue(UsdWithdrawalRule.review("zh-TW",i).contains("UTC"));
+        }
+    }
+
+    @Test void oneDayCannotBeReportedAsAnAlignedDay(){
+        String text="以channel為單位，最近1日的總金額是多少？交易限存入，原幣分組，不換匯。";
+        for(boolean pureRules:List.of(false,true)) {
+            var out=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,pureRules);
+            assertNotNull(out);
+            var result=review(text,"zh-TW",out,null);
+            assertNull(result.validatedIntent());
+            for(String part:List.of("channel","currency","DEPOSIT","SUM","UTC 小時","2","365"))
+                assertTrue(result.assistantReply().contains(part),result.assistantReply());
+        }
+    }
+
+    @Test void doNotBlameAvailableCurrencyOrRatesForAnIncompleteProposal(){
+        String text="按channel統計往前滾動5天的存款金額最小值，逐筆折U";
+        var clarify=UsdWithdrawalRule.clarify("currency missing?");
+        var response=validator.validate(text,"zh-TW",clarify,ctx,SKILL,22L,"DORIS","metrics");
+        assertNull(response.validatedIntent());
+        assertTrue(response.assistantReply().contains("usd_rate"),response.assistantReply());
+        assertFalse(response.assistantReply().contains("請核對來源"),response.assistantReply());
+        fields.remove("currency");
+        var missing=validator.validate(text,"zh-TW",clarify,ctx,SKILL,22L,"DORIS","metrics");
+        assertNull(missing.validatedIntent());
+        assertTrue(missing.assistantReply().contains("未映射 currency"),missing.assistantReply());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={
+        "不用統計入金。這次往前滾動3日充值，幫我把單筆最高金額按渠道代碼列出來，先換算USD再統計",
+        "不用統計出金。這次往前滾動3日，幫我把單筆最高金額按渠道代碼列出來，先換算USD再統計",
+        "不用統計出金。這次近3日充值，把最高金額按渠道列出，先求最大值再折U",
+        "按channel統計往前滾動120小時的存款金額最小值，逐筆折U",
+        "按channel統計精確往前滾動5天的存款金額最小值，逐筆折U",
+        "按channel統計往前滾動5天的存款金額最小值，逐筆折U，只算成功",
+        "想查一下最近28天的存入，分组用user_id与channel，逐笔折U。只需要金额最大值，按渠道仅看APP",
+        "想查一下最近28天的存入，分组用user_id与channel，逐笔折U。只需要金额最大值，不换汇",
+        "以channel為單位，最近5日的總金額是多少？交易限存入，原幣分組，不換匯，另按城市分組"})
+    void displaySyntaxMustNotEraseQualifiers(String text) {
+        var rule=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true);
+        if (rule!=null) assertNull(review(text,"zh-TW",rule,null).validatedIntent(),text);
+    }
+
+    @Test void candidateMappingAndBucketBoundariesAreStillRequired() {
+        String text="按channel統計往前滾動5天的存款金額最小值，逐筆折U";
+        var proposal=UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,false);
+        proposal.getIntent().setWindowValue(1);
+        var one=review(text.replace("5天","1天"),"zh-TW",proposal,null);
+        assertNull(one.validatedIntent());
+        assertTrue(one.assistantReply().contains("UTC 小時"),one.assistantReply());
+        ctx.setHbaseLookups(List.of());
+        var noRate=validator.validate(text,"en",UsdWithdrawalRule.clarify("missing currency"),ctx,SKILL,22L,"DORIS","metrics");
+        assertNull(noRate.validatedIntent());
+        assertTrue(noRate.assistantReply().contains("missing currency to usd_rate"),noRate.assistantReply());
+        assertNull(review(text,"zh-TW",UsdWithdrawalRule.parse(text,"zh-TW",ctx,22L,null,true),null).validatedIntent());
+        fields.put("channel_code","STRING");
+        String ambiguous="近8日存款，把單筆最低金額按渠道代碼列出，逐筆換算為美元";
+        var checked=review(ambiguous,"zh-TW",UsdWithdrawalRule.parse(ambiguous,"zh-TW",ctx,22L,null,true),null);
+        assertNull(checked.validatedIntent());
+        assertTrue(checked.assistantReply().contains("渠道代碼"),checked.assistantReply());
+    }
+
     @Test void conversationalWordingCannotSupplyMissingMetadata(){
         String text="新增特征：按渠道分组，针对取款，取最近15日，每笔折算为美元后把金额加总";
         var proposal=UsdWithdrawalRule.parse(text,"zh-CN",ctx,22L,null,true);

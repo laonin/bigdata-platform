@@ -1273,6 +1273,33 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void dayTermsAreCheckedBeforeCallingTheProvider() throws Exception {
+        MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Complete requests use platform rules");});
+        for (var row:List.of(
+                List.of("按channel統計往前滾動5天的存款金額最小值，逐筆折U","5","MIN","channel"),
+                List.of("不用統計出金。這次往前滾動3日 充值，幫我把單筆最高金額按渠道代碼列出來，先換算 USD 再統計","3","MAX","channel"),
+                List.of("想查一下最近28天的存入，分组用user_id 与 channel，逐笔折U。只需要金额最大值。","28","MAX","user_id,channel"))) {
+            for (boolean rulesOnly:List.of(false,true)) {
+                var response=scoped(createSession("zh-TW"),0,row.get(0),null,rulesOnly);
+                var reply=response.path("assistantReply").asText();
+                assertEquals("READY_FOR_DRAFT",response.path("status").asText(),reply);
+                assertTrue(response.hasNonNull("draft"));
+                var compiled=response.path("compiledDraftRequest");
+                assertEquals("DEPOSIT",compiled.path("filterTypeValue").asText());
+                assertEquals(Long.parseLong(row.get(1))*86400L,compiled.path("windowSizeSeconds").asLong());
+                assertEquals(row.get(2),compiled.path("metricType").asText());
+                assertEquals(objectMapper.valueToTree(List.of(row.get(3).split(","))),compiled.path("dimensions"));
+                assertEquals("usd_rate",compiled.path("fxQualifier").asText());
+                assertTrue(reply.contains("UTC"),reply);
+            }
+        }
+        var day=scoped(createSession("zh-TW"),0,"以channel為單位，最近1日的總金額是多少？交易限存入，原幣分組，不換匯。",null);
+        assertEquals("NEEDS_CLARIFICATION",day.path("status").asText());
+        assertFalse(day.hasNonNull("draft"));
+        assertTrue(day.path("assistantReply").asText().contains("UTC 小時"),day.path("assistantReply").asText());
+    }
+
+    @Test
     void tradePredicatesRetainTheirRoleAtTheDialogueBoundary() throws Exception {
         MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Rules only");});
         for (var row : List.of(

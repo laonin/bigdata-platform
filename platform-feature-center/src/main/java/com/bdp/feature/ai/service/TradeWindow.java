@@ -49,8 +49,17 @@ record TradeWindow(String literal, long seconds, boolean days, boolean multiple)
     String check(String loc, String compact, String type, String unit, long proposedSeconds) {
         if (multiple || seconds!=proposedSeconds || !"ROLLING".equals(type)
                 || days != "DAY".equalsIgnoreCase(unit)) return explain(loc);
-        if (days && seconds>=86400) return null;
+        if (days && seconds == 86400) return oneDayBoundary(loc);
+        if (days && seconds > 86400) return null;
         return accepted(compact) ? null : explain(loc);
+    }
+
+    static String oneDayBoundary(String loc) {
+        return msg(loc,
+                "1 日會按 UTC 小時分桶，無法提供單一 UTC 日或精確 24 小時，未產稿。日分桶支援 2 至 365 日。若能接受按小時分桶，請指定 24 小時再核對。",
+                "1 日会按 UTC 小时分桶，无法提供单一 UTC 日或精确 24 小时，未生成草稿。日分桶支持 2 至 365 日。如能接受按小时分桶，请指定 24 小时再核对。",
+                "1 日は UTC 時間単位で集計され、単一の UTC 日や正確な 24 時間にはなりません。下書きはありません。UTC 日単位は 2～365 日です。時間単位でよければ 24 時間と指定して確認してください。",
+                "One day uses UTC hour buckets. It cannot represent one UTC date or exactly 24 hours. No draft. Daily buckets require 2–365 days. If hourly buckets work, request 24 hours for review.");
     }
 
     String explain(String loc) {

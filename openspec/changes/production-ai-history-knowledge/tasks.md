@@ -48,3 +48,5 @@
 - [x] QA213 核對交易標題、時間標籤和成對換算片語。驗收見 docs/ux-review/qa213-phrases/matrix.md。
 
 - [x] QA213 核對來源幣別、原額門檻與額外條件的澄清訊息及攔截。驗收見 docs/ux-review/qa213-filters/matrix.md。
+
+- [x] QA213 日窗列示、交易方向更正及單日邊界。驗收見 docs/ux-review/qa213-day/matrix.md。

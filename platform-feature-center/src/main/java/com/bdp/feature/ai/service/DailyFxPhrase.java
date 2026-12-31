@@ -24,9 +24,9 @@ record DailyFxPhrase(List<String> dimensions, int days, String direction, String
             "(?:[請请]|麻[煩烦]|能不能|能否|能|可否|可不可以|可以|我想要?|我需要)?(?:[幫帮替給给]我)?"
             + "(?:(?:(?:新增|新建|做|[創创]建|建立|建|配(?:置)?|生成|[設设][計计])(?:一?[個个項项])?"
             + "(?:(?<header>" + TRADE + ")(?:交易)?的?)?特[徵征]|"
-            + STAT + "一下|算一下)(?:[嗎吗])?[,?:。]?)?");
+            + STAT + "一下|算一下|想查一下)(?:[嗎吗])?[,?:。]?)?");
     private static final String GROUPING =
-            "[先再]?(?:按(?:照)?|依(?:照)?|以)(?<key>" + USER + "(?:[與与和及×、]" + CHANNEL + ")?|" + CHANNEL + ")"
+            "[先再]?(?:按(?:照)?|依(?:照)?|以|分[組组]用)(?<key>" + USER + "(?:[與与和及×、]" + CHANNEL + ")?|" + CHANNEL + ")"
             + "(?:分[組组]|[為为][單单]位|[為为]粒度)?[後后]?(?:" + VIEW + ")?";
     private static final String PERIOD =
             "(?:" + ABOUT + "|" + RANGE + IS + "?)?(?:覆[蓋盖]|抓|取|[選选]取|" + VIEW + ")?"
@@ -46,7 +46,7 @@ record DailyFxPhrase(List<String> dimensions, int days, String direction, String
             "[總总]金?[額额]|(?:加[總总]|累[計计]|合[計计])" + AMOUNT
             + "|(?:" + OBJECT + "?" + AMOUNT + ")?" + ADD + "|" + AMOUNT + "的?[總总]和";
     private static final String AGGREGATE =
-            "(?:[後后]再?|再)?(?:取|求|算|" + STAT + ")?(?:" + EXTREME + "|" + TOTAL + ")";
+            "(?:[後后]再?|再)?(?:取|求|算|只需要|" + STAT + ")?(?:" + EXTREME + "|" + TOTAL + ")";
     private static final Pattern PART = Pattern.compile(GROUPING + "|" + PERIOD + "|" + FILTER
             + "|(?<convert>" + CONVERSION + ")|(?<operation>" + AGGREGATE + ")");
     private static final Pattern JOIN = Pattern.compile("[,;。]?(?:[並并]且?|且|以及|然[後后])?[請请]?");

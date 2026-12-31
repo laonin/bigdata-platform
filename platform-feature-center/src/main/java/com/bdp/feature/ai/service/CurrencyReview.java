@@ -1,6 +1,7 @@
 package com.bdp.feature.ai.service;
 
 import com.bdp.feature.ai.dto.UnsupportedConstraint;
+import com.bdp.feature.dto.CrossSourceMetadataContext;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -38,7 +39,8 @@ final class CurrencyReview {
         return null;
     }
 
-    static String guidance(String loc, String text) {
+    static String guidance(String loc, String text, Set<String> fields,
+                           CrossSourceMetadataContext metadata) {
         boolean by=TradeIntentCheck.byCurrency(text);
         boolean together=TradeIntentCheck.combined(text);
         if (by && together) return msg(loc,
@@ -64,11 +66,24 @@ final class CurrencyReview {
                 "已指定不分 currency，未应用其他分组。未生成草稿，请核对金额单位和汇总方式。",
                 "currency 別にしない指定です。単位と集計方法を確認してください。未作成です。",
                 "You excluded currency grouping. No draft. Check units and aggregation.");
-        if (TradeIntentCheck.conversionRequested(text) && !TradeIntentCheck.nativeAmount(text)) return msg(loc,
-                "已指定折算 USD。未產稿，請核對來源的 currency 與核准的美元匯率映射。",
-                "已指定折算 USD。未生成草稿，请核对来源的 currency 与核准的美元汇率映射。",
-                "USD 換算が指定されています。currency と承認済みの為替レートを確認してください。未作成です。",
-                "USD conversion requested. Check the currency field and approved USD rate mapping. No draft.");
+        if (TradeIntentCheck.conversionRequested(text) && !TradeIntentCheck.nativeAmount(text)) {
+            if (!fields.contains("currency")) return msg(loc,
+                    "已指定折算 USD。此來源未映射 currency 欄位，未產稿。",
+                    "已指定折算 USD。此来源未映射 currency 字段，未生成草稿。",
+                    "USD 換算が指定されています。currency 列が未設定のため未作成です。",
+                    "USD conversion requested. The currency field is not mapped. No draft.");
+            var rates = UsdWithdrawalRule.rates(metadata);
+            if (rates.size() != 1 || !UsdWithdrawalRule.singleRate(rates.get(0))) return msg(loc,
+                    "已指定折算 USD。未能唯一確定 currency 對應的 usd_rate，請核對匯率映射。未產稿。",
+                    "已指定折算 USD。无法唯一确定 currency 对应的 usd_rate，请核对汇率映射。未生成草稿。",
+                    "USD 換算の currency に対応する usd_rate を一意に特定できません。設定を確認してください。未作成です。",
+                    "USD conversion requested. Review the ambiguous or missing currency to usd_rate mapping. No draft.");
+            return msg(loc,
+                    "已指定折算 USD，來源有 currency 和唯一的 usd_rate 映射。提案未完整對應需求，未產稿。請核對其他限制或使用手動規則。",
+                    "已指定折算 USD，来源有 currency 和唯一的 usd_rate 映射。提案未完整对应需求，未生成草稿。请核对其他限制或使用手动规则。",
+                    "USD 換算が指定され、currency と一意の usd_rate が設定済みです。提案が要件と一致しません。条件を確認するか手動設定してください。未作成です。",
+                    "USD conversion requested. The currency field and one usd_rate mapping are present. The proposal does not match your request. Check other conditions or use manual rules. No draft.");
+        }
         if (TradeIntentCheck.nativeAmount(text)) return msg(loc,
                 "已保留不折算的要求。請明確指定金額是否按 currency 分組，未合併或產稿。",
                 "已保留不折算的要求。请明确指定金额是否按 currency 分组，未合并或生成草稿。",

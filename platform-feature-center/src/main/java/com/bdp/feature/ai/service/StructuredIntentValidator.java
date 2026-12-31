@@ -394,7 +394,7 @@ public class StructuredIntentValidator {
         boolean pendingTime = grouped && requestedWindow!=null && !requestedWindow.days()
                 && !requestedWindow.accepted(compact) && !rejected;
         if (missingCurrency!=null || diagnostic && (pendingTime || !platformRule && CurrencyReview.related(unsupported,questions))) {
-            String reason=missingCurrency!=null ? missingCurrency : CurrencyReview.guidance(loc,compact);
+            String reason=missingCurrency!=null ? missingCurrency : CurrencyReview.guidance(loc, compact, approvedFields, metadata);
             return new ValidationOutcome(rejected ? "REJECTED" : "NEEDS_CLARIFICATION",
                     reason, List.of(reason), List.of(), List.of("Currency scope requires review"),
                     null, resolvedKafka, null);
@@ -696,7 +696,7 @@ public class StructuredIntentValidator {
         if (!differences.isEmpty()) {
             issues.add("Request differs from proposed aggregation");
             if (differences.contains("currency")) {
-                questions.add(0, CurrencyReview.guidance(loc,compact));
+                questions.add(0, CurrencyReview.guidance(loc, compact, approvedFields, metadata));
             } else questions.add(0, AiLocalizedTextBuilder.msg(loc, "未產稿。請核對需求與計算條件的差異",
                     "未生成草稿。请核对需求与计算条件的差异", "未作成です。依頼と集計条件の違いを確認してください",
                     "No draft. Check where the proposed calculation differs from your request") + " · " + String.join(", ", differences));

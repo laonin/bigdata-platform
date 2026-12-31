@@ -3,14 +3,16 @@ package com.bdp.feature.ai.service;
 import com.bdp.feature.ai.dto.LlmDialogueOutput;
 import com.bdp.feature.ai.dto.StructuredFeatureIntent;
 import com.bdp.feature.dto.CrossSourceMetadataContext;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import static com.bdp.feature.ai.service.AiLocalizedTextBuilder.msg;
 
 /** Only complete day-based requests qualify. Never discard unconsumed qualifiers. */
 final class DailyTradeRule {
     private DailyTradeRule() {}
-    private static final String PERIOD = "(?:近|最近|[過过]去)[1-9][0-9]{0,2}[天日]";
+    private static final String PERIOD = "(?:近|最近|[過过]去|往前[滾滚][動动])[1-9][0-9]{0,2}[天日]";
     private static final String CHANNEL = "(?:渠道|channel)(?:代[碼码])?";
     private static final String USER = "(?:用[戶户](?:id)?|使用者|user_id)";
     private static final String GROUP = "(?:(?:按|依|每[個个])" + CHANNEL
@@ -21,13 +23,18 @@ final class DailyTradeRule {
     private static final String FX = "(?:折(?:合|算)?|[換换]算)(?:[為为成])?(?:美元|usd|u)";
     private static final String METRIC = "(?:次[數数]|[筆笔][數数]|[總总]金?[額额]|金[額额]合[計计]|累[計计]金[額额]"
             + "|(?:[單单][筆笔])?最[大小高低](?:一[筆笔])?金[額额]|金[額额]的?最[大小高低]值)";
+    // A display request can name the metric before the grouping. The trailing clause
+    // must still specify per-event FX or explicitly put conversion before aggregation.
+    private static final String DISPLAY = "(?<displayPeriod>" + PERIOD + ")的?(?<displayDirection>" + DIRECTION + ")"
+            + ",?(?:[幫帮]我)?[把將将](?<displayMetric>" + METRIC + ")(?<displayGroup>" + GROUP + ")列出[來来]?";
     private static final Pattern REQUEST = Pattern.compile(
-            "(?:(?<group>" + GROUP + "),?" + ACTION + "(?<period>" + PERIOD + ")"
+            "(?:不用[統统][計计](?<omitted>" + DIRECTION + ")[。,][這这]次)?(?:" + DISPLAY + "|"
+            + "(?:(?<group>" + GROUP + "),?" + ACTION + "(?<period>" + PERIOD + ")"
             + "|(?<periodFirst>" + PERIOD + "),?(?<groupLast>" + GROUP + ")" + ACTION + ")的?"
             + "(?:(?<direction>" + DIRECTION + ")的?(?<fx>" + FX + ")?(?<metric>" + METRIC + ")"
-            + "|(?<metricFirst>" + METRIC + ")(?:是多少)?[,?]交易[僅仅]?限(?<directionLast>" + DIRECTION + "))"
-            + "(?:,?(?:先(?<convert>" + FX + ")再(?:[統统][計计]|加[總总])|(?<beforeAggregation>" + FX + ")[後后][統统][計计]|逐[筆笔](?<perEvent>" + FX
-            + ")|(?<native>保留原[幣币]|不[換换][匯汇])))?");
+            + "|(?<metricFirst>" + METRIC + ")(?:是多少)?[,?]交易[僅仅]?限(?<directionLast>" + DIRECTION + ")))"
+            + "(?:,?(?:先(?<convert>" + FX + ")再(?:[統统][計计]|加[總总])|(?<beforeAggregation>" + FX + ")[後后][統统][計计]|逐[筆笔](?<perEvent>" + FX + ")"
+            + "|(?<native>(?<groupCurrency>原[幣币]分[組组],?)?(?:保留原[幣币]|不[換换][匯汇]))))?");
 
     private static List<String> dimensions(String group) {
         boolean user = group.matches(".*" + USER + ".*");
@@ -37,13 +44,23 @@ final class DailyTradeRule {
         return List.of("user_id");
     }
 
+    private static List<String> keys(Matcher m) {
+        var dims = dimensions(m.group("displayGroup") != null ? m.group("displayGroup")
+                : m.group("group") == null ? m.group("groupLast") : m.group("group"));
+        if (m.group("groupCurrency") == null) return dims;
+        if (dims.contains("currency")) return List.of(); // duplicate grouping
+        var grouped = new ArrayList<>(dims);
+        grouped.add("currency");
+        return List.copyOf(grouped);
+    }
+
     static List<String> explicitDimensions(String text) {
         var m = REQUEST.matcher(text);
         if (!m.matches()) {
             var phrase = DailyFxPhrase.parse(text);
             return phrase == null ? List.of() : phrase.dimensions();
         }
-        return dimensions(m.group("group") == null ? m.group("groupLast") : m.group("group"));
+        return keys(m);
     }
 
     static LlmDialogueOutput parse(String text, String locale, CrossSourceMetadataContext ctx, Long preferred, boolean rulesOnly) {
@@ -54,14 +71,21 @@ final class DailyTradeRule {
             return build(text, locale, ctx, preferred, phrase.dimensions(), phrase.days(),
                     phrase.direction(), phrase.metric(), true);
         }
-        var dims = dimensions(m.group("group") == null ? m.group("groupLast") : m.group("group"));
-        boolean channelOnly = dims.equals(List.of("channel"));
-        // Keep existing model-assisted paths except for explicit channel grouping and per-event FX requests.
-        if (!rulesOnly && !channelOnly && m.group("perEvent") == null) return null;
-        String period = m.group("period") == null ? m.group("periodFirst") : m.group("period");
+        var dims = keys(m);
+        if (dims.isEmpty()) return null;
+        boolean display = m.group("displayGroup") != null;
+        if (display && m.group("perEvent") == null && m.group("convert") == null) return null;
+        // Keep user-level native grouping on its existing assisted path, including its
+        // clarification and revision binding. A currency key is not a user key.
+        if (!rulesOnly && !display && dims.contains("user_id") && m.group("perEvent") == null) return null;
+        String period = display ? m.group("displayPeriod")
+                : m.group("period") == null ? m.group("periodFirst") : m.group("period");
         int days = Integer.parseInt(period.replaceAll("[^0-9]", ""));
-        String direction = m.group("direction") == null ? m.group("directionLast") : m.group("direction");
-        String metricText = m.group("metric") == null ? m.group("metricFirst") : m.group("metric");
+        String direction = display ? m.group("displayDirection") : m.group("direction") == null ? m.group("directionLast") : m.group("direction");
+        // A cancelled direction never supplies the new filter. Require its explicit opposite.
+        if (m.group("omitted") != null && TradeScope.read(m.group("omitted")).direction()
+                == TradeScope.read(direction).direction()) return null;
+        String metricText = display ? m.group("displayMetric") : m.group("metric") == null ? m.group("metricFirst") : m.group("metric");
         String metric = metricText.matches(".*最[大高].*") ? "MAX" : metricText.matches(".*最[小低].*") ? "MIN"
                 : metricText.matches("[次筆笔][數数]") ? "COUNT" : "SUM";
         boolean fx = m.group("fx")!=null || m.group("convert")!=null
@@ -75,7 +99,10 @@ final class DailyTradeRule {
 
     private static LlmDialogueOutput build(String text, String locale, CrossSourceMetadataContext ctx, Long preferred,
                                            List<String> dims, int days, String direction, String metric, boolean fx) {
-        boolean channelOnly = dims.equals(List.of("channel"));
+        boolean channelOnly = dims.contains("channel") && !dims.contains("user_id");
+        if (days == 1) return UsdWithdrawalRule.clarify(
+                String.join(" × ", dims) + " · " + TradeScope.read(direction).direction() + " · " + metric
+                + (fx ? " · USD" : "") + " · " + TradeWindow.oneDayBoundary(locale));
         if (days<2 || days>365) return UsdWithdrawalRule.clarify(msg(locale,
                 "請指定 2 至 365 個 UTC 日。", "请指定 2 至 365 个 UTC 日。",
                 "UTC で 2～365 日を指定してください。", "Specify 2–365 UTC days."));
