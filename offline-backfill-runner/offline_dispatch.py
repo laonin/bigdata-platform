@@ -26,6 +26,7 @@ from offline_executor import (
     TaskTypeExecutor,
     TaskTypeExecutorRegistry,
     dispatch_id,
+    sql_stats,
 )
 from offline_executor import TaskExecutionStatus as Status
 
@@ -81,7 +82,11 @@ class OfflineDispatcher:
             with self._db:
                 self._db.execute("""CREATE TABLE IF NOT EXISTS attempt(
                     id TEXT PRIMARY KEY, digest TEXT NOT NULL, status TEXT NOT NULL,
-                    affected INTEGER DEFAULT 0, error TEXT, finished INTEGER)""")
+                    affected INTEGER DEFAULT 0, error TEXT, finished INTEGER, stats TEXT)""")
+                # The exclusive worker lock serializes upgrades. Older releases
+                # read and write named columns, leaving this nullable field alone.
+                if not any(c[1] == "stats" for c in self._db.execute("PRAGMA table_info(attempt)")):
+                    self._db.execute("ALTER TABLE attempt ADD COLUMN stats TEXT")
                 self._db.execute("""CREATE TABLE IF NOT EXISTS log(
                     id TEXT, seq INTEGER, message TEXT, PRIMARY KEY(id,seq))""")
                 self._db.execute("CREATE INDEX IF NOT EXISTS expiry ON attempt(finished)")
@@ -160,11 +165,13 @@ class OfflineDispatcher:
                 event.set()
                 executor.cancel()
             row = self._db.execute(
-                "SELECT status,affected,error FROM attempt WHERE id=?", (key,)).fetchone()
+                "SELECT status,affected,error,stats FROM attempt WHERE id=?", (key,)).fetchone()
             if row is None:
                 raise TaskExecutionException("DISPATCH_NOT_FOUND", 404)
             logs = self._db.execute("SELECT seq,message FROM log WHERE id=? AND seq>? "
                                     "ORDER BY seq LIMIT ?", (key, after, PAGE_SIZE + 1)).fetchall()
+            if row[0] == Status.SUCCESS.value and (stats := sql_stats(row[3])):
+                snapshot["stats"] = stats
             return dict(snapshot, dispatchId=key, status=row[0], affectedRows=row[1],
                         errorCode=row[2], hasMore=len(logs) > PAGE_SIZE,
                         logs=[asdict(TaskExecutionLog(*entry)) for entry in logs[:PAGE_SIZE]])
@@ -252,10 +259,11 @@ class OfflineDispatcher:
                     self._active.pop(request.dispatch_id, None)
                     try:
                         with self._db:
+                            stats = result.stats if result.status == Status.SUCCESS and sql_stats(result.stats) else None
                             self._db.execute("UPDATE attempt SET status=?,affected=?,error=?,"
-                                             "finished=? WHERE id=?",
+                                             "finished=?,stats=? WHERE id=?",
                                              (result.status.value, result.affected_rows,
-                                              result.error_code, int(time.time()), request.dispatch_id))
+                                              result.error_code, int(time.time()), stats, request.dispatch_id))
                     except sqlite3.Error as exc:
                         # 若外部動作已結束而終態未持久化，禁止以舊 RUNNING 回覆心跳。
                         # 讓 Master 明確標示失聯，修復資料庫並重啟後再查核。

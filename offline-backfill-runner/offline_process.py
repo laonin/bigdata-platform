@@ -22,6 +22,7 @@ from offline_executor import (
     TaskExecutionRequest,
     TaskExecutionResult,
     TaskTypeExecutorRegistry,
+    sql_stats,
 )
 from offline_executor import TaskExecutionStatus as Status
 
@@ -122,6 +123,7 @@ class ProcessExecutor:
         self.runtime = runtime
         self._stop = threading.Event()
         self._rows = 0
+        self._stats: str | None = None
         self._error = "PROCESS_FAILED"
         self._source: dict = {}
         self._command: list[str] = []
@@ -226,7 +228,7 @@ class ProcessExecutor:
             return TaskExecutionResult(Status.LOST, error_code=errors[0])
         if proc.returncode:
             return TaskExecutionResult(Status.FAILED, error_code=self._error)
-        return TaskExecutionResult(Status.SUCCESS, self._rows)
+        return TaskExecutionResult(Status.SUCCESS, self._rows, stats=self._stats)
 
 
 class SqlExecutor(ProcessExecutor):
@@ -237,6 +239,7 @@ class SqlExecutor(ProcessExecutor):
         self.capabilities = frozenset({"probe", "multi", "cancel", "timeout", kind})
         self._metadata: dict = {}
         self._unconfirmed = False
+        self._stats_seen = False
 
     def _interruption_result(self, context: TaskExecutionContext, status: Status,
                              pipe_failed: bool) -> TaskExecutionResult:
@@ -293,7 +296,11 @@ class SqlExecutor(ProcessExecutor):
                                   "probe": request.probe}).encode("utf-8")
 
     def _line(self, context: TaskExecutionContext, line: str) -> None:
-        if re.fullmatch(r"rows [0-9]{1,18}", line):
+        if line.startswith("stats "):
+            record = line[6:]
+            self._stats = record if not self._stats_seen and sql_stats(record) else None
+            self._stats_seen = True
+        elif re.fullmatch(r"rows [0-9]{1,19}", line) and int(line[5:]) < 2**63:
             self._rows = int(line.split()[1])
         elif line in offline_sql.ERROR_CODES:
             if line == "SQL_CANCEL_UNCONFIRMED":

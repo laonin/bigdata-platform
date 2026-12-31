@@ -269,12 +269,44 @@ def _cancel_query(stopped: threading.Event, cancelled: Callable[[], bool], sourc
             return
 
 
+def _drain_rows(cursor: Any, cancelled: Callable[[], bool]) -> int | None:
+    """SSCursor 回報的 rowcount 可能是未知值。只計已讀批次，不取樣、不另送查詢。"""
+    total = 0
+    while True:
+        batch = cursor.fetchmany(512)
+        if not batch:
+            # PyMySQL EOF returns an empty sequence. A missing response isn't EOF.
+            return total if isinstance(batch, (list, tuple)) and total < 2**63 else None
+        if cancelled():
+            raise SqlRejected("SQL_CANCEL_UNCONFIRMED")
+        total += len(batch)
+        del batch  # Drop references before the next fetch.
+
+
+def _stats(cursor: Any, query: str, count: Any, returned: int | None) -> str:
+    # PyMySQL populates has_next on both OK and EOF. A procedure can produce
+    # several result sets even when the script contains only one statement.
+    if getattr(getattr(cursor, "_result", None), "has_next", None) != 0:
+        return "UNKNOWN"
+    if cursor.description:
+        return f"PRESENT {returned}" if returned is not None else "UNKNOWN"
+    if cursor.description is not None:
+        return "UNKNOWN"
+    # The zero on DDL/session OK packets is not a DML counter. Unrecognised
+    # syntax (including executable comments) gets no inferred impact.
+    if (type(count) is int and 0 <= count < 2**63 and
+            re.match(r"\s*(?:INSERT|UPDATE|DELETE)\b", query, re.IGNORECASE | re.ASCII)):
+        return f"NONE {count}"
+    return "NONE"
+
+
 def execute(payload: dict, cancelled: Callable[[], bool]) -> int:
     """先查核來源再執行。僅在每個語句成功後提交，失敗關閉連線，不假設 DDL 可回滾。"""
     source, metadata = payload["source"], payload["metadata"]
     queries = [] if payload["probe"] else statements(payload["script"], source, metadata)
     hive = source["type"] == HIVE
     affected = 0
+    stats = "UNKNOWN"  # HS2, multiple statements and incomplete counters cannot prove a total.
     with closing(connect(source, payload["timeout"])) as connection, closing(connection.cursor()) as cursor:
         verify_connection(cursor, source, metadata)
         if not queries:
@@ -293,13 +325,13 @@ def execute(payload: dict, cancelled: Callable[[], bool]) -> int:
                 else:
                     try:
                         count = cursor.execute(sql)
-                        # SSCursor drains the result without collecting the entire table.
+                        returned = None
                         if cursor.description:
-                            while cursor.fetchmany(512):
-                                if cancelled():
-                                    raise SqlRejected("SQL_CANCEL_UNCONFIRMED")
-                        else:
-                            affected += max(count or 0, 0)
+                            returned = _drain_rows(cursor, cancelled)
+                        elif type(count) is int and count > 0:
+                            affected += count
+                        if len(queries) == 1:
+                            stats = _stats(cursor, sql, count, returned)
                     except _connection_errors() as exc:
                         # The interrupted query may return just before the KILL acknowledgement.
                         # A late cancel cannot reclassify an independent failure.
@@ -312,6 +344,9 @@ def execute(payload: dict, cancelled: Callable[[], bool]) -> int:
                 raise SqlRejected("SQL_CANCEL_UNCONFIRMED")
             if not hive:
                 connection.commit()
+            # Private child pipe, not a task log. Retain the original rows and
+            # statement protocol for older parents and partial-replay checks.
+            print("stats v1", stats)
             return affected
         finally:
             stopped.set()
