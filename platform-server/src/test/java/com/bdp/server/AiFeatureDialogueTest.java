@@ -1373,14 +1373,56 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         assertEquals(0,featureMetaRepository.count());
         var fixed=alignMetric(second,"MIN",200);
         assertEquals(4,fixed.path("revision").asInt());
+        assertEquals("user_id_usd_withdraw_min_7d",fixed.at("/coreLogicSummary/featureCode").asText());
+        assertEquals(draft.at("/coreLogicSummary/featureName").asText().replace("最大","最小"),fixed.at("/coreLogicSummary/featureName").asText());
         assertTrue(fixed.at("/coreLogicSummary/formulaDescription").asText().startsWith("MIN("));
         assertEquals("MIN",fixed.at("/coreLogicSummary/accumulatorType").asText());
         assertFalse(fixed.at("/aggregationReview/conflict").asBoolean(true));
         assertEquals(python,fixed.path("pythonScript").asText());
         assertEquals(groovy,fixed.path("groovyScript").asText());
         assertEquals(0,knowledgeRepository.count());
+        String id = fixed.path("draftId").asText();
+        var read = mockMvc.perform(get("/api/v1/features/draft/"+id).cookie(ownerCookie))
+                .andExpect(status().isOk()).andReturn();
+        var again = objectMapper.readTree(read.getResponse().getContentAsByteArray()).path("data");
+        assertEquals(4,again.path("revision").asInt());
+        assertEquals(fixed.path("coreLogicSummary"),again.path("coreLogicSummary"));
+        var request = objectMapper.readTree(draftRepository.findById(id).orElseThrow().getRequestSnapshotJson());
+        for (String key : List.of("featureName","featureCode")) {
+            var proposed = second.at("/aggregationReview/" + (key.equals("featureName") ? "suggestedName" : "suggestedCode"));
+            assertEquals(proposed, fixed.path("coreLogicSummary").path(key));
+            assertEquals(proposed, request.path(key));
+        }
+        alignMetric(second,"MIN",409);
         aggregateConfirm(fixed,false,200);
-        assertEquals("MIN",featureMetaRepository.findAll().get(0).getMetricType());
+        var registered = featureMetaRepository.findAll().get(0);
+        assertEquals("MIN",registered.getMetricType());
+        assertEquals("NONE",registered.getBackfillStatus());
+        assertEquals(fixed.at("/coreLogicSummary/featureName").asText(),registered.getFeatureName());
+        assertEquals(fixed.at("/coreLogicSummary/featureCode").asText(),registered.getFeatureCode());
+        var other=alignMetric(aggregateEdit(sevenDayMax(), groovy, python),"MIN",200);
+        assertEquals("FEATURE_DUPLICATE_CODE",aggregateConfirm(other,false,409).path("code").asText());
+        assertEquals(1,featureMetaRepository.count());
+        assertEquals(registered.getId(),featureMetaRepository.findAll().get(0).getId());
+    }
+
+    @Test
+    void alignedGenericTitleAndWindowCodeAreRegisteredTogether() throws Exception {
+        var draft=scoped(createSession("zh-CN"),0,
+                "能做一个特征吗？按逐笔换算为美元后取单笔最大值来算，看过去11日，按用户分组，聚焦在提现上。",null,true).path("draft");
+        assertEquals("按 [user_id] ROLLING USD折算 MAX 特徵",draft.at("/coreLogicSummary/featureName").asText());
+        String groovy=draft.path("groovyScript").asText().replace("getCurrentMax","getCurrentMin");
+        String python=draft.path("pythonScript").asText().replace("MAX(CASE WHEN UPPER(t.currency)", "MIN(CASE WHEN UPPER(t.currency)");
+        var edited=aggregateEdit(draft,groovy,python);
+        var fixed=alignMetric(edited,"MIN",200);
+        assertEquals("MAX",fixed.at("/coreLogicSummary/naming/alignedFrom").asText());
+        aggregateConfirm(fixed,false,200);
+        var stored=featureMetaRepository.findAll().get(0);
+        assertEquals("按 [user_id] ROLLING USD折算 MIN 特徵",stored.getFeatureName());
+        assertEquals("user_id_usd_withdraw_min_11d",stored.getFeatureCode());
+        assertEquals("NONE",stored.getBackfillStatus());
+        assertEquals("MIN",objectMapper.readTree(stored.getCoreLogicSummary()).path("metricType").asText());
+        assertEquals(1,stored.getVersion());
     }
 
     @Test

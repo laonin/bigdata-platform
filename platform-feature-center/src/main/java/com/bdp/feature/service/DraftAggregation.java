@@ -35,7 +35,9 @@ final class DraftAggregation {
                 && AMOUNTS.contains(declared) && "ROLLING".equals(summary.getWindowType())
                 && !summary.isRequiresOfflineBackfill() && summary.getFormulaDescription()!=null
                 && summary.getFormulaDescription().startsWith(declared+"(");
-        return new AggregationReview(declared, realtime, offline, conflict, align);
+        return new AggregationReview(declared, realtime, offline, conflict, align,
+                align ? FeatureScriptGeneratorService.alignedName(summary, realtime) : null,
+                align ? FeatureScriptGeneratorService.alignedCode(summary, realtime) : null);
     }
 
     private static String realtime(String script) {

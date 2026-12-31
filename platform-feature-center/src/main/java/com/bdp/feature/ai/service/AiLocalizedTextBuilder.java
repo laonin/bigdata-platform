@@ -130,6 +130,16 @@ public final class AiLocalizedTextBuilder {
         };
     }
 
+    public static String withdrawalName(String locale, long days, String metric) {
+        boolean min = "MIN".equals(metric);
+        boolean sum = "SUM".equals(metric);
+        return msg(locale,
+                "近"+days+"日每位用戶"+(sum ? "出金總額" : min ? "最小出金金額" : "最大出金金額")+"（逐筆折算 USD）",
+                "近"+days+"日每位用户"+(sum ? "出金总额" : min ? "最小出金金额" : "最大出金金额")+"（逐笔折算 USD）",
+                "過去"+days+"日間のユーザー別"+(sum ? "出金合計額" : min ? "最小出金額" : "最大出金額")+"（米ドル換算後）",
+                (sum ? "Total" : min ? "Minimum" : "Maximum")+" USD withdrawal per user over "+days+" days");
+    }
+
     public static String msg(String locale, String zhTw, String zhCn, String ja, String en) {
         return switch (locale) {
             case "zh-CN" -> zhCn;
