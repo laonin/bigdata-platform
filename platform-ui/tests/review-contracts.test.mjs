@@ -811,7 +811,18 @@ test('AiModelConfigModal supports 3-model Ollama discovery, OpenAI host-change s
     addEventListener(ev, fn) { (this.listeners[ev] ??= []).push(fn); }
     removeEventListener(ev, fn) { this.listeners[ev] = (this.listeners[ev] ?? []).filter(f => f !== fn); }
     querySelector() { return null; }
-    querySelectorAll() { return []; }
+    querySelectorAll(selector) {
+      const children=this.children.flatMap(child=>[child,...child.querySelectorAll(selector)]);
+      if (selector==='[role="dialog"][aria-modal="true"]') {
+        return children.filter(child=>child.attributes.role==='dialog' && child.attributes['aria-modal']==='true');
+      }
+      return children.filter(child=>['BUTTON','TEXTAREA','INPUT','SELECT'].includes(child.tagName) && !child.disabled);
+    }
+    getClientRects() { return this.hidden || this.style.display==='none' ? [] : [{ width: 10, height: 10 }]; }
+    contains(node) {
+      for (let current=node; current; current=current.parentNode) if (current===this) return true;
+      return false;
+    }
     focus() {}
   }
 
@@ -823,7 +834,8 @@ test('AiModelConfigModal supports 3-model Ollama discovery, OpenAI host-change s
     createElement: tag => new MiniNode(tag),
     createElementNS: (_ns, tag) => new MiniNode(tag),
     createTextNode: txt => { const n = new MiniNode('#text'); n._text = String(txt); return n; },
-    contains: () => false,
+    contains: node => doc.documentElement.contains(node),
+    querySelectorAll: selector => doc.documentElement.querySelectorAll(selector),
     addEventListener() {},
     removeEventListener() {},
   };
@@ -1070,7 +1082,18 @@ test('AiModelConfigModal & FeatureStudioPage guard failed config GET, close/reop
     addEventListener(ev, fn) { (this.listeners[ev] ??= []).push(fn); }
     removeEventListener(ev, fn) { this.listeners[ev] = (this.listeners[ev] ?? []).filter(f => f !== fn); }
     querySelector() { return null; }
-    querySelectorAll() { return []; }
+    querySelectorAll(selector) {
+      const children=this.children.flatMap(child=>[child,...child.querySelectorAll(selector)]);
+      if (selector==='[role="dialog"][aria-modal="true"]') {
+        return children.filter(child=>child.attributes.role==='dialog' && child.attributes['aria-modal']==='true');
+      }
+      return children.filter(child=>['BUTTON','TEXTAREA','INPUT','SELECT'].includes(child.tagName) && !child.disabled);
+    }
+    getClientRects() { return this.hidden || this.style.display==='none' ? [] : [{ width: 10, height: 10 }]; }
+    contains(node) {
+      for (let current=node; current; current=current.parentNode) if (current===this) return true;
+      return false;
+    }
     focus() {}
     scrollIntoView() {}
   }
@@ -1083,7 +1106,8 @@ test('AiModelConfigModal & FeatureStudioPage guard failed config GET, close/reop
     createElement: tag => new MiniNode(tag),
     createElementNS: (_ns, tag) => new MiniNode(tag),
     createTextNode: txt => { const n = new MiniNode('#text'); n._text = String(txt); return n; },
-    contains: () => false,
+    contains: node => doc.documentElement.contains(node),
+    querySelectorAll: selector => doc.documentElement.querySelectorAll(selector),
     addEventListener() {},
     removeEventListener() {},
   };

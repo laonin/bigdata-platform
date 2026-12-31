@@ -53,7 +53,33 @@ function setup(t, { locale = 'en', type = 'DORIS_SQL', script = sql, id = 17, da
     requestAnimationFrame(fn) { frames.add(fn); return fn; },
     cancelAnimationFrame(fn) { frames.delete(fn); },
   });
-  const document = { body: { style: {} }, documentElement: {}, querySelectorAll: () => [] };
+  const dialogs = [];
+  const document = {
+    body: { style: {} }, documentElement: {}, activeElement: null,
+    querySelectorAll: selector => selector==='[role="dialog"][aria-modal="true"]' ? dialogs : [],
+  };
+  function element(name, visible=true) {
+    return {
+      getClientRects: () => visible ? [{ width: 20, height: 20 }] : [],
+      focus() { document.activeElement=this; focused.push(name); },
+      contains(node) { return node===this; },
+    };
+  }
+  function createNodeMock(node) {
+    const el=element(node.type);
+    if(node.props.role==='dialog' && node.props['aria-modal']==='true'){
+      // Mimic a narrow drawer: hidden expand control followed by the visible close control.
+      const controls=[element('hidden-expand',false),element('drawer')];
+      el.querySelectorAll=()=>controls;
+      el.contains=child=>child===el || controls.includes(child) || child?.dialog===el;
+      dialogs.push(el);
+    }else{
+      // The renderer attaches child refs before the portal container ref.
+      const index=dialogs.length;
+      Object.defineProperty(el,'dialog',{get:()=>dialogs[index]});
+    }
+    return el;
+  }
   const globals = { window, document, navigator: { clipboard: { writeText } } };
   const previous = Object.getOwnPropertyDescriptors(globalThis);
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
@@ -78,10 +104,7 @@ function setup(t, { locale = 'en', type = 'DORIS_SQL', script = sql, id = 17, da
     act(() => {
       if (root) root.update(element);
       else root = create(element, {
-        createNodeMock: node => ({
-          querySelector: () => ({ focus() { focused.push('drawer'); } }),
-          focus() { focused.push(node.type); },
-        }),
+        createNodeMock,
       });
     });
     for (const frame of frames) frame();
