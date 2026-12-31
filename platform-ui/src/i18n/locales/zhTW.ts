@@ -1670,6 +1670,12 @@ export const zhTW = {
   'ai.cfgRescanModels': '重新掃描模型',
   'ai.cfgGroupOllama': 'Ollama 可用模型',
   'ai.cfgGroupOpenai': 'OpenAI 相容端點可用模型',
+  'ai.cfgGroupLocalCli': '本機 CLI 助手（雲端模型 · 需明確同意）',
+  'ai.cfgProviderCliDesc': '透過伺服器固定白名單 CLI 呼叫雲端模型（可能聯網與計費）',
+  'ai.cfgCliDetected': '已偵測本機執行檔',
+  'ai.cfgCliNotDetected': '未偵測到執行檔',
+  'ai.cfgCliCloudBanner': '雲端傳輸與計費告知：雖然透過伺服器本機 CLI 呼叫，實際仍由雲端模型處理並可能產生網路傳輸與配額／計費。失敗或逾時絕不自動切換其他供應商。',
+  'ai.cfgCliFixedPathNotice': '執行檔位置由伺服器固定白名單偵測，不開放使用者自訂路徑，亦不讀取登入憑證。',
   'ai.cfgSelectToEnable': '── 選擇模型以啟用 AI ──',
 } as const;
 

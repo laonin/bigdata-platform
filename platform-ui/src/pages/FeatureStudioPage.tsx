@@ -70,7 +70,7 @@ import { FeatureJob, lifecycleHint } from '../components/FeatureJob';
 import { CodeViewer } from '../components/CodeViewer';
 import { FeatureBackfillNotice } from '../components/FeatureBackfillNotice';
 import { FeatureInspectDrawer, type InspectTab } from '../components/FeatureInspectDrawer';
-import {disclosure,ModelConsent,modelDestination} from '../components/AiModelConsent';
+import {disclosure,isCliProvider,ModelConsent,modelDestination} from '../components/AiModelConsent';
 import { AiModelConfigModal } from '../components/AiModelConfigModal';
 import { useI18n, type TranslationKey } from '../i18n/I18nContext';
 import { KnowledgePanel } from '../components/KnowledgePanel';
@@ -628,7 +628,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   ): { provider: string; model: string } | null => {
     const rawTrimmed = (rawSelection || '').trim();
     if (!rawTrimmed || rawTrimmed === '__disabled__' || rawTrimmed === '__unselected__') return null;
-    for (const knownPrefix of ['ollama::', 'openai-compatible::'] as const) {
+    for (const knownPrefix of ['ollama::', 'openai-compatible::', 'agy::', 'codex-cli::', 'claude-cli::'] as const) {
       if (rawTrimmed.startsWith(knownPrefix)) {
         const provider = knownPrefix.slice(0, -2);
         const model = rawTrimmed.slice(knownPrefix.length).trim();
@@ -651,7 +651,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     const trimmed = parsed.model;
     if (
       !trimmed ||
-      (targetProvider !== 'ollama' && targetProvider !== 'openai-compatible') ||
+      (targetProvider !== 'ollama' && targetProvider !== 'openai-compatible' && !isCliProvider(targetProvider)) ||
       (targetProvider === displayedProvider && trimmed === aiStatus.modelName)
     ) {
       return;
@@ -2346,6 +2346,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
               <div hidden={!aiDetailsOpen} className="ai-settings">
                 {aiStatus&&<div className="space-y-1 text-sm [overflow-wrap:anywhere]" data-testid="ai-model-destination" data-route={destination}>
                   <strong>{notice[destination]} · {aiStatus.modelName}</strong>
+                  {isCliProvider(aiStatus.providerId)&&<p data-testid="ai-status-cli-disclosure" className="text-amber-800 dark:text-amber-300 font-medium">{notice.cliCloud}</p>}
                   {destination==='LOOPBACK'&&<p>{notice.route}</p>}
                   <p>{notice.rule}</p>
                   {configure&&<p>{notice.settings}</p>}
@@ -2357,7 +2358,9 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                       {(() => {
                         const activeTrimmedModel = (aiStatus.modelName || '').trim();
                         const hasActiveProviderAndModel =
-                          (aiStatus.providerId === 'ollama' || aiStatus.providerId === 'openai-compatible') &&
+                          (aiStatus.providerId === 'ollama' ||
+                            aiStatus.providerId === 'openai-compatible' ||
+                            isCliProvider(aiStatus.providerId)) &&
                           Boolean(activeTrimmedModel);
                         const controlledSelectValue = hasActiveProviderAndModel
                           ? encodeProviderModelOption(aiStatus.providerId, activeTrimmedModel)
@@ -2386,14 +2389,21 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                               const all = aiStatus.installedModels!;
                               const ollamaGroup = all.filter((m) => m.providerId === 'ollama');
                               const openaiGroup = all.filter((m) => m.providerId === 'openai-compatible');
-                              const useGroups =
-                                (ollamaGroup.length > 0 && openaiGroup.length > 0) || !hasActiveProviderAndModel;
+                              const cliGroup = aiStatus.localCliEnabled ? all.filter((m) => isCliProvider(m.providerId)) : [];
+                              const nonEmptyGroups = [ollamaGroup, openaiGroup, cliGroup].filter((g) => g.length > 0).length;
+                              const useGroups = nonEmptyGroups > 1 || !hasActiveProviderAndModel;
                               const optionVal = (m: { providerId: string; name: string }) =>
                                 encodeProviderModelOption(m.providerId, m.name);
+                              const routeLabel = (m: { providerId: string }) =>
+                                isCliProvider(m.providerId)
+                                  ? notice.MAY_LEAVE
+                                  : m.providerId === aiStatus.providerId
+                                    ? notice[destination]
+                                    : notice.UNKNOWN;
                               if (!useGroups) {
                                 return all.map((m) => (
                                   <option key={`${m.providerId}::${m.name}`} value={optionVal(m)}>
-                                    {formatUsableModelOptionLabel(m)} · {m.providerId===aiStatus.providerId?notice[destination]:notice.UNKNOWN}
+                                    {formatUsableModelOptionLabel(m)} · {routeLabel(m)}
                                   </option>
                                 ));
                               }
@@ -2403,7 +2413,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                                     <optgroup label={t('ai.cfgGroupOllama')}>
                                       {ollamaGroup.map((m) => (
                                         <option key={`ollama::${m.name}`} value={optionVal(m)}>
-                                          {formatUsableModelOptionLabel(m)} · {m.providerId===aiStatus.providerId?notice[destination]:notice.UNKNOWN}
+                                          {formatUsableModelOptionLabel(m)} · {routeLabel(m)}
                                         </option>
                                       ))}
                                     </optgroup>
@@ -2412,7 +2422,16 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                                     <optgroup label={t('ai.cfgGroupOpenai')}>
                                       {openaiGroup.map((m) => (
                                         <option key={`openai-compatible::${m.name}`} value={optionVal(m)}>
-                                          {formatUsableModelOptionLabel(m)} · {m.providerId===aiStatus.providerId?notice[destination]:notice.UNKNOWN}
+                                          {formatUsableModelOptionLabel(m)} · {routeLabel(m)}
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  )}
+                                  {cliGroup.length > 0 && (
+                                    <optgroup label={t('ai.cfgGroupLocalCli')}>
+                                      {cliGroup.map((m) => (
+                                        <option key={`${m.providerId}::${m.name}`} value={optionVal(m)}>
+                                          {m.providerId} ({m.name}) · {notice.MAY_LEAVE}
                                         </option>
                                       ))}
                                     </optgroup>

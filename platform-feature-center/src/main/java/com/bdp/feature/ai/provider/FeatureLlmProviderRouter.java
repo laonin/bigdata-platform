@@ -1,11 +1,13 @@
 package com.bdp.feature.ai.provider;
 
+import com.bdp.feature.ai.cli.LocalProviderPolicy;
 import com.bdp.feature.ai.config.AiProperties;
 import com.bdp.feature.ai.dto.AiDiscoveredModelDto;
 import com.bdp.feature.ai.service.AiRuntimeConfigService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -77,8 +79,10 @@ public class FeatureLlmProviderRouter {
 
     // Inspect the actual adapter and the same immutable settings used for inference.
     // No DNS or provider probe. A loopback first hop says nothing about forwarding.
+    // Local CLI binaries invoke cloud-hosted models and are ALWAYS classified as MAY_LEAVE.
     public Destination destination(AiRuntimeConfigService.EffectiveAiConfig snapshot) {
         FeatureLlmProvider adapter = providerById(snapshot.provider());
+        if (adapter instanceof LocalCliFeatureLlmProvider) return Destination.MAY_LEAVE;
         if (adapter instanceof OllamaFeatureLlmProvider) return classifyEndpoint(snapshot.ollama().baseUrl());
         if (adapter instanceof OpenAiCompatibleFeatureLlmProvider) return classifyEndpoint(snapshot.openai().baseUrl());
         if (adapter instanceof DisabledFeatureLlmProvider) return Destination.DISABLED;
@@ -197,6 +201,12 @@ public class FeatureLlmProviderRouter {
                     "openai-compatible".equals(snapshot.provider()),
                     snapshot.openai().model());
         }
+        if (p instanceof LocalCliFeatureLlmProvider cliProvider) {
+            return normalizeActiveFlags(
+                    cliProvider.listModels(),
+                    cliProvider.providerId().equals(snapshot.provider()),
+                    cliProvider.modelName());
+        }
         return p.listModels();
     }
 
@@ -224,6 +234,10 @@ public class FeatureLlmProviderRouter {
             activeStatus = oaOutcome.status();
             appendCatalogEntries(dedup, normalizeActiveFlags(
                     oaOutcome.discoveredModels(), true, snapshot.openai().model()));
+        } else if (activeProvider instanceof LocalCliFeatureLlmProvider cliActive) {
+            activeStatus = cliActive.checkStatus();
+            appendCatalogEntries(dedup, normalizeActiveFlags(
+                    cliActive.listModels(), true, cliActive.modelName()));
         } else {
             activeStatus = activeProvider.checkStatus();
         }
@@ -232,6 +246,7 @@ public class FeatureLlmProviderRouter {
         if (!"ollama".equals(activeProviderId) && System.nanoTime() < sharedDeadlineNanos) {
             FeatureLlmProvider ollama = providersById.get("ollama");
             if (ollama instanceof OllamaFeatureLlmProvider ollamaSecondary
+                    && snapshot.ollama() != null
                     && snapshot.ollama().baseUrl() != null && !snapshot.ollama().baseUrl().isBlank()) {
                 ProbeOutcome olSecondary = ollamaSecondary.probeSettings(snapshot.ollama(), sharedDeadlineNanos);
                 appendCatalogEntries(dedup, normalizeActiveFlags(
@@ -241,10 +256,20 @@ public class FeatureLlmProviderRouter {
         if (!"openai-compatible".equals(activeProviderId) && System.nanoTime() < sharedDeadlineNanos) {
             FeatureLlmProvider openAi = providersById.get("openai-compatible");
             if (openAi instanceof OpenAiCompatibleFeatureLlmProvider openAiSecondary
+                    && snapshot.openai() != null
                     && snapshot.openai().baseUrl() != null && !snapshot.openai().baseUrl().isBlank()) {
                 ProbeOutcome oaSecondary = openAiSecondary.probeSettings(snapshot.openai(), false, sharedDeadlineNanos);
                 appendCatalogEntries(dedup, normalizeActiveFlags(
                         oaSecondary.discoveredModels(), false, snapshot.openai().model()));
+            }
+        }
+        if (properties.getLocalCli() != null && properties.getLocalCli().isEnabled()) {
+            for (FeatureLlmProvider p : providersById.values()) {
+                if (p instanceof LocalCliFeatureLlmProvider cliProvider
+                        && !cliProvider.providerId().equals(activeProviderId)) {
+                    appendCatalogEntries(dedup, normalizeActiveFlags(
+                            cliProvider.listModels(), false, cliProvider.modelName()));
+                }
             }
         }
 
@@ -252,8 +277,8 @@ public class FeatureLlmProviderRouter {
     }
 
     private static long computeSharedDiscoveryDeadline(AiRuntimeConfigService.EffectiveAiConfig snapshot) {
-        int ollamaConnect = Math.max(4, snapshot.ollama().connectTimeoutSeconds());
-        int openAiBudget = Math.max(4, Math.min(snapshot.openai().timeoutSeconds(),
+        int ollamaConnect = snapshot.ollama() == null ? 5 : Math.max(4, snapshot.ollama().connectTimeoutSeconds());
+        int openAiBudget = snapshot.openai() == null ? 8 : Math.max(4, Math.min(snapshot.openai().timeoutSeconds(),
                 Math.max(8, snapshot.openai().connectTimeoutSeconds() * 2)));
         return AiEndpointSecurityPolicy.computeDeadlineNanos(Math.max(ollamaConnect, openAiBudget));
     }
@@ -294,6 +319,14 @@ public class FeatureLlmProviderRouter {
     }
 
     public List<String> availableProviderIds() {
-        return List.copyOf(providersById.keySet());
+        boolean cliEnabled = properties.getLocalCli() != null && properties.getLocalCli().isEnabled();
+        List<String> out = new ArrayList<>();
+        for (String id : providersById.keySet()) {
+            if (LocalProviderPolicy.isCliProvider(id) && !cliEnabled) {
+                continue;
+            }
+            out.add(id);
+        }
+        return List.copyOf(out);
     }
 }

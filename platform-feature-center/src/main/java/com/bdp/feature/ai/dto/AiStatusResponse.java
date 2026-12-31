@@ -16,6 +16,8 @@ public class AiStatusResponse {
     public void setModelDestination(String value) { this.modelDestination = value; }
     private String providerId;
     private List<String> availableProviders;
+    private boolean localCliEnabled;
+    private List<AiCliProviderDto> cliProviders = new ArrayList<>();
     private String modelName;
     private String endpointSummary;
     private String configSource;
@@ -44,6 +46,12 @@ public class AiStatusResponse {
     public void setProviderId(String providerId) { this.providerId = providerId; }
     public List<String> getAvailableProviders() { return availableProviders; }
     public void setAvailableProviders(List<String> availableProviders) { this.availableProviders = availableProviders; }
+    public boolean isLocalCliEnabled() { return localCliEnabled; }
+    public void setLocalCliEnabled(boolean localCliEnabled) { this.localCliEnabled = localCliEnabled; }
+    public List<AiCliProviderDto> getCliProviders() { return cliProviders; }
+    public void setCliProviders(List<AiCliProviderDto> cliProviders) {
+        this.cliProviders = cliProviders == null ? new ArrayList<>() : cliProviders;
+    }
     public String getModelName() { return modelName; }
     public void setModelName(String modelName) { this.modelName = modelName; }
     public String getEndpointSummary() { return endpointSummary; }
