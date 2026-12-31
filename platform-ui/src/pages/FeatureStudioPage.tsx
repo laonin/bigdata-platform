@@ -255,11 +255,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   // An undo offer lives only in the tab that reviewed this unmodified draft.
   const liveReview=useRef<LiveReview|undefined>(undefined);
   const [undoText,setUndoText]=useState<string>();
+  const [restateDays,setRestateDays]=useState<number>();
   const [undoOpen,setUndoOpen]=useState(false);
   function resetUndo(){
     liveReview.current=undefined;
     setUndoOpen(false);
     setUndoText(undefined);
+    setRestateDays(undefined);
   }
   const [checkingReply,setCheckingReply]=useState(false);
   const detailRequest=useRef<AbortController|null>(null);
@@ -891,7 +893,11 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       });
       const original=review.offer && aiSessionId===sid && aiScopeAtSend===aiScope
         ? aiTurns[review.offer-1] : undefined;
-      setUndoText(original && original.turnIndex===review.offer && original.draftId===proof?.draftId
+      const revised=proof && aiTurns[proof.origin-1];
+      const days=proof && revised && aiSessionId===sid && aiScopeAtSend===aiScope &&
+        revised.turnIndex===proof.origin && revised.draftId===proof.draftId ? review.restate : undefined;
+      setRestateDays(days);
+      setUndoText(days ? t('ux.aiRebuiltRequest').replace('{n}',String(days)) : original && original.turnIndex===review.offer && original.draftId===proof?.draftId
         ? original.userMessage : undefined);
       liveReview.current=review.live;
       setModelRequired(undefined);
@@ -1513,7 +1519,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   // A transient change also ends the offer, even if the previous selection returns.
   React.useLayoutEffect(()=>{
     if(bindingChanged || edited || !catalogReady || !dialogue ||
-      (aiDraft && (aiDraft.revision!==1 || aiDraft.fxReviewRequired || picks[aiDraft.draftId]!=null ||
+      (aiDraft && (aiDraft.revision!==(liveReview.current?.revisedDay?2:1) || aiDraft.fxReviewRequired || picks[aiDraft.draftId]!=null ||
         aiDraft.draftId!==liveReview.current?.draftId))) resetUndo();
   },[bindingChanged,edited,catalogReady,dialogue,aiDraft,picks]);
   const localResult = !!aiDraft && localId===aiDraft.draftId;
@@ -2018,13 +2024,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       <ConfirmDialog open={replaceCode} title={t('ux.overwriteScripts')} description={t('ux.overwriteScriptsHint')}
         destructive={false} cancelLabel={t('common.cancel')} confirmLabel={t('feat.generateBtn')}
         onCancel={()=>{setReplaceCode(false);setReviewing(true)}} onConfirm={()=>{setReplaceCode(false);void handleGenerateDraft()}}/>
-      <ConfirmDialog open={undoOpen&&canUndo} destructive={false} title={t('ux.aiStatusUndo')}
+      <ConfirmDialog open={undoOpen&&canUndo} destructive={false} title={t(restateDays?'ux.aiRebuild':'ux.aiStatusUndo')}
         description={<>
-          {t('ux.aiStatusNotice')}
+          {restateDays?t('ux.aiRebuildNotice').replace('{prior}',String(restateDays-1)):t('ux.aiStatusNotice')}
           <strong className="block my-2 whitespace-pre-wrap" data-testid="ai-undo-original">{undoText}</strong>
           {aiInput!==''&&aiInput!==undoText&&<strong data-testid="ai-status-overwrite">{t('ux.aiStatusOverwrite')}</strong>}
         </>}
-        confirmLabel={t('ux.aiStatusFill')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')}
+        confirmLabel={t(restateDays?'ux.aiRebuildFill':'ux.aiStatusFill')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')}
         confirmDisabled={!canUndo||pending||edited} onCancel={()=>setUndoOpen(false)}
         onConfirm={()=>{
           setUndoOpen(false);
@@ -2574,13 +2580,16 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
 
                           {turn===latestTurn&&canUndo&&<div className="my-2">
                             <p className="font-semibold">{t('ux.aiStatusInvalid')}</p>
-                            <button type="button" data-testid="ai-status-undo" className="bd-btn primary"
-                              disabled={pending||edited} onClick={()=>setUndoOpen(true)}>{t('ux.aiStatusUndo')}</button>
+                            <button type="button" data-testid={restateDays?"ai-status-restate":"ai-status-undo"} className="bd-btn primary"
+                              disabled={pending||edited} onClick={()=>setUndoOpen(true)}>{t(restateDays?'ux.aiRebuild':'ux.aiStatusUndo')}</button>
                           </div>}
                           {turn===latestTurn&&catalogReady&&dialogue&&statusPending&&
                             <button className={canUndo?"ops-link mr-3":"bd-btn primary"} type="button" data-testid="ai-status-source"
                               disabled={pending||edited} onClick={openBindings}>{t('ux.aiPickSource')}</button>}
-                          {turn.status==='NEEDS_CLARIFICATION'&&(canChat||allowLocal)&&(
+                          {turn===latestTurn&&statusPending&&!canUndo&&(canChat||allowLocal)&&
+                            <button type="button" className="ops-link" data-testid="ai-status-compose" disabled={pending||edited}
+                              onClick={()=>aiEditor.current?.focus()}>{t('ux.aiCompleteScope')}</button>}
+                          {turn.status==='NEEDS_CLARIFICATION'&&!(turn===latestTurn&&statusPending)&&(canChat||allowLocal)&&(
                             <button className="ops-link" type="button" disabled={pending||edited} data-testid={'ai-turn-edit-'+turn.turnIndex} onClick={()=>{suggestChat(turn.userMessage);aiEditor.current?.focus()}}>{t('ux.aiEditAgain')}</button>
                           )}
                           {!turn.validationIssues?.includes('Model targetTable does not match the selected sink')&&questions.length > 0 && (

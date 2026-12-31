@@ -425,12 +425,13 @@ public class AiFeatureDialogueService {
                 ? readList(instruction.getValidationIssuesJson(), new TypeReference<>() {}) : List.of();
         var statusReview = UsdWithdrawalRule.statusReview(userMessage, locale, metadata, preferredDsId, reviewPrior,
                 sameBindings ? issues : UsdWithdrawalRule.withoutStatusScope(issues));
-        boolean offerOriginalText = statusReview != null && reviewPrior != null
+        boolean reviewable = statusReview != null && reviewPrior != null
                 && instruction.getDraftId() != null && instruction.getDraftId().equals(sessionSnap.getCurrentDraftId())
                 && UsdWithdrawalRule.PROVIDER.equals(instruction.getProviderId())
                 && "usd-withdrawal-v1".equals(instruction.getModelName())
-                && UsdWithdrawalRule.canRefill(instruction.getUserMessage(), userMessage, reviewPrior, statusReview)
                 && onlyListAnswersSince(instruction, history, expectedTurnCount);
+        boolean offerOriginalText = reviewable
+                && UsdWithdrawalRule.canRefill(instruction.getUserMessage(), userMessage, reviewPrior, statusReview);
         var binding = WindowReview.Binding.of(environment.id(), sessionId, expectedTurnCount, skill.qualifiedVersion(),
                 preferredDsId, preferredSink, preferredJobId, versions, metadata);
         var nextBinding = WindowReview.Binding.of(environment.id(), sessionId, expectedTurnCount+1, skill.qualifiedVersion(),
@@ -439,6 +440,14 @@ public class AiFeatureDialogueService {
                 && instruction.getTurnIndex()==expectedTurnCount
                 ? WindowReview.restore(objectMapper, readList(instruction.getValidationIssuesJson(), new TypeReference<>() {}), binding)
                 : null;
+        // A single period edit is not the original wording. Only offer a new description
+        // of an adjacent pair of compiler-proven, identically bound requests.
+        boolean offerSummary = reviewable && !offerOriginalText && active != null && history.size() >= 2
+                && Integer.valueOf(2).equals(active.draftRevision()) && active.binding().rates() != null
+                && instruction.getDraftId().equals(history.get(history.size()-2).getDraftId())
+                && active.terms().equals(WindowReview.Terms.from(reviewPrior))
+                && UsdWithdrawalRule.isDayOnlyEdit(instruction.getUserMessage(), reviewPrior.getWindowValue())
+                && canRestate(history.get(history.size()-2), active, reviewPrior, statusReview);
         boolean accepting = WindowReview.accepts(userMessage);
         boolean confirmed = accepting && active!=null && active.offerId()!=null
                 && active.offerId().equals(req.getBucketOfferId()) && "NEEDS_CLARIFICATION".equals(instruction.getStatus());
@@ -531,10 +540,10 @@ public class AiFeatureDialogueService {
 
             // Check the live draft before the rejection discards it, including revisions
             // made elsewhere without sending a conversation turn.
-            boolean refill = offerOriginalText && draftRepository.findById(instruction.getDraftId())
+            boolean refill = (offerOriginalText || offerSummary) && draftRepository.findByIdForUpdate(instruction.getDraftId())
                     .filter(d -> Objects.equals(d.getEnvironmentId(), environment.id())
                             && ownerKey.equals(d.getOwnerKey()) && sessionId.equals(d.getSessionId())
-                            && "DRAFT_REVIEW".equals(d.getStage()) && Integer.valueOf(1).equals(d.getRevision())
+                            && "DRAFT_REVIEW".equals(d.getStage()) && Integer.valueOf(offerSummary ? 2 : 1).equals(d.getRevision())
                             && "COMPILER_TEMPLATE".equals(d.getScriptOrigin())
                             && (preferredDsId == null || preferredDsId.equals(d.getDatasourceId()))
                             && Objects.equals(preferredSink, d.getSinkDatasourceId())
@@ -638,7 +647,8 @@ public class AiFeatureDialogueService {
             resp.setUnsupportedConstraints(new ArrayList<>(outcome.unsupportedConstraints()));
             resp.setValidationIssues(new ArrayList<>(outcome.validationIssues()));
             resp.setBucketOfferId(offerId);
-            if (refill) resp.setRestorableTurnIndex(instruction.getTurnIndex());
+            if (refill && offerOriginalText) resp.setRestorableTurnIndex(instruction.getTurnIndex());
+            if (refill && offerSummary) resp.setRestateTurnIndex(instruction.getTurnIndex());
             if (UsdWithdrawalRule.PROVIDER.equals(chatResult.providerId())) resp.setReviewVersions(versions);
             resp.setReferencedKnowledge(List.of());
             resp.setStructuredIntent(intentForResponse);
@@ -654,6 +664,27 @@ public class AiFeatureDialogueService {
             resp.setCreatedAt(now);
             return resp;
         });
+    }
+
+    private boolean canRestate(BdpFeatureAiTurnEntity base, WindowReview active,
+                               StructuredFeatureIntent prior, StructuredIntentValidator.ValidationOutcome outcome) {
+        var b = active.binding();
+        if (base.getTurnIndex() != b.turn()-1 || !"READY_FOR_DRAFT".equals(base.getStatus())
+                || !UsdWithdrawalRule.PROVIDER.equals(base.getProviderId()) || base.getDraftId()==null
+                || !"usd-withdrawal-v1".equals(base.getModelName())
+                || !UsdWithdrawalRule.sameMetric(prior) || !prior.isUseFxConversion()
+                || !"USD".equals(prior.getTargetCurrency())
+                || !outcome.validationIssues().equals(List.of("USD_WITHDRAWAL_SUCCESS_PENDING:"+prior.getWindowValue())))
+            return false;
+        var days = UsdWithdrawalRule.completeDays(UsdWithdrawalRule.compact(base.getUserMessage()));
+        if (days==null || days.equals(prior.getWindowValue())) return false;
+        var previous = new WindowReview.Binding(b.environment(), b.session(), base.getTurnIndex(), b.skill(),
+                b.source(), b.sink(), b.job(), b.versions(), b.rates(), b.rateRevision());
+        var proof = WindowReview.restore(objectMapper, readList(base.getValidationIssuesJson(), new TypeReference<>() {}), previous);
+        return proof!=null && Integer.valueOf(1).equals(proof.draftRevision()) && proof.terms().fx()
+                && proof.terms().dims().equals(List.of("user_id")) && "WITHDRAW".equals(proof.terms().direction())
+                && "MAX".equals(proof.terms().metric()) && proof.terms().window().days()
+                && proof.terms().window().seconds()==days*86400L;
     }
 
     private static boolean onlyListAnswersSince(BdpFeatureAiTurnEntity original,

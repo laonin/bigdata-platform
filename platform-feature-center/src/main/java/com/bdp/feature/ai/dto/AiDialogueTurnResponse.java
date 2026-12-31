@@ -20,6 +20,9 @@ public class AiDialogueTurnResponse {
     private ReviewVersions reviewVersions;
     public ReviewVersions getReviewVersions() { return reviewVersions; }
     public void setReviewVersions(ReviewVersions versions) { reviewVersions = versions; }
+    private Integer restateTurnIndex;
+    public Integer getRestateTurnIndex() { return restateTurnIndex; }
+    public void setRestateTurnIndex(Integer value) { restateTurnIndex = value; }
     private Integer restorableTurnIndex;
     public Integer getRestorableTurnIndex() { return restorableTurnIndex; }
     public void setRestorableTurnIndex(Integer value) { restorableTurnIndex = value; }

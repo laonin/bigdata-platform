@@ -40,3 +40,5 @@
 - [x] R197 核對日窗轉分鐘的純規則對話與 UTC 分桶範例。見 docs/ux-review/r197/matrix.md。
 
 - [x] R205 核對逐筆折算的自然語序、時窗、限制與後續改口，見 docs/ux-review/r205/matrix.md。
+
+- [x] QA204-Undo 區分原句與編譯日窗整理稿，見 docs/ux-review/qa204-undo/matrix.md。

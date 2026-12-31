@@ -99,6 +99,21 @@ test('R193 binds the Unicode-key compiler review to a verified, unchanged conver
       '    return rawAmount.multiply(fxRate).setScale(8, RoundingMode.HALF_UP)',
     ].join('\n')
   };
+  const compiled={...first,draft:{...first.draft,...current,reviewedUtcBucketMs:86400000}};
+  const edited={...compiled,turnIndex:2,draft:{...compiled.draft,revision:2,
+    coreLogicSummary:{...summary,windowSizeSeconds:7*86400}}};
+  const offer={...blocked,restorableTurnIndex:null,restateTurnIndex:2,
+    validationIssues:['USD_WITHDRAWAL_SUCCESS_PENDING:7']};
+  const initial=step(undefined,compiled).live;
+  const live=step(initial,edited).live;
+  assert.deepEqual(step(live,offer),{restate:7});
+  for(const changes of [{restorableTurnIndex:2},{restateTurnIndex:1},{unsupportedConstraints:['extra']},
+    {validationIssues:['USD_WITHDRAWAL_SUCCESS_PENDING:3']},{reviewVersions:{source:3,sink:4}}])
+    assert.deepEqual(step(live,{...offer,...changes}),{});
+  for(const changes of [{draftId:'elsewhere'},{reviewedUtcBucketMs:3600000},{revision:3},{fxReviewRequired:true}])
+    assert.deepEqual(step(initial,{...edited,draft:{...edited.draft,...changes}}),{});
+  assert.deepEqual(step(undefined,edited),{});
+  assert.deepEqual(step(initial,edited,'chat','other'),{});
   const days=(changes={},scope={})=>{
     const d={...current,...changes,coreLogicSummary:{...summary,...scope}};
     return withdrawalDays(d,d.groovyScript,d.pythonScript);

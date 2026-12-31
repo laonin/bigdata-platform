@@ -908,6 +908,55 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void revisedDayReviewCanOnlySuggestNewWordingAndRequiresTheOriginalBinding() throws Exception {
+        MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Unexpected model call");});
+        var session=createSession("zh-TW");
+        var original="我需要统计最近3天用户出金的最大折U金额";
+        scoped(session,0,original,null,true);
+        var revised=scoped(session,1,"改成7天",null,true);
+        var denied=scoped(session,2,"只看成功",null,true);
+        assertEquals(2,denied.path("restateTurnIndex").asInt(),denied.path("assistantReply").asText());
+        for (String field:List.of("restorableTurnIndex","draft","structuredIntent","compiledDraftRequest"))
+            assertFalse(denied.hasNonNull(field));
+        var id=revised.at("/draft/draftId").asText();
+        mockMvc.perform(get("/api/v1/features/draft/"+id).cookie(ownerCookie)).andExpect(status().isNotFound());
+        var again=scoped(session,3,"只看成功",null,true);
+        assertFalse(again.hasNonNull("restateTurnIndex"));
+        var other=createSession("zh-TW");
+        scoped(other,0,original,null,true);
+        scoped(other,1,"改成7天",null,true);
+        var extra=scoped(other,2,"只看成功，限美元",null,true);
+        assertFalse(extra.hasNonNull("draft"));
+        assertFalse(extra.hasNonNull("restateTurnIndex"));
+    }
+
+    @Test
+    void revisedRequestCannotBeSuggestedAfterCatalogueOrScriptChanges() throws Exception {
+        MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Unexpected model call");});
+        for (String change : List.of("edit", "source", "output", "rate")) {
+            var session=createSession("zh-TW");
+            scoped(session,0,"最近3天用户出金的最大折U金额",null,true);
+            var second=scoped(session,1,"改成7天",null,true);
+            assertEquals(2,second.at("/draft/revision").asInt());
+            if (change.equals("edit")) {
+                var edited=draftRepository.findById(second.at("/draft/draftId").asText()).orElseThrow();
+                edited.setRevision(3);
+                draftRepository.saveAndFlush(edited);
+            } else {
+                long id = change.equals("source") ? kafkaId : change.equals("output") ? hbaseSinkId
+                        : second.at("/draft/lookupDatasourceIds/0").asLong();
+                var asset=datasourceRepository.findById(id).orElseThrow();
+                asset.setVersion(asset.getVersion()+1);
+                datasourceRepository.saveAndFlush(asset);
+            }
+            var blocked=scoped(session,2,"只看成功",null,true);
+            assertFalse(blocked.hasNonNull("restateTurnIndex"),change);
+            assertFalse(blocked.hasNonNull("restorableTurnIndex"),change);
+            assertFalse(blocked.hasNonNull("draft"),change);
+        }
+    }
+
+    @Test
     void knowledgeLookupCannotSilentlyDropAnUnresolvedSuccessCondition() throws Exception {
         String session = createSession("zh-CN");
         MockProviderConfig.HANDLER.set(messages -> okResult(intentJson("PRODUCE_INTENT", "ok",
@@ -1083,7 +1132,7 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
 
     // Opt-in isolated browser test. Only the two AI POST routes reach MockMvc and in-memory H2.
     @Test
-    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after|r85-before|r85-after|r91-before|r91-after|r91-regression|r95-before|r95-after|r102-before|r102-after|r125-before|r125-after")
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "r72.browser", matches = "before|after|r85-before|r85-after|r91-before|r91-after|r91-regression|r95-before|r95-after|r102-before|r102-after|r125-before|r125-after|r204-before|r204-after")
     void withdrawalBrowser() throws Exception {
         MockProviderConfig.HANDLER.set(messages -> { throw new AssertionError("Unexpected model call"); });
         String mode = System.getProperty("r72.browser");
@@ -1110,12 +1159,14 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         bridge.start();
         try {
             boolean regression = mode.equals("r91-regression");
-            var phases = mode.equals("r125-after") ? List.of("r95-after","r125-after")
+            var phases = mode.equals("r204-after") ? List.of("r204-after","r95-after","r125-after")
+                    : mode.equals("r125-after") ? List.of("r95-after","r125-after")
                     : regression ? List.of("after","r85-after","r91-after")
                     : mode.equals("r102-after") ? List.of("r102-after","r95-after") : List.of(mode);
             for (String phase : phases) {
                 if (phase.startsWith("r125-")) addUnverifiedStatusFields();
                 String script = switch (phase.split("-")[0]) {
+                    case "r204" -> "tests/ai-restate-qa204.browser.mjs";
                     case "r125" -> "tests/ai-status-r125.browser.mjs";
                     case "r102" -> "tests/ai-duplicates-r102.browser.mjs";
                     case "r95" -> "tests/ai-undo-r95.browser.mjs";
@@ -1126,6 +1177,10 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
                 var builder = new ProcessBuilder("node", script, phase, String.valueOf(bridge.getAddress().getPort()),
                         String.valueOf(kafkaId), String.valueOf(hbaseSinkId))
                         .directory(new java.io.File("../platform-ui")).inheritIO();
+                if (mode.startsWith("r204-")) {
+                    builder.environment().put("AI_TEST_EPHEMERAL","1");
+                    builder.environment().put("AI_TEST_BUILD","dist");
+                }
                 if (mode.startsWith("r125-")) {
                     builder.environment().put("AI_TEST_EPHEMERAL","1");
                     builder.environment().put("AI_TEST_BUILD","r125");

@@ -24,22 +24,29 @@ export function withdrawalDays(draft:FeatureDraftResponse,groovy:string,python:s
 // reconstruct eligibility by searching a reloaded transcript.
 export type LiveReview = {
   session:string; scope:string; origin:number; last:number; draftId:string; days:number;
+  verifiedDay?:boolean; revisedDay?:boolean;
   versions:NonNullable<AiDialogueTurnResponse['reviewVersions']>;
 };
 
 export function nextReview(live:LiveReview|undefined, response:AiDialogueTurnResponse, session:string, scope:string,
   current:{source?:number; sink?:number; job?:number; sourceVersion?:number; sinkVersion?:number},
-):{live?:LiveReview; offer?:number} {
+):{live?:LiveReview; offer?:number; restate?:number} {
   const {turnIndex,status,draft,providerId,modelName,reviewVersions:versions}=response;
   if(response.sessionId!==session || !versions || !(versions.source>0 && versions.sink>0) ||
     (current.sourceVersion!=null && versions.source!==current.sourceVersion) ||
     (current.sinkVersion!=null && versions.sink!==current.sinkVersion))return {};
   const rule=providerId==='platform-rule' && modelName==='usd-withdrawal-v1';
-  if(status==='READY_FOR_DRAFT' && rule && draft?.revision===1 && draft.draftId &&
+  if(status==='READY_FOR_DRAFT' && rule && draft?.draftId &&
       draft.datasourceId===current.source && draft.sinkDatasourceId===current.sink &&
       (draft.jobId??undefined)===current.job && !response.validationIssues.length){
     const days=withdrawalDays(draft,draft.groovyScript,draft.pythonScript);
-    return days ? {live:{session,scope,origin:turnIndex,last:turnIndex,draftId:draft.draftId,days,versions}} : {};
+    if (!days) return {};
+    const verifiedDay=draft.reviewedUtcBucketMs===86400000 && draft.fxReviewPolicy==='USD_PARITY_MISSING_ZERO_V1';
+    const revisedDay=!!(draft.revision===2 && verifiedDay && live?.verifiedDay && live.session===session && live.scope===scope &&
+      live.origin===live.last && live.last+1===turnIndex && live.days!==days && live.draftId===draft.draftId &&
+      live.versions.source===versions.source && live.versions.sink===versions.sink);
+    if(draft.revision!==1 && !revisedDay)return {};
+    return {live:{session,scope,origin:turnIndex,last:turnIndex,draftId:draft.draftId,days,versions,verifiedDay,revisedDay}};
   }
   if(!live || live.session!==session || live.scope!==scope || live.last+1!==turnIndex ||
     live.versions.source!==versions.source || live.versions.sink!==versions.sink ||
@@ -51,7 +58,10 @@ export function nextReview(live:LiveReview|undefined, response:AiDialogueTurnRes
   }
   // The server alone checks the complete instruction, intervening questions and exact correction.
   if(status==='NEEDS_CLARIFICATION' && rule && !response.structuredIntent &&
-      response.restorableTurnIndex===live.origin && response.validationIssues.length===1 &&
-      response.validationIssues[0]==='USD_WITHDRAWAL_SUCCESS_PENDING:'+live.days)return {offer:live.origin};
+      response.validationIssues.length===1 && response.validationIssues[0]==='USD_WITHDRAWAL_SUCCESS_PENDING:'+live.days){
+    if(!live.revisedDay && response.restorableTurnIndex===live.origin && response.restateTurnIndex==null)return {offer:live.origin};
+    if(live.revisedDay && live.last===live.origin && response.restateTurnIndex===live.origin &&
+       response.restorableTurnIndex==null && response.unsupportedConstraints.length===0)return {restate:live.days};
+  }
   return {};
 }

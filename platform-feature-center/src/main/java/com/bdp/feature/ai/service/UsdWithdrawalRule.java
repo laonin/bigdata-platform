@@ -117,6 +117,13 @@ final class UsdWithdrawalRule {
         return text != null && LIST_ONLY.matcher(text.strip()).matches();
     }
 
+    static boolean isDayOnlyEdit(String message, int days) {
+        var text = compact(message);
+        var edit = PERIOD_EDIT.matcher(text);
+        if (!edit.matches()) edit = OTHER_PERIOD_EDIT.matcher(text);
+        return edit.matches() && Integer.parseInt(edit.group(1)) == days;
+    }
+
     static boolean canRefill(String original, String correction, StructuredFeatureIntent prior,
                              StructuredIntentValidator.ValidationOutcome outcome) {
         Integer days = completeDays(compact(original));
