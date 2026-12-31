@@ -1383,6 +1383,17 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     @Test
+    void explicitHistoryCancellationRequiresCompleteReplacement() throws Exception {
+        String body="麻煩做个特征。我要看存入，口徑是最大一笔金额，折Ｕ后统计，粒度是用户和渠道，时间取近14天。";
+        for (String prefix:List.of("之前要求按全部歷史，現在作廢。","")){
+            assertDailyMoney(scoped(createSession("zh-TW"),0,prefix+body,null,true),"DEPOSIT",14,"MAX",List.of("user_id","channel"),true);
+        }
+        for(String prefix:List.of("之前要求按全部歷史，現在繼續。","之前要求按全部歷史，現在不作廢。","只看成功。","累計所有交易，")){
+            assertFalse(scoped(createSession("zh-TW"),0,prefix+body,null,true).hasNonNull("draft"));
+        }
+    }
+
+    @Test
     void dayTermsAreCheckedBeforeCallingTheProvider() throws Exception {
         MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Complete requests use platform rules");});
         for (var row:List.of(

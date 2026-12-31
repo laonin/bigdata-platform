@@ -56,3 +56,5 @@
 - [x] QA218 沿用有效版本的分組、方向及金額單位，逐項修改日數或聚合，見 docs/ux-review/qa218-edit/matrix.md。
 
 - [x] QA218 核對原幣分組與取消折算，見 docs/ux-review/qa218-native/matrix.md。
+
+- [x] QA218 驗證明確撤銷的歷史範圍，見 docs/ux-review/qa218-history/matrix.md。
