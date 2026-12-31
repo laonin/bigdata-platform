@@ -1,0 +1,7 @@
+D46 rounds=64 capacity=2 perTask=1 ids=2 dispatched=128 maxServedWaitMs=0 firstLow=-1 lowAt64=QUEUED drain=[1:64000]
+D49 id=1 receipt=false first=CANCEL_REQUESTED overlap1=BATCH_OVERLAP second=KILLED overlap2=accepted batches=2 openAttempts=2 outstanding=[2]
+D46 rounds=64 capacity=2 perTask=1 ids=2 dispatched=128 maxServedWaitMs=9000 firstLow=10 lowAt64=SUCCESS drain=[3:1000]
+D49 id=1 receipt=false first=CANCEL_REQUESTED overlap1=BATCH_OVERLAP second=CANCEL_REQUESTED overlap2=BATCH_OVERLAP batches=1 openAttempts=1 outstanding=[1]
+R150 rounds=256 rebuild=false capacity=2 perTask=1 served=512 firstLow=10 lowCount=1
+R150 rounds=64 rebuild=true capacity=2 perTask=1 served=128 firstLow=10 lowCount=1
+[INFO] Tests run: 294, Failures: 0, Errors: 0, Skipped: 0

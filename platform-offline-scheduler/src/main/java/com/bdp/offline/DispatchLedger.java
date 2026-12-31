@@ -30,25 +30,31 @@ public class DispatchLedger {
     }
 
     private static final int PAGE = 256;
+    // Within a lane, priority may advance a run by at most 10 seconds of
+    // eligible time. The key is stable across pages, ticks and leader changes.
+    // Clamp before multiplying, but keep the original priority to break ties.
+    private static final String FAIR_TIME =
+            "(i.ready_at - case when i.priority<=0 then 0 when i.priority>=10 then 10000 else i.priority*1000 end)";
     private static final String QUEUE = """
             select i.id, i.task_id, i.version_no, i.slot, i.batch_id, i.biz_time,
                    i.state, i.attempt_no, i.created_at, i.updated_at, i.reason, i.priority,
-                   t.environment_id, case when i.batch_id is null then 0 else 1 end as lane
+                   t.environment_id, case when i.batch_id is null then 0 else 1 end as lane, %s as fair_time
             from bdp_offline_task_instance i
             join bdp_offline_task t on t.id=i.task_id
             join bdp_environment e on t.environment_id=e.id
             where i.state='QUEUED' and e.status='ACTIVE' and i.ready_at<=?
               and t.state<>'DELETED' and (i.slot<>'CRON' or t.state='ACTIVE')
-            """;
+            """.formatted(FAIR_TIME);
     private static final String AFTER = """
               and (case when i.batch_id is null then 0 else 1 end > ?
                  or (case when i.batch_id is null then 0 else 1 end = ?
-                     and (i.priority < ? or (i.priority = ? and i.id > ?))))
-            """;
-    private static final String ORDER = " order by lane,i.priority desc,i.id limit " + PAGE;
-    private record Position(int lane, int priority, long id) {
+                     and (%1$s > ? or (%1$s = ? and (i.priority < ? or (i.priority = ? and i.id > ?))))))
+            """.formatted(FAIR_TIME);
+    private static final String ORDER = " order by lane,fair_time,i.priority desc,i.id limit " + PAGE;
+    private record Position(int lane, long fairTime, int priority, long id) {
         boolean after(Position other) {
             if (lane != other.lane) return lane > other.lane;
+            if (fairTime != other.fairTime) return fairTime > other.fairTime;
             if (priority != other.priority) return priority < other.priority;
             return id > other.id;
         }
@@ -65,7 +71,8 @@ public class DispatchLedger {
         String sql = QUEUE;
         if (after!=null) {
             sql += AFTER;
-            Collections.addAll(args,after.lane(),after.lane(),after.priority(),after.priority(),after.id());
+            Collections.addAll(args,after.lane(),after.lane(),after.fairTime(),after.fairTime(),
+                    after.priority(),after.priority(),after.id());
         }
         // 限定同任務的同一發佈快照，避免將試跑或其他版本的上限混為一談。
         if (saturated!=null) {
@@ -74,7 +81,7 @@ public class DispatchLedger {
         }
         return db.query(sql + ORDER, (row,index) -> {
             var run = runs.map(row,index);
-            return new Candidate(run,new Position(row.getInt("lane"),row.getInt("priority"),run.id()));
+            return new Candidate(run,new Position(row.getInt("lane"),row.getLong("fair_time"),row.getInt("priority"),run.id()));
         },args.toArray());
     }
 
@@ -85,7 +92,7 @@ public class DispatchLedger {
         int used=db.queryForObject("select count(*) from bdp_offline_task_instance where state in "+ACTIVE,Integer.class);
         if (used>=capacity) return;
 
-        // 每輪先檢查最高優先級，再找一頁深層候選。兩頁共用本交易內已核對的上限。
+        // 每輪先檢查計入等待時間的隊首，再找一頁深層候選。兩頁共用本交易內已核對的上限。
         var active = new HashMap<Long,Integer>();
         var limits = new HashMap<Version,Integer>();
         var blockedBatches = new HashSet<Long>();
