@@ -2,7 +2,7 @@ import { useExplorerNote, useQueryDraft, type SwitchQuery, type QueryNote } from
 import { usePermission } from '../../security/PermissionGate';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Compass, Radio, HardDrive, TerminalSquare, Database, RefreshCw, AlertTriangle } from 'lucide-react';
-import { bdpApi } from '../../api/client';
+import { ApiError, bdpApi } from '../../api/client';
 import type {
   ExplorerClusterDoris,
   ExplorerClusterHBase,
@@ -10,6 +10,7 @@ import type {
   UserRole,
 } from '../../types/api';
 import { useI18n } from '../../i18n/I18nContext';
+import { destinationCopy, useKafkaDrafts } from './useKafkaDrafts';
 import { KafkaExplorer } from './KafkaExplorer';
 import { HBaseExplorer } from './HBaseExplorer';
 import { HBaseSqlConsole } from './HBaseSqlConsole';
@@ -37,7 +38,8 @@ function HeldQuery({note,switchRef,active}:{note:QueryNote;switchRef:DataExplore
 }
 
 export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = 'ADMIN', onNotify, active, switchRef,openRegistry }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const drafts = useKafkaDrafts();
   const registryLink = React.useRef<HTMLButtonElement>(null);
   const registryTrip = React.useRef(false);
   const switchView: SwitchQuery = apply => {
@@ -83,7 +85,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
     } catch (err) {
       if (request.signal.aborted || latest.current!==request)return;
       setKafkaClusters([]);setHBaseClusters([]);setDorisClusters([]);
-      setError('unavailable');
+      setError(err instanceof ApiError && err.status === 403 ? 'denied' : 'unavailable');
     } finally {
       if (!request.signal.aborted && latest.current===request)setLoading(false);
     }
@@ -250,7 +252,7 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
 
       {loading && <p role="status">{t('common.loading')}</p>}
       {!loading && (error||missing) && <div className="explorer-warning" role="alert">
-        <span>{t(error?'ux.clusterLoadError':'ux.targetGone')}</span>
+        <span>{error==='denied' ? destinationCopy[locale].inventoryDenied : t(error?'ux.clusterLoadError':'ux.targetGone')}</span>
         <button className="bd-btn" onClick={()=>{document.querySelector<HTMLButtonElement>('[data-testid=reload-clusters]')?.focus();void loadClusters();}}>{t('ux.retryClusters')}</button>
       </div>}
       {ready && activeClusterId && tab === 'hbase' && manageLink}
@@ -262,7 +264,8 @@ export const DataExplorerPage: React.FC<DataExplorerPageProps> = ({ userRole = '
       {(!ready || !activeClusterId) && held && <HeldQuery note={held} active={active} switchRef={switchRef}/>}
 
       {ready && tab === 'kafka' && selectedKafkaId && (
-        <KafkaExplorer key={selectedKafkaId} clusterId={selectedKafkaId} userRole={userRole} onNotify={onNotify} />
+        <KafkaExplorer key={selectedKafkaId} clusterId={selectedKafkaId} userRole={userRole} onNotify={onNotify}
+          drafts={drafts} cluster={kafkaClusters.find(cluster=>cluster.id===selectedKafkaId)!} />
       )}
       {ready && tab === 'hbase' && selectedHBaseId && (
         <HBaseExplorer key={selectedHBaseId} clusterId={selectedHBaseId} onOpenInSql={handleOpenInSql} onNotify={onNotify} />

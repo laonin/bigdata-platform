@@ -18,8 +18,10 @@ import {
   Square,
   ShieldCheck,
 } from 'lucide-react';
-import { bdpApi } from '../../api/client';
+import { destinationCopy, type useKafkaDrafts } from './useKafkaDrafts';
+import { ApiError, bdpApi, getActiveEnvironment } from '../../api/client';
 import type {
+  ExplorerClusterKafka,
   KafkaConsumerGroupDetail,
   KafkaConsumerGroupSummary,
   KafkaMessageItem,
@@ -56,11 +58,13 @@ function Lag({ value, unknown }: { value: number | null; unknown: string }) {
 
 interface KafkaExplorerProps {
   clusterId: string;
+  cluster: ExplorerClusterKafka;
+  drafts: ReturnType<typeof useKafkaDrafts>;
   userRole?: UserRole;
   onNotify: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void;
 }
 
-export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRole = 'ADMIN', onNotify }) => {
+export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, cluster, drafts, userRole = 'ADMIN', onNotify }) => {
   const { t, locale } = useI18n();
   const copy = kafkaCopy[locale];
   const lag = lagCopy[locale];
@@ -92,12 +96,19 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
   const [expandedMsg, setExpandedMsg] = useState<Set<string>>(new Set());
   const [liveTail, setLiveTail] = useState(false);
 
-  // Produce state
-  const [prodKey, setProdKey] = useState('');
-  const [prodVal, setProdVal] = useState('{\n  "event": "explorer_test"\n}');
-  const [prodPartition, setProdPartition] = useState('');
-  const [prodHeaders, setProdHeaders] = useState('');
-  const [sending, setSending] = useState(false);
+  // Read the destination and its draft in the same render. No effect can briefly bind
+  // the previous message to a new topic. The endpoint is part of the key on registry refresh.
+  const env = getActiveEnvironment();
+  const destination = destinationCopy[locale];
+  const clusterLabel = [env, cluster.name === clusterId ? clusterId : cluster.name + ' (' + clusterId + ')'].join(' / ');
+  const draftKey = JSON.stringify([env, clusterId, cluster.bootstrapServers, selectedTopic]);
+  const { key:prodKey, value:prodVal, partition:prodPartition, headers:prodHeaders } = drafts.read(draftKey);
+  const sending = drafts.sending(draftKey);
+  const currentSendView = useRef<string | null>(null);
+  React.useLayoutEffect(() => {
+    currentSendView.current = subView === 'topics' && detailTab === 'produce' ? draftKey : null;
+    return () => { currentSendView.current = null; };
+  }, [draftKey, subView, detailTab]);
 
   // Create topic modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -113,7 +124,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
   const [groupDetail, setGroupDetail] = useState<KafkaConsumerGroupDetail | null>(null);
 
   const [topicsFailed, setTopicsFailed] = useState(false);
-  const [groupState, setGroupState] = useState<'loading' | 'failed' | 'ready'>('loading');
+  const [groupState, setGroupState] = useState<'loading' | 'failed' | 'denied' | 'ready'>('loading');
   const [messageError, setMessageError] = useState<false | 'read' | 'scope'>(false);
   const [detailFailed, setDetailFailed] = useState(false);
   const seq = useRef({ list: 0, messages: 0, detail: 0, groups: 0, group: 0 });
@@ -133,7 +144,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
   };
   const showingGroups = subView === 'groups';
   const pending = showingGroups ? groupState === 'loading' : loadingList;
-  const failed = showingGroups ? groupState === 'failed' : topicsFailed;
+  const failed = showingGroups ? groupState === 'failed' || groupState === 'denied' : topicsFailed;
 
   useEffect(() => {
     const ids = seq.current;
@@ -182,8 +193,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
       if (id !== seq.current.groups) return;
       setGroups(rows);
       setGroupState('ready');
-    } catch {
-      if (id === seq.current.groups) setGroupState('failed');
+    } catch (err) {
+      if (id === seq.current.groups) setGroupState(err instanceof ApiError && err.status === 403 ? 'denied' : 'failed');
     }
   }, [clusterId]);
 
@@ -304,9 +315,13 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
     return () => clearInterval(id);
   }, [liveTail, ready, selectedTopic, subView, detailTab, fetchMessages]);
 
+  const invalidPartition = prodPartition !== '' && topicDetail?.name === selectedTopic &&
+    !topicDetail.partitions.some(p => p.partition === Number(prodPartition));
+  const canSubmit = canProduce && !!env && ready && !!prodVal && !sending &&
+    topicDetail?.name === selectedTopic && !detailFailed && !invalidPartition;
   const handleProduce = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTopic) return;
+    if (!canSubmit || currentSendView.current !== draftKey || env !== getActiveEnvironment()) return;
     let headers: Record<string, string> | undefined;
     if (prodHeaders.trim()) {
       try {
@@ -316,7 +331,8 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
         return;
       }
     }
-    setSending(true);
+    if (!drafts.start(draftKey)) return;
+    let confirmed = false;
     try {
       const res = await bdpApi.kafkaProduceMessage(clusterId, selectedTopic, {
         key: prodKey === '' ? undefined : prodKey,
@@ -324,22 +340,27 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
         partition: prodPartition === '' ? undefined : Number(prodPartition),
         headers,
       });
-      onNotify(
-        'success',
-        t('exp.k.produced', { topic: res.topic, partition: res.partition, offset: res.offset }),
-      );
-      loadTopicDetail(selectedTopic);
-      fetchMessages();
+      confirmed = res.topic === selectedTopic && Number.isInteger(res.partition) && res.partition >= 0 &&
+        (prodPartition === '' || res.partition === Number(prodPartition)) && Number.isInteger(res.offset) && res.offset >= 0;
+      if (currentSendView.current !== draftKey) return;
+      if (!confirmed) {
+        onNotify('error', selectedTopic, destination.verify);
+        return;
+      }
+      onNotify('success', t('exp.k.produced', { topic: res.topic, partition: res.partition, offset: res.offset }));
+      void fetchMessages(false, true);
       setDetailTab('messages');
     } catch (err) {
-      onNotify('error', t('exp.k.produce'), err instanceof Error ? err.message : String(err));
+      if (currentSendView.current === draftKey)
+        onNotify('error', selectedTopic, err instanceof ApiError && err.status === 403 ? destination.denied : destination.verify);
     } finally {
-      setSending(false);
+      drafts.finish(draftKey, confirmed);
     }
   };
 
   const handleCreateTopic = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canCreate || !env || env !== getActiveEnvironment() || creating) return;
     setCreating(true);
     try {
       const created = await bdpApi.kafkaCreateTopic(clusterId, {
@@ -457,7 +478,7 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
 
       {pending ? <div role="status" className="p-3" data-testid="kafka-loading">{t('common.loading')}</div>
         : failed && <div role="alert" className="explorer-warning" data-testid="kafka-failure">
-          <span>{t(showingGroups ? 'ux.groupsFailed' : 'ux.kafkaTopicsFailed')}</span>
+          <span>{showingGroups && groupState === 'denied' ? destination.groupsDenied : t(showingGroups ? 'ux.groupsFailed' : 'ux.kafkaTopicsFailed')}</span>
           <button type="button" ref={retry} className="bd-btn" onClick={() => {
             restore.current = true;
             if (showingGroups) void loadGroups();
@@ -982,37 +1003,43 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                 {/* Produce Tab */}
                 {canProduce && detailTab === 'produce' && (
                   <form onSubmit={handleProduce} className="space-y-3" data-testid="kafka-produce-form">
+                    <p className="break-all text-sm" data-testid="kafka-destination">
+                      {destination.target} · {clusterLabel} / <strong>{selectedTopic}</strong>
+                    </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="block text-xs text-slate-600 dark:text-slate-300">
                         {t('exp.k.key')}
                         <input
                           type="text"
                           value={prodKey}
-                          onChange={(e) => setProdKey(e.target.value)}
+                          disabled={sending} onChange={(e) => drafts.edit(draftKey, { key: e.target.value })}
                           placeholder="optional-key"
                           data-testid="kafka-produce-key"
                           className="mt-1 w-full min-h-[38px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs"
                         />
                       </label>
                       <label className="block text-xs text-slate-600 dark:text-slate-300">
-                        Partition (optional)
+                        {destination.partition}
                         <input
                           type="number"
                           min={0}
                           value={prodPartition}
-                          onChange={(e) => setProdPartition(e.target.value)}
-                          placeholder="auto"
+                          aria-invalid={invalidPartition}
+                          disabled={sending} onChange={(e) => drafts.edit(draftKey, { partition: e.target.value })}
+                          placeholder={destination.auto}
                           className="mt-1 w-full min-h-[38px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs"
                         />
                       </label>
                     </div>
+                    {invalidPartition && <p role="alert" className="explorer-warning">{destination.invalidPartition}</p>}
                     <label className="block text-xs text-slate-600 dark:text-slate-300">
                       {t('exp.k.value')}
                       <textarea
                         rows={7}
                         required
                         value={prodVal}
-                        onChange={(e) => setProdVal(e.target.value)}
+                        placeholder='{"event":"explorer_test"}'
+                        disabled={sending} onChange={(e) => drafts.edit(draftKey, { value: e.target.value })}
                         data-testid="kafka-produce-value"
                         className="mt-1 w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-sky-500/30"
                       />
@@ -1022,14 +1049,14 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
                       <input
                         type="text"
                         value={prodHeaders}
-                        onChange={(e) => setProdHeaders(e.target.value)}
+                        disabled={sending} onChange={(e) => drafts.edit(draftKey, { headers: e.target.value })}
                         placeholder='{"source":"explorer"}'
                         className="mt-1 w-full min-h-[38px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs"
                       />
                     </label>
                     <button
                       type="submit"
-                      disabled={sending}
+                      disabled={!canSubmit}
                       data-testid="kafka-produce-submit"
                       className="min-h-[40px] px-5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-60"
                     >
@@ -1123,10 +1150,11 @@ export const KafkaExplorer: React.FC<KafkaExplorerProps> = ({ clusterId, userRol
             <form onSubmit={handleCreateTopic} className="space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">{t('exp.k.createTopic')}</h3>
-                <button type="button" onClick={() => setCreateOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
+                <button type="button" aria-label={t('common.close')} onClick={() => setCreateOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
                   <X className="w-4 h-4" />
                 </button>
               </div>
+              <p className="break-all text-sm" data-testid="kafka-create-destination">{destination.cluster} · {clusterLabel}</p>
               <label className="block text-xs text-slate-600 dark:text-slate-300">
                 {t('exp.k.topicName')}
                 <input
