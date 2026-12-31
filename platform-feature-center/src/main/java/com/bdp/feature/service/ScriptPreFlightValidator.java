@@ -15,6 +15,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -136,14 +138,43 @@ public class ScriptPreFlightValidator {
             print(json.dumps(violations))
             """;
 
+    private static final int VALIDATION_CACHE_MAX_ENTRIES = 256;
+
     private final ObjectMapper objectMapper;
     private final String pythonExecutable;
+    private final Map<String, ScriptValidationResult> groovyValidationCache = createBoundedLruCache();
+    private final Map<String, ScriptValidationResult> pythonValidationCache = createBoundedLruCache();
 
     public ScriptPreFlightValidator(
             ObjectMapper objectMapper,
             @Value("${bdp.python.executable:python3}") String pythonExecutable) {
         this.objectMapper = objectMapper;
         this.pythonExecutable = pythonExecutable;
+    }
+
+    private static Map<String, ScriptValidationResult> createBoundedLruCache() {
+        return Collections.synchronizedMap(new LinkedHashMap<>(64, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, ScriptValidationResult> eldest) {
+                return size() > VALIDATION_CACHE_MAX_ENTRIES;
+            }
+        });
+    }
+
+    private static ScriptValidationResult copyResult(ScriptValidationResult cached) {
+        return cached.isValid()
+                ? ScriptValidationResult.passed()
+                : ScriptValidationResult.failed(new ArrayList<>(cached.getViolations()));
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 MessageDigest unavailable", ex);
+        }
     }
 
     public ScriptValidationResult validateDualScripts(String groovyScript, String pythonScript) {
@@ -160,6 +191,12 @@ public class ScriptPreFlightValidator {
         if (sourceCode == null || sourceCode.isBlank()) {
             violations.add(new ScriptViolation("GROOVY", "EMPTY_SCRIPT", 1, "Groovy script must not be empty"));
             return ScriptValidationResult.failed(violations);
+        }
+
+        String cacheKey = sha256Hex(sourceCode);
+        ScriptValidationResult cached = groovyValidationCache.get(cacheKey);
+        if (cached != null) {
+            return copyResult(cached);
         }
 
         // 1. Line-by-line forbidden security & precision pattern check with exact line numbers
@@ -206,6 +243,7 @@ public class ScriptPreFlightValidator {
         }
 
         // 3. Real Groovy SecureASTCustomizer compilation sandbox check
+        boolean transientError = false;
         CompilerConfiguration config = buildSecureGroovyConfig();
         try (GroovyClassLoader loader = new GroovyClassLoader(Thread.currentThread().getContextClassLoader(), config)) {
             loader.parseClass(sourceCode, "BdpFeaturePreflightCheck.groovy");
@@ -224,10 +262,17 @@ public class ScriptPreFlightValidator {
         } catch (CompilationFailedException ex) {
             violations.add(new ScriptViolation("GROOVY", "GROOVY_COMPILE_ERROR", 1, "Groovy validation failed"));
         } catch (Exception ex) {
+            transientError = true;
             violations.add(new ScriptViolation("GROOVY", "GROOVY_VALIDATION_ERROR", 1, "Groovy validation failed"));
         }
 
-        return violations.isEmpty() ? ScriptValidationResult.passed() : ScriptValidationResult.failed(violations);
+        ScriptValidationResult result = violations.isEmpty()
+                ? ScriptValidationResult.passed()
+                : ScriptValidationResult.failed(violations);
+        if (!transientError) {
+            groovyValidationCache.put(cacheKey, copyResult(result));
+        }
+        return result;
     }
 
     public ScriptValidationResult validatePython(String sourceCode) {
@@ -237,15 +282,29 @@ public class ScriptPreFlightValidator {
             return ScriptValidationResult.failed(violations);
         }
 
+        String cacheKey = (pythonExecutable == null ? "" : pythonExecutable) + "\0" + sha256Hex(sourceCode);
+        ScriptValidationResult cached = pythonValidationCache.get(cacheKey);
+        if (cached != null) {
+            return copyResult(cached);
+        }
+
+        boolean transientError = false;
         try {
             List<ScriptViolation> astViolations = runPythonAstChecker(sourceCode);
             violations.addAll(astViolations);
         } catch (Exception ex) {
             if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
+            transientError = true;
             violations.add(new ScriptViolation("PYTHON", "PYTHON_AST_UNAVAILABLE", 1, "Python AST validation unavailable"));
         }
 
-        return violations.isEmpty() ? ScriptValidationResult.passed() : ScriptValidationResult.failed(violations);
+        ScriptValidationResult result = violations.isEmpty()
+                ? ScriptValidationResult.passed()
+                : ScriptValidationResult.failed(violations);
+        if (!transientError) {
+            pythonValidationCache.put(cacheKey, copyResult(result));
+        }
+        return result;
     }
 
     private CompilerConfiguration buildSecureGroovyConfig() {

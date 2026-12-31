@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 
 @SpringBootTest(properties={"bdp.ai.provider=mock-llm","bdp.knowledge.sync-on-startup=false",
-        "spring.datasource.url=jdbc:h2:mem:qa136_${random.uuid};MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:mem:qa136_${random.uuid};MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=15000",
         "bdp.scheduler.enabled=false","bdp.ops.background-probe.enabled=false","bdp.seed.components.enabled=false"})
 @Import(AiFeatureDialogueTest.MockProviderConfig.class)
 @AutoConfigureMockMvc

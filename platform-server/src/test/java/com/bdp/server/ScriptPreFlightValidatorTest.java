@@ -102,5 +102,12 @@ class ScriptPreFlightValidatorTest {
                 .filter(v -> "SQL_SELECT_STAR_FORBIDDEN".equals(v.getRuleCode()))
                 .findFirst().orElseThrow();
         assertEquals(6, selectStarViolation.getLineNumber());
+
+        // Cached results must return defensive fresh copies so caller mutation cannot corrupt cached entries
+        int originalSize = result.getViolations().size();
+        result.getViolations().clear();
+        ScriptValidationResult second = validator.validatePython(maliciousPython);
+        assertFalse(second.isValid());
+        assertEquals(originalSize, second.getViolations().size());
     }
 }
