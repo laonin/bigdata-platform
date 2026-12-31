@@ -1,3 +1,4 @@
+import {folderCopy} from './folderCopy';
 import {feedback} from './actionFeedback';
 import {runCopy} from './runTiming';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -60,6 +61,7 @@ export function useOffline(editing=true) {
     }
     const hints={CLUSTER_IDENTITY_UNAVAILABLE:'ux.srIdentity',SOURCE_REQUIRED:'ux.noSource',SOURCE_NOT_VERIFIED:'ux.srcInvalid',SOURCE_UNMAPPED:'ux.unmapped',INVALID_SOURCE:'ux.noSource',SOURCE_CONFLICT:'ux.srcConflict'} as const;
     const code=e instanceof ApiError ? e.code : undefined;
+    if(code==='INVALID_FOLDER'){setError(folderCopy[locale].missing);return;}
     const hint=code && Object.prototype.hasOwnProperty.call(hints,code) ? hints[code as keyof typeof hints] : undefined;
     const text=feedback[locale];
     setSlotIssue(undefined);

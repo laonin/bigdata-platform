@@ -119,15 +119,83 @@ public class TaskStore {
     }
 
     void requireFolder(long env,long folder) {
-        check(folder==0 || db.queryForObject("select count(*) from bdp_offline_task_folder where environment_id=? and id=?",
-                Integer.class,env,folder)==1,"INVALID_FOLDER");
+        // A save might have waited behind a deletion. Check the current row, not a prior read view.
+        check(folder==0 || !db.queryForList("select id from bdp_offline_task_folder where environment_id=? and id=? for update",
+                Long.class,env,folder).isEmpty(),"INVALID_FOLDER");
     }
 
     Folder folder(long env,Folder f) {
+        check(f!=null && f.name()!=null && !f.name().isBlank() && f.name().length()<=128,"INVALID_FOLDER");
         requireFolder(env,f.parentId());
-        check(f.name()!=null && !f.name().isBlank() && f.name().length()<=128,"INVALID_FOLDER");
-        long id=insert("insert into bdp_offline_task_folder(environment_id,parent_id,name) values(?,?,?)",
-                env,f.parentId(),f.name());
-        return new Folder(id,f.parentId(),f.name());
+        var name=f.name().strip();
+        try {
+            long id=insert("insert into bdp_offline_task_folder(environment_id,parent_id,name) values(?,?,?)",
+                    env,f.parentId(),name);
+            return new Folder(id,f.parentId(),name);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new BdpException("FOLDER_EXISTS","此層已有同名目錄",409);
+        }
+    }
+
+    private static void currentFolder(boolean valid) {
+        if(!valid) throw new BdpException("FOLDER_CHANGED","目錄已變更，請重新載入後核對",409);
+    }
+
+    // Callers hold the environment lock. Validate both ends against the same tree.
+    Folder moveFolder(long env,long id,FolderMove move) {
+        check(id>0 && move!=null && move.expectedParentId()!=null && move.expectedTargetParentId()!=null &&
+                move.parentId()!=null && move.parentId()>=0,"INVALID_FOLDER");
+        Map<Long,Folder> byId=new HashMap<>();
+        for(var f:folders(env)) byId.put(f.id(),f);
+        var source=byId.get(id);
+        currentFolder(source!=null && source.parentId()==move.expectedParentId());
+        long target=move.parentId();
+        check(target!=source.parentId(),"INVALID_FOLDER");
+        currentFolder(target==0 ? move.expectedTargetParentId()==0 :
+                byId.containsKey(target) && byId.get(target).parentId()==move.expectedTargetParentId());
+        // Walking upward avoids recursion, including on malformed legacy cycles.
+        var seen=new HashSet<Long>();
+        for(long cursor=target;cursor!=0;){
+            check(cursor!=id && seen.add(cursor),"FOLDER_CYCLE");
+            var parent=byId.get(cursor);
+            currentFolder(parent!=null);
+            cursor=parent.parentId();
+        }
+        try {
+            currentFolder(db.update("""
+                    update bdp_offline_task_folder set parent_id=? where environment_id=? and id=? and parent_id=?
+                    """,target,env,id,source.parentId())==1);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new BdpException("FOLDER_EXISTS","目標下已有同名目錄",409);
+        }
+        return new Folder(id,target,source.name());
+    }
+
+    void deleteFolder(long env,long id,long expectedParentId) {
+        check(id>0 && expectedParentId>=0,"INVALID_FOLDER");
+        currentFolder(db.queryForObject("""
+                select count(*) from bdp_offline_task_folder where environment_id=? and id=? and parent_id=?
+                """,Integer.class,env,id,expectedParentId)==1);
+        if(db.queryForObject("select count(*) from bdp_offline_task_folder where environment_id=? and parent_id=?",
+                Integer.class,env,id)>0 || hasDraft(env,id))
+            throw new BdpException("FOLDER_NOT_EMPTY","請先移出任務和子目錄",409);
+        currentFolder(db.update("delete from bdp_offline_task_folder where environment_id=? and id=? and parent_id=?",
+                env,id,expectedParentId)==1);
+    }
+
+    /** V6 stores the current folder only in the draft JSON. Bound memory even for long scripts.
+     * Never infer emptiness from a partial client list or from immutable historical snapshots. */
+    private boolean hasDraft(long env,long folder) {
+        record Entry(long id,long folderId) {}
+        long after=0;
+        while(true) {
+            var page=db.query("""
+                    select id,draft from bdp_offline_task where environment_id=? and state<>'DELETED' and id>?
+                    order by id limit 32
+                    """,(r,i)->new Entry(r.getLong(1),decode(r.getString(2), Draft.class).folderId()),env,after);
+            for(var entry:page) if(entry.folderId()==folder) return true;
+            if(page.size()<32) return false;
+            after=page.get(page.size()-1).id();
+        }
     }
 }

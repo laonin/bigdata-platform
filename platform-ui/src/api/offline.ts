@@ -24,7 +24,11 @@ export const offlineApi = {
   folders: () => get<Folder[]>('/folders'),
   runtime: () => get<{enabled:boolean}>('/runtime'),
   sources: () => get<Source[]>('/sources'),
-  folder: (parentId:number,name:string) => post('/folders',{parentId,name}),
+  folder: (parentId:number,name:string) => post<Folder>('/folders',{parentId,name}),
+  moveFolder: (folder:Folder,parentId:number,expectedTargetParentId:number) =>
+    request<Folder>(base+'/folders/'+folder.id,{method:'PUT',body:JSON.stringify({expectedParentId:folder.parentId,parentId,expectedTargetParentId})}),
+  deleteFolder: (folder:Folder) =>
+    request(base+'/folders/'+folder.id+'?expectedParentId='+folder.parentId,{method:'DELETE'}),
   save: ({id,code,revision,draft}:Task) => request<Task>(base + (id ? '/' + id : ''), {
     method:id ? 'PUT' : 'POST', body:JSON.stringify({code,revision,draft}),
   }),

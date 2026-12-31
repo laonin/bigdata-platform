@@ -1,9 +1,12 @@
 import { ChevronRight, ChevronDown, FolderClosed, FileCode2, Database, FolderPlus, Plus } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import { usePermission } from '../../security/PermissionGate';
 import {graphName} from './graph';
-import type { Task, Catalog } from './model';
+import type { Task, Folder } from './model';
+import type {Workspace} from './useOffline';
+import {FolderPanel,folderPath} from './FolderPanel';
+import {folderCopy} from './folderCopy';
 import { WorkbenchDrawer } from '../../components/WorkbenchDrawer';
 
 function stored(key:string):number[] {
@@ -19,11 +22,11 @@ function remember(key:string,items:number[]) {
   catch { /* 無儲存空間時保留本頁的 React 狀態。 */ }
 }
 
-export function TaskTree({catalog,storageKey,active,open,copy,create,folder,remove}:{
-  catalog:Catalog; storageKey:string; active?:number; open:(task:Task)=>void; copy:(task:Task)=>void;
-  create:(parent:number)=>void; folder:(parent:number)=>void; remove:(task:Task)=>void;
+export function TaskTree({catalog,storageKey,active,open,copy,create,dirtyFolders,remove}:{
+  catalog:Workspace; storageKey:string; active?:number; open:(task:Task)=>void; copy:(task:Task)=>void;
+  create:(parent:number)=>void; dirtyFolders:number[]; remove:(task:Task)=>void;
 }) {
-  const {t} = useI18n();
+  const {t,locale} = useI18n();
   const {act} = usePermission();
   const input=useRef<HTMLInputElement>(null);
   const [search,setSearch] = useState('');
@@ -32,12 +35,38 @@ export function TaskTree({catalog,storageKey,active,open,copy,create,folder,remo
   const [source,setSource] = useState('');
   const chosen=catalog.tasks.find(t=>t.id===active);
   const reset=()=>{setSearch('');setStrict(false);setState('');setSource('');input.current?.focus();};
-  const [parent,setParent] = useState(0);
+  const [selectedParent,setParent] = useState(0);
+  const parent=catalog.folders.some(f=>f.id===selectedParent)?selectedParent:0;
+  const [manage,setManage]=useState<Folder>();
+  const canManage=act('scheduler:task:edit')||act('scheduler:task:delete');
+  const [focus,setFocus]=useState<number>();
   const [menu,setMenu] = useState<Task>();
   const key = 'bdp-studio/' + storageKey;
   const [expanded,setExpanded] = useState<number[]>(() => stored(key));
   const [recent,setRecent] = useState<number[]>(() => stored(key + '/recent'));
   const add = act('scheduler:task:create');
+  function follow(id:number) {
+    setManage(undefined);
+    setFocus(id);
+  }
+  useEffect(()=>{
+    if(focus===undefined)return;
+    const path=folderPath(focus,new Map(catalog.folders.map(f=>[f.id,f])));
+    if(path?.some(f=>!expanded.includes(f.id))){
+      const next=[...new Set([...expanded,...path.map(f=>f.id)])];
+      remember(key,next);
+      setExpanded(next);
+      return; // Focus only after the destination branch has actually rendered.
+    }
+    if(path)setParent(focus);
+    const frame=requestAnimationFrame(()=>{
+      const row=document.querySelector<HTMLElement>('[data-testid="folder-row-'+focus+'"]');
+      if(row?.getClientRects().length)row.focus();
+      else input.current?.focus();
+      setFocus(undefined);
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[focus,catalog.folders,key,expanded]);
   function visit(task:Task) {
     const next = [task.id,...recent.filter(x => x !== task.id)].slice(0,4);
     remember(key + '/recent',next);
@@ -81,7 +110,9 @@ export function TaskTree({catalog,storageKey,active,open,copy,create,folder,remo
       {catalog.folders.filter(f => f.parentId === id).map(f => {
         const show = expanded.includes(f.id);
         return <div key={f.id}>
-          <button className={'flex items-center gap-1 py-2 w-full ' + (parent === f.id ? 'text-sky-600 font-bold' : '')}
+          <div className="flex items-center">
+          <button data-testid={'folder-row-'+f.id} title={f.name+' #'+f.id}
+            className={'flex items-center gap-1 py-2 flex-1 min-w-0 ' + (parent === f.id ? 'text-sky-600 font-bold' : '')}
             aria-expanded={show} onClick={() => {
               const next = show ? expanded.filter(x => x !== f.id) : [...expanded,f.id];
               setExpanded(next); setParent(f.id); remember(key,next);
@@ -89,6 +120,9 @@ export function TaskTree({catalog,storageKey,active,open,copy,create,folder,remo
             {show ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
             <FolderClosed size={14} className="text-amber-500"/><span className="truncate">{f.name}</span>
           </button>
+          {canManage && <button type="button" className="w-9 h-9 shrink-0" data-testid={'folder-actions-'+f.id}
+            aria-label={folderCopy[locale].manage+' · '+f.name+' #'+f.id} onClick={()=>setManage(f)}>⋯</button>}
+          </div>
           {show && <div className="pl-2 border-l border-slate-200 dark:border-slate-700">{tree(f.id)}</div>}
         </div>;
       })}
@@ -98,7 +132,7 @@ export function TaskTree({catalog,storageKey,active,open,copy,create,folder,remo
   return <div className="p-3 space-y-2">
     <div className="bd-tree-head">
     <div className="bd-row"><h2 className="bd-caption mr-auto">{t('off.tasks')} <span role="status">{matches.length}</span></h2>
-      {add && <button className="bd-btn" title={t('off.newFolder')} aria-label={t('off.newFolder')} onClick={() => folder(parent)}>
+      {add && <button className="bd-btn" title={t('off.newFolder')} aria-label={t('off.newFolder')} onClick={() => setManage({id:0,parentId:parent,name:''})}>
         <FolderPlus size={15}/></button>}
     {add && <button className="bd-btn" aria-label={t('off.new')} title={t('off.new')} onClick={() => create(parent)}><Plus size={16}/><span className="sr-only">{t('off.new')}</span></button>}
     </div>
@@ -123,12 +157,14 @@ export function TaskTree({catalog,storageKey,active,open,copy,create,folder,remo
     </div>
     </div>
     {filtered ? matches.length?items(matches,-1):<p className="bd-muted">{t(catalog.tasks.length?'ux.noTaskMatch':'off.empty')}</p> : <>
-      <button className={'bd-row py-1 ' + (!parent ? 'font-bold text-sky-600' : '')} onClick={() => setParent(0)}>
+      <button data-testid="folder-row-0" className={'bd-row py-1 ' + (!parent ? 'font-bold text-sky-600' : '')} onClick={() => setParent(0)}>
         <FolderClosed size={14}/>{t('off.root')}</button>
       <div>{tree(0)}</div>
       {recent.length > 0 && <details><summary className="bd-muted cursor-pointer">{t('off.recent')}</summary>
         {recent.map(id => catalog.tasks.find(task => task.id === id)).map(x => x && item(x))}</details>}
     </>}
+    {manage && <FolderPanel folder={manage} catalog={catalog} dirty={dirtyFolders.includes(manage.id)}
+      close={()=>setManage(undefined)} done={follow}/>}
     {menu && <WorkbenchDrawer title={menu.draft.name} close={() => setMenu(undefined)}>
       <div className="bd-row">
         <button className="bd-btn" onClick={() => { visit(menu);setMenu(undefined); }}>{t('off.open')}</button>

@@ -29,6 +29,7 @@ public final class Tasks {
     public record Task(long id,String code,long revision,int publishedNo,String state,Long nextFire,Draft draft,List<Dag.Edge> publishedEdges) {}
     public record Version(int versionNo,Draft snapshot,String digest,String publisher,long publishedAt) {}
     public record Folder(long id,long parentId,String name) {}
+    public record FolderMove(Long expectedParentId, Long parentId, Long expectedTargetParentId) {}
     public record Analysis(long id,Draft draft) {}
     public record Preview(Draft draft,long bizTime) {}
     public record Source(long id,String name,String type,String database,String physicalClusterId) {

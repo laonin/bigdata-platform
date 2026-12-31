@@ -6,6 +6,7 @@ import com.bdp.offline.lineage.*;
 import com.fasterxml.jackson.databind.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 
@@ -32,6 +33,29 @@ public class TaskService {
         this.sources=sources;
         this.access=access;
         this.shell=shell;
+    }
+
+    /** Resolving the environment can read the DB before acquiring its lock. Use fresh reads
+     * under that lock, even when MySQL's default isolation would retain an earlier snapshot. */
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public Folder createFolder(Folder folder) {
+        long env=access.environment();
+        store.lock(env);
+        return store.folder(env,folder);
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public Folder moveFolder(long id,FolderMove move) {
+        long env=access.environment();
+        store.lock(env);
+        return store.moveFolder(env,id,move);
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void deleteFolder(long id,long expectedParentId) {
+        long env=access.environment();
+        store.lock(env);
+        store.deleteFolder(env,id,expectedParentId);
     }
 
     private void validate(long env,Draft d) {
