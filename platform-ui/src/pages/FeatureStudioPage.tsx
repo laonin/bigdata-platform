@@ -279,6 +279,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     turnRequest.current?.abort();
     listRequest.current=detailRequest.current=turnRequest.current=null;
   },[]);
+  const [bucketOffer,setBucketOffer]=useState<{id:string;session:string;turn:number;scope:string}>();
   const [aiTurns, setAiTurns] = useState<AiDialogueTurnRecord[]>([]);
   const [aiMaxTurns, setAiMaxTurns] = useState(0);
   const [aiInput, setAiInput] = useState(chats.get('')?.text??(chats.size?'':notes?.chat??''));
@@ -492,6 +493,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       });
       if(arrived&&!matches)setAiError({message:t('ux.aiOtherReply')});
       setAiSessionId(sid);
+      setBucketOffer(undefined);
       setAiTurns(turns);
       setConversationJob(detail.defaultJobId??undefined);
       setAiMaxTurns(detail.maxTurns ?? 0);
@@ -814,9 +816,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     applyAiDraftState(null);
   };
 
-  const handleSendAiTurn = async (approval?:string) => {
-    if ((!canChat && !localUsd) || pending || edited || sendingRef.current) return;
-    const trimmed = aiInput.trim();
+  const handleSendAiTurn = async (approval?:string, accept=false) => {
+    if (accept && (!activeOffer || aiInput || approval || reply || !allowLocal)) return;
+    if ((!canChat && !localUsd && !accept) || pending || edited || sendingRef.current) return;
+    const trimmed = accept ? t('ux.bucketReply') : aiInput.trim();
     if (!trimmed) {
       onNotify('error', t('feat.toastPromptRequired'));
       return;
@@ -826,7 +829,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     }
     if(reply&&!reply.checked)return;
     // Hints only skip the prompt, never authorize a provider. The API checks the pinned route.
-    const tryRule=(usdHint || trimmed===t('ai.quickKbList')) && modelRequired!==trimmed;
+    const tryRule=accept || (usdHint || trimmed===t('ai.quickKbList')) && modelRequired!==trimmed;
     const ask=canChat && !tryRule && (destination==='MAY_LEAVE'||destination==='UNKNOWN');
     if(approval!==undefined && (approval!==sendScope || !ask))return;
     if(ask && !approval){setReviewSend(sendScope);return}
@@ -853,7 +856,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
       const resp = await bdpApi.sendAiTurn(sid, {
         message: trimmed,
         ...aiBindings(),
-        rulesOnly: !canChat || (tryRule && !aiStatus?.modelDestination),
+        bucketOfferId: accept || isBucketReply ? activeOffer?.id : undefined,
+        rulesOnly: accept || isBucketReply || !canChat || (tryRule && !aiStatus?.modelDestination),
         modelConsent: approval && aiStatus ? {
           confirmed:true, environmentId:aiStatus.environmentId, optVersion:aiStatus.optVersion,
           providerId:aiStatus.providerId, modelName:aiStatus.modelName, destination,
@@ -890,6 +894,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         ? original.userMessage : undefined);
       liveReview.current=review.live;
       setModelRequired(undefined);
+      setBucketOffer(resp.bucketOfferId && resp.status==='NEEDS_CLARIFICATION' && resp.providerId==='platform-rule'
+        ? {id:resp.bucketOfferId,session:sid,turn:resp.turnIndex,scope:aiScope} : undefined);
       setAiTurns((prev) => [...prev, turnRec]);
       setAiInput('');
       setConversationJob(aiJob?.id);
@@ -906,6 +912,12 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     } catch (err) {
       if(turnRequest.current!==request)return;
       const code=err instanceof ApiError?err.code:undefined;
+      if(code==='AI_BUCKET_OFFER_EXPIRED'){
+        setBucketOffer(undefined);
+        setReply(undefined);
+        setAiError({code,message:t('ux.bucketExpired')});
+        return;
+      }
       if(code==='AI_MODEL_CONFIRMATION_REQUIRED'||code==='AI_MODEL_ROUTE_CHANGED'){
         setReply(undefined);
         setModelRequired(trimmed);
@@ -1410,7 +1422,10 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const allowLocal = dialogue && !isViewer;
   // Only route the offline request. The server verifies the entire instruction and every binding.
   const instruction = aiTurns.slice().reverse().find(turn=>turn.status!=='KNOWLEDGE_ANSWER');
-  const usdHint = requestsUsdCheck(aiInput,instruction?.providerId==='platform-rule');
+  const isBucketReply = /^(?:接受(?:utc分桶)?|同意|accept|iaccept(?:utcbuckets)?|同意します|utcバケットに同意)$/u
+    .test(aiInput.normalize('NFKC').toLowerCase().replace(/\s/g,'').replace(/[。!?.]$/,''));
+  const timeHint=!!bucketOffer || isBucketReply || /\d\s*(?:[個个]\s*)?(?:分[钟鐘鍾]?|小[时時]|時間|hours?|minutes?)/iu.test(aiInput);
+  const usdHint = timeHint || requestsUsdCheck(aiInput,instruction?.providerId==='platform-rule');
   const localUsd = !canChat && allowLocal && usdHint && !aiStatusLoading && !aiModelSwitching;
   const aiSources=kafkaSources.filter(k=>k.status==='ACTIVE'&&k.physicalVerified!==false);
   const aiSource=aiSourcePick!=null ? aiSources.find(k=>k.id===aiSourcePick) : aiSources.length===1?aiSources[0]:undefined;
@@ -1443,6 +1458,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const statusPending=latestTurn?.validationIssues?.some(issue=>issue==='STATUS_SCOPE_REQUIRED'||/^USD_WITHDRAWAL_(SUCCESS|STATUS)_PENDING:/.test(issue));
   const bindingChanged=aiScopeAtSend!=null && aiScopeAtSend!==aiScope;
   const needsFreshSession=!!aiSessionId && ((conversationJob!=null && !aiJob) || bindingChanged);
+  const activeOffer=bucketOffer && bucketOffer.session===aiSessionId && bucketOffer.turn===latestTurn?.turnIndex &&
+    bucketOffer.scope===aiScope && !needsFreshSession && catalogReady && dialogue && !aiDraft && !aiError && !reply
+    ? bucketOffer : undefined;
+  React.useLayoutEffect(()=>{
+    if(bucketOffer && (bucketOffer.scope!==aiScope || bucketOffer.session!==aiSessionId ||
+      !catalogReady || !dialogue || bindingChanged || aiDraft)) setBucketOffer(undefined);
+  },[bucketOffer,aiScope,aiSessionId,catalogReady,dialogue,bindingChanged,aiDraft]);
   const canUndo=!!(undoText && statusPending && !needsFreshSession && aiScopeAtSend===aiScope &&
     !reply && !aiError && catalogReady && dialogue && !aiDraft);
   const resubmitting=canUndo && aiInput.trim()===undoText;
@@ -2476,6 +2498,13 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                             {turn.validationIssues?.includes('Model targetTable does not match the selected sink') ? t('ux.aiNeedsSink') : turn.assistantReply}
                           </p>
 
+                          {current && activeOffer && allowLocal && !aiInput && <button type="button"
+                            data-testid="ai-accept-buckets" className="bd-btn primary min-h-[44px] whitespace-normal"
+                            disabled={pending || edited || aiStatusLoading || aiModelSwitching}
+                            onClick={()=>void handleSendAiTurn(undefined,true)}>
+                            {t('ux.bucketAccept')}
+                          </button>}
+
                           {turn.referencedKnowledge && turn.referencedKnowledge.length > 0 && (
                             <div
                               data-testid={`ai-turn-kb-${turn.turnIndex}`}
@@ -2636,7 +2665,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   disabled={!!(reply&&(!reply.checked||(!canChat&&!localUsd)))||pending||!aiInput.trim()||edited||aiStatusLoading||aiModelSwitching||(!catalogReady&&aiInput.trim()!==t('ai.quickKbList'))} onClick={submitMessage}>
                   {canChat&&<Send size={15}/>} {resubmitting&&!aiSending?
                     <span data-testid="ai-status-resubmit">{t('ux.aiStatusSubmit')}</span>:reply?.checked&&reply.message===aiInput.trim()&&!needsFreshSession?
-                    <span data-testid="ai-retry">{t('ux.aiRetry')}</span>:t(aiSending?'ux.aiWait':canChat?'ux.aiSend':localUsd?'ux.usdCheck':'ux.aiCheck')}
+                    <span data-testid="ai-retry">{t('ux.aiRetry')}</span>:t(aiSending?'ux.aiWait':canChat?'ux.aiSend':localUsd?(timeHint?'ux.aiSend':'ux.usdCheck'):'ux.aiCheck')}
                 </button>
               </div>
             </div>}

@@ -1148,6 +1148,115 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         }
     }
 
+    private JsonNode scoped(String session, int count, String message, String proposal) throws Exception {
+        var request = new LinkedHashMap<String, Object>();
+        request.put("expectedTurnCount", count);
+        request.put("datasourceId", kafkaId);
+        request.put("sinkDatasourceId", hbaseSinkId);
+        request.put("message", message);
+        request.put("locale", "zh-TW");
+        if (proposal != null) request.put("bucketOfferId", proposal);
+        var res=mockMvc.perform(post("/api/v1/ai/sessions/"+session+"/turns").header("X-BDP-Environment","default")
+                .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request))).andExpect(status().isOk()).andReturn();
+        return objectMapper.readTree(res.getResponse().getContentAsByteArray()).path("data");
+    }
+
+    @Test
+    void proposalKeepsCountAndChangesDirectionOnlyBeforeAcceptance() throws Exception {
+        MockProviderConfig.HANDLER.set(msgs->{throw new AssertionError("No model needed");});
+        String session=createSession("zh-TW");
+        var a=scoped(session,0,"按用戶×渠道統計往前滾動18小時的提款交易筆數",null);
+        assertTrue(a.hasNonNull("bucketOfferId"),a.toString());
+        var b=scoped(session,1,"交易改為入金，保留先前其他設定。",null);
+        assertTrue(b.hasNonNull("bucketOfferId"), b.toString());
+        assertFalse(b.hasNonNull("draft"));
+        assertNotEquals(a.get("bucketOfferId"),b.get("bucketOfferId"));
+        assertTrue(b.path("assistantReply").asText().contains("DEPOSIT"),b.toString());
+        var result=scoped(session,2,"接受",b.get("bucketOfferId").asText());
+        assertEquals("READY_FOR_DRAFT",result.path("status").asText(),result.path("assistantReply").asText());
+        var c=result.get("compiledDraftRequest");
+        assertEquals("DEPOSIT",c.path("filterTypeValue").asText());
+        assertEquals("COUNT",c.path("metricType").asText());
+        assertEquals(List.of("user_id","channel"),objectMapper.convertValue(c.get("dimensions"),List.class));
+        assertEquals(64800,c.get("windowSizeSeconds").asLong());
+        assertFalse(result.get("assistantReply").asText().contains("UTC 日"));
+    }
+
+    @Test
+    void proposalReplacesPeriodKeepingReviewedFx() throws Exception {
+        var session=createSession("zh-TW");
+        MockProviderConfig.HANDLER.set(msgs->okResult(intentJson("PRODUCE_INTENT","draft",
+                List.of("user_id","channel"),"SUM","amount","ROLLING",2,"DAY","WITHDRAW",
+                true,"dim_fx_rate","USD","HBASE","bdp_rt_feature_store","Synthetic")));
+        var first=scoped(session,0,"按user_id 与 channel统计过去2天的提款累计金额，折Ｕ后统计",null);
+        assertTrue(first.hasNonNull("draft"),first.toString());
+        MockProviderConfig.HANDLER.set(msgs->{throw new AssertionError("No model needed");});
+        var pending=scoped(session,1,"改成最近15分鐘，其他不变。",null);
+        assertTrue(pending.hasNonNull("bucketOfferId"),pending.toString());
+        assertFalse(pending.hasNonNull("draft"));
+        var response=scoped(session,2,"接受 UTC 分桶",pending.get("bucketOfferId").asText());
+        assertEquals("READY_FOR_DRAFT",response.path("status").asText(),response.path("assistantReply").asText());
+        assertNotEquals(first.at("/draft/draftId"),response.at("/draft/draftId"));
+        var c=response.get("compiledDraftRequest");
+        assertEquals("WITHDRAW",c.path("filterTypeValue").asText());
+        assertEquals("SUM",c.path("metricType").asText());
+        assertEquals("usd_rate",c.path("fxQualifier").asText());
+        assertEquals(List.of("user_id","channel"),objectMapper.convertValue(c.get("dimensions"),List.class));
+        assertEquals(900,c.get("windowSizeSeconds").asLong());
+    }
+
+    @Test
+    void proposalCannotClearFiltersOrUnsupportedTime() throws Exception {
+        MockProviderConfig.HANDLER.set(msgs->{throw new AssertionError("No model needed");});
+        for (String w:List.of("90分鐘","25小時","48小時","3 0分鐘","2小時且只看成功","2小時且金額超過500")) {
+            var response=scoped(createSession("zh-TW"),0,"按用戶統計近"+w+"的入金交易筆數",null);
+            assertFalse(response.hasNonNull("bucketOfferId"),response.toString());
+            assertFalse(response.hasNonNull("draft"));
+        }
+    }
+
+    @Test
+    void proposalAcceptsOnlyExplicitAndAlignedScopesAcrossLocales() throws Exception {
+        MockProviderConfig.HANDLER.set(msgs->{throw new AssertionError("Unexpected model");});
+        for (var e:Map.of("過去4小時按用戶和渠道統計充值單筆最高金額，逐筆折U","接受 UTC 分桶",
+                "最近20分钟按用户统计出金次数","接受","count deposits by user and channel last 2 hours","I accept UTC buckets",
+                "直近15分ユーザーごとに入金件数","UTC バケットに同意").entrySet()) {
+            String session=createSession("zh-TW");
+            var view=scoped(session,0,e.getKey(),null);
+            assertTrue(view.hasNonNull("bucketOfferId"),view.toString());
+            var ready=scoped(session,1,e.getValue(),view.get("bucketOfferId").asText());
+            assertEquals("READY_FOR_DRAFT",ready.path("status").asText(),ready.toString());
+            assertEquals(2,ready.path("turnIndex").asInt());
+            assertFalse(ready.hasNonNull("bucketOfferId"));
+            assertTrue(ready.hasNonNull("draft"));
+        }
+    }
+
+    private void expiredOffer(String session,int turn,String offer) throws Exception {
+        mockMvc.perform(post("/api/v1/ai/sessions/"+session+"/turns").header("X-BDP-Environment","default")
+                .cookie(ownerCookie).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("message","接受","bucketOfferId",offer,
+                        "expectedTurnCount",turn,"datasourceId",kafkaId,"sinkDatasourceId",hbaseSinkId))))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void proposalReceiptBindsSessionTurnAndSourceRevision() throws Exception {
+        MockProviderConfig.HANDLER.set(msgs->{throw new AssertionError("No model needed");});
+        String session=createSession("zh-TW"), text="按用戶統計近2小時的出金交易筆數";
+        String first=scoped(session,0,text,null).get("bucketOfferId").asText();
+        expiredOffer(createSession("zh-TW"),0,first);
+        String latest=scoped(session,1,"改成近15分鐘",null).get("bucketOfferId").asText();
+        expiredOffer(session,2,first);
+        var source=datasourceRepository.findById(kafkaId).orElseThrow();
+        source.setVersion(source.getVersion()+1);
+        datasourceRepository.saveAndFlush(source);
+        expiredOffer(session,2,latest);
+        assertEquals(0,draftRepository.count());
+        assertEquals(2,aiSessionRepository.findById(session).orElseThrow().getTurnCount());
+    }
+
     private String createSession(String locale) throws Exception {
         MvcResult res = mockMvc.perform(post("/api/v1/ai/sessions").header("X-BDP-Environment", "default")
                         .cookie(ownerCookie)

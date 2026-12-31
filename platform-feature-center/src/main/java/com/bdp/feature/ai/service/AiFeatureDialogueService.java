@@ -431,10 +431,35 @@ public class AiFeatureDialogueService {
                 && "usd-withdrawal-v1".equals(instruction.getModelName())
                 && UsdWithdrawalRule.canRefill(instruction.getUserMessage(), userMessage, reviewPrior, statusReview)
                 && onlyListAnswersSince(instruction, history, expectedTurnCount);
+        var binding = WindowReview.Binding.of(environment.id(), sessionId, expectedTurnCount, skill.qualifiedVersion(),
+                preferredDsId, preferredSink, preferredJobId, versions, metadata);
+        var nextBinding = WindowReview.Binding.of(environment.id(), sessionId, expectedTurnCount+1, skill.qualifiedVersion(),
+                preferredDsId, preferredSink, preferredJobId, versions, metadata);
+        var active = sameBindings && req.getExpectedTurnCount()!=null && instruction!=null
+                && instruction.getTurnIndex()==expectedTurnCount
+                ? WindowReview.restore(objectMapper, readList(instruction.getValidationIssuesJson(), new TypeReference<>() {}), binding)
+                : null;
+        boolean accepting = WindowReview.accepts(userMessage);
+        boolean confirmed = accepting && active!=null && active.offerId()!=null
+                && active.offerId().equals(req.getBucketOfferId()) && "NEEDS_CLARIFICATION".equals(instruction.getStatus());
+        String compact = UsdWithdrawalRule.compact(userMessage);
+        var update = active==null ? null : active.terms().edit(compact);
+        boolean fromDraft = active!=null && active.offerId()==null && update!=null;
+        boolean liveDraft = fromDraft && prior!=null && instruction.getDraftId()!=null
+                && instruction.getDraftId().equals(sessionSnap.getCurrentDraftId())
+                && draftRepository.findById(instruction.getDraftId()).filter(d ->
+                Objects.equals(d.getEnvironmentId(), binding.environment()) && ownerKey.equals(d.getOwnerKey())
+                && sessionId.equals(d.getSessionId()) && "DRAFT_REVIEW".equals(d.getStage())
+                && Integer.valueOf(1).equals(d.getRevision()) && "COMPILER_TEMPLATE".equals(d.getScriptOrigin())).isPresent();
+        var terms = confirmed ? active.terms() : update!=null && (!fromDraft || liveDraft)
+                ? update : TradeTermsParser.subDay(compact);
+        var proposal = binding!=null && terms!=null && terms.supported() ? terms.proposal(metadata,binding) : null;
+        boolean stale = (req.getBucketOfferId()!=null && (!confirmed || proposal==null)) || (fromDraft && !liveDraft);
+        if (stale) throw new BdpException("AI_BUCKET_OFFER_EXPIRED", "Review the latest time range before confirming.", 409);
         var requestedPeriod = TradeWindow.read(UsdWithdrawalRule.compact(requestText));
         boolean restate = sameBindings && issues.contains(TradeWindow.PENDING)
                 && requestedPeriod == null && statusReview == null;
-        var rule = restate ? UsdWithdrawalRule.clarify(TradeWindow.restate(locale)) : statusReview == null
+        var rule = proposal != null ? proposal : (restate || accepting) ? UsdWithdrawalRule.clarify(TradeWindow.restate(locale)) : statusReview == null
                 ? UsdWithdrawalRule.parse(requestText, locale, metadata, preferredDsId, prior, req.isRulesOnly()) : null;
         FeatureLlmProvider.LlmChatResult chatResult;
         LlmDialogueOutput parsedOutput;
@@ -454,15 +479,22 @@ public class AiFeatureDialogueService {
                     chatResult.rawJsonContent(), chatResult.providerId(), chatResult.modelName());
         }
 
-        StructuredIntentValidator.ValidationOutcome outcome = statusReview != null ? statusReview : intentValidator.validate(
-                userMessage, effectiveLocale, parsedOutput, metadata, skill,
+        // Validate a fully consumed proposal before offering it. Only the separately acknowledged turn
+        // can reach the compiler. The original text remains in the transcript, never in a model prompt here.
+        String specification = proposal==null ? userMessage : terms.specification();
+        var checked = statusReview != null ? statusReview : intentValidator.validate(
+                specification, effectiveLocale, parsedOutput, metadata, skill,
                 preferredDsId, preferredStorage, preferredTarget,
                 preferredSpec != null ? preferredSpec.getDatasourceId() : null,
                 req.getSinkDatasourceId() != null && preferredSpec != null,
                 previous, rule != null);
 
-        String reply = rule != null && "READY_FOR_DRAFT".equals(outcome.status())
-                ? UsdWithdrawalRule.review(locale, outcome.validatedIntent()) : outcome.assistantReply();
+        boolean offer = proposal!=null && !confirmed && "READY_FOR_DRAFT".equals(checked.status());
+        String offerId = offer ? UUID.randomUUID().toString() : null;
+        var outcome = offer ? new StructuredIntentValidator.ValidationOutcome("NEEDS_CLARIFICATION",
+                terms.question(locale), List.of(terms.question(locale)), List.of(), List.of(), null,null,null) : checked;
+        String reply = proposal != null || rule == null || !"READY_FOR_DRAFT".equals(outcome.status())
+                ? outcome.assistantReply() : UsdWithdrawalRule.review(locale, outcome.validatedIntent());
 
         // Phase 4: Atomically persist turn, session state, and compiled draft snapshot in MySQL
         return transactionTemplate.execute(status -> {
@@ -520,7 +552,7 @@ public class AiFeatureDialogueService {
                                 validatedIntent, metadata, outcome.resolvedKafka(), outcome.resolvedLookup(), trace);
 
                 compiledDraftRequest = buildCompiledDraftRequest(
-                        userMessage, validatedIntent, bundle, preferredJobId);
+                        specification, validatedIntent, bundle, preferredJobId);
 
                 draft = onboardingService.registerCompiledDraft(
                         locked.getCurrentDraftId(), ownerKey, locked.getSessionId(), compiledDraftRequest, bundle, metadata);
@@ -551,6 +583,10 @@ public class AiFeatureDialogueService {
                     && (restate || requestedPeriod != null && !requestedPeriod.days())) {
                 diagnostics.add(TradeWindow.PENDING);
             }
+            var retained = offer ? terms : WindowReview.Terms.from(intentForResponse);
+            if (retained!=null && nextBinding!=null) {
+                diagnostics.add(WindowReview.PREFIX + writeCompactJson(new WindowReview(nextBinding, retained, offerId)));
+            }
             turnEntity.setValidationIssuesJson(writeCompactJson(diagnostics));
             turnEntity.setStructuredIntentJson(intentForResponse != null ? writeCompactJson(intentForResponse) : null);
             turnEntity.setDraftId(draft != null ? draft.getDraftId() : null);
@@ -579,6 +615,7 @@ public class AiFeatureDialogueService {
             resp.setClarificationQuestions(new ArrayList<>(outcome.clarificationQuestions()));
             resp.setUnsupportedConstraints(new ArrayList<>(outcome.unsupportedConstraints()));
             resp.setValidationIssues(new ArrayList<>(outcome.validationIssues()));
+            resp.setBucketOfferId(offerId);
             if (refill) resp.setRestorableTurnIndex(instruction.getTurnIndex());
             if (UsdWithdrawalRule.PROVIDER.equals(chatResult.providerId())) resp.setReviewVersions(versions);
             resp.setReferencedKnowledge(List.of());
@@ -956,7 +993,8 @@ public class AiFeatureDialogueService {
             rec.setAssistantReply(t.getAssistantReply());
             rec.setClarificationQuestions(readList(t.getClarificationQuestionsJson(), new TypeReference<>() {}));
             rec.setUnsupportedConstraints(readList(t.getUnsupportedConstraintsJson(), new TypeReference<>() {}));
-            rec.setValidationIssues(readList(t.getValidationIssuesJson(), new TypeReference<>() {}));
+            List<String> visibleIssues=readList(t.getValidationIssuesJson(), new TypeReference<>() {});
+            rec.setValidationIssues(visibleIssues.stream().filter(i -> !i.startsWith(WindowReview.PREFIX)).toList());
             rec.setDraftId(t.getDraftId());
             rec.setProviderId(t.getProviderId());
             rec.setModelName(t.getModelName());

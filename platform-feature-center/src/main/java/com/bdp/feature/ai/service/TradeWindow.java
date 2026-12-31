@@ -32,7 +32,7 @@ record TradeWindow(String literal, long seconds, boolean days, boolean multiple)
         return new TradeWindow(m.group(), Long.parseLong(m.group(1)) * multiplier, days, m.find());
     }
 
-    private long bucket() {
+    long bucket() {
         return FeatureScriptGeneratorService.resolveRollingBucketDurationMs("ROLLING", seconds) / 1000;
     }
 
@@ -54,6 +54,10 @@ record TradeWindow(String literal, long seconds, boolean days, boolean multiple)
     }
 
     String explain(String loc) {
+        return explain(loc, false);
+    }
+
+    String explain(String loc, boolean interactive) {
         if (multiple || seconds < 60 || seconds > 31536000) return msg(loc,
                 "未產稿。請只指定一個 1 分鐘至 365 天的期間，並確認分桶方式。",
                 "未生成草稿。请只指定一个 1 分钟到 365 天的时段，并确认分桶方式。",
@@ -99,6 +103,9 @@ record TradeWindow(String literal, long seconds, boolean days, boolean multiple)
                     "。直前の区間と現在の区間の最終対象イベントまで（再計算は締切まで）で、指定した経過時間より短くなります。",
                     " buckets. Only the previous bucket and the current one through the latest eligible event (backfill cutoff) are included.");
         }
+        if (interactive) return start + range + msg(loc,
+                "接受此範圍可產生草稿，或直接修改條件。", "接受此范围可生成草稿，或直接修改条件。",
+                "同意すると下書きを作成します。条件も変更できます。", " Accept this range to create a draft or revise the conditions.");
         return start + range + msg(loc,
                 "若接受，請移除精確限制，在完整需求末加「，接受"+boundary+"分桶」重送。",
                 "如接受，请移除精确限制，在完整需求末加“，接受"+boundary+"分桶”重发。",

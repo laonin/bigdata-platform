@@ -32,3 +32,5 @@
 - [x] R179 保留已明示的方向、分組及折算，澄清實際時間邊界。證據見 docs/ux-review/r179/matrix.md。
 
 - [x] R180 用核准來源和實際分組核對模型幣別澄清。證據見 docs/ux-review/r180/matrix.md。
+
+- [x] R187 以當輪確認代替重打完整時間條件，見 docs/ux-review/r187/matrix.md。

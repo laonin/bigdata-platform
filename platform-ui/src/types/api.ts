@@ -657,6 +657,7 @@ export interface AiSessionResponse {
 }
 
 export interface AiDialogueTurnResponse {
+  bucketOfferId?: string | null;
   restorableTurnIndex?: number | null;
   reviewVersions?: {source:number; sink:number} | null;
   sessionId: string;

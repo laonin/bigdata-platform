@@ -1,0 +1,117 @@
+package com.bdp.feature.ai.service;
+
+import com.bdp.feature.ai.dto.AiDialogueTurnResponse;
+import com.bdp.feature.ai.dto.LlmDialogueOutput;
+import com.bdp.feature.ai.dto.StructuredFeatureIntent;
+import com.bdp.feature.dto.CrossSourceMetadataContext;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.util.*;
+import java.util.regex.Pattern;
+
+import static com.bdp.feature.ai.service.AiLocalizedTextBuilder.msg;
+
+/** Only fully consumed edits may borrow an already checked scope. No draft or model context lives here. */
+record WindowReview(Binding binding, Terms terms, String offerId) {
+    // Private turn diagnostics. Never read these from model/user text or send them to a provider.
+    static final String PREFIX = "@window-review-v1:";
+    record Binding(Long environment, String session, int turn, String skill, Long source, Long sink, Long job,
+                   AiDialogueTurnResponse.ReviewVersions versions, Long rates, int rateRevision) {
+        static Binding of(Long env, String sid, int turn, String skill, Long source, Long sink, Long job,
+                          AiDialogueTurnResponse.ReviewVersions versions, CrossSourceMetadataContext ctx) {
+            if (versions == null || source == null || sink == null) return null;
+            var rates = UsdWithdrawalRule.rates(ctx);
+            var r = rates.size()==1 && UsdWithdrawalRule.singleRate(rates.get(0)) ? rates.get(0) : null;
+            return new Binding(env, sid, turn, skill, source, sink, job, versions,
+                    r == null ? null : r.getDatasourceId(), r == null ? 0 : r.getVersion());
+        }
+    }
+
+    static WindowReview restore(ObjectMapper mapper, List<String> diagnostics, Binding expected) {
+        if (expected == null || diagnostics.isEmpty()) return null;
+        String tail = diagnostics.get(diagnostics.size()-1);
+        if (!tail.startsWith(PREFIX)) return null;
+        try {
+            var saved = mapper.readValue(tail.substring(PREFIX.length()), WindowReview.class);
+            return expected.equals(saved.binding) && saved.terms != null ? saved : null;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            return null;
+        }
+    }
+
+    private static final String DIR = "提款|提[現现]|出金|入金|充值|存款";
+    private static final String PERIOD = "(?:往前|[過过]去|最近|近|直近|last)?(?:[滾滚][動动])?[1-9][0-9]{0,3}(?:[個个])?(?:小[時时]|時間|hours?|分[鐘钟鍾]|分|minutes?)";
+    private static final String KEEP = "(?:,?(?:保留(?:先前|原[來来])?(?:其他|其[餘余])(?:[設设]定|[條条]件|口[徑径])?|(?:其他|其[餘余])(?:[條条]件|口[徑径])?不[變变]|keeptherest|他はそのまま))?";
+    private static final Pattern RANGE = Pattern.compile("(?:(?:時間|时间|期間|窗口|range)?(?:改[成為为]|換成|换成|changeto|変更)|改用)?("+PERIOD+")"+KEEP);
+    private static final Pattern CHANGE = Pattern.compile("(?:(?:交易|方向|交易[類类]型)?(?:改[成為为]|換成|换成)|changeto|変更)("
+            +DIR+"|deposit|withdrawal)"+KEEP);
+    static boolean accepts(String text) {
+        return UsdWithdrawalRule.compact(text).matches("接受(?:utc分桶)?|同意|accept|iaccept(?:utcbuckets)?|同意します|utcバケットに同意");
+    }
+
+    record Terms(String direction, String metric, List<String> dims, boolean fx, TradeWindow window) {
+        static Terms from(StructuredFeatureIntent i) {
+            if (i==null || !"ROLLING".equals(i.getWindowType()) || !"amount".equals(i.getAmountField())
+                    || i.getWindowSizeSeconds()==null || !i.getAdditionalFilterFields().isEmpty()) return null;
+            return new Terms(i.getFilterBizType(),i.getMetricType(),i.getDimensions(),i.isUseFxConversion(),
+                    new TradeWindow(i.getWindowValue()+i.getWindowUnit(),i.getWindowSizeSeconds(),"DAY".equals(i.getWindowUnit()),false));
+        }
+
+        Terms edit(String compact) {
+            var time = RANGE.matcher(compact);
+            if (time.matches()) return new Terms(direction,metric,dims,fx,TradeWindow.read(time.group(1)));
+            var change = CHANGE.matcher(compact);
+            if (change.matches()) return new Terms(TradeScope.read(change.group(1)).direction().name(),metric,dims,fx,window);
+            return null;
+        }
+
+        boolean supported() {
+            return window!=null && !window.days() && !window.multiple() && window.seconds()>=60 && window.seconds()<=86400
+                    && window.seconds()%window.bucket()==0 && Set.of("DEPOSIT","WITHDRAW").contains(direction)
+                    && List.of("COUNT","MIN","MAX","SUM").contains(metric)
+                    && !dims.isEmpty() && Set.of("user_id","channel","currency").containsAll(dims)
+                    && (metric.equals("COUNT") ? !fx : fx != dims.contains("currency"));
+        }
+
+        LlmDialogueOutput proposal(CrossSourceMetadataContext ctx, Binding binding) {
+            var source = ctx.getKafkaSources().stream().filter(s -> binding.source.equals(s.getDatasourceId())).findFirst();
+            if (source.isEmpty() || fx && binding.rates==null) return null;
+            var intent = new StructuredFeatureIntent();
+            intent.setSourceDatasourceCode(source.get().getDatasourceCode());
+            intent.setSourceTable(StructuredIntentValidator.resolveTableName(source.get()));
+            intent.setDimensions(dims);
+            intent.setWindowType("ROLLING");
+            boolean hours = window.seconds()%3600==0;
+            intent.setWindowUnit(hours?"HOUR":"MINUTE");
+            intent.setWindowValue(Math.toIntExact(window.seconds()/(hours?3600:60)));
+            intent.setFilterBizType(direction);
+            intent.setMetricType(metric);
+            intent.setAmountField("amount");
+            if (fx) {
+                intent.setUseFxConversion(true);
+                intent.setFxLookupCode(UsdWithdrawalRule.rates(ctx).get(0).getDatasourceCode());
+                intent.setTargetCurrency("USD");
+            }
+            var out = new LlmDialogueOutput();
+            out.setAction("PRODUCE_INTENT");
+            out.setIntent(intent);
+            return out;
+        }
+
+        // Server-side normalized specification, separately from the immutable human turn.
+        String specification() {
+            return "近"+window.literal()+"按"+String.join("與",dims)+"統計"+(direction.equals("DEPOSIT")?"入金":"出金")
+                    +(metric.equals("COUNT")?"COUNT(1)":metric+"(amount)")+(fx?"逐筆折USD":dims.contains("currency")?"按原幣分組不換匯":"")
+                    +"，接受UTC"+(window.bucket()==3600?"小時":"分鐘")+"分桶";
+        }
+
+        String question(String locale) {
+            String conversion = fx ? msg(locale,"每筆折 USD","逐笔折 USD","取引ごとに USD 換算","convert each to USD")
+                    : dims.contains("currency") ? msg(locale,"原幣分組","原币分组","原通貨別","by original currency") : "";
+            return (direction.equals("DEPOSIT") ? msg(locale,"入金","入金","入金","Deposit") : msg(locale,"出金","出金","出金","Withdrawal"))
+                    +" ("+direction+") · "+metric+(metric.equals("COUNT")?"(1)":"(amount)")+" · "+String.join(" × ",dims)
+                    +(conversion.isEmpty()?"":" · "+conversion)+msg(locale," · 正金額，不限狀態。"," · 正金额，不限状态。",
+                    " · 正の金額、全ステータス。"," · Positive amounts, all statuses. ")+window.explain(locale,true);
+        }
+    }
+}

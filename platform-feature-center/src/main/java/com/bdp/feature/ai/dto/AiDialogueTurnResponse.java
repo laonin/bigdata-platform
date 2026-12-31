@@ -9,6 +9,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class AiDialogueTurnResponse {
+    private String bucketOfferId;
+    public String getBucketOfferId() { return bucketOfferId; }
+    public void setBucketOfferId(String id) { bucketOfferId = id; }
+
     private String sessionId;
     private int turnIndex;
     // Response-only evidence for the current page. Never restores an intent or draft.

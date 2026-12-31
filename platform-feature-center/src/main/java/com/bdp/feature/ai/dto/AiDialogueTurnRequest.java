@@ -20,6 +20,10 @@ public class AiDialogueTurnRequest extends com.bdp.feature.dto.EnvironmentReques
     public boolean isRulesOnly() { return rulesOnly; }
     public void setRulesOnly(boolean rulesOnly) { this.rulesOnly = rulesOnly; }
 
+    private String bucketOfferId;
+    public String getBucketOfferId() { return bucketOfferId; }
+    public void setBucketOfferId(String id) { bucketOfferId = id; }
+
     private String message;
     private Long datasourceId;
     private Long jobId;

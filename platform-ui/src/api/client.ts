@@ -513,6 +513,7 @@ export const bdpApi = {
         datasourceId?: number; sinkDatasourceId?: number; jobId?: number;
       };
       expectedTurnCount?: number;
+      bucketOfferId?: string;
       datasourceId?: number;
       sinkDatasourceId?: number;
       jobId?: number;
