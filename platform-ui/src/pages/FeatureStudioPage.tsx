@@ -6,6 +6,7 @@ import {DraftConflict, revisionKey, useRevisionText, validRevision} from '../com
 import {AiWithdrawalReview} from '../components/AiWithdrawalReview';
 import {withdrawalDays,nextReview,type LiveReview} from '../utils/aiWithdrawalReview';
 import {DraftScope,RuleExample} from '../components/RuleExample';
+import {ManualRecovery} from './features/ManualRecovery';
 import {localRule,originalCurrencyOption,matchesRule,requiredFields} from '../utils/featureExamples';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import {assetProbeKey} from '../utils/assetStatus';
@@ -105,6 +106,8 @@ type ChatNote = {
 };
 
 interface FeatureStudioPageProps {
+  interruptedText?:string;
+  clearInterrupted?:()=>void;
   clusters?: import('../types/api').ClusterItem[];
   notes?: {manual?:string;manualOrigin?:string;chat?:string;lastSession?:string;chats?:Map<string,ChatNote>;review?:RuleMemory;resumeManual?:boolean;returnToLookup?:boolean;returnToJob?:boolean};
   lookupPage?:()=>void;
@@ -187,6 +190,7 @@ const AI_QUICK_PROMPTS: TranslationKey[] = [
 
 export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   clusters=[],notes,sourcesPage,lookupPage,jobsPage,prepareJob,
+  interruptedText,clearInterrupted,
   datasources,
   aiCatalog='ready',retryAiCatalog,
   jobs,jobRead,readJobs,
@@ -325,6 +329,16 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
   const [prompt, setPrompt] = useState(() => saved?.prompt ?? notes?.manual ?? t(TEMPLATE_PRESETS[0].promptKey));
   const [replacePreset,setReplacePreset]=useState<(typeof TEMPLATE_PRESETS)[number]>();
   const [promptDirty, setPromptDirty] = useState(notes?.manual!==undefined||!!saved?.draft);
+  const editPrompt = (next:string) => {
+    if (notes) {
+      // Only manual text edits (including an explicit restore) need the switch guard.
+      const origin = notes.manualOrigin ?? prompt;
+      notes.manualOrigin = next === origin ? undefined : origin;
+      notes.manual = next;
+    }
+    setPrompt(next);
+    setPromptDirty(true);
+  };
   useEffect(()=>{
     if(notes) {
       notes.manual=promptDirty ? prompt : undefined;
@@ -2033,6 +2047,19 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
         </div>
       </div>
 
+      {!isViewer && interruptedText !== undefined && clearInterrupted && (subTab==='registry'||subTab==='studio') &&
+        <ManualRecovery text={interruptedText} disabled={generating||confirming||validating}
+          onDiscard={()=>{
+            clearInterrupted();
+            requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.feature-studio .module-tabs [aria-pressed="true"]')?.focus());
+          }}
+          onRestore={()=>{
+            editPrompt(interruptedText);
+            clearInterrupted();
+            setSubTab('studio');
+            returnToInputs();
+          }}/>}
+
       {/* ==================== SUB-TAB 1: FEATURE REGISTRY ==================== */}
       {subTab === 'registry' && (
         <div className="space-y-3.5">
@@ -2708,17 +2735,7 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                   </label>
                 <textarea id="rule-prompt" rows={3}
                     value={prompt}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      if (notes) {
-                        // promptDirty also covers untouched templates and transferred designs.
-                        // Warn only for edits in this field, including across workspace navigation.
-                        const origin = notes.manualOrigin ?? prompt;
-                        notes.manualOrigin = next === origin ? undefined : origin;
-                      }
-                      setPrompt(next);
-                      setPromptDirty(true);
-                    }}
+                    onChange={e=>editPrompt(e.target.value)}
                     placeholder={t('feat.formRequirementPlaceholder')}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950/75 border border-slate-300/80 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500"
                   />

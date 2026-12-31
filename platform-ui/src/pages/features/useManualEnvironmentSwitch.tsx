@@ -28,6 +28,7 @@ type Destination = { scope: string; code: string; id: number };
 export function useManualEnvironmentSwitch(
   notes: { manualOrigin?: string }, scope: string, current: string,
   environments: EnvironmentItem[], switchEnvironment: (code:string) => void,
+  hasInterruptedText = false,
 ) {
   const { locale, t } = useI18n();
   const labels = copy[locale];
@@ -42,7 +43,7 @@ export function useManualEnvironmentSwitch(
     if (code === current) return;
     const target = environments.find(env => env.envCode === code && env.status === 'ACTIVE');
     if (!target) return;
-    if (notes.manualOrigin === undefined) return switchEnvironment(code);
+    if (notes.manualOrigin === undefined && !hasInterruptedText) return switchEnvironment(code);
     setPending({scope, code, id:target.id});
   }
 

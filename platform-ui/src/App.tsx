@@ -170,6 +170,10 @@ export default function App() {
   const [assetTarget,setAssetTarget]=useState<{code:string;generation:number;id?:number;origin?:'ops'|'jobs'|'lookup';scope?:string}>();
   // App 分頁內記憶體。主動離開時清空，只有重新授權後的 Studio 可讀。
   const unsaved=useRef<import('./pages/offline/Studio').Recovery>();
+  // The live notes object is retired with the workspace. Across a 401 only
+  // carry the operator's edited text, never a review, AI conversation or binding.
+  const liveManual = useRef<{scope:string; notes:{manual?:string; manualOrigin?:string}}>();
+  const [interrupted, setInterrupted] = useState<{scope:string; text:string}>();
   const [target,setTarget]=useState<{id:number;generation:number;source?:import('./pages/offline/model').Source}>();
   const queryGuard = useRef<import('./pages/explorer/useQueryDraft').SwitchQuery>(null);
   const [explorerScope, setExplorerScope] = useState<string>();
@@ -232,6 +236,12 @@ export default function App() {
 
   const transitionToLogin = useCallback((expired = false, signedOut = false) => {
     setExplorerScope(undefined);
+    const live = liveManual.current;
+    liveManual.current = undefined;
+    if (!expired) setInterrupted(undefined);
+    else if (live && live.notes.manualOrigin !== undefined && live.notes.manual !== undefined) {
+      setInterrupted({scope:live.scope, text:live.notes.manual});
+    }
     if(!expired) unsaved.current=undefined;
     const curPath = currentPath();
     setDesign(false);
@@ -409,6 +419,8 @@ export default function App() {
 
   // 變更權限時中止整批在途查詢。舊讀取即使已到達 JavaScript 也會因世代不同被捨棄。
   const invalidate = useCallback(() => {
+    liveManual.current = undefined;
+    setInterrupted(undefined);
     envEpochRef.current += 1;
     switchEnvironmentContext(getActiveEnvironment() ?? '');
     clearEnvironmentData();
@@ -462,6 +474,15 @@ export default function App() {
     window.history.replaceState({...window.history.state,designOrigin},'');
   };
   const requirements = React.useMemo<NonNullable<React.ComponentProps<typeof FeatureStudioPage>['notes']>>(()=>({}),[queryScope]);
+  const policyReady = !!currentUser && envReady && !('pending' in policy);
+  const manualAllowed = policyReady && !policy.error && !loadState.features.forbidden &&
+    activeEnvId.current != null && environments.some(e => e.id === activeEnvId.current && e.envCode === activeEnvCode && e.status === 'ACTIVE') &&
+    mayOpen(grants,'features') && canAct(grants,'features:feature:draft');
+  const matchingNote = manualAllowed && interrupted?.scope === draftScope ? interrupted : undefined;
+  React.useLayoutEffect(() => {
+    liveManual.current = manualAllowed ? {scope:draftScope, notes:requirements} : undefined;
+    if (policyReady && interrupted && !matchingNote) setInterrupted(undefined);
+  }, [manualAllowed, draftScope, requirements, policyReady, interrupted, matchingNote]);
   useEffect(() => {
     if (activeNav === 'explorer' && currentUser && envReady && mayOpen(grants, 'explorer')) {
       setExplorerScope(queryScope);
@@ -492,6 +513,7 @@ export default function App() {
       setEnvironments(envs);
       setPendingEnvironments(null);
       const next = reconcileEnvironment(envs, getActiveEnvironment());
+      if (!next) setInterrupted(undefined);
       applyEnvironment(next, envs.find(env => env.envCode === next)?.id ?? null);
     } catch (err) {
       if (sequence !== refreshSequence.current || epoch !== envEpochRef.current || isAbortError(err)) return;
@@ -523,6 +545,8 @@ export default function App() {
       const envMeta = environments.find((e) => e.envCode === nextEnvCode && e.status === 'ACTIVE');
       if (!envMeta || !window.dispatchEvent(new Event('bdp-before-leave',{cancelable:true}))) return;
       const change = () => {
+        liveManual.current = undefined;
+        setInterrupted(undefined);
         unsaved.current=undefined;
         applyEnvironment(nextEnvCode, envMeta.id);
         notify('info', t('env.switchedToast', {name: envMeta.envName || nextEnvCode, code: nextEnvCode}));
@@ -534,7 +558,7 @@ export default function App() {
   );
 
   const { handleSwitchEnvironment, manualSwitchDialog } = useManualEnvironmentSwitch(
-    requirements, queryScope, activeEnvCode, environments, switchAfterManualCheck,
+    requirements, queryScope, activeEnvCode, environments, switchAfterManualCheck, !!matchingNote,
   );
 
   // Pure Read-Only Ops Refresh (safe for VIEWER & Auto-Refresh)
@@ -842,6 +866,8 @@ export default function App() {
   };
 
   const logout = async () => {
+    liveManual.current = undefined;
+    setInterrupted(undefined);
     unsaved.current=undefined;
     setUserMenuOpen(false);
     setMobileDrawerOpen(false);
@@ -1325,6 +1351,8 @@ export default function App() {
             <FeatureStudioPage
               key={queryScope}
               notes={requirements} clusters={clusters}
+              interruptedText={matchingNote && loadState.features.initialized && !loadState.features.error ? matchingNote.text : undefined}
+              clearInterrupted={() => setInterrupted(undefined)}
               aiCatalog={!grants.has('datasources:datasource:view')?'denied':loadState.datasources.error!=null?'error':loadState.datasources.initialized?'ready':'loading'}
               retryAiCatalog={refreshDatasources}
               lookupPage={mayOpen(grants,'datasources')?()=>{
