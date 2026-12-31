@@ -108,8 +108,29 @@ async function verify(width,locale='zh-TW',mode='merge',immediate=false){
     await editor(p).waitFor();return p;
   }
   async function persist(p){
-    await Promise.all([p.waitForResponse(r=>r.url().endsWith('/offline-tasks')&&r.request().method()==='GET'),save(p).click()]);
-    await p.locator('.bd-actions [title="Ctrl+S"]:disabled').waitFor();
+    // A slow catalog sibling can leave the entire workspace busy after the tasks response.
+    const hold=immediate && latest.revision===6;
+    const folders='**/api/v1/offline-tasks/folders';
+    let release;
+    if(hold){
+      const gate=new Promise(resolve=>{release=resolve});
+      await p.route(folders,async r=>{await gate;await r.fulfill({json:{success:true,data:[]}})}, {times:1});
+    }
+    try{
+      await Promise.all([
+        p.waitForResponse(r=>r.url().endsWith('/offline-tasks')&&r.request().method()==='GET'),
+        hold ? p.waitForRequest(folders) : undefined,
+        save(p).click(),
+      ]);
+      await p.locator('.bd-actions [title="Ctrl+S"]:disabled').waitFor();
+      if(hold){
+        assert.equal(latest.revision,7);assert.equal(latest.draft.confirmed,true);
+        assert.ok(await identify(p).isDisabled());assert.ok(await publish(p).isDisabled());
+        console.log(prefix,'saved r7 confirmed; folders pending and workspace busy');
+      }
+    }finally{release?.()}
+    // This action depends only on busy, unlike Save (also clean) or Publish (also lineage).
+    await identify(p).and(p.locator('button:enabled')).waitFor();
   }
   try{
     const a=await open('A');
