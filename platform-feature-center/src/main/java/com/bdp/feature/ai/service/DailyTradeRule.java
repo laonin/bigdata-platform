@@ -14,7 +14,7 @@ final class DailyTradeRule {
     private static final String CHANNEL = "(?:渠道|channel)(?:代[碼码])?";
     private static final String USER = "(?:用[戶户](?:id)?|使用者|user_id)";
     private static final String GROUP = "(?:(?:按|依|每[個个])" + CHANNEL
-            + "|(?:按|依|每位|每[個个])" + USER + "(?:[與与和及](?:渠道|[幣币][別别種种]))?"
+            + "|(?:按|依|每位|每[個个])" + USER + "(?:[與与和及](?:渠道|channel|[幣币][別别種种]))?"
             + "|以(?:" + CHANNEL + "|" + USER + ")[為为][單单]位)";
     private static final String ACTION = "(?:[統统][計计]|[計计]算|算)?";
     private static final String DIRECTION = "(?:入金|存入|存款|充值|提款|出金|提[現现])";
@@ -26,13 +26,13 @@ final class DailyTradeRule {
             + "|(?<periodFirst>" + PERIOD + "),?(?<groupLast>" + GROUP + ")" + ACTION + ")的?"
             + "(?:(?<direction>" + DIRECTION + ")的?(?<fx>" + FX + ")?(?<metric>" + METRIC + ")"
             + "|(?<metricFirst>" + METRIC + ")(?:是多少)?[,?]交易[僅仅]?限(?<directionLast>" + DIRECTION + "))"
-            + "(?:,?(?:先(?<convert>" + FX + ")再(?:[統统][計计]|加[總总])|逐[筆笔](?<perEvent>" + FX
+            + "(?:,?(?:先(?<convert>" + FX + ")再(?:[統统][計计]|加[總总])|(?<beforeAggregation>" + FX + ")[後后][統统][計计]|逐[筆笔](?<perEvent>" + FX
             + ")|(?<native>保留原[幣币]|不[換换][匯汇])))?");
 
     private static List<String> dimensions(String group) {
         boolean user = group.matches(".*" + USER + ".*");
         if (!user) return List.of("channel");
-        if (group.endsWith("渠道")) return List.of("user_id", "channel");
+        if (group.endsWith("渠道") || group.endsWith("channel")) return List.of("user_id", "channel");
         if (group.matches(".*[幣币][別别種种]$")) return List.of("user_id", "currency");
         return List.of("user_id");
     }
@@ -56,7 +56,8 @@ final class DailyTradeRule {
         String metricText = m.group("metric") == null ? m.group("metricFirst") : m.group("metric");
         String metric = metricText.matches(".*最[大高].*") ? "MAX" : metricText.matches(".*最[小低].*") ? "MIN"
                 : metricText.matches("[次筆笔][數数]") ? "COUNT" : "SUM";
-        boolean fx = m.group("fx")!=null || m.group("convert")!=null || m.group("perEvent")!=null;
+        boolean fx = m.group("fx")!=null || m.group("convert")!=null
+                || m.group("beforeAggregation")!=null || m.group("perEvent")!=null;
         boolean byCurrency = dims.contains("currency");
         if (days<2 || days>365) return UsdWithdrawalRule.clarify(msg(locale,
                 "請指定 2 至 365 個 UTC 日。", "请指定 2 至 365 个 UTC 日。",

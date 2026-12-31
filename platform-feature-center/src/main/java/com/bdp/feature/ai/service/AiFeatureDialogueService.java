@@ -599,7 +599,9 @@ public class AiFeatureDialogueService {
                 // Never restore an intent from provider prose. Only a fully consumed human request
                 // can seed a later revision, and it must pass the current validator again.
                 var explicit = TradeTermsParser.parse(compact);
-                if (explicit!=null && explicit.supported() && explicit.dims().contains("currency"))
+                if (explicit!=null && explicit.supported() && (explicit.dims().contains("currency")
+                        || explicit.fx() && explicit.window().days()
+                        && explicit.dims().equals(DailyTradeRule.explicitDimensions(compact))))
                     retained = explicit;
                 if (unsafeEdit || TradeIntentCheck.byCurrency(compact) || nativeHistory && update!=null)
                     diagnostics.add(WindowReview.NATIVE_PENDING);

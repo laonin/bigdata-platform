@@ -1149,7 +1149,12 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
     }
 
     private JsonNode scoped(String session, int count, String message, String proposal) throws Exception {
+        return scoped(session,count,message,proposal,false);
+    }
+
+    private JsonNode scoped(String session, int count, String message, String proposal, boolean rulesOnly) throws Exception {
         var request = new LinkedHashMap<String, Object>();
+        request.put("rulesOnly",rulesOnly);
         request.put("expectedTurnCount", count);
         request.put("datasourceId", kafkaId);
         request.put("sinkDatasourceId", hbaseSinkId);
@@ -1181,6 +1186,51 @@ class AiFeatureDialogueTest extends FeatureTestAssets {
         assertEquals(List.of("user_id","channel"),objectMapper.convertValue(c.get("dimensions"),List.class));
         assertEquals(64800,c.get("windowSizeSeconds").asLong());
         assertFalse(result.get("assistantReply").asText().contains("UTC 日"));
+    }
+
+    @Test
+    void rulesOnlyKeepsDayTermsWhenChangingToMinutes() throws Exception {
+        MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Rules only");});
+        var session=createSession("zh-TW");
+        var first=scoped(session,0,"按user_id 与 channel统计过去2天的提款累计金额，折Ｕ后统计",null,true);
+        assertEquals("READY_FOR_DRAFT",first.path("status").asText(),first.path("assistantReply").asText());
+        assertEquals(172800,first.at("/compiledDraftRequest/windowSizeSeconds").asLong());
+        var pending=scoped(session,1,"改成最近15分鐘，其他不变。",null,true);
+        assertTrue(pending.hasNonNull("bucketOfferId"),pending.path("assistantReply").asText());
+        assertFalse(pending.hasNonNull("draft"));
+        var accepted=scoped(session,2,"接受 UTC 分桶",pending.get("bucketOfferId").asText(),true);
+        assertEquals("READY_FOR_DRAFT",accepted.path("status").asText(),accepted.path("assistantReply").asText());
+        var c=accepted.path("compiledDraftRequest");
+        assertEquals(List.of("user_id","channel"),objectMapper.convertValue(c.path("dimensions"),List.class));
+        assertEquals(900,c.path("windowSizeSeconds").asLong());
+        assertEquals("usd_rate",c.path("fxQualifier").asText());
+        assertEquals("WITHDRAW",c.path("filterTypeValue").asText());
+        assertEquals("SUM",c.path("metricType").asText());
+        for (String extra: List.of("，仅成功","，只要EUR","，超过10元","，不换汇")) {
+            var rejected=scoped(createSession("zh-CN"),0,"按用户和channel统计过去3天的入金累计金额，折U后统计"+extra,null,true);
+            assertFalse(rejected.hasNonNull("draft"));
+            assertFalse(rejected.hasNonNull("bucketOfferId"));
+        }
+    }
+
+    @Test
+    void approvedFxTermsCanBeRevisedEvenIfFirstTurnHasNoDraft() throws Exception {
+        var session=createSession("zh-TW");
+        MockProviderConfig.HANDLER.set(messages->okResult("{\"action\":\"CLARIFY\",\"assistantReply\":\"確認時間？\"}"));
+        var first=scoped(session,0,"按user_id 与 channel统计过去2天的提款累计金额，折Ｕ后统计",null);
+        assertEquals("NEEDS_CLARIFICATION",first.path("status").asText());
+        assertFalse(first.hasNonNull("draft"));
+        MockProviderConfig.HANDLER.set(messages->{throw new AssertionError("Unexpected model request");});
+        var changed=scoped(session,1,"改成最近15分鐘，其他不变。",null,true);
+        assertTrue(changed.hasNonNull("bucketOfferId"),changed.path("assistantReply").asText());
+        assertFalse(changed.hasNonNull("draft"));
+        var revised=scoped(session,2,"接受",changed.path("bucketOfferId").asText(),true);
+        var c=revised.path("compiledDraftRequest");
+        assertEquals(List.of("user_id","channel"),objectMapper.convertValue(c.path("dimensions"),List.class));
+        assertEquals(900,c.path("windowSizeSeconds").asLong());
+        assertEquals("WITHDRAW",c.path("filterTypeValue").asText());
+        assertEquals("SUM",c.path("metricType").asText());
+        assertEquals("usd_rate",c.path("fxQualifier").asText());
     }
 
     @Test
