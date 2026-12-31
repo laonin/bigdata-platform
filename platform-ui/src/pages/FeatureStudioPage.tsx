@@ -1824,6 +1824,19 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
     );
   };
 
+  const shortTabs = {
+    'zh-TW': { registry: '清單', knowledge: '知識庫', manual: '手動模板', examples: '模板範例', history: 'AI 紀錄' },
+    'zh-CN': { registry: '清单', knowledge: '知识库', manual: '手动模板', examples: '模板示例', history: 'AI 记录' },
+    ja: { registry: '一覧', knowledge: 'ナレッジ', manual: '手動テンプレ', examples: 'テンプレ例', history: 'AI 履歴' },
+    en: { registry: 'List', knowledge: 'Knowledge', manual: 'Manual rules', examples: 'Examples', history: 'AI history' },
+  }[locale];
+  const compactLabel = {
+    registry: `${shortTabs.registry} (${features.length})`,
+    ai: dialogue ? t('ux.aiChat') : shortTabs.history,
+    knowledge: shortTabs.knowledge,
+    studio: isViewer ? shortTabs.examples : shortTabs.manual,
+  };
+
   return (
     <div className={'feature-studio '+(subTab==='ai'?'is-dialogue':'space-y-4 sm:space-y-5')}>
       <ConfirmDialog open={replaceCode} title={t('ux.overwriteScripts')} description={t('ux.overwriteScriptsHint')}
@@ -1877,7 +1890,8 @@ export const FeatureStudioPage: React.FC<FeatureStudioPageProps> = ({
                 }`}
               >
 
-                <span>{tab.label}</span>
+                <span className="feature-tab-full">{tab.label}</span>
+                <span className="feature-tab-short hidden" title={tab.label}>{compactLabel[tab.id]}</span>
               </button>
             );
           })}
