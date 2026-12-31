@@ -50,7 +50,7 @@ record TradeScope(Direction direction, boolean originalCurrency, boolean unsuppo
         var day = DAY.matcher(compact);
         var subDay = SUB_DAY.matcher(compact);
         return new TradeScope(type, NATIVE.matcher(compact).find(), OTHER_TARGET.matcher(compact).find(),
-                CUTOFF.matcher(compact).find(), subDay.find() ? subDay.group() : "",
+                CUTOFF.matcher(WithdrawalCutoffText.forDetection(compact)).find(), subDay.find() ? subDay.group() : "",
                 day.find() ? day.group(1) : "", CHANNEL.matcher(compact).find());
     }
 
