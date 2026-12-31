@@ -12,8 +12,43 @@ const identify=p=>p.locator('.bd-actions button:has(.lucide-git-branch)');
 const confirm=p=>p.getByTestId('confirm-dialog-confirm');
 const note=p=>p.getByTestId('lineage-required');
 const dialog=p=>p.getByRole('dialog');
-async function edit(p,text){
-  await editor(p).focus(); await p.keyboard.press('Control+a'); await p.keyboard.insertText(text);
+async function edit(p,text,alreadyFocused=false){
+  if(!alreadyFocused)await editor(p).focus();
+  assert.ok(await editor(p).evaluate(el=>el===document.activeElement),'editor needs focus before typing');
+  await p.keyboard.press('Control+a'); await p.keyboard.insertText(text);
+  await p.locator('.bd-actions [title="Ctrl+S"]:enabled').waitFor();
+  assert.equal(await editor(p).innerText(),text);
+  assert.ok(await publish(p).isDisabled());
+}
+
+// On the first microtask after the drawer leaves the DOM, focus the real editor.
+// Wait across the application's focus-restoration frame without refocusing before typing.
+async function focusWhenClosed(p){
+  await dialog(p).evaluate(panel=>{
+    const editor=document.querySelector('.bd-studio .bd-editor .cm-content');
+    const observer=new MutationObserver(()=>{
+      if(panel.isConnected)return;
+      observer.disconnect();
+      editor.focus();
+      const entered=document.activeElement===editor;
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        window.qa212Focus={entered,retained:document.activeElement===editor};
+      }));
+    });
+    observer.observe(document.body,{childList:true,subtree:true});
+  });
+}
+
+async function answerRestore(p,button,accept){
+  const [prompt]=await Promise.all([
+    p.waitForEvent('dialog').then(async d=>{
+      const details=[d.type(),d.message()];
+      if(accept)await d.accept();else await d.dismiss();
+      return details;
+    }),
+    button.click(),
+  ]);
+  assert.deepEqual(prompt,['confirm','尚有未儲存的變更，確定要捨棄嗎？']);
 }
 async function review(p){
   await identify(p).click();
@@ -27,7 +62,7 @@ async function history(p){
   await dialog(p).locator('select').selectOption('0');
   return dialog(p).getByRole('button',{name:'複製為草稿'});
 }
-async function verify(width,locale='zh-TW',mode='merge'){
+async function verify(width,locale='zh-TW',mode='merge',immediate=false){
   const contexts=[],calls=[];
   const sql=mode.startsWith('sql');
   let checks=0;
@@ -36,7 +71,7 @@ async function verify(width,locale='zh-TW',mode='merge'){
   if(sql)latest.draft={...latest.draft,type:'DORIS_SQL',datasourceId:85,script:'SELECT 1',confirmed:false};
   const snapshots=[{versionNo:1,publisher:'A',publishedAt:1000,digest:'a'.repeat(64),snapshot:structuredClone(latest.draft)}];
   const original=structuredClone(snapshots);
-  const prefix=[before?'before':'after',locale,width,mode].join('-');
+  const prefix=[before?'before':'after',locale,width,immediate?'immediate':mode].join('-');
   const shot=(p,key)=>screenshot(p,prefix+'-'+key);
   async function open(name){
     const ctx=await setup(locale,width);contexts.push(ctx);
@@ -134,14 +169,26 @@ async function verify(width,locale='zh-TW',mode='merge'){
     // Restoring the already current snapshot is a no-op.
     await history(a);
     await dialog(a).locator('select').selectOption('1');
+    if(immediate)await focusWhenClosed(a);
     await dialog(a).getByRole('button',{name:'複製為草稿'}).click();
     await dialog(a).waitFor({state:'hidden'});
     assert.ok(await save(a).isDisabled());assert.ok(await publish(a).isEnabled());
-    await edit(a,'unsaved = 3');
+    if(immediate){
+      const focus=await (await a.waitForFunction(()=>window.qa212Focus)).jsonValue();
+      assert.deepEqual(focus,{entered:true,retained:true});
+    }else if(width===1366){
+      await a.locator('.bd-secondary button:focus:has(.lucide-history)').waitFor();
+    }
+    await edit(a,'unsaved = 3',immediate);
     const restore=await history(a);
-    a.once('dialog',d=>d.dismiss());await restore.click();
     assert.equal(await editor(a).innerText(),'unsaved = 3');
-    a.once('dialog',d=>d.accept());await restore.click();await dialog(a).waitFor({state:'hidden'});
+    await answerRestore(a,restore,false);
+    assert.equal(await editor(a).innerText(),'unsaved = 3');
+    assert.ok(await restore.isVisible());assert.ok(await save(a).isEnabled());
+    assert.equal(calls.length,3);assert.equal(latest.revision,5);
+    await answerRestore(a,restore,true);await dialog(a).waitFor({state:'hidden'});
+    assert.equal(calls.length,3);assert.equal(latest.revision,5);
+    console.log(prefix,'dirty before restore; confirm dismissed, then accepted; zero writes');
     assert.equal(await editor(a).innerText(),script);assert.ok(await publish(a).isDisabled());
     await note(a).waitFor();await shot(a,'restore');
     await persist(a);assert.equal(latest.draft.confirmed,false);assert.ok(await publish(a).isDisabled());
@@ -163,7 +210,8 @@ async function verify(width,locale='zh-TW',mode='merge'){
   }
 }
 try{
-  for(const width of [375,1366]){
+  if(!before)await verify(1366,'zh-TW','merge',true);
+  if(!process.argv.includes('--focus-only'))for(const width of [375,1366]){
     await verify(width);
     if(!before)for(const mode of ['sql-clean','sql-diff','sql-rejection'])await verify(width,'zh-TW',mode);
     if(!before)for(const locale of ['zh-CN','ja','en'])await verify(width,locale,locale==='en'?'restricted':'edit');

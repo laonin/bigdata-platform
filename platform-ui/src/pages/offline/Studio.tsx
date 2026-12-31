@@ -542,8 +542,16 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   }
   const stop = (e:ReactMouseEvent,item:Buffer) => { e.stopPropagation();close(item); };
   const dismiss = () => {
+    const opener=trigger.current;
+    const origin=viewIdentity.current;
     setReview(undefined);
-    window.requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));
+    // The drawer may already have returned focus, or the user may have resumed editing.
+    // Only repair focus lost when the opening button was disabled during the request.
+    window.requestAnimationFrame(()=>{
+      if(origin===viewIdentity.current && document.activeElement===document.body && opener?.isConnected){
+        opener.focus({preventScroll:true});
+      }
+    });
   };
   const source=task && data.sources.find(s=>s.type===task.draft.type && s.id===task.draft.datasourceId);
   const required=task?.draft.type.endsWith('_SQL') || !!task?.draft.datasourceId;

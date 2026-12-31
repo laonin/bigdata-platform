@@ -224,3 +224,5 @@
 - [x] R206 補齊設計最後核對與服務首次讀取之間的版本保護，見 docs/ux-review/r206/matrix.md。
 
 - [x] QA204 C32 區分載入與編輯、驗證血緣核對及歷史複製，見 docs/ux-review/qa204-c32/matrix.md。
+
+- [x] QA212 驗證關閉歷史抽屜後立即輸入、取消與明確覆蓋的焦點及草稿保護，見 docs/ux-review/qa212-draft/matrix.md。

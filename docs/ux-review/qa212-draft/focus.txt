@@ -1,0 +1,26 @@
+R212 / 1366 / baseline
+input [[["focusin","複製為草稿",null],["focusin","歷史版本",null],["afterFrame","歷史版本"],["focusin","editor",null],["keydown","editor","Control"],["keydown","editor","a"],["beforeinput","editor","unsaved = 3"],["input","editor","unsaved = 3"]],"unsaved = 3",true]
+dismissed true snapshot unsaved = 3 requests [
+after-zh-TW-1366-merge [["B","save",3,true],["B","publish",4],["A","publish",3],["A","save",5,false],["A","save",6,true],["A","publish",7]]
+input [[["focusin","複製為草稿",null],["focusin","editor",null],["focusin","歷史版本",null],["afterFrame","歷史版本"],["keydown","歷史版本","Control"],["keydown","歷史版本","a"],["beforeinput","歷史版本","unsaved = 3"]],"a = 1\nb = 2",false]
+dismissed false snapshot a = 1 requests [
+after-zh-TW-1366-merge [["B","save",3,true],["B","publish",4],["A","publish",3]]
+{ port: 56713, closed: true, writes: [], errors: [] }
+
+QA212 / 1366 / fixed
+input [[["focusin","複製為草稿",null],["focusin","歷史版本",null],["afterFrame","歷史版本"],["focusin","editor",null],["keydown","editor","Control"],["keydown","editor","a"],["beforeinput","editor","unsaved = 3"],["input","editor","unsaved = 3"]],"unsaved = 3",true]
+dismissed true snapshot unsaved = 3 requests [
+after-zh-TW-1366-merge [["B","save",3,true],["B","publish",4],["A","publish",3],["A","save",5,false],["A","save",6,true],["A","publish",7]]
+input [[["focusin","複製為草稿",null],["focusin","歷史版本",null],["afterFrame","歷史版本"],["focusin","editor",null],["keydown","editor","Control"],["keydown","editor","a"],["beforeinput","editor","unsaved = 3"],["input","editor","unsaved = 3"]],"unsaved = 3",true]
+dismissed true snapshot unsaved = 3 requests [
+after-zh-TW-1366-merge [["B","save",3,true],["B","publish",4],["A","publish",3],["A","save",5,false],["A","save",6,true],["A","publish",7]]
+input [[["focusin","複製為草稿",null],["focusin","editor",null],["keydown","editor","Control"],["afterFrame","editor"],["keydown","editor","a"],["beforeinput","editor","unsaved = 3"],["input","editor","unsaved = 3"]],"unsaved = 3",true]
+dismissed true snapshot unsaved = 3 requests [
+after-zh-TW-1366-merge [["B","save",3,true],["B","publish",4],["A","publish",3],["A","save",5,false],["A","save",6,true],["A","publish",7]]
+input [[["focusin","複製為草稿",null],["focusin","歷史版本",null],["afterFrame","歷史版本"],["focusin","editor",null],["keydown","editor","Control"],["keydown","editor","a"],["beforeinput","editor","unsaved = 3"],["input","editor","unsaved = 3"]],"unsaved = 3",true]
+dismissed true snapshot unsaved = 3 requests [
+after-zh-TW-1366-merge [["B","save",3,true],["B","publish",4],["A","publish",3],["A","save",5,false],["A","save",6,true],["A","publish",7]]
+input [[["focusin","複製為草稿",null],["focusin","歷史版本",null],["afterFrame","歷史版本"],["focusin","editor",null],["keydown","editor","Control"],["keydown","editor","a"],["beforeinput","editor","unsaved = 3"],["input","editor","unsaved = 3"]],"unsaved = 3",true]
+dismissed true snapshot unsaved = 3 requests [
+after-zh-TW-1366-merge [["B","save",3,true],["B","publish",4],["A","publish",3],["A","save",5,false],["A","save",6,true],["A","publish",7]]
+{ port: 50542, closed: true, writes: [], errors: [] }
