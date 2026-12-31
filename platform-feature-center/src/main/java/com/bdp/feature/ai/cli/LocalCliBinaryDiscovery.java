@@ -7,7 +7,9 @@ import org.springframework.stereotype.Component;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -16,6 +18,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /**
  * Fixed, non-user-editable binary discovery for allowlisted local CLI assistants
@@ -43,6 +46,8 @@ public class LocalCliBinaryDiscovery {
             String endpointSummary,
             String disclosure
     ) {}
+
+    private static final int MAX_SCAN_SUBDIRS = 32;
 
     private final AiProperties properties;
     private final boolean windows;
@@ -183,6 +188,10 @@ public class LocalCliBinaryDiscovery {
                 }
                 case LocalProviderPolicy.PROVIDER_CODEX_CLI -> {
                     addIfPresent(candidates, localAppData, "Programs", "codex", "codex.exe");
+                    if (localAppData != null && !localAppData.isBlank()) {
+                        addBoundedNestedExecutables(
+                                candidates, Path.of(localAppData, "OpenAI", "Codex", "bin"), 1, "codex.exe");
+                    }
                     addIfPresent(candidates, userHome, ".local", "bin", "codex.exe");
                     addIfPresent(candidates, appData, "npm", "node_modules", "@openai", "codex",
                             "vendor", "x86_64-pc-windows-msvc", "codex", "codex.exe");
@@ -201,6 +210,10 @@ public class LocalCliBinaryDiscovery {
                             "node_modules", "@anthropic-ai", "claude-code-win32-arm64", "claude.exe");
                     addIfPresent(candidates, appData, "npm", "node_modules", "@anthropic-ai", "claude-code",
                             "bin", "claude.exe");
+                    if (localAppData != null && !localAppData.isBlank()) {
+                        addBoundedNestedExecutables(
+                                candidates, Path.of(localAppData, "Claude-3p", "claude-code"), 2, "claude.exe");
+                    }
                     addPathMatches(candidates, "claude.exe");
                 }
                 default -> {}
@@ -266,6 +279,74 @@ public class LocalCliBinaryDiscovery {
             } catch (Exception ignored) {
                 // Skip malformed PATH entries safely
             }
+        }
+    }
+
+    private static void addBoundedNestedExecutables(List<Path> target,
+                                                    Path baseDir,
+                                                    int depth,
+                                                    String exactFileName) {
+        if (baseDir == null || depth <= 0 || depth > 2) {
+            return;
+        }
+        try {
+            if (!Files.isDirectory(baseDir, LinkOption.NOFOLLOW_LINKS)) {
+                return;
+            }
+            List<Path> level1 = listBoundedSubdirsDescending(baseDir, MAX_SCAN_SUBDIRS);
+            int added = 0;
+            for (Path sub1 : level1) {
+                if (added >= MAX_SCAN_SUBDIRS) {
+                    break;
+                }
+                if (depth == 1) {
+                    Path exe = sub1.resolve(exactFileName);
+                    if (!target.contains(exe)) {
+                        target.add(exe);
+                        added++;
+                    }
+                } else {
+                    List<Path> level2 = listBoundedSubdirsDescending(sub1, MAX_SCAN_SUBDIRS - added);
+                    for (Path sub2 : level2) {
+                        if (added >= MAX_SCAN_SUBDIRS) {
+                            break;
+                        }
+                        Path exe = sub2.resolve(exactFileName);
+                        if (!target.contains(exe)) {
+                            target.add(exe);
+                            added++;
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Safely ignore unreadable or absent directories
+        }
+    }
+
+    private static List<Path> listBoundedSubdirsDescending(Path parent, int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        try (Stream<Path> stream = Files.list(parent)) {
+            return stream
+                    .filter(p -> Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS))
+                    .sorted(Comparator
+                            .comparing(LocalCliBinaryDiscovery::safeLastModifiedTime, Comparator.reverseOrder())
+                            .thenComparing(p -> p.getFileName() == null ? "" : p.getFileName().toString(),
+                                    Comparator.reverseOrder()))
+                    .limit(limit)
+                    .toList();
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    private static FileTime safeLastModifiedTime(Path path) {
+        try {
+            return Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS);
+        } catch (Exception ignored) {
+            return FileTime.fromMillis(0L);
         }
     }
 

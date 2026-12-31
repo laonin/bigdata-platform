@@ -194,6 +194,75 @@ class LocalCliCoreTest {
         assertFalse(agyInfo.endpointSummary().contains(temp.toString()), "Host paths must not leak in endpointSummary");
     }
 
+    @Test
+    void binaryDiscoveryFindsDesktopCodexHashedSubdirAndClaude3pNestedBinary(@TempDir Path temp) throws Exception {
+        Path localAppData = temp.resolve("AppData").resolve("Local");
+        Path appData = temp.resolve("AppData").resolve("Roaming");
+        Path agyExe = localAppData.resolve("agy").resolve("bin").resolve("agy.exe");
+        Path codexOld = localAppData.resolve("OpenAI").resolve("Codex").resolve("bin").resolve("1111aaaa").resolve("codex.exe");
+        Path codexNew = localAppData.resolve("OpenAI").resolve("Codex").resolve("bin").resolve("9999ffff").resolve("codex.exe");
+        Path claude3p = localAppData.resolve("Claude-3p").resolve("claude-code").resolve("2.1.183").resolve("abc123def").resolve("claude.exe");
+
+        for (Path p : List.of(agyExe, codexOld, codexNew, claude3p)) {
+            Files.createDirectories(p.getParent());
+            Files.writeString(p, "stub");
+        }
+        // Make codexNew strictly newer than codexOld so descending sort selects it first
+        Files.setLastModifiedTime(codexOld.getParent(), java.nio.file.attribute.FileTime.fromMillis(1_700_000_000_000L));
+        Files.setLastModifiedTime(codexNew.getParent(), java.nio.file.attribute.FileTime.fromMillis(1_800_000_000_000L));
+
+        Map<String, String> env = Map.of(
+                "USERPROFILE", temp.toString(),
+                "LOCALAPPDATA", localAppData.toString(),
+                "APPDATA", appData.toString(),
+                "PATH", ""
+        );
+        AiProperties props = new AiProperties();
+        props.getLocalCli().setEnabled(true);
+        var discovery = new LocalCliBinaryDiscovery(props, true, env::get, Files::isRegularFile);
+
+        var agyInfo = discovery.detect("agy");
+        var codexInfo = discovery.detect("codex-cli");
+        var claudeInfo = discovery.detect("claude-cli");
+
+        assertTrue(agyInfo.available());
+        assertEquals(agyExe.toAbsolutePath().normalize(), agyInfo.executablePath());
+        assertTrue(codexInfo.available());
+        assertEquals(codexNew.toAbsolutePath().normalize(), codexInfo.executablePath());
+        assertTrue(claudeInfo.available());
+        assertEquals(claude3p.toAbsolutePath().normalize(), claudeInfo.executablePath());
+
+        // Sanitized endpointSummary & disclosure must never leak personal or host filesystem paths
+        for (var info : discovery.detectAll()) {
+            assertFalse(info.endpointSummary().contains(temp.toString()));
+            assertFalse(info.disclosure().contains(temp.toString()));
+            assertTrue(info.endpointSummary().startsWith("local-cli://"));
+        }
+
+        // Read-only host detection check (no external process invoked, no personal path leaked in summaries)
+        AiProperties hostProps = new AiProperties();
+        hostProps.getLocalCli().setEnabled(true);
+        var hostDiscovery = new LocalCliBinaryDiscovery(hostProps);
+        String userHome = System.getProperty("user.home", "");
+        String userName = System.getProperty("user.name", "");
+        var hostDetected = hostDiscovery.detectAll();
+        assertEquals(3, hostDetected.size());
+        for (var info : hostDetected) {
+            assertTrue(info.endpointSummary().startsWith("local-cli://"));
+            if (!userHome.isBlank()) {
+                assertFalse(info.endpointSummary().contains(userHome), "user.home must not leak in endpointSummary");
+                assertFalse(info.disclosure().contains(userHome), "user.home must not leak in disclosure");
+            }
+            if (!userName.isBlank()) {
+                assertFalse(info.endpointSummary().contains(userName), "user.name must not leak in endpointSummary");
+            }
+            if (info.available()) {
+                assertNotNull(info.executablePath());
+                assertTrue(Files.isRegularFile(info.executablePath()));
+            }
+        }
+    }
+
     // ==================== 5. LocalCliTransport (Fake Process) ====================
 
     @Test
