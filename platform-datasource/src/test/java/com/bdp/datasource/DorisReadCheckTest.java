@@ -204,35 +204,62 @@ class DorisReadCheckTest {
                         + "VALUES(79,?,'bound154',2,?,1,'ACTIVE')", env, "{\"type\":\"PYTHON\"}");
         db.update("INSERT INTO bdp_offline_task_version(task_id,version_no,snapshot,digest,publisher,published_at)"
                 + " VALUES(79,1,?,'test','fixture',1)",snapshot);
-        assertEquals("DATASOURCE_OFFLINE_PUBLISHED", assertThrows(BdpException.class,
-                () -> service.delete(env, id)).getErrorCode());
+        BdpException publishedEx = assertThrows(BdpException.class, () -> service.delete(env, id));
+        assertEquals("DATASOURCE_OFFLINE_PUBLISHED", publishedEx.getErrorCode());
+        @SuppressWarnings("unchecked")
+        var publishedConsumers = (List<com.bdp.datasource.dto.DatasourceImpactedConsumer>)
+                ((Map<?, ?>) publishedEx.getDetails()).get("consumers");
+        assertEquals(1, publishedConsumers.size());
+        assertEquals("OFFLINE_TASK", publishedConsumers.get(0).type());
+        assertEquals(79L, publishedConsumers.get(0).id());
+        assertEquals("bound154", publishedConsumers.get(0).code());
+        assertEquals("ACTIVE", publishedConsumers.get(0).state());
         assertTrue(sources.existsById(id));
         var disabled = new DatasourceRequest();
         disabled.setStatus("DISABLED");
         disabled.setVerifyConnectivity(false);
         db.update("UPDATE bdp_offline_task SET state='PAUSED' WHERE id=79");
-        assertEquals("DATASOURCE_OFFLINE_PUBLISHED", assertThrows(BdpException.class,
-                () -> service.update(env, id, disabled)).getErrorCode());
+        BdpException pausedEx = assertThrows(BdpException.class, () -> service.update(env, id, disabled));
+        assertEquals("DATASOURCE_OFFLINE_PUBLISHED", pausedEx.getErrorCode());
+        @SuppressWarnings("unchecked")
+        var pausedConsumers = (List<com.bdp.datasource.dto.DatasourceImpactedConsumer>)
+                ((Map<?, ?>) pausedEx.getDetails()).get("consumers");
+        assertEquals("PAUSED", pausedConsumers.get(0).state());
         assertEquals("ACTIVE", service.getById(env,id).getStatus());
 
         db.update("UPDATE bdp_offline_task SET state='DRAFT',draft=?,published_no=0 WHERE id=79",snapshot);
-        assertEquals("DATASOURCE_OFFLINE_DRAFT", assertThrows(BdpException.class,
-                () -> service.delete(env,id)).getErrorCode());
+        BdpException draftEx = assertThrows(BdpException.class, () -> service.delete(env,id));
+        assertEquals("DATASOURCE_OFFLINE_DRAFT", draftEx.getErrorCode());
+        @SuppressWarnings("unchecked")
+        var draftConsumers = (List<com.bdp.datasource.dto.DatasourceImpactedConsumer>)
+                ((Map<?, ?>) draftEx.getDetails()).get("consumers");
+        assertEquals("OFFLINE_TASK", draftConsumers.get(0).type());
+        assertEquals("DRAFT", draftConsumers.get(0).state());
 
         db.update("UPDATE bdp_offline_task SET state='DELETED' WHERE id=79");
         db.update("""
                 INSERT INTO bdp_offline_task_instance(task_id,version_no,slot,biz_time,priority,state,
                 attempt_no,ready_at,created_at,updated_at) VALUES(79,1,'CRON',1,1,'CANCEL_REQUESTED',1,1,1,1)
                 """);
-        assertEquals("DATASOURCE_OFFLINE_PENDING", assertThrows(BdpException.class,
-                () -> service.delete(env,id)).getErrorCode());
+        BdpException instEx = assertThrows(BdpException.class, () -> service.delete(env,id));
+        assertEquals("DATASOURCE_OFFLINE_PENDING", instEx.getErrorCode());
+        @SuppressWarnings("unchecked")
+        var instConsumers = (List<com.bdp.datasource.dto.DatasourceImpactedConsumer>)
+                ((Map<?, ?>) instEx.getDetails()).get("consumers");
+        assertEquals("OFFLINE_TASK", instConsumers.get(0).type());
+        assertEquals("CANCEL_REQUESTED", instConsumers.get(0).state());
         db.update("UPDATE bdp_offline_task_instance SET state='KILLED' WHERE task_id=79");
         db.update("""
                 INSERT INTO bdp_offline_backfill_batch(environment_id,plan,max_parallel,cursor_no,state,created_at)
                 VALUES(?, '{"lanes":[{"taskId":79,"version":1}]}',1,0,'PAUSED',1)
                 """,env);
-        assertEquals("DATASOURCE_OFFLINE_PENDING", assertThrows(BdpException.class,
-                () -> service.delete(env,id)).getErrorCode());
+        BdpException batchEx = assertThrows(BdpException.class, () -> service.delete(env,id));
+        assertEquals("DATASOURCE_OFFLINE_PENDING", batchEx.getErrorCode());
+        @SuppressWarnings("unchecked")
+        var batchConsumers = (List<com.bdp.datasource.dto.DatasourceImpactedConsumer>)
+                ((Map<?, ?>) batchEx.getDetails()).get("consumers");
+        assertEquals("OFFLINE_TASK", batchConsumers.get(0).type());
+        assertEquals("BACKFILL_PAUSED", batchConsumers.get(0).state());
         db.update("UPDATE bdp_offline_backfill_batch SET state='DONE' WHERE environment_id=?",env);
         db.update("UPDATE bdp_offline_task SET state='ACTIVE',published_no=2 WHERE id=79");
         assertEquals("DATASOURCE_REFERENCE_UNKNOWN", assertThrows(BdpException.class,

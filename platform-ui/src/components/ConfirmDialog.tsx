@@ -75,9 +75,9 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             <h2 id="confirm-dialog-title" className="text-base font-semibold text-slate-900 dark:text-slate-100">
               {title}
             </h2>
-            <p id="confirm-dialog-description" className="text-sm text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed break-words">
+            <div id="confirm-dialog-description" className="text-sm text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed break-words">
               {description}
-            </p>
+            </div>
           </div>
           <button
             type="button"

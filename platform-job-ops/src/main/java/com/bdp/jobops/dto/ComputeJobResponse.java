@@ -165,6 +165,15 @@ public class ComputeJobResponse {
     private Long activeAttemptId;
     public Long getActiveAttemptId() { return activeAttemptId; }
     public void setActiveAttemptId(Long value) { this.activeAttemptId = value; }
+    private Integer attemptNo;
+    public Integer getAttemptNo() { return attemptNo; }
+    public void setAttemptNo(Integer value) { this.attemptNo = value; }
+    private Long errorAttemptId;
+    public Long getErrorAttemptId() { return errorAttemptId; }
+    public void setErrorAttemptId(Long value) { this.errorAttemptId = value; }
+    private String errorSource;
+    public String getErrorSource() { return errorSource; }
+    public void setErrorSource(String value) { this.errorSource = value; }
     private String attemptStatus;
     public String getAttemptStatus() { return attemptStatus; }
     public void setAttemptStatus(String value) { this.attemptStatus = value; }

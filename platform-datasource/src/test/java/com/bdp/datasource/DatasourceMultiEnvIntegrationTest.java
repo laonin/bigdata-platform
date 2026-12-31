@@ -1028,4 +1028,72 @@ class DatasourceMultiEnvIntegrationTest {
         // Legacy clients without version support can still change unreferenced bindings.
         assertEquals("topic_a", datasourceService.update(env, saved.getId(), initial).getTableName());
     }
+
+    @Test
+    void disableAndDeleteConflictsExposeEnvironmentScopedImpactedConsumersWithoutCrossEnvLeak() throws Exception {
+        long envA = ensureEnv("where_used_a", "Where Used A").getId();
+        long envB = ensureEnv("where_used_b", "Where Used B").getId();
+        var clusterA = createVerifiedCluster(envA, "wu-kafka-a", "KAFKA", "wu-phys-a",
+                Map.of("bootstrapServers", "fixture.invalid:9092"));
+        var clusterB = createVerifiedCluster(envB, "wu-kafka-b", "KAFKA", "wu-phys-b",
+                Map.of("bootstrapServers", "fixture.invalid:9092"));
+
+        var dsA = datasourceService.create(envA, binding(clusterA.getId(), "wu_src", DatasourceType.KAFKA, "wu_events_a"));
+        var dsB = datasourceService.create(envB, binding(clusterB.getId(), "wu_src", DatasourceType.KAFKA, "wu_events_b"));
+
+        // Same-env active streaming job + same-env feature referencing dsA
+        jdbcTemplate.update("""
+                INSERT INTO bdp_compute_job(environment_id,job_code,job_name,flink_rest_url,datasource_ids_json,sink_ids_json,status)
+                VALUES (?, 'wu_job_live', 'Ledger Live Stream', 'http://fixture.invalid', ?, '[]', 'RUNNING')
+                """, envA, "[" + dsA.getId() + "]");
+        jdbcTemplate.update("""
+                INSERT INTO bdp_feature_meta(environment_id,feature_code,feature_name,version,datasource_id,source_table,
+                  dimensions_json,metric_type,window_type,storage_type,target_table,core_logic_summary,groovy_script,python_script,status,lifecycle_stage)
+                VALUES (?, 'wu_feat_sum', 'Daily Withdraw Sum', 1, ?, 'fin_ledger', '["user_id"]', 'SUM', 'TUMBLING',
+                  'DORIS', 'ads_feat', '{}', '// groovy', '# python', 1, 'ONLINE')
+                """, envA, dsA.getId());
+        // Cross-env job & feature referencing dsB (must NEVER appear in envA conflict payload!)
+        jdbcTemplate.update("""
+                INSERT INTO bdp_compute_job(environment_id,job_code,job_name,flink_rest_url,datasource_ids_json,sink_ids_json,status)
+                VALUES (?, 'foreign_env_job', 'Foreign Env Job', 'http://fixture.invalid', ?, '[]', 'RUNNING')
+                """, envB, "[" + dsB.getId() + "]");
+        jdbcTemplate.update("""
+                INSERT INTO bdp_feature_meta(environment_id,feature_code,feature_name,version,datasource_id,source_table,
+                  dimensions_json,metric_type,window_type,storage_type,target_table,core_logic_summary,groovy_script,python_script,status,lifecycle_stage)
+                VALUES (?, 'foreign_env_feat', 'Foreign Env Feat', 1, ?, 'fin_ledger', '["user_id"]', 'SUM', 'TUMBLING',
+                  'DORIS', 'ads_feat', '{}', '// groovy', '# python', 1, 'ONLINE')
+                """, envB, dsB.getId());
+
+        // 1. Disable blocked by streaming job -> 409 DATASOURCE_JOB_IN_USE with structured consumers list
+        String disableBody = mockMvc.perform(put("/api/v1/datasources/" + dsA.getId())
+                        .header(EnvironmentContextResolver.HEADER_NAME, "where_used_a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(statusPatch("DISABLED", dsA.getVersion()))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DATASOURCE_JOB_IN_USE"))
+                .andExpect(jsonPath("$.data.consumers.length()").value(1))
+                .andExpect(jsonPath("$.data.consumers[0].type").value("STREAMING_JOB"))
+                .andExpect(jsonPath("$.data.consumers[0].code").value("wu_job_live"))
+                .andExpect(jsonPath("$.data.consumers[0].name").value("Ledger Live Stream"))
+                .andExpect(jsonPath("$.data.consumers[0].state").value("RUNNING"))
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(disableBody.contains("foreign_env_job"));
+        assertFalse(disableBody.contains("foreign_env_feat"));
+
+        // 2. Delete blocked by both streaming job and feature -> 409 DATASOURCE_IN_USE with both consumers
+        String deleteBody = mockMvc.perform(delete("/api/v1/datasources/" + dsA.getId())
+                        .header(EnvironmentContextResolver.HEADER_NAME, "where_used_a"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DATASOURCE_IN_USE"))
+                .andExpect(jsonPath("$.data.consumers.length()").value(2))
+                .andExpect(jsonPath("$.data.consumers[0].type").value("STREAMING_JOB"))
+                .andExpect(jsonPath("$.data.consumers[0].code").value("wu_job_live"))
+                .andExpect(jsonPath("$.data.consumers[1].type").value("FEATURE"))
+                .andExpect(jsonPath("$.data.consumers[1].code").value("wu_feat_sum"))
+                .andExpect(jsonPath("$.data.consumers[1].name").value("Daily Withdraw Sum"))
+                .andExpect(jsonPath("$.data.consumers[1].state").value("ONLINE"))
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(deleteBody.contains("foreign_env_job"));
+        assertFalse(deleteBody.contains("foreign_env_feat"));
+    }
 }

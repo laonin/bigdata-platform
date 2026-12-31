@@ -21,6 +21,7 @@ import com.bdp.common.domain.EventFormat;
 import com.bdp.common.dto.flink.ResolvedStorageSpecDto;
 import com.bdp.common.exception.BdpException;
 import com.bdp.common.security.SecretCipher;
+import com.bdp.datasource.dto.DatasourceImpactedConsumer;
 import com.bdp.datasource.dto.DatasourceRequest;
 import com.bdp.datasource.dto.DatasourceResponse;
 import com.bdp.datasource.dto.ResolvedDatasourceSpec;
@@ -535,14 +536,18 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
         if (entity.getClusterId() != null) {
             lockCluster(entity.getClusterId());
         }
-        long featureRefs = countFeatureReferences(environmentId, id);
-        long jobRefs = countJobReferences(environmentId, id);
-        if (featureRefs > 0 || jobRefs > 0) {
+        List<DatasourceImpactedConsumer> featureConsumers = findFeatureConsumers(environmentId, id);
+        List<DatasourceImpactedConsumer> jobConsumers = findJobConsumers(environmentId, id);
+        if (!featureConsumers.isEmpty() || !jobConsumers.isEmpty()) {
+            List<DatasourceImpactedConsumer> consumers = new ArrayList<>(jobConsumers.size() + featureConsumers.size());
+            consumers.addAll(jobConsumers);
+            consumers.addAll(featureConsumers);
             throw new BdpException(
                     "DATASOURCE_IN_USE",
                     "Cannot delete datasource '" + entity.getDatasourceCode() + "': referenced by "
-                            + featureRefs + " feature(s) and " + jobRefs + " compute job(s)",
-                    409
+                            + featureConsumers.size() + " feature(s) and " + jobConsumers.size() + " compute job(s)",
+                    409,
+                    Map.of("consumers", consumers)
             );
         }
 
@@ -1399,31 +1404,89 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
         }
     }
 
-    private long countFeatureReferences(Long environmentId, Long datasourceId) {
-        Long direct = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM bdp_feature_meta WHERE datasource_id = ? OR sink_datasource_id = ?",
-                Long.class, datasourceId, datasourceId);
-        List<String> lookups = jdbcTemplate.queryForList("""
-                SELECT lookup_datasource_ids FROM bdp_feature_meta
-                WHERE environment_id = ? AND lookup_datasource_ids IS NOT NULL
-                """, String.class, environmentId);
-        return Objects.requireNonNull(direct) + lookups.stream()
-                .filter(json -> jsonArrayContainsLong(json, datasourceId)).count();
+    private List<DatasourceImpactedConsumer> findFeatureConsumers(Long environmentId, Long datasourceId) {
+        return jdbcTemplate.query("""
+                SELECT id, feature_code, feature_name, status, lifecycle_stage,
+                       datasource_id, sink_datasource_id, lookup_datasource_ids
+                FROM bdp_feature_meta
+                WHERE environment_id = ?
+                ORDER BY id
+                """, rs -> {
+            List<DatasourceImpactedConsumer> matches = new ArrayList<>();
+            while (rs.next()) {
+                Long srcId = rs.getObject("datasource_id", Long.class);
+                Long sinkId = rs.getObject("sink_datasource_id", Long.class);
+                String lookups = rs.getString("lookup_datasource_ids");
+                if (Objects.equals(datasourceId, srcId)
+                        || Objects.equals(datasourceId, sinkId)
+                        || jsonArrayContainsLong(lookups, datasourceId)) {
+                    String stage = rs.getString("lifecycle_stage");
+                    String state = (stage != null && !stage.isBlank())
+                            ? stage
+                            : featureStatusName(rs.getInt("status"));
+                    matches.add(new DatasourceImpactedConsumer(
+                            "FEATURE",
+                            rs.getLong("id"),
+                            rs.getString("feature_code"),
+                            rs.getString("feature_name"),
+                            state
+                    ));
+                }
+            }
+            return matches;
+        }, environmentId);
     }
 
-    private record JobBinding(long id, String status, Long attempt) {}
+    private static String featureStatusName(int status) {
+        return switch (status) {
+            case 1 -> "ONLINE";
+            case 2 -> "FAILED";
+            case 3 -> "DISABLED";
+            default -> "PENDING_LOAD";
+        };
+    }
+
+    private List<DatasourceImpactedConsumer> findJobConsumers(Long environmentId, Long datasourceId) {
+        return jdbcTemplate.query("""
+                SELECT id, job_code, job_name, status, datasource_ids_json, sink_ids_json
+                FROM bdp_compute_job
+                WHERE environment_id = ?
+                ORDER BY id
+                """, rs -> {
+            List<DatasourceImpactedConsumer> matches = new ArrayList<>();
+            while (rs.next()) {
+                if (jsonArrayContainsLong(rs.getString("datasource_ids_json"), datasourceId)
+                        || jsonArrayContainsLong(rs.getString("sink_ids_json"), datasourceId)) {
+                    matches.add(new DatasourceImpactedConsumer(
+                            "STREAMING_JOB",
+                            rs.getLong("id"),
+                            rs.getString("job_code"),
+                            rs.getString("job_name"),
+                            rs.getString("status")
+                    ));
+                }
+            }
+            return matches;
+        }, environmentId);
+    }
+
+    private record JobBinding(long id, String code, String name, String status, Long attempt) {}
 
     /** Current reads, in job -> attempt lock order. A new launch rechecks its sources before submission. */
     private void checkJobStatusChange(long environmentId, long datasourceId, Integer version, String nextStatus) {
         List<JobBinding> jobs = jdbcTemplate.query("""
-                SELECT id, status, active_attempt_id, datasource_ids_json, sink_ids_json
+                SELECT id, job_code, job_name, status, active_attempt_id, datasource_ids_json, sink_ids_json
                 FROM bdp_compute_job WHERE environment_id=? ORDER BY id FOR UPDATE
                 """, rs -> {
             List<JobBinding> matches = new ArrayList<>();
             while (rs.next()) {
                 if (jsonArrayContainsLong(rs.getString("datasource_ids_json"), datasourceId)
                         || jsonArrayContainsLong(rs.getString("sink_ids_json"), datasourceId)) {
-                    matches.add(new JobBinding(rs.getLong("id"), rs.getString("status"),
+                    matches.add(new JobBinding(
+                            rs.getLong("id"),
+                            rs.getString("job_code"),
+                            rs.getString("job_name"),
+                            rs.getString("status"),
                             rs.getObject("active_attempt_id", Long.class)));
                 }
             }
@@ -1435,28 +1498,52 @@ public class DatasourceService implements com.bdp.common.spi.VerifiedDatasourceR
                     "Review the referenced datasource before changing its status", 409);
         }
         if (BdpDatasourceEntity.STATUS_ACTIVE.equals(nextStatus)) return;
+        List<DatasourceImpactedConsumer> blocking = new ArrayList<>();
         for (JobBinding job : jobs) {
             // An old job can have no attempt. A missing current attempt or an unknown state
-            // is not evidence that processing stopped. Never expose job IDs to an asset editor.
-            if (!Set.of("CANCELED", "FAILED", "FINISHED", "CREATED").contains(job.status())
-                    || hasUnresolvedAttempt(environmentId, job)) {
-                throw new BdpException("DATASOURCE_JOB_IN_USE",
-                        "Reconcile the active or uncertain compute job before deactivating this asset", 409);
+            // is not evidence that processing stopped.
+            boolean terminalJob = Set.of("CANCELED", "FAILED", "FINISHED", "CREATED").contains(job.status());
+            String unresolvedState = unresolvedAttemptState(environmentId, job);
+            if (!terminalJob || unresolvedState != null) {
+                blocking.add(new DatasourceImpactedConsumer(
+                        "STREAMING_JOB",
+                        job.id(),
+                        job.code(),
+                        job.name(),
+                        !terminalJob ? job.status() : unresolvedState
+                ));
             }
+        }
+        if (!blocking.isEmpty()) {
+            throw new BdpException("DATASOURCE_JOB_IN_USE",
+                    "Reconcile the active or uncertain compute job before deactivating this asset",
+                    409,
+                    Map.of("consumers", blocking));
         }
     }
 
-    private boolean hasUnresolvedAttempt(long environmentId, JobBinding job) {
+    private String unresolvedAttemptState(long environmentId, JobBinding job) {
         var attempts = jdbcTemplate.queryForList("""
                 SELECT id, status FROM bdp_job_submission_attempt
                 WHERE environment_id=? AND job_id=?
                   AND (id=? OR status NOT IN ('CANCELED','FAILED','FINISHED','LEGACY_MIGRATED'))
                 FOR UPDATE
                 """, environmentId, job.id(), job.attempt());
-        if (job.attempt() == null) return !attempts.isEmpty();
-        return attempts.size() != 1
-                || ((Number) attempts.get(0).get("id")).longValue() != job.attempt()
-                || !Set.of("CANCELED", "FAILED", "FINISHED", "LEGACY_MIGRATED").contains(attempts.get(0).get("status"));
+        if (job.attempt() == null) {
+            return attempts.isEmpty() ? null : String.valueOf(attempts.get(0).get("status"));
+        }
+        if (attempts.size() == 1
+                && ((Number) attempts.get(0).get("id")).longValue() == job.attempt()
+                && Set.of("CANCELED", "FAILED", "FINISHED", "LEGACY_MIGRATED").contains(attempts.get(0).get("status"))) {
+            return null;
+        }
+        for (var row : attempts) {
+            String st = String.valueOf(row.get("status"));
+            if (!Set.of("CANCELED", "FAILED", "FINISHED", "LEGACY_MIGRATED").contains(st)) {
+                return st;
+            }
+        }
+        return "UNKNOWN";
     }
 
     private long countJobReferences(Long environmentId, Long datasourceId) {
