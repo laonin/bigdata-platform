@@ -51,6 +51,7 @@ async function review(lang,width){
   };
   let current=currentDraft;
   await ctx.addInitScript(lang=>{
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
     localStorage.setItem('bdp.console.locale',lang);
     window.copies=[];
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{

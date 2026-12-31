@@ -59,6 +59,7 @@ async function review(lang,width,manual=false){
     '/clusters':[], '/cluster-plugins':[], '/auth/csrf':{},'/features':[], '/jobs':[job],
   };
   await ctx.addInitScript(lang=>{
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
     localStorage.setItem('bdp.console.locale',lang);
   },lang);
   ctx.setDefaultTimeout(10000);

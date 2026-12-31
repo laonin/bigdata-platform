@@ -53,6 +53,7 @@ async function setup(locale,width){
   ctx.setDefaultTimeout(9000);
   ctx.on('page',p=>p.on('pageerror',error=>errors.push(error.message)));
   await ctx.addInitScript(([locale,width])=>{
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
     if(!localStorage.getItem('bdp.console.locale'))localStorage.setItem('bdp.console.locale',locale);
     localStorage.setItem('bdp-theme',width===375?'dark':'light');
   },[locale,width]);
