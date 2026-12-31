@@ -1,7 +1,8 @@
 import {JobDiagnostic} from './JobDiagnostic';
 import {matchesJob,jobState,jobStateKey} from '../utils/jobSearch';
 import {JobTime} from '../components/JobTime';
-import {capacity,collect,sample,probeSignals,healthGroup,type Sample} from './measurements';
+import {probeCopy} from './probeCopy';
+import {assessProbes,capacity,collect,probeSignals,healthGroup,type Sample} from './measurements';
 import React,{useEffect,useMemo,useState} from 'react';
 import { RefreshCw, ExternalLink, ChevronRight, ChevronDown, Lock, Puzzle, Search } from 'lucide-react';
 import {usePermission} from '../security/PermissionGate';
@@ -133,22 +134,36 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   onInspectOne,
   onNavigate,
 }) => {
-  const { t, formatNumber, formatDateTime, formatTime } = useI18n();
+  const { t, locale, formatNumber, formatDateTime, formatTime } = useI18n();
+  const copy=probeCopy[locale];
   const [expandedCode, setExpandedCode] = useState<string | null>(null);
   const [probingCode, setProbingCode] = useState<string | null>(null);
   const [spiOpen, setSpiOpen] = useState(false);
   const [latencyHistory, setLatencyHistory] = useState<Sample[]>([]);
 
+  // Re-evaluate at the next age boundary even with polling disabled. Never trigger a probe here.
+  const [clockTick,tick]=useState(0);
+  const {rows,average:observation,included,excluded,nextChange}=useMemo(
+    ()=>assessProbes(components,Date.now()),[components,clockTick,active]);
+  useEffect(()=>{
+    if(!active)return;
+    const refresh=()=>tick(value=>value+1);
+    const timer=Number.isFinite(nextChange)
+      ?window.setTimeout(refresh,Math.min(2_147_483_647,Math.max(1,nextChange-Date.now()))):undefined;
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{window.clearTimeout(timer);document.removeEventListener('visibilitychange',refresh)};
+  },[active,nextChange,clockTick]);
+
   // Sort strictly without collapsing multiple clusters of the same componentType!
   const sortedComponents = useMemo(() => {
-    return [...components].sort((a, b) => {
+    return [...rows].sort((a, b) => {
       const diff = statusPriority(a.status) - statusPriority(b.status);
       if (diff !== 0) return diff;
       const orderDiff = (COMPONENT_ORDER[a.componentType] ?? 50) - (COMPONENT_ORDER[b.componentType] ?? 50);
       if (orderDiff !== 0) return orderDiff;
       return a.instanceCode.localeCompare(b.instanceCode);
     });
-  }, [components]);
+  }, [rows]);
 
   const {grants}=usePermission();
   const countsReady = initialized && !loadError;
@@ -192,11 +207,10 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
   const visible=matches.filter(c=>filter==='all'||healthGroup(c.status)===filter)
     .sort((a,b)=>order==='jobs'?associations.get(b.instanceCode)!.links.length-associations.get(a.instanceCode)!.links.length:
       order==='name'?a.displayName.localeCompare(b.displayName):0);
-  const timed=visible.some(c=>c.latencyMs>0 && Number.isFinite(Date.parse(c.checkedAt)));
+  const timed=visible.some(c=>c.timed);
   const hasProbe=visible.some(c=>Number.isFinite(Date.parse(c.checkedAt)));
-  const observation=useMemo(()=>sample(components.filter(c=>c.latencyMs>0)),[components]);
   useEffect(()=>{setLatencyHistory(prev=>collect(prev,observation));},[observation]);
-  const slotInfo=capacity(components.filter(c=>c.componentType==='FLINK'));
+  const slotInfo=capacity(rows.filter(c=>c.componentType==='FLINK'));
   const byFailure=(a:ComputeJob,b:ComputeJob)=>Number(jobState(b)==='FAILED')-Number(jobState(a)==='FAILED');
   const scopeReady = jobsReady && (!jobScope || (countsReady && showImpact && associations.has(jobScope)));
   const scoped = !scopeReady ? [] : jobScope ? associations.get(jobScope)!.links : jobs;
@@ -312,6 +326,13 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
         };
     }
   };
+  const probeLabel=(row:typeof rows[number])=>{
+    if(row.freshness==='recent')return renderStatusMeta(row.status).text;
+    if(row.freshness==='undated' && row.recordedStatus==='UNKNOWN' && !row.checkedAt)return copy.never;
+    return copy[row.freshness];
+  };
+  const exclusions=(Object.keys(excluded) as (keyof typeof excluded)[])
+    .filter(key=>excluded[key]>0).map(key=>copy[key]+' '+excluded[key]).join(' · ');
   const sparkPoints = latencyHistory.length>1 && observation ? latencyHistory.map(s=>s.ms) : [];
   const sparkMax = Math.max(...sparkPoints, 10);
   const sparkMin = Math.min(...sparkPoints, 0);
@@ -329,7 +350,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
         <button aria-pressed={view==='flow'} onClick={()=>switchView('flow')}>{t('ux.flowView')}</button>
         {showJobs && <button aria-pressed={view==='jobs'} onClick={()=>switchView('jobs')}>{t('ux.watch')}</button>}
       </div>
-      <span role="status">{lastUpdatedAt?t('ux.pageRead',{time:formatTime(lastUpdatedAt)}):'—'}</span>
+      <span role="status">{lastUpdatedAt?copy.read+' '+formatTime(lastUpdatedAt):'—'}</span>
       {showJobs && <span data-testid="ops-jobs-read">{t('ux.jobsRead',{time:jobsReady && jobsState.readAt?formatTime(jobsState.readAt):'—'})}</span>}
       <label title={t('ops.cachedReadOnlyHint')}><input type="checkbox" checked={autoRefresh} onChange={onToggleAutoRefresh}/> {t('ux.autoCheck')}</label>
       {canProbe && <button className="ops-probe" data-testid="ops-hero-refresh" disabled={probingAll||!!probingCode||loading}
@@ -352,10 +373,16 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
           key==='all'?matches.length:matches.filter(c=>healthGroup(c.status)===key).length}</strong>
         </button>)}
         {slotInfo&&<div>{t('ops.flinkSlotsTitle')}<strong data-testid="slot-capacity">{(slotInfo.used??'—')+'/'+slotInfo.total}</strong></div>}
-        {observation&&<div>{t('ux.meanCheck')}<strong>{formatNumber(observation.ms)+' ms'}
+        {countsReady&&observation&&<div data-testid="ops-mean">{t('ux.meanCheck')} · {included}/{rows.length}<strong>{formatNumber(observation.ms)+' ms'}
           {sparkPoints.length>1 && <svg data-testid="latency-trend" width="74" height="24" viewBox="0 0 120 38" aria-hidden><path d={sparkLinePath} fill="none" stroke="currentColor" strokeWidth="2"/></svg>}
         </strong></div>}
       </div>
+      {countsReady && rows.some(row=>row.freshness!=='undated') &&
+        <details className="text-xs text-[var(--ws-muted)] py-1" data-testid="probe-scope">
+          <summary className="cursor-pointer w-fit py-1">{copy.scope} · {copy.rule}</summary>
+          <p className="pb-1">{copy.explanation}</p>
+          {!!exclusions&&<p className="pb-1">{copy.excluded} · {exclusions}</p>}
+        </details>}
       <div className="ops-search ops-filters"><Search size={15}/><input type="search" aria-label={t('ux.lookup')} placeholder={t('ux.lookup')} value={query} onChange={e=>setQuery(e.target.value)}/>
         {showJobs && !showImpact && <span>{t('ux.incompleteLink')}</span>}
         {showImpact&&<select aria-label={t('ux.jobCount')} value={binding} onChange={e=>setBinding(e.target.value)}>
@@ -382,7 +409,6 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
         {!visible.length && !loadError && <p className="p-5">{t(!initialized || loading?'common.loading':components.length?'ux.noMatch':'ops.emptyComponents')}</p>}
         {visible.map((comp,index)=>{
               const isExpanded = expandedCode === comp.instanceCode;
-              const statusMeta = renderStatusMeta(comp.status);
               const webUi = resolveDynamicWebUi(comp, clusters);
               const blockedRemote = webUi ? isRemoteBlockedLocalUrl(webUi.url) : false;
               const metricEntries = Object.entries(comp.metrics || {});
@@ -396,9 +422,9 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
           </h3>}<article data-testid={'component-row-'+comp.instanceCode}>
             <button id={origin} aria-expanded={isExpanded} className="ops-record" onClick={()=>setExpandedCode(isExpanded?null:comp.instanceCode)}>
               <span>{isExpanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}<b>{comp.displayName}</b> <code>{comp.instanceCode}</code></span>
-              <span data-group={healthGroup(comp.status)}>{statusMeta.text}</span>
-              {timed&&<span><span className="compact-label">{t('ux.latency')} </span>{comp.latencyMs>0&&Number.isFinite(Date.parse(comp.checkedAt))?formatNumber(comp.latencyMs)+' ms':'—'}</span>}
-              {hasProbe&&<time><span className="compact-label">{t('ux.regProbe')} </span>{Number.isFinite(Date.parse(comp.checkedAt))?formatTime(comp.checkedAt):'—'}</time>}
+              <span data-group={healthGroup(comp.status)}>{probeLabel(comp)}</span>
+              {timed&&<span><span className="compact-label">{t('ux.latency')} </span>{comp.timed?formatNumber(comp.latencyMs)+' ms':'—'}</span>}
+              {hasProbe&&<time><span className="compact-label">{t('ux.regProbe')} </span>{comp.freshness==='undated'?'—':comp.freshness==='recent'?formatTime(comp.checkedAt):formatDateTime(comp.checkedAt)}</time>}
               {showImpact&&<span className="ops-linked" data-failures={failures>0}>
                 {links.length?t('ux.linkedState',{count:links.length,failed:failures}):<><span className="compact-label">{t('ux.jobCount')} </span>0</>}
               </span>}
@@ -430,6 +456,10 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">{t('ops.detailCheckedAt')}</div>
                           <div className="text-xs font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
                             {Number.isFinite(Date.parse(comp.checkedAt))?formatDateTime(comp.checkedAt):'—'}
+                            {comp.freshness!=='recent' && <p>{copy.prior} · {renderStatusMeta(comp.recordedStatus).text}
+                              {comp.freshness!=='undated' && Number.isFinite(comp.latencyMs) && comp.latencyMs>=0 && ' · '+formatNumber(comp.latencyMs)+' ms'}
+                            </p>}
+                            {comp.freshness==='recent' && !comp.timed && <p>{copy.untimed}</p>}
                           </div>
                         </div>
                       </div>
@@ -438,7 +468,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
                         <span className="font-semibold text-slate-500 dark:text-slate-400 mr-2">
                           {t('ops.detailMessage')}:
                         </span>
-                        {describe(comp)}
+                        {describe({...comp,status:comp.recordedStatus})}
                         {!!signals.length && <details className="mt-2">
                           <summary className="cursor-pointer">{t('ux.safeDetail')}</summary>
                           <code>{signals.join(' · ')}</code>
@@ -561,7 +591,7 @@ export const ClusterOpsPage: React.FC<ClusterOpsPageProps> = ({
       </div>):<p className="p-5">{t('ux.unlinked')}</p>}
       <div className="ops-context">
         {sortedComponents.map(c=><button key={c.instanceCode} className="ops-link" onClick={()=>{reset();setView('components');setExpandedCode(c.instanceCode);
-          requestAnimationFrame(()=>document.getElementById('instance-'+c.instanceCode)?.focus());}}>{c.componentType} / {c.instanceCode} · {renderStatusMeta(c.status).text}</button>)}
+          requestAnimationFrame(()=>document.getElementById('instance-'+c.instanceCode)?.focus());}}>{c.componentType} / {c.instanceCode} · {probeLabel(c)}</button>)}
       </div>
       <div className="ops-context">
         {mayOpen(grants,'datasources') && <button className="ops-link" onClick={()=>onNavigate('datasources')}>{t('ops.statDatasources')} {stats.datasources ?? '—'}</button>}

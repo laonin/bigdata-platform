@@ -21,6 +21,6 @@ assert.equal(await unknown.getAttribute('aria-pressed'),'true');assert(await qaK
 await page.route('**/api/v1/jobs',r=>r.fulfill({status:503,json:{success:false,message:'QA unavailable'}}));
 await goto48(375,'zh-TW');assert.equal(await page.locator('.ops-linked').count(),0);console.log('unloaded links hidden');
 await page.unroute('**/api/v1/jobs');
-await page.route('**/api/v1/ops/components',async r=>{const res=await r.fetch(),data=await res.json();for(const c of data.data){c.checkedAt='2026-12-30T05:00:00Z';c.latencyMs=27;if(c.componentType==='FLINK'){c.status='UP';c.metrics={slotsTotal:96,slotsAvailable:30}}}return r.fulfill({json:data})});
+await page.route('**/api/v1/ops/components',async r=>{const res=await r.fetch(),data=await res.json();for(const c of data.data){c.checkedAt=new Date().toISOString();c.latencyMs=27;if(c.componentType==='FLINK'){c.status='UP';c.metrics={slotsTotal:96,slotsAvailable:30}}}return r.fulfill({json:data})});
 await goto48(390,'ja');assert.equal(await page.getByTestId('slot-capacity').innerText(),'66/96');assert.match(await page.locator('.ops-summary').innerText(),/27 ms/);await shot('r48-samples');console.log('capacity and probe visible');
 }

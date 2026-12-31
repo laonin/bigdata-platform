@@ -50,3 +50,32 @@ export function probeSignals(message?:string) {
   ];
   return known.filter(token=>message?.toLowerCase().includes(token.toLowerCase()));
 }
+
+// Presentation budget, not a server SLA. Background probing is optional and defaults
+// to a 60 s delay *after* the previous sweep. Polling the cache does not renew a check.
+export const probeWindowMs=180_000;
+const maxClockLeadMs=5_000;
+type Exclusion='undated'|'stale'|'ahead'|'untimed';
+
+export function assessProbes(reports:ComponentHealthReport[],now:number) {
+  const excluded:Record<Exclusion,number>={undated:0,stale:0,ahead:0,untimed:0};
+  const measured:ComponentHealthReport[]=[];
+  let nextChange=Infinity;
+  const rows=reports.map(report=>{
+    const at=Date.parse(report.checkedAt);
+    const freshness:Exclude<Exclusion,'untimed'>|'recent'=!Number.isFinite(at)?'undated':
+      at>now+maxClockLeadMs?'ahead':now-at>probeWindowMs?'stale':'recent';
+    const timed=Number.isFinite(report.latencyMs)&&report.latencyMs>=0;
+    if(freshness==='recent'){
+      nextChange=Math.min(nextChange,at+probeWindowMs+1);
+      if(timed)measured.push(report);
+      else excluded.untimed++;
+    }else{
+      if(freshness==='ahead')nextChange=Math.min(nextChange,at-maxClockLeadMs);
+      excluded[freshness]++;
+    }
+    return {...report,recordedStatus:report.status,status:freshness==='recent'?report.status:'UNKNOWN',
+      freshness,timed:timed&&freshness==='recent'} as const;
+  });
+  return {rows,excluded,nextChange,included:measured.length,average:sample(measured)};
+}
