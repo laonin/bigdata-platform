@@ -1,25 +1,26 @@
 import { useState, useEffect } from 'react';
 import { offlineApi } from '../../api/offline';
 import { useI18n } from '../../i18n/I18nContext';
-import type { Source, Task, Table } from './model';
+import type { Source, Task, Table, Lineage } from './model';
 
-export function PublishReview({task,sources,lineage}:{task:Task;sources:Source[];lineage:boolean}) {
+export function PublishReview({task,sources,lineage,analysis}:{task:Task;sources:Source[];lineage:boolean;analysis?:Lineage}) {
   const {t,formatDateTime}=useI18n();
   const draft=task.draft;
   const sql=draft.type.endsWith('_SQL');
   const source=sources.find(s=>s.id===draft.datasourceId && s.type===draft.type);
   const [times,setTimes]=useState<number[]>();
-  const [tables,setTables]=useState<{inputs:Table[];outputs:Table[];warnings:string[]}|null>();
+  const [loaded,setTables]=useState<{inputs:Table[];outputs:Table[];warnings:string[]}|null>();
+  const tables=analysis ?? loaded;
   useEffect(()=>{
     let live=true;
     offlineApi.preview(draft,Date.now()).then(({fires})=>{
       if(live)setTimes(fires.filter(Number.isSafeInteger).slice(0,2));
     }).catch(()=>{if(live)setTimes([])});
-    if(sql && lineage)offlineApi.lineage(task).then(result=>{
+    if(sql && lineage && !analysis)offlineApi.lineage(task).then(result=>{
       if(live)setTables(result);
     }).catch(()=>{if(live)setTables(null)});
     return ()=>{live=false};
-  },[draft,task,sql,lineage]);
+  },[draft,task,sql,lineage,analysis]);
   const local=Intl.DateTimeFormat().resolvedOptions().timeZone;
   const formatter=new Intl.DateTimeFormat('en',{timeZone:local,timeZoneName:'longOffset'});
   const offset=(ms:number)=>formatter.formatToParts(ms).find(part=>part.type==='timeZoneName')?.value;

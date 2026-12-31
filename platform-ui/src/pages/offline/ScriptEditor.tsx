@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { basicSetup } from 'codemirror';
 import { isolateHistory } from '@codemirror/commands';
-import { EditorState } from '@codemirror/state';
+import { Annotation, EditorState, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { sql, MySQL } from '@codemirror/lang-sql';
 import { python } from '@codemirror/lang-python';
@@ -23,6 +23,9 @@ const words:Record<string,string>={
 export type EditorRangeReader=()=>{from:number;to:number;text:string}|null|undefined;
 export type ReplaceSelection=(original:string, edit:{from:number;to:number;insert:string})=>boolean;
 export type ReturnToEditor=(range?:{from:number;to:number})=>void;
+// Loading a revision synchronizes the view. Only local edits invalidate the draft's lineage.
+const syncDraft = Annotation.define<boolean>();
+
 export function ScriptEditor({replaceSelection,returnToEditor,value,type,change,schema,readOnly,report,cursorKey,cursors,actions,rangeReader}: {
   replaceSelection?:{current:ReplaceSelection|null};
   returnToEditor?:{current:ReturnToEditor|null};
@@ -55,7 +58,9 @@ export function ScriptEditor({replaceSelection,returnToEditor,value,type,change,
       basicSetup,language,isDark ? oneDark : [],EditorState.readOnly.of(readOnly),
       EditorView.updateListener.of(update => {
         if (update.selectionSet || update.docChanged) setSelected(!update.state.selection.main.empty);
-        if (!readOnly && update.docChanged) listener.current(update.state.doc.toString());
+        if (!readOnly && update.transactions.some(tr=>tr.docChanged && !tr.annotation(syncDraft))) {
+          listener.current(update.state.doc.toString());
+        }
       }),
     ]});
     const caret=cursors.get(cursorKey);
@@ -119,7 +124,11 @@ export function ScriptEditor({replaceSelection,returnToEditor,value,type,change,
   useEffect(() => {
     const editor = view.current;
     if (editor && editor.state.doc.toString() !== value) {
-      editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:value}});
+      editor.dispatch({
+        changes:{from:0,to:editor.state.doc.length,insert:value},
+        selection:{anchor:0},
+        annotations:[syncDraft.of(true),Transaction.addToHistory.of(false)],
+      });
     }
   }, [value]);
   async function formatDocument() {

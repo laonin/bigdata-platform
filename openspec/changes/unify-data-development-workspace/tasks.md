@@ -222,3 +222,5 @@
 - [x] R200 快照後與提交前重核環境、來源、輸出及 Flink 設定，驗證交易保護及四語拒絕路徑。見 docs/ux-review/r200/matrix.md。
 
 - [x] R206 補齊設計最後核對與服務首次讀取之間的版本保護，見 docs/ux-review/r206/matrix.md。
+
+- [x] QA204 C32 區分載入與編輯、驗證血緣核對及歷史複製，見 docs/ux-review/qa204-c32/matrix.md。

@@ -37,7 +37,7 @@ function QueryValue({value,labels}:{value:string|null;labels:typeof previewCopy[
   </details>;
 }
 
-interface Buffer { key:number; task:Task; dirty:boolean; checked?:boolean }
+interface Buffer { key:number; task:Task; dirty:boolean; checked?:boolean; needsLineage?:boolean }
 export interface Recovery {scope:string;actor:string;id:number;buffers:Buffer[];selected:number}
 type Review = {key:number} & (
   {kind:'preview'; script:string; fires:number[]} | {kind:'lineage'; result:Lineage} | {kind:'versions'; list:Version[]}
@@ -154,7 +154,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
   const [business,setBusiness] = useState(() => utcInput(Date.now()));
   const [review,setReview] = useState<Review>();
   const [version,setVersion] = useState(0);
-  const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>; trial?:boolean; ignoreSelection?:boolean; wholeAck?:boolean; retry?:boolean; binding?:string; publish?:boolean}>();
+  const [confirm,setConfirm] = useState<{title:string; task:Task; ok:()=>Promise<unknown>; trial?:boolean; ignoreSelection?:boolean; wholeAck?:boolean; retry?:boolean; binding?:string; publish?:boolean; analysis?:Lineage}>();
   const [newFolder,setNewFolder] = useState<{parentId:number;name:string}>();
   const [runId,setRunId] = useState(0);
   const replaceSelection=useRef<ReplaceSelection|null>(null);
@@ -371,7 +371,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     if(item){opened.current=target;open(item);}
   },[target,data.tasks,recovering]);
   function change(next:Task) {
-    setBuffers(prev => prev.map(b => b.key === selected ? {...b,task:next,dirty:true} : b));
+    setBuffers(prev => prev.map(b => b.key === selected ? {...b,task:next,dirty:true,needsLineage:undefined} : b));
   }
   function patch(draft:Partial<Draft>) {
     if (task) change({...task,draft:{...task.draft,...draft}});
@@ -441,6 +441,10 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     return () => { window.removeEventListener('bdp-before-leave',guard); window.removeEventListener('beforeunload',warn); window.removeEventListener('keydown',key); };
   },[dirty,t]);
 
+  function requireLineage(task:Task) {
+    // A late preflight or rejection must never invalidate a different buffer or a new revision.
+    setBuffers(prev=>prev.map(b=>b.task===task ? {...b,needsLineage:true} : b));
+  }
   function action(task:Task, type:'publish'|'pause'|'resume'|'testrun') {
     if (type==='testrun') {
       const intent=JSON.stringify([storageKey,task.id,task.revision,task.draft.type,task.draft.datasourceId]);
@@ -484,7 +488,12 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       try {
         await api.action(task,type);
       } catch(error) {
-        if(type!=='publish' || !(error instanceof ApiError) || error.status!==409 || error.code!=='STALE_REVISION') throw error;
+        if(type!=='publish' || !(error instanceof ApiError)) throw error;
+        if(error.status===400 && error.code==='LINEAGE_CONFIRMATION_REQUIRED'){
+          requireLineage(task);
+          return false;
+        }
+        if(error.status!==409 || error.code!=='STALE_REVISION') throw error;
         setStalePublish({id:task.id,revision:task.revision});
         await data.refresh();
         if(viewIdentity.current===origin)setCompareId(task.id);
@@ -493,7 +502,19 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
       const saved = (await api.tasks()).find(x => x.id === task.id);
       if (saved) setBuffers(prev => prev.map(b => b.task.id===task.id && !b.dirty ? {...b,task:saved} : b));
     };
-    setConfirm({title:t(`off.${type}`),task,ok,publish:type==='publish'});
+    const request={title:t(`off.${type}`),task,ok,publish:type==='publish'};
+    if(request.publish && !task.draft.confirmed && has('scheduler:lineage:view')){
+      // Reuse the existing review request. Only a clean AST can bypass manual review (TaskService).
+      void data.execute(async()=>{
+        const analysis=await api.lineage(task);
+        if(analysis.confidence!=='AST' || analysis.warnings.length || analysis.added.length ||
+           analysis.removed.length || Object.keys(analysis.multiple).length){
+          requireLineage(task);
+        }else if(viewIdentity.current===origin)setConfirm({...request,analysis});
+      },false);
+      return;
+    }
+    setConfirm(request);
   }
   function remove(task:Task) {
     setConfirm({title:t('common.delete'),task,ok:async () => {
@@ -540,6 +561,9 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
     if(!task.draft.script.trim()) errors.script=t('ux.needScript');
   }
   const unavailable=invalidSource || source?.availability==='UNMAPPED';
+  const needsLineage=!!task && !latest && (current?.needsLineage ||
+    (!task.draft.confirmed && !task.draft.type.endsWith('_SQL')));
+  const canReview=editable && act('scheduler:lineage:view') && act('scheduler:lineage:manage');
   const persisted = !!task?.id && !current?.dirty && !latest;
   const savedTask=data.tasks.find(item=>item.id===task?.id);
   const binding=JSON.stringify([source?.id,source?.type,source?.physicalClusterId,source?.database]);
@@ -637,7 +661,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
               disabled={!persisted || data.busy || unavailable} onClick={() => action(task,'testrun')}><Play size={14}/>{task.draft.type.endsWith('_SQL')?runLabels.whole:t('off.run')}</button>}
             {act('scheduler:lineage:view') && <button className="bd-btn" disabled={data.busy} onClick={() => inspect(task,'lineage')}>
               <GitBranch size={14}/>{t('off.lineage')}</button>}
-            {act('scheduler:task:publish') && <button className="bd-btn" disabled={publishBlocked || !persisted || data.busy || unavailable}
+            {act('scheduler:task:publish') && <button className="bd-btn" disabled={publishBlocked || needsLineage || !persisted || data.busy || unavailable}
               onClick={() => action(task,'publish')}><UploadCloud size={14}/>{t('off.publish')}</button>}
             {!!task.id && <button ref={popup} className="bd-btn bd-more" aria-label={t('common.more')} aria-expanded={more}
               onClick={()=>setMore(!more)}><Ellipsis size={16}/></button>}
@@ -649,7 +673,20 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
             </div>
           </div>
           <div className="bd-edit-note">
-            {(!persisted||unavailable) && (act('scheduler:task:testrun')||act('scheduler:task:publish')) && (
+            {needsLineage && act('scheduler:task:publish') && <span role="status" data-testid="lineage-required">
+              {canReview ? {
+                'zh-TW':'發佈前請先識別血緣，核對上游任務後儲存草稿。',
+                'zh-CN':'发布前请先识别血缘，核对上游任务后保存草稿。',
+                en:'Analyze lineage, confirm upstream tasks and save the draft before publishing.',
+                ja:'公開前にリネージを解析し、上流タスクを確認して下書きを保存してください。'
+              }[locale] : {
+                'zh-TW':'請由有權編輯及確認血緣的成員核對並儲存，再載入最新版發佈。',
+                'zh-CN':'请由有权编辑及确认血缘的成员核对并保存，再加载最新版发布。',
+                en:'Ask an authorized editor to confirm lineage and save. Load the latest revision before publishing.',
+                ja:'権限のある編集者にリネージの確認と保存を依頼し、最新版を読み込んでから公開してください。'
+              }[locale]}
+            </span>}
+            {(!persisted||unavailable) && (!needsLineage||unavailable) && (act('scheduler:task:testrun')||act('scheduler:task:publish')) && (
               unavailable&&!invalidSource?<button className="ops-link" data-testid="execution-help" onClick={()=>{
                 setFocused(false);setSection('basic');reveal(selected);
                 requestAnimationFrame(()=>{
@@ -811,7 +848,13 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
           <SettingsDiff before={history.snapshot} after={task.draft} catalog={data}/>
           <details><summary>{t('common.details')}</summary><pre>{JSON.stringify({...history.snapshot,script:undefined},null,2)}</pre></details>
           {editable && <button className="bd-btn" onClick={() => {
-            if (!current?.dirty || window.confirm(t('off.unsaved'))) {change({...task,draft:history.snapshot});dismiss();}
+            if (!current?.dirty || window.confirm(t('off.unsaved'))) {
+              // A published version is immutable. Its prior review does not certify a different draft.
+              if(JSON.stringify(task.draft)!==JSON.stringify(history.snapshot)){
+                change({...task,draft:{...history.snapshot,confirmed:false}});
+              }
+              dismiss();
+            }
           }}>{t('off.restore')}</button>}
         </> : t('off.empty')}
       </WorkbenchDrawer>)}
@@ -823,7 +866,7 @@ export default function Studio({data,actor,storageKey,datasources,target,find,re
         if(discard) removeTab(discard);
       }}/>
     <ConfirmDialog open={!!confirm} title={confirm?.title ?? ''} description={confirm?.publish ?
-      <PublishReview key={confirm.task.id+':'+confirm.task.revision} task={confirm.task} sources={data.sources} lineage={has('scheduler:lineage:view')}/> :
+      <PublishReview analysis={confirm.analysis} key={confirm.task.id+':'+confirm.task.revision} task={confirm.task} sources={data.sources} lineage={has('scheduler:lineage:view')}/> :
       confirm?.trial ?
       <><strong className="block break-all" data-testid="saved-scope">{runLabels.draft} r{confirm.task.revision} · {confirm.task.code}</strong>
         {confirm.retry && <p role="alert">{words.wholeUnknown}</p>}
