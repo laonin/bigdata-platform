@@ -29,6 +29,12 @@ final class RunTelemetry {
                 run.id(),run.environmentId(),run.taskId(),run.versionNo(),number,dispatch,node,state,Math.max(0,elapsed)));
     }
 
+    static void quality(Run run, OutputStats stats) {
+        if (stats==null || stats.rule()==null || "PASS".equals(stats.outcome())) return;
+        committed(() -> LOG.warn("offline.quality traceId=run-{} env={} task={} version={} rule={} outcome={}",
+                run.id(),run.environmentId(),run.taskId(),run.versionNo(),stats.rule(),stats.outcome()));
+    }
+
     // 接管或樂觀更新失敗時交易會回滾，不能把未提交的派發或完成計入運維統計。
     private static void committed(Runnable action) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {

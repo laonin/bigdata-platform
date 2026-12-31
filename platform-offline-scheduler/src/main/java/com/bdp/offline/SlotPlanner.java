@@ -103,11 +103,11 @@ public class SlotPlanner {
                 runs.diagnoseWait(run,decision.mismatch());
                 continue;
             }
-            runs.move(run,decision.state(),decision.state()==SKIPPED?"UPSTREAM_FAILED":null,now,now);
+            runs.move(run,decision.state(),decision.reason(),now,now);
         }
     }
 
-    private record Decision(InstanceState state,boolean mismatch) {}
+    private record Decision(InstanceState state,boolean mismatch,String reason) {}
 
     private Decision dependencies(Run run,Draft draft,SlotAlignment.Diagnostics diagnostics) {
         boolean mismatch=false;
@@ -139,11 +139,11 @@ public class SlotPlanner {
             // 只接受本計畫指定的槽位。尚未分頁物化的上游不能被同時刻其他執行冒充。
             String slot = batch == null ? "CRON" :
                     batches.resolveSlot(run.environmentId(), batch, edge.upstreamId(), business);
-            record Result(String state, int version) {}
+            record Result(String state, int version, String reason) {}
             var states=db.query("""
-                select state,version_no from bdp_offline_task_instance where task_id=? and biz_time=?
+                select state,version_no,reason from bdp_offline_task_instance where task_id=? and biz_time=?
                 and slot=? and version_no>0
-                """,(rs,n)->new Result(rs.getString(1),rs.getInt(2)),edge.upstreamId(),business,slot);
+                """,(rs,n)->new Result(rs.getString(1),rs.getInt(2),rs.getString(3)),edge.upstreamId(),business,slot);
             // 先記錄未齊的槽位，避免遮蔽後續上游已知的失敗。
             if (states.isEmpty()) {
                 // Absent batch slots may simply be on the next page. Historical
@@ -156,11 +156,14 @@ public class SlotPlanner {
             Result result=states.get(0);
             if (expected!=null && expected!=result.version()) throw DependencyVersions.unverified();
             switch (valueOf(result.state())) {
-                case SUCCESS -> { /* 所有上游都成功才可釋放 */ }
-                case FAILED,KILLED,TIMEOUT,LOST,SKIPPED -> { return new Decision(SKIPPED,false); }
+                case SUCCESS -> {
+                    var stats=OutputStats.read(result.reason());
+                    if (stats!=null && stats.blocks()) return new Decision(SKIPPED,false,"UPSTREAM_QUALITY");
+                }
+                case FAILED,KILLED,TIMEOUT,LOST,SKIPPED -> { return new Decision(SKIPPED,false,"UPSTREAM_QUALITY".equals(result.reason())?"UPSTREAM_QUALITY":"UPSTREAM_FAILED"); }
                 default -> waiting=true;
             }
         }
-        return new Decision(waiting ? WAITING_DEPENDENCY : QUEUED,mismatch);
+        return new Decision(waiting ? WAITING_DEPENDENCY : QUEUED,mismatch,null);
     }
 }

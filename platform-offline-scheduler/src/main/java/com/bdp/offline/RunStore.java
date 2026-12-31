@@ -25,7 +25,10 @@ public class RunStore {
         """;
     record Run(long id,long taskId,int versionNo,String slot,Long batchId,long bizTime,InstanceState state,
                int attemptNo,long createdAt,long updatedAt,String reason,long environmentId,
-               Long firstDispatchAt,Long attemptStartedAt,Long attemptFinishedAt,boolean hiveInterrupted) {}
+               Long firstDispatchAt,Long attemptStartedAt,Long attemptFinishedAt,boolean hiveInterrupted) {
+        @com.fasterxml.jackson.annotation.JsonProperty("rowStats")
+        public OutputStats rowStats() { return state==SUCCESS ? OutputStats.read(reason) : null; }
+    }
     // Only the last attempt can determine the current outcome. No warning for undispatched cancellations.
     static final String INTERRUPTED="""
         (i.state='TIMEOUT' OR (i.state='KILLED' AND i.attempt_no>0)

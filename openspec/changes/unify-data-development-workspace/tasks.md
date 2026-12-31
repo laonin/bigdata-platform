@@ -228,3 +228,5 @@
 - [x] QA212 驗證關閉歷史抽屜後立即輸入、取消與明確覆蓋的焦點及草稿保護，見 docs/ux-review/qa212-draft/matrix.md。
 
 - [x] QA216 Graph 發佈閉環區分本次擬發佈與其他已發佈依賴，依權限引導修正，見 docs/ux-review/qa216-graph/matrix.md。
+
+- [x] QA220 #52 區分可信查詢與異動計數、無結果集及未知。只有已發佈版本明選品質規則才按其要求告警或阻擋依賴。見 docs/ux-review/qa220-stats/matrix.md。

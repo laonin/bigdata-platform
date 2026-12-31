@@ -179,7 +179,11 @@ public class DispatchLedger {
         InstanceState target=valueOf(response.path("status").asText());
         String reason=response.path("errorCode").asText("");
         if (!reason.matches("[A-Z0-9_]{0,100}")) reason="WORKER_ERROR";
-        if (target==SUCCESS) reason="affectedRows="+response.path("affectedRows").asLong();
+        if (target==SUCCESS) {
+            // Only a published snapshot can affect dependencies. Ignore mutable draft changes.
+            var rule=current.versionNo()>0 ? runs.draft(current).qualityRule() : null;
+            reason=OutputStats.receipt(response,rule);
+        }
         finish(attempt,target,reason,now);
     }
 
@@ -237,6 +241,7 @@ public class DispatchLedger {
         if (runs.move(run,target,reason,ready,now) && target!=RUNNING && target!=CANCEL_REQUESTED) {
             db.update("update bdp_offline_task_attempt set finished_at=?,summary=? where dispatch_id=? and finished_at is null",
                     now,reason,a.dispatchId());
+            if (target==SUCCESS) RunTelemetry.quality(run,OutputStats.read(reason));
             RunTelemetry.attempt(run,run.attemptNo(),a.dispatchId(),a.worker(),target,now-a.started());
         }
     }

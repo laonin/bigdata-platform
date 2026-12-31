@@ -1,3 +1,4 @@
+import {quality,qualityLabel} from './quality';
 import {slotWait,waitingOffSchedule} from './slotWait';
 import { useI18n } from '../../i18n/I18nContext';
 import { type Run, failed } from './model';
@@ -14,8 +15,7 @@ const rowsCopy={
   ja:{unknown:'実行成功。履歴には結果セットがなく、検索件数は不明です。',absent:'件数の報告なし',counter:'記録値',zero:'件数が未報告の場合も 0 になるため、出力が空とは限りません。',check:'この実行の業務時刻とバージョンに合わせて出力先のテーブルやパーティションを確認してください。'}
 };
 
-// Only the operations table uses compact summaries. The ledger can default an
-// omitted counter to 0 and does not publish query cardinality or target totals.
+// Legacy receipts may default a missing counter to zero. Never infer a query count from them.
 const unverifiedPlan={
   'zh-TW':'無法核對原計畫的上游版本。請檢查依賴與時區，重新預覽補算範圍。',
   'zh-CN':'无法核对原计划的上游版本。请检查依赖与时区，重新预览补算范围。',
@@ -47,6 +47,26 @@ export function RunSummary({run,compact=false}:{run:Run;compact?:boolean}) {
   if(waitingOffSchedule(run))return <div className="max-w-72 whitespace-normal break-words font-medium text-amber-800 dark:text-amber-300">{slotWait[locale].title}</div>;
   if(run.state==='SKIPPED' && run.reason==='UPSTREAM_PLAN_UNVERIFIED')
     return <div className="max-w-72 whitespace-normal break-words">{unverifiedPlan[locale]}</div>;
+  const q=quality[locale];
+  if(run.state==='SKIPPED' && run.reason==='UPSTREAM_QUALITY')
+    return <span data-quality="SKIPPED" className="break-words">{q.stop}</span>;
+  if(run.state==='SUCCESS' && run.rowStats){
+    const stats=run.rowStats;
+    const returned=stats.resultSet==='PRESENT', none=stats.resultSet==='NONE';
+    const raw=returned?stats.returnedRows:none?stats.affectedRows:null;
+    const n=typeof raw==='string' && /^(0|[1-9][0-9]{0,18})$/.test(raw) &&
+        (raw.length<19 || raw<='9223372036854775807') ? raw : undefined;
+    const label=returned?q.returned:none?q.affected:null;
+    const warn=stats.rule && stats.outcome!=='PASS';
+    return <div className="max-w-72 whitespace-normal break-words" data-result={stats.resultSet}>
+      {none && <span className="block">{q.none}</span>}
+      <strong className="font-medium">{label && label+' · '}{n??q.unknown}</strong>
+      {stats.rule && <p data-quality={stats.outcome} className={warn?'text-amber-800 dark:text-amber-300':'bd-muted'}>
+        {q.title} · {qualityLabel(q,stats.rule)} · {warn?(stats.outcome==='ZERO'?'0':q.unknown):q.pass}
+      </p>}
+      {!compact && <p className="bd-muted">{q.scope} {rowsCopy[locale].check}</p>}
+    </div>;
+  }
   if(run.state==='SUCCESS'){
     const count=recordedAffected(run),copy=rowsCopy[locale];
     const kind=count===undefined?'absent':count==='0'?'zero':'positive';
