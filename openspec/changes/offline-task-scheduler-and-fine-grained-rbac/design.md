@@ -139,3 +139,9 @@ API 以 /api/v1 為根，沿用 X-BDP-Environment、CSRF 及 ApiResponse。GET a
 ## Migration Plan
 
 備份 V4 並記錄角色人數，停寫後增量升級，核對 ADMIN、OPERATOR、VIEWER 映射和有效超管。先測試環境灰度，先部署 Worker 再啟調度，避免新舊授權節點混用。回滾先停止派發、對帳及排空，凍結授權修改，確認舊角色不會恢復已撤權能力後切回舊版，保留新增表。必要時離線還原一致備份並核對外部寫入。
+
+## R230–R233 交錯發佈 `READ_COMMITTED` 驗環、mTLS Worker 併發韌性、品質簽章告警與 4 小時長測簽核
+
+- **`READ_COMMITTED` 交錯發佈驗環與 `T-1` 歷史自依賴（`#38`）**：`TaskService` 寫入與發佈強制採用 `Isolation.READ_COMMITTED` 搭配環境鎖重讀最新已發佈依賴邊，消除 MySQL 預設 `REPEATABLE_READ` 快照下雙帳號交錯發佈 `A -> B` 與 `B -> A` 漏檢風險，精確攔截為 `409 DAG_CYCLE_DETECTED` 並回傳完整閉環任務鏈；`T-1` 自依賴提供首期基線補算起點驗證。
+- **Worker 多執行緒 mTLS、存發解耦對帳與外部品質告警（`#52`）**：`worker_server.py` 升級為 `ThreadingHTTPServer` 消除單執行緒慢 TLS 握手導致的併發發佈 `503`；控制面補齊 `publish-reconcile` 冪等對帳端點；`QualityAlertDispatcher` 於 `RETURNED_BLOCK` 阻擋下游時執行 SSRF 位址檢核並附帶 `HMAC-SHA256` 簽章投遞外部 Webhook。
+- **連續 4 小時隔離穩定性長測簽核（`soak-233`）**：同一候選產物在獨立回環埠、雙臨時 TLS MySQL 9.7.1 與 mTLS Worker 環境連續執行 240 分鐘（48 個 5 分鐘週期 × 3 條 DAG 任務），達成 `241/241` 分鐘健康 `UP`、`1,441` 次 10 秒級觀測無抖動超標、`144/144` 次派發一次 `SUCCESS`、`240` 列結果全吻合、`maxFinishMs = 16,967ms`、`privateMiB` 穩定於 `724.2–760.4 MiB`、`issues = []`。外部真實分散式叢集項 `9.4` 維持誠實開放。

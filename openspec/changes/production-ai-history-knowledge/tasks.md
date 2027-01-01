@@ -68,3 +68,9 @@
 - [x] QA221 聚合替換、撤銷折算及重述維度的多輪核對，見 docs/ux-review/qa221-followup/matrix.md。
 
 - [x] QA222 日數追問捷徑僅套用同綁定已核定前稿並核對修訂、保留原幣及其他條件，見 docs/ux-review/qa222-days/matrix.md。
+
+- [x] R228–R230 修正「提現＋在」中文詞界切分、統一首輪草稿綁定診斷與三類多輪追問（改天數、改總額／極值、改原幣分組 `60/60`）及越界條件具體說明（`96/96`），並於隔離 TLS MySQL 雙帳號併發驗證同名異碼雙 `200` 與同碼競態 `[200, 409 FEATURE_DUPLICATE_CODE]`（`#21`、`#23`）。
+
+- [x] R230–R233 受控整合本機 `agy`、`codex-cli`、`claude-cli` 快速子模型選單、按環境持久化及 `MAY_LEAVE` + `modelName` + 來源／輸出／HBase 查找表版本漂移同意重簽（`412` 零外呼，`#14`、`#15`），修復三維度（`user_id + channel + currency`）聯合聚合與失效維度 `409 DIMENSION_INVALIDATED`，通過跨 `agy` 快速模型 32 題合成隨機特徵與四方言 SQL 壓測（正向 `20/20`、越界攔截 `8/8`、SQL `4/4`，全程零呼叫本機 Ollama）。
+
+- [x] R232–R233 為 `ScriptPreFlightValidator` 加入有界 256 筆 SHA-256 確定性 AST 快取消除環境鎖內子進程競爭，並於 `bdp_system_state`（`FEAT_VER::*` + GZIP）實作不污染 `bdp_feature_draft` 的不可變特徵版本快照、雙腳本差異比對、審批回退 `ROLLBACK` 與回補失敗 `502` 原子恢復（`#24`）。

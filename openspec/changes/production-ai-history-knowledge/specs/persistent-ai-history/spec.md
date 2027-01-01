@@ -111,3 +111,25 @@ The review screen SHALL identify local and remote Groovy and Python differences 
 #### Scenario: Two editors change different scripts
 - **WHEN** a reviewer opens the latest editable revision after a conflict
 - **THEN** allow explicit copying of local text before replacing both scripts, require explicit adoption and retain revision checks and re-review without automatic saving or confirmation
+
+### Requirement: 結構化多輪追問與三維度聯合聚合對齊
+系統 SHALL 在同一會話已核准前稿綁定範圍內，精確套用改天數、改總額或極值、以及取消換匯改按原幣分組之多輪追問，正確辨識中文「提現在最近 N 日」與截止時點詞界，並支援三維度以上候選維度聯合聚合與失效維度攔截。
+
+#### Scenario: 已綁定前稿的三類結構化追問與中文詞界辨識
+- **WHEN** 使用者在首輪有效草稿後追問更改日窗天數、由單筆最大值改為總額（或相反）、或取消折算改按原幣分組，或於原句輸入「提現在最近 N 日」
+- **THEN** 系統 MUST 沿用前稿已核准之來源、方向與未變更維度直接產出對齊後的新草稿，不將「提現＋在」誤判為「現在」截止條件，亦不靜默丟棄既有合法限制條件
+
+#### Scenario: 三維度原幣聯合分組與候選維度移除攔截
+- **WHEN** 需求同時指定用戶、渠道與原幣三維度分組，或資料源管理員在草稿確認前移除了草稿引用的候選維度
+- **THEN** 生成之實時與離線腳本 MUST 完整保留三個聯合分組鍵；若確認時維度已不在來源候選清單內，系統 MUST 以 `409 DIMENSION_INVALIDATED` 阻擋上線並提示重新產稿
+
+### Requirement: 跨帳號同碼併發防重與無草稿污染之歷史版本回退
+系統 SHALL 允許同環境不同特徵編碼使用相同顯示名稱，同時以原子唯一約束阻擋跨帳號同碼競態，並在獨立於草稿表之系統狀態儲存中維護不可變特徵歷史版本快照、差異比對與審批回退。
+
+#### Scenario: 跨帳號併發登記同名異碼與同碼競態
+- **WHEN** 兩名授權使用者同時確認同名但不同編碼的特徵，或同時確認相同特徵編碼（含手動對齊聚合後產生相同編碼）
+- **THEN** 同名異碼請求 MUST 各自成功登記，而相同特徵編碼之併發請求 MUST 僅一筆成功、另一筆回傳 `409 FEATURE_DUPLICATE_CODE` 且保留草稿可供調整
+
+#### Scenario: 檢視特徵歷史版本差異與審批回退失敗原子恢復
+- **WHEN** 授權操作者比對已上線特徵之歷史版本並提交帶審批理由與 `expectedVersion` 的回退請求
+- **THEN** 系統 MUST 驗證基版一致與審批理由非空，以單調遞增版號記錄 `ROLLBACK` 與來源版號且不向 `bdp_feature_draft` 寫入非草稿列；若回退期間離線基線回補失敗，系統 MUST 回傳 `502 ROLLBACK_BACKFILL_FAILED` 並原子恢復前一有效版本狀態

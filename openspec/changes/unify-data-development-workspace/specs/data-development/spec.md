@@ -902,3 +902,32 @@ The workspace SHALL distinguish the proposed links from the published upstream l
 #### Scenario: A draft removal has not replaced a published edge
 - **WHEN** a reverse dependency is rejected with a publication cycle
 - **THEN** explain the unchanged published graph and the required review order, without editing dependencies or retrying the operation
+
+### Requirement: 編輯器直連已映射 Doris 單句唯讀快跑與試跑三態對帳
+開發工作台 SHALL 支援在不建立排程實例的前提下，以 `Ctrl+Enter` 或執行鍵對已映射 Doris 來源執行選取優先（無選取時取游標所在單句）的唯讀 `SELECT` 查詢，並為編輯器寫入試跑及任務試跑提供唯讀三態斷線對帳，且試跑成功絕不滿足正式排程上游依賴。
+
+#### Scenario: 未存草稿或已存任務以快捷鍵執行單句 Doris 唯讀查詢
+- **WHEN** 有權限的操作者在綁定已映射 Doris 離線資產的 SQL 編輯器選取單句（或置游標於單句內）並按 `Ctrl+Enter`
+- **THEN** 系統 MUST 驗證相同任務與瀏覽讀取權限後直連唯讀查詢通道回傳最多 200 列結果，若目標包含寫入語句或多句混選則 MUST 阻擋且不自動派送 Worker
+
+#### Scenario: 編輯器試跑與任務試跑斷線後唯讀三態對帳
+- **WHEN** 客戶端於送出編輯器試跑或任務全稿試跑後遭遇回應遺失並呼叫對帳端點
+- **THEN** 系統 MUST 唯讀回報 `ACCEPTED`、`NOT_ACCEPTED` 或節點離線之 `UNKNOWN` 而不自動重送，且 `version_no = 0` 之試跑成功實例 MUST NOT 被排程器視為滿足正式下游依賴
+
+### Requirement: SQL 腳本助手受控快速 CLI 模型綁定與 Doris 查詢分層錯誤診斷
+系統 SHALL 支援在 SQL 腳本助手選用受控本機 CLI 快速子模型並逐次校驗 `consent.modelName` 與附件雜湊，同時在數據瀏覽 Doris SQL 查詢中精確區分缺庫、語句逾時與過期遲到回應。
+
+#### Scenario: SQL 腳本助手切換快速 CLI 子模型並核對同意綁定
+- **WHEN** 使用者在 SQL 腳本助手選擇白名單內的本機 CLI 供應商與快速子模型送出生成請求
+- **THEN** 後端 MUST 核對 `MAY_LEAVE` 同意中之供應商、`modelName` 與 `attachmentHash` 完全一致後方可呼叫無工具沙箱程序，不符時 MUST 回傳 `412` 零外呼，且生成之 SQL MUST NOT 自動執行
+
+#### Scenario: Doris 缺庫、查詢逾時與切換後遲到回應隔離
+- **WHEN** Doris 數據瀏覽查詢遇到目標資料庫不存在、執行超過語句時限、或使用者切庫／重送後舊查詢遲到返回 `200`
+- **THEN** 後端 MUST 分別回傳 `400 DORIS_DATABASE_NOT_FOUND` 與 `408 DORIS_QUERY_TIMEOUT`（附明確時限診斷），且前端請求世代柵欄 MUST 丟棄遲到的舊回應以防串改當前結果
+
+### Requirement: 多叢集有界並行探測、資料源在用保護清單與跨段日誌檢索
+運維與資產介面 SHALL 以有界並行機制隔離單一慢叢集探測延遲，在停用或刪除仍被引用之資料源時列出受影響消費者，並在作業日誌檢視中支援嘗試歸屬標記與跨段中日文長行搜尋。
+
+#### Scenario: 刪除或停用仍被作業或特徵引用的資料源
+- **WHEN** 管理員嘗試停用或刪除仍被計算作業、離線任務或線上特徵引用的資料源
+- **THEN** 系統 MUST 以 `409 DATASOURCE_IN_USE` 拒絕並回傳受影響的消費者識別清單，同時多叢集健康探測不因單一逾時實例阻塞整頁回應，作業日誌檢索可定位跨分段長行並標示所屬 `ATTEMPT`

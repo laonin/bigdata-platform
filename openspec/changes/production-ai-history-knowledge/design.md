@@ -58,3 +58,18 @@ SQL 腳本位於 [sql/V2__ai_dialogue_and_feature_knowledge.sql](file:///<repo-r
 - **獨立打包**：
   - 後端 Maven profile `ai-live-jar`：`mvn -pl platform-server -am -Pai-live-jar package -DskipTests` → `platform-server/target/platform-server-ai-live.jar`
   - 前端：`npm run build:live` → `platform-ui/dist-live`
+
+## 6. R228–R233 受控快速 CLI 模型路由、多輪追問收斂、預檢快取與無 DDL 特徵版本快照
+
+1. **停用本機高功耗批次推理並全面打通受控快速 CLI 子模型（`#15`、`#31`）**：
+   - 鑒於本機 GPU 連續執行 9B 模型批次推理易觸發主機溫控／功耗保護斷電，生產與驗收流程停用本機 Ollama 批次壓測（保留可插拔配置相容，`bdp.ai.local-cli.enabled` 預設 `false`），全面打通三類受控本機 CLI 快速子模型白名單（`^[a-zA-Z0-9._-]{1,64}$`，禁止 `-` 開頭旗標注入）：
+     - `agy`：`gemini-4-neon-low`、`gemini-helium-low`、`gemini-4-hydrogen-low`、`claude-sonnet-5-5-low`、`gemini-4-neon-medium`（以 `--input-format stream-json --output-format stream-json --print= --model <model>` 空目錄無工具沙箱呼叫）。
+     - `codex-cli`：`gpt-5.1-codex-mini`、`o4-mini`（支援 Windows `%LOCALAPPDATA%\OpenAI\Codex\bin\*` 自動探索與 `-m <model>`）。
+     - `claude-cli`：`haiku`、`sonnet`（`--model <model>`）。
+   - `AiRuntimeConfigService` 按環境持久化供應商與快速子模型設定；`ModelConsent` 同時綁定 `provider`、`modelName` 與來源／輸出／HBase 查找表之 Schema 及配置版本，任何漂移或子模型切換均強制回傳 `412 AI_MODEL_ROUTE_CHANGED` 要求重新確認外送範圍且零外呼。
+2. **多輪追問語義、詞界消歧與三維度聯合分組對齊（`#14`）**：
+   - 修正「提現在最近 N 日」中文詞界切分，避免「提現＋在」誤觸「現在」截止條件；統一首輪草稿 `@window-review-v1` 診斷綁定，使改天數、改總額／極值、取消換匯改按原幣分組三類追問達成 `60/60` 精確產稿且 `96/96` 越界限制具體說明攔截。
+   - `JointDimensionReconciler` 補齊三維度（如 `user_id + channel + currency`）聯合聚合對齊，並於確認草稿時複核來源候選維度，若已被移除則回傳 `409 DIMENSION_INVALIDATED`。
+3. **確定性 AST 預檢快取與 `bdp_system_state` 無 DDL 特徵歷史版本回退（`#21/#23`、`#24`）**：
+   - `ScriptPreFlightValidator` 新增有界 256 筆 SHA-256 確定性 AST 校驗快取（不快取暫態執行失敗並回傳防禦性拷貝），消除 `confirmDraft` / `rollbackFeature` 持有 `bdp_environment` `FOR UPDATE` 鎖期間重跑外部 `python` 子進程造成的併發鎖超時。
+   - 為維持 Flyway `V1..V7` 零 DDL 變更且確保 `bdp_feature_draft` 100% 僅存放純草稿列，特徵確認與重建之不可變歷史版本快照以 `state_key = FEAT_VER::{envId}::{featureId}::{version}`（`gz:<Base64 GZIP JSON>`）獨立儲存於 `bdp_system_state`，支援雙腳本與摘要差異比對、過期基版 `409`、審批理由必填 `400`、單調升版 `ROLLBACK (restoredFromVersion)` 及離線回補失敗 `502` 原子恢復前版。

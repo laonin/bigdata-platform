@@ -286,3 +286,10 @@ R87 送出與失敗重試沿用環境鎖，使用 READ_COMMITTED，避免權限�
 ## R112 同分頁未存 SQL 的核對與復原
 
 沿用同分頁記憶體、可見性檢查與原修訂比對。將任務和來源的讀取結果與錯誤提示分開，等候期間不建立編輯器，失敗可重新核對。部分可復原時不顯示未授權稿件的名稱或內容。
+
+## R228–R233 Doris 單句快跑、試跑三態對帳、受控快速 CLI SQL 助手與企業運維治理
+
+- **Doris 編輯器 `Ctrl+Enter` 單句唯讀快跑**：`Ctrl+Enter` 與執行按鈕共用選取優先（無選區取游標所在單句）的唯讀流程；未存新稿走 `POST /api/v1/offline-tasks/editor-query` 並複核相同任務與瀏覽權限、來源有效性及實體映射，寫入語句與多句混選維持原確認與阻擋邊界。
+- **試跑唯讀三態對帳與正式依賴隔離（`#33`）**：新增 `editor-runs/reconcile` 與 `testrun-reconcile` 唯讀對帳端點，精確區分 `ACCEPTED`、`NOT_ACCEPTED` 與節點不可達 `UNKNOWN`（禁止盲重送），並確保 `version_no=0` 試跑成功紀錄與 `SlotPlanner` 正式上游依賴完全隔離。
+- **SQL 腳本助手受控快速 CLI 模型接入（`#31`）**：與特徵工作台共用受控本機 CLI 發現與沙箱傳輸層（`agy`、`codex-cli`、`claude-cli` 白名單快速子模型），強制校驗 `consent.modelName` 與 `SHA-256 attachmentHash`（不符回傳 `412` 零外呼），通過 Doris / MySQL / Hive / StarRocks 四大方言合成往返驗證且嚴禁自動執行 SQL。
+- **Doris 瀏覽錯誤分層與企業資產運維治理（`#2`、`#7`、`#12`、`#54–55`）**：Doris 查詢分層回傳 `400 DORIS_DATABASE_NOT_FOUND` 與 `408 DORIS_QUERY_TIMEOUT [JDBC_STATEMENT_TIMEOUT]` 並搭配前端請求世代計數器阻絕遲到 `200`；多叢集探測採有界並行隔離慢節點；停用／刪除在用資料源回傳 `409 DATASOURCE_IN_USE` 附 Where-Used 消費者清單；作業日誌支援 `ATTEMPT` 歸屬標記與跨段中日文長行定位。

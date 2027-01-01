@@ -232,3 +232,9 @@
 - [x] QA221 直接新建作業重新核對資產時保留鍵盤焦點，驗證讀取失敗重查與兩端重選，見 docs/ux-review/qa221-focus/matrix.md。
 
 - [x] QA220 #52 區分可信查詢與異動計數、無結果集及未知。只有已發佈版本明選品質規則才按其要求告警或阻擋依賴。見 docs/ux-review/qa220-stats/matrix.md。
+
+- [x] R228–R233 合入已映射 Doris 編輯器 `Ctrl+Enter` 單句唯讀快跑（選取優先、無選取取游標所在句、寫入與混選攔截），並補齊 `#54–55` Doris 缺庫 `400 DORIS_DATABASE_NOT_FOUND`、慢查逾時 `408 DORIS_QUERY_TIMEOUT` 與前端世代計數器防串結果。
+
+- [x] R230–R233 SQL 腳本助手受控接入 `agy`、`codex-cli`、`claude-cli` 快速子模型選單與 `consent.modelName` / `attachmentHash` `412` 同意綁定（`#31`，四大方言 `4/4` 通過且零自動執行），並補齊 `#33` 編輯器試跑與任務試跑唯讀三態對帳（`ACCEPTED` / `NOT_ACCEPTED` / `UNKNOWN`）及 `version_no=0` 正式依賴隔離。
+
+- [x] R230–R233 補齊 `#2` 多叢集有界並行健康探測、`#7` 停用／刪除在用資料源 `409 DATASOURCE_IN_USE` Where-Used 受影響消費者清單，以及 `#12` 作業日誌 `ATTEMPT` 歸屬標記與跨段中日文長行檢索。

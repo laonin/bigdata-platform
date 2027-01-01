@@ -105,3 +105,14 @@
 #### Scenario: 查看長日誌
 - **WHEN** 操作員重新連線
 - **THEN** 依序號增量讀取脫敏內容並可回溯版本及嘗試
+
+### Requirement: 雙帳號交錯發佈驗環、併發 Worker 發佈對帳與品質阻擋外部告警
+系統 SHALL 在 `READ_COMMITTED` 交易隔離與環境鎖下阻擋跨帳號交錯發佈形成之 `A -> B -> A` 依賴閉環並回傳完整閉環任務名稱鏈，支援 `T-1` 歷史自依賴首期補算起點指引，確保多執行緒 mTLS Worker 併發發佈不阻塞及斷線冪等對帳，並於品質規則觸發 `RETURNED_BLOCK` 時透過具 SSRF 防護與 `HMAC-SHA256` 簽章之通道投遞外部告警 Webhook。
+
+#### Scenario: 雙帳號於 MySQL READ_COMMITTED 下交錯發佈閉環與歷史自依賴引導
+- **WHEN** 兩名使用者交錯發佈互為上下游之同週期任務形成閉環，或配置 `T-1` 跨週期歷史自依賴
+- **THEN** 後發佈方 MUST 收到 `409 DAG_CYCLE_DETECTED` 與可讀閉環鏈且已發佈圖譜不被污染，而 `T-1` 歷史自依賴任務 MUST 獲得明確的首期基線補算起點指引與驗證
+
+#### Scenario: 併發 mTLS 發佈對帳與品質零列阻擋簽章告警投遞
+- **WHEN** 多人同時觸發需要 Worker 預檢之任務發佈、發佈回應中斷後呼叫 `publish-reconcile`，或已發佈任務因 `RETURNED_BLOCK` 零列品質規則阻擋下游
+- **THEN** 多執行緒 mTLS Worker MUST 併發處理握手不產生單執行緒 `503` 假性離線、`publish-reconcile` 冪等回報真實發佈結果，且品質告警派發器 MUST 拒絕私網／回環未授權位址並以有效 `HMAC-SHA256` 簽章送達外部 Webhook
